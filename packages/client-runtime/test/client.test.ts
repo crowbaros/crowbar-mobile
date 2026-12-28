@@ -774,6 +774,8 @@ test("a failed oversized draft does not block an independent smaller edit", (t) 
   machine.draft("big", "d".repeat(16384));
   machine.draft("small", "after");
   assert.equal(cache.drafts(registration.id).get("small"), "after");
+  assert.equal(machine.draftUnsaved("small"), false);
+  assert.equal(machine.draftUnsaved("big"), true);
   assert.equal(machine.getState().draftFailed, true);
   db.exec("PRAGMA max_page_count = 1024");
   machine.flush();
@@ -794,4 +796,26 @@ test("a forgotten machine cannot restore a pending draft during screen cleanup o
   machine.stop();
   assert.equal(cache.drafts(registration.id).size, 0);
   assert.equal(client.machine(registration.id).getState().drafts.size, 0);
+});
+
+test("a reconnect racing successful removal cannot recreate the registration", async (t) => {
+  const { machine, client, auth, sockets } = setup(t);
+  let finish!: () => void;
+  let renew!: () => void;
+  auth.forget = () =>
+    new Promise<void>((ok) => {
+      finish = ok;
+    });
+  auth.renew = () =>
+    new Promise<Registration>((ok) => {
+      renew = () => ok(registration);
+    });
+  const removal = client.forget(registration.id);
+  machine.start();
+  finish();
+  await removal;
+  renew();
+  await flush();
+  assert.equal(client.list().length, 0);
+  assert.equal(sockets.length, 0);
 });

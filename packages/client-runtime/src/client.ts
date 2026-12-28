@@ -172,6 +172,10 @@ export class MachineClient {
     this.update({ drafts, draftFailed: !this.writeDrafts(drafts) });
   }
 
+  draftUnsaved(key: string) {
+    return this.pendingDrafts.has(key);
+  }
+
   private writeDrafts(drafts: ReadonlyMap<string, string>) {
     for (const key of this.pendingDrafts) {
       try {
@@ -216,6 +220,7 @@ export class MachineClient {
 
   discard() {
     this.removed = true;
+    this.stop();
     this.pendingDrafts.clear();
     this.update({ drafts: new Map(), draftFailed: false, cacheFailed: false });
   }

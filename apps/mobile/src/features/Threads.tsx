@@ -118,7 +118,6 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     live,
     operate,
     drafts,
-    draftFailed,
     registration,
     transport,
   } = useMachine();
@@ -314,7 +313,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   ? thread.working
                     ? "Steer this turn"
                     : "Reply"
-                  : draftFailed
+                  : machine.draftUnsaved(key)
                     ? "Unsaved draft"
                     : "Draft saved on this device"
               }
