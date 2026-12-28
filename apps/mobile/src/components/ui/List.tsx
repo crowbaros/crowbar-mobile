@@ -1,0 +1,309 @@
+import { Children, Fragment, isValidElement, useState, type ReactNode } from "react";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { fonts, radius, spacing, useTheme } from "../../design/tokens";
+import { Symbol } from "./NativeControls";
+
+export function ListSection({
+  title,
+  trailing,
+  footer,
+  children,
+}: {
+  readonly title?: string;
+  readonly trailing?: ReactNode;
+  readonly footer?: string;
+  readonly children: ReactNode;
+}) {
+  const theme = useTheme();
+  const rows = Children.toArray(children).filter(Boolean);
+  const cardBg = theme.mode === "Light" ? theme.bg.elevated : theme.bg.surface;
+
+  return (
+    <View style={listStyles.section}>
+      {(title || trailing) && (
+        <View style={listStyles.sectionHeader}>
+          {title ? (
+            <Text
+              accessibilityRole="header"
+              numberOfLines={1}
+              style={[listStyles.sectionTitle, { color: theme.text.muted }]}
+            >
+              {title}
+            </Text>
+          ) : (
+            <View style={{ flex: 1 }} />
+          )}
+          {trailing}
+        </View>
+      )}
+      <View
+        style={[
+          listStyles.card,
+          {
+            backgroundColor: cardBg,
+            borderColor: theme.border.subtle,
+          },
+        ]}
+      >
+        {rows.map((row, index) => {
+          const rowKey = isValidElement(row) && row.key != null ? String(row.key) : String(index);
+          return (
+            <Fragment key={rowKey}>
+              {index > 0 && (
+                <View
+                  style={[listStyles.divider, { backgroundColor: theme.border.subtle }]}
+                  accessibilityElementsHidden
+                />
+              )}
+              {row}
+            </Fragment>
+          );
+        })}
+      </View>
+      {footer ? (
+        <Text style={[listStyles.sectionFooter, { color: theme.text.muted }]}>{footer}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+export function ListRow({
+  title,
+  subtitle,
+  meta,
+  detail,
+  statusLabel,
+  leading,
+  trailing,
+  chevron = false,
+  selected,
+  showCheckmark = true,
+  tone = "default",
+  disabled = false,
+  onPress,
+  accessibilityLabel,
+  accessibilityHint,
+}: {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly meta?: ReactNode;
+  readonly detail?: string;
+  readonly statusLabel?: string;
+  readonly leading?: ReactNode;
+  readonly trailing?: ReactNode;
+  readonly chevron?: boolean;
+  readonly selected?: boolean;
+  readonly showCheckmark?: boolean;
+  readonly tone?: "default" | "destructive";
+  readonly disabled?: boolean;
+  readonly onPress?: () => void;
+  readonly accessibilityLabel?: string;
+  readonly accessibilityHint?: string;
+}) {
+  const theme = useTheme();
+  const { fontScale } = useWindowDimensions();
+  const [focused, setFocused] = useState(false);
+  const stackDetail = fontScale >= 1.4;
+  const titleColor = tone === "destructive" ? theme.status.danger : theme.text.primary;
+
+  const content = (
+    <View style={[listStyles.rowContent, disabled && listStyles.disabled]}>
+      {leading ? <View style={listStyles.leading}>{leading}</View> : null}
+      <View style={listStyles.textColumn}>
+        <Text style={[listStyles.rowTitle, { color: titleColor }]} numberOfLines={2}>
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text style={[listStyles.rowSubtitle, { color: theme.text.muted }]} numberOfLines={2}>
+            {subtitle}
+          </Text>
+        ) : null}
+        {meta ? <View style={listStyles.metaRow}>{meta}</View> : null}
+        {detail && stackDetail ? (
+          <Text style={[listStyles.rowSubtitle, { color: theme.text.muted }]} numberOfLines={1}>
+            {detail}
+          </Text>
+        ) : null}
+      </View>
+      {detail && !stackDetail ? (
+        <Text
+          numberOfLines={1}
+          ellipsizeMode="middle"
+          style={[listStyles.rowDetail, { color: theme.text.muted }]}
+        >
+          {detail}
+        </Text>
+      ) : null}
+      {trailing}
+      {selected && showCheckmark ? (
+        <Symbol name="checkmark" size={16} weight="semibold" tone="accent" />
+      ) : null}
+      {chevron ? <Symbol name="chevron.right" size={13} weight="semibold" tone="muted" /> : null}
+    </View>
+  );
+
+  const computedLabel =
+    accessibilityLabel ?? [title, statusLabel, subtitle, detail].filter(Boolean).join(", ");
+  const computedState = {
+    disabled,
+    ...(selected === undefined ? {} : { selected }),
+  };
+
+  if (!onPress) {
+    return (
+      <View
+        accessible
+        accessibilityLabel={computedLabel}
+        accessibilityState={computedState}
+        style={listStyles.rowContainer}
+      >
+        {content}
+      </View>
+    );
+  }
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={computedLabel}
+      accessibilityHint={accessibilityHint}
+      accessibilityState={computedState}
+      disabled={disabled}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onPress={onPress}
+      style={({ pressed }) => [
+        listStyles.rowContainer,
+        {
+          backgroundColor: pressed && !disabled ? theme.bg.pressed : "transparent",
+          outlineColor: theme.focus,
+          outlineWidth: focused ? 2 : 0,
+          outlineOffset: -2,
+        },
+      ]}
+    >
+      {content}
+    </Pressable>
+  );
+}
+
+export function ListChoiceRow({
+  title,
+  subtitle,
+  selected,
+  multiSelect = false,
+  disabled = false,
+  onPress,
+}: {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly selected: boolean;
+  readonly multiSelect?: boolean;
+  readonly disabled?: boolean;
+  readonly onPress: () => void;
+}) {
+  return (
+    <ListRow
+      title={title}
+      subtitle={subtitle}
+      selected={selected}
+      showCheckmark={!multiSelect}
+      disabled={disabled}
+      onPress={onPress}
+      leading={
+        multiSelect ? (
+          <Symbol
+            name={selected ? "checkmark.circle.fill" : "circle"}
+            size={18}
+            weight="semibold"
+            tone={selected ? "accent" : "muted"}
+          />
+        ) : undefined
+      }
+    />
+  );
+}
+
+const listStyles = StyleSheet.create({
+  section: {
+    gap: spacing.xs + 2,
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: spacing.sm,
+    gap: spacing.sm,
+  },
+  sectionTitle: {
+    fontFamily: fonts.label,
+    fontSize: 13,
+    lineHeight: 18,
+    flexShrink: 1,
+  },
+  sectionFooter: {
+    fontFamily: fonts.body,
+    fontSize: 13,
+    lineHeight: 18,
+    paddingHorizontal: spacing.sm,
+  },
+  card: {
+    borderRadius: radius.lg,
+    borderCurve: "continuous",
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: "hidden",
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: spacing.lg,
+  },
+  rowContainer: {
+    minHeight: 48,
+    justifyContent: "center",
+  },
+  rowContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  disabled: {
+    opacity: 0.45,
+  },
+  leading: {
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  textColumn: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  rowTitle: {
+    fontFamily: fonts.label,
+    fontSize: 16,
+    lineHeight: 22,
+  },
+  rowSubtitle: {
+    fontFamily: fonts.body,
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  metaRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: spacing.xs + 2,
+    marginTop: 2,
+  },
+  rowDetail: {
+    fontFamily: fonts.body,
+    fontSize: 14,
+    lineHeight: 19,
+    maxWidth: "38%",
+    flexShrink: 1,
+    textAlign: "right",
+  },
+});
