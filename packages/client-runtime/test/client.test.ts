@@ -721,3 +721,77 @@ test("a draft stays editable when storage fills and saves its latest value on th
   assert.equal(machine.getState().draftFailed, false);
   assert.equal(cache.drafts(registration.id).get(key), text + "y");
 });
+
+for (const timeout of [false, true]) {
+  test(
+    "a superseded history " +
+      (timeout ? "timeout" : "reply") +
+      " cannot disrupt a healthy stream",
+    async (t) => {
+      const { machine, start, auth } = setup(t);
+      const socket = await start();
+      socket.receive(initial());
+      let resolve!: (reply: Reply) => void;
+      let reject!: (error: Error) => void;
+      auth.request = () =>
+        new Promise((ok, fail) => {
+          resolve = ok;
+          reject = fail;
+        });
+      const first = machine.history(thread.id);
+      const fresh = cursor(0, "c".repeat(32));
+      if (timeout) machine.resume();
+      socket.receive({ ...initial(), cursor: fresh });
+      auth.request = async () => ({
+        type: "turns",
+        cursor: fresh,
+        turns: [{ ...turn, turn: "1", state: "done" }],
+        more: false,
+      });
+      await machine.history(thread.id);
+      const subscriptions = socket.sent.length;
+      if (timeout) reject(new AuthError(0));
+      else
+        resolve({
+          type: "turns",
+          cursor: cursor(0),
+          turns: [turn],
+          more: false,
+        });
+      await assert.rejects(first);
+      assert.equal(machine.getState().sync, "live");
+      assert.equal(socket.closed, false);
+      assert.equal(socket.sent.length, subscriptions);
+      assert.equal(machine.getState().snapshot.turns[0].turn, "1");
+    },
+  );
+}
+
+test("a failed oversized draft does not block an independent smaller edit", (t) => {
+  const { machine, cache, db } = setup(t);
+  machine.draft("small", "before");
+  db.exec("PRAGMA max_page_count = 1");
+  machine.draft("big", "d".repeat(16384));
+  machine.draft("small", "after");
+  assert.equal(cache.drafts(registration.id).get("small"), "after");
+  assert.equal(machine.getState().draftFailed, true);
+  db.exec("PRAGMA max_page_count = 1024");
+  machine.flush();
+  assert.equal(cache.drafts(registration.id).get("big")?.length, 16384);
+  assert.equal(machine.getState().draftFailed, false);
+});
+
+test("a forgotten machine cannot restore a pending draft during screen cleanup or after re-pairing", async (t) => {
+  const { machine, cache, db, client } = setup(t);
+  db.exec("PRAGMA max_page_count = 1");
+  machine.draft("private", "d".repeat(16384));
+  assert.equal(machine.getState().draftFailed, true);
+  await client.forget(registration.id);
+  db.exec("PRAGMA max_page_count = 1024");
+  machine.stop();
+  assert.equal(cache.drafts(registration.id).size, 0);
+  await client.pair("new");
+  machine.stop();
+  assert.equal(cache.drafts(registration.id).size, 0);
+  assert.equal(client.machine(registration.id).getState().drafts.size, 0);
+});

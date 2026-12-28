@@ -65,6 +65,7 @@ export class Client {
       restore?.(credentialsRemoved);
       throw error;
     }
+    this.machines.get(id)?.discard();
     this.machines.delete(id);
   }
 
@@ -95,6 +96,7 @@ export class MachineClient {
   private state: MachineState;
   private listeners = new Set<Listener>();
   private active = false;
+  private removed = false;
   private offline: Turn[];
   private visible: MachineState;
   private checkpoint?: Timer;
@@ -162,6 +164,7 @@ export class MachineClient {
   }
 
   draft(key: string, text: string) {
+    if (this.removed) return;
     const drafts = new Map(this.state.drafts);
     if (text) drafts.set(key, text);
     else drafts.delete(key);
@@ -170,19 +173,19 @@ export class MachineClient {
   }
 
   private writeDrafts(drafts: ReadonlyMap<string, string>) {
-    try {
-      for (const key of this.pendingDrafts) {
+    for (const key of this.pendingDrafts) {
+      try {
         this.cache.draft(
           this.state.registration.id,
           key,
           drafts.get(key) ?? "",
         );
-        this.pendingDrafts.delete(key);
+      } catch {
+        continue;
       }
-      return true;
-    } catch {
-      return false;
+      this.pendingDrafts.delete(key);
     }
+    return this.pendingDrafts.size === 0;
   }
 
   replace(registration: Registration) {
@@ -200,7 +203,7 @@ export class MachineClient {
   }
 
   start() {
-    if (this.active) return;
+    if (this.active || this.removed) return;
     this.active = true;
     if (this.terminal()) return;
     this.attempts = 0;
@@ -209,6 +212,12 @@ export class MachineClient {
 
   retryAuthentication() {
     if (this.active && this.terminal()) void this.connect();
+  }
+
+  discard() {
+    this.removed = true;
+    this.pendingDrafts.clear();
+    this.update({ drafts: new Map(), draftFailed: false, cacheFailed: false });
   }
 
   pauseForRemoval() {
@@ -368,6 +377,7 @@ export class MachineClient {
   }
 
   flush() {
+    if (this.removed) return;
     if (this.state.draftFailed && this.writeDrafts(this.state.drafts))
       this.update({ draftFailed: false });
     if (this.checkpoint === undefined && !this.state.cacheFailed) return;
@@ -491,8 +501,12 @@ export class MachineClient {
     if (!registration.scopes.includes(requiredScope(request)))
       throw new AuthError(403);
     const generation = this.generation;
+    const revision = this.revision;
+    const staleHistory = () =>
+      request.type === "turns" && revision !== this.revision;
     try {
       const reply = await this.auth.request(registration, request);
+      if (staleHistory()) throw new Error("History changed. Try again.");
       if (generation !== this.generation)
         throw new Error(
           "The connection changed. Check the thread before trying again.",
@@ -510,7 +524,9 @@ export class MachineClient {
       if (
         error instanceof AuthError &&
         (error.status === 401 ||
-          (request.type !== "choices" && [0, 503].includes(error.status)))
+          (!staleHistory() &&
+            request.type !== "choices" &&
+            [0, 503].includes(error.status)))
       )
         this.fail(generation, error);
       throw error;
