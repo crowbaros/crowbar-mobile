@@ -1,6 +1,8 @@
 import {
   compareThreads,
   type Question,
+  type Instance,
+  type SubagentItem,
   type Row,
   type Snapshot,
   type Thread,
@@ -96,4 +98,34 @@ export async function readOutput(
     text: start ? current.text + reply.text : reply.text,
     next_offset: reply.next_offset,
   };
+}
+
+export function newThreadMode(modes: Instance["modes"], mode: string | null) {
+  return (
+    modes.find((m) => m.id === mode)?.id ??
+    modes.find((m) => m.id === "ask-first")?.id ??
+    modes.find((m) => m.id === "ask")?.id
+  );
+}
+
+export function partKey(part: Row | string, position: number) {
+  if (typeof part === "string") return "text:" + position;
+  if (part.type === "steer") return "steer:" + position;
+  if (part.type === "work") return "work:" + part.work.id;
+  return part.type + ":" + part.id;
+}
+
+export function subagentItems(items: SubagentItem[]) {
+  let message = 0;
+  return items.map((item) => {
+    if (item.type === "work")
+      return {
+        type: item.type,
+        item,
+        key: "work:" + item.work.id,
+        index: undefined,
+      } as const;
+    const index = message++;
+    return { type: item.type, item, key: "message:" + index, index } as const;
+  });
 }

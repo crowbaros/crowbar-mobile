@@ -38,7 +38,9 @@ item on the installed phone and a real CrowbarOS desktop.
 - [ ] Expand folded work and subagents, page through long output, check
       changed-file names and counts, and open inline and generated images.
 - [ ] Answer a question and a permission request. Submit a unique disposable
-      private value through a masked field. Check the phone database and
+      private value through a masked field. Switch to a password manager
+      between fields and confirm the first field stays masked and populated.
+      Check the phone database and
       its journal, transcript and logs locally for that value. Report only
       whether it was absent. Confirm root asks and window shares show
       **Waiting on desktop** with no approval button.

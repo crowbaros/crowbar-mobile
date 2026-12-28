@@ -3,6 +3,7 @@ import { View } from "react-native";
 import type { Instance, Request } from "@crowbar/contracts";
 import { Action, Copy, Field, Notice, Page, styles } from "../design/theme";
 import { Status, useAction, useMachine } from "../layout/session";
+import { newThreadMode } from "./content";
 import type { Screen } from "../router/routes";
 
 function useChoices(project: string | null, thread: string | null) {
@@ -105,9 +106,7 @@ export function New({ navigation }: Screen<"New">) {
   const instance = instances.find((i) => i.id === harness) ?? instances[0];
   const model =
     instance?.models.find((m) => m.id === modelId) ?? instance?.models[0];
-  const activeMode =
-    instance?.modes.find((m) => m.id === mode)?.id ??
-    instance?.modes.find((m) => m.id === "ask")?.id;
+  const activeMode = newThreadMode(instance?.modes ?? [], mode);
   const level = model?.efforts.find((e) => e.id === effort)?.id ?? null;
   const { run, busy, error } = useAction();
   useEffect(() => {

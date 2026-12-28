@@ -23,6 +23,7 @@ import type { Screen } from "../router/routes";
 import { activity, grouped, seenForOpenThread } from "./content";
 import { TurnView } from "./Turn";
 import { PromptView } from "./Prompts";
+import { promptAccess } from "./promptAccess";
 
 export function Threads({ navigation }: Screen<"Threads">) {
   const { snapshot, drafts, live, operate, transport } = useMachine();
@@ -113,6 +114,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     machine,
     snapshot,
     snapshotVersion,
+    cursor,
     live,
     operate,
     drafts,
@@ -287,17 +289,15 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
               ))}
               {thread?.pending.map((prompt) => (
                 <PromptView
-                  key={prompt.id}
+                  key={JSON.stringify([cursor?.epoch, prompt.id])}
                   prompt={prompt}
                   thread={id}
-                  enabled={
-                    live &&
-                    focused &&
-                    foreground &&
-                    (prompt.type === "secret"
-                      ? registration.scopes.includes("lever:secrets")
-                      : operate)
-                  }
+                  access={promptAccess(
+                    prompt.type,
+                    registration.scopes,
+                    transport,
+                    live && focused && foreground,
+                  )}
                 />
               ))}
             </View>

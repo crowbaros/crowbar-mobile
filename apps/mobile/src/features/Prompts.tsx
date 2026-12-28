@@ -4,13 +4,19 @@ import type { Prompt } from "@crowbar/contracts";
 import { Action, Copy, Field, Notice, styles } from "../design/theme";
 import { useAction, useMachine } from "../layout/session";
 import { choose, questionResponses } from "./content";
+import type { promptAccess } from "./promptAccess";
 
 type Props = { prompt: Prompt; thread: string; enabled: boolean };
 
-export function PromptView({ prompt, thread, enabled }: Props) {
+export function PromptView({
+  prompt,
+  thread,
+  access,
+}: Omit<Props, "enabled"> & { access: ReturnType<typeof promptAccess> }) {
+  const enabled = access === "enabled";
   if (prompt.type === "secret") {
-    return enabled ? (
-      <PrivateAnswer prompt={prompt} thread={thread} />
+    return access !== "denied" ? (
+      <PrivateAnswer prompt={prompt} thread={thread} enabled={enabled} />
     ) : (
       <Copy>Private request · Answer on an authorized device.</Copy>
     );
@@ -21,9 +27,9 @@ export function PromptView({ prompt, thread, enabled }: Props) {
 function PrivateAnswer({
   prompt,
   thread,
-}: {
+  enabled,
+}: Props & {
   prompt: Extract<Prompt, { type: "secret" }>;
-  thread: string;
 }) {
   const { machine } = useMachine();
   const { busy, error, run } = useAction();
@@ -64,7 +70,7 @@ function PrivateAnswer({
           key={field.name + ":" + generation}
           label={field.label + (field.optional ? " (optional)" : "")}
           secureTextEntry
-          editable={!busy}
+          editable={enabled && !busy}
           autoCorrect={false}
           autoCapitalize="none"
           spellCheck={false}
@@ -85,10 +91,14 @@ function PrivateAnswer({
       <View style={styles.row}>
         <Action
           title="Send privately"
-          disabled={!ready || busy}
+          disabled={!enabled || !ready || busy}
           onPress={() => submit(true)}
         />
-        <Action title="Decline" disabled={busy} onPress={() => submit(false)} />
+        <Action
+          title="Decline"
+          disabled={!enabled || busy}
+          onPress={() => submit(false)}
+        />
       </View>
       <Notice text={error} />
     </View>

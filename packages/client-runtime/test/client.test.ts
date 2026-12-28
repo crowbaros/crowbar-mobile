@@ -327,6 +327,10 @@ test("a revoked session stops reconnecting until an explicit new pairing", async
   machine.resume();
   t.mock.timers.tick(60_000);
   assert.equal(sockets.length, 1);
+  machine.stop();
+  machine.start();
+  await flush();
+  assert.equal(sockets.length, 1);
   await client.pair("new");
   await flush();
   assert.equal(sockets.length, 2);

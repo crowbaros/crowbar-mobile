@@ -7,6 +7,9 @@ import {
   choose,
   grouped,
   interleave,
+  partKey,
+  subagentItems,
+  newThreadMode,
   questionResponses,
   seenForOpenThread,
 } from "../src/features/content";
@@ -153,4 +156,56 @@ test("the next output read appends a page or refreshes a completed command from 
   await assert.rejects(
     readOutput(first, async () => ({ text: "", next_offset: 2 })),
   );
+});
+
+test("expanded output stays with its own fold as text and other work arrive", () => {
+  const work = {
+    id: "same",
+    title: "Test",
+    preview: "",
+    state: "running" as const,
+  };
+  const row: Row = { type: "work", work, at: 1 };
+  const thought: Row = { type: "thought", id: work.id, preview: "", at: 0 };
+  const agent: Row = {
+    type: "subagent",
+    id: work.id,
+    title: "Helper",
+    state: "running",
+    items: [],
+    at: 0,
+  };
+  const keys = interleave({ answer: "A", rows: [agent, thought, row] }).map(
+    partKey,
+  );
+  assert.equal(keys[3], partKey(row, 0));
+  assert.equal(new Set(keys).size, 4);
+  assert.notEqual(
+    partKey(row, 0),
+    partKey({ ...row, work: { ...work, id: "other" } }, 0),
+  );
+});
+test("subagent work uses its id while message positions count messages only", () => {
+  const message = { type: "message" as const, role: "answer", text: "hi" };
+  const work = {
+    type: "work" as const,
+    work: { id: "a", title: "Tests", preview: "", state: "done" as const },
+  };
+  const before = subagentItems([message, work, message]);
+  const after = subagentItems([
+    { ...work, work: { ...work.work, id: "b" } },
+    message,
+    work,
+    message,
+  ]);
+  assert.deepEqual(after.slice(1), before);
+  assert.equal(after[3].index, 1);
+  assert.notEqual(after[0].key, after[2].key);
+});
+test("new threads prefer ask-first and never default to an elevated mode", () => {
+  const modes = ["full", "ask", "ask-first"].map((id) => ({ id, label: id }));
+  assert.equal(newThreadMode(modes, null), "ask-first");
+  for (const { id } of modes) assert.equal(newThreadMode(modes, id), id);
+  assert.equal(newThreadMode(modes.slice(0, 2), null), "ask");
+  assert.equal(newThreadMode(modes.slice(0, 1), "missing"), undefined);
 });

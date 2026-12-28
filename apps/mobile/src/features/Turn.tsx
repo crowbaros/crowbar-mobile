@@ -4,7 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type { ChangedFile, Row, TextSource, Turn } from "@crowbar/contracts";
 import { Action, Colors, Copy, Notice, styles } from "../design/theme";
 import { useAction, useMachine } from "../layout/session";
-import { interleave, readOutput } from "./content";
+import { interleave, partKey, readOutput, subagentItems } from "./content";
 import { Markdown } from "./Markdown";
 
 function TextDetail({
@@ -103,7 +103,6 @@ function Fold({ row, turn }: { row: Row; turn: Turn }) {
         preview={row.preview}
       />
     );
-  let message = 0;
   return (
     <View style={styles.group}>
       <Action
@@ -113,11 +112,11 @@ function Fold({ row, turn }: { row: Row; turn: Turn }) {
       />
       {open && (
         <View style={{ paddingLeft: 16, gap: 12 }}>
-          {row.items.map((item, i) => {
-            if (item.type === "work")
+          {subagentItems(row.items).map(({ type, item, key, index }) => {
+            if (type === "work")
               return (
                 <TextDetail
-                  key={i}
+                  key={key}
                   turn={turn}
                   label={item.work.title + " · " + item.work.state}
                   preview={item.work.preview}
@@ -128,9 +127,8 @@ function Fold({ row, turn }: { row: Row; turn: Turn }) {
                   }}
                 />
               );
-            const index = message++;
             return (
-              <View key={i}>
+              <View key={key}>
                 <Copy kind="label">{item.role}</Copy>
                 <Markdown text={item.text} />
                 {turn.cut.some(
@@ -304,9 +302,9 @@ export const TurnView = memo(function TurnView({ turn }: { turn: Turn }) {
       </Copy>
       {interleave(turn).map((part, i) =>
         typeof part === "string" ? (
-          <Markdown key={i} text={part} />
+          <Markdown key={partKey(part, i)} text={part} />
         ) : (
-          <Fold key={i} row={part} turn={turn} />
+          <Fold key={partKey(part, i)} row={part} turn={turn} />
         ),
       )}
       {turn.cut.some((s) => s.type === "answer") && (

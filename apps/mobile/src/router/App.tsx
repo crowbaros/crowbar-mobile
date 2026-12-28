@@ -73,7 +73,8 @@ export function App() {
     return () => links.remove();
   }, []);
   useEffect(() => {
-    if (incoming && ready && machine) navigation.navigate("Pair");
+    if (incoming && ready && machine && navigation.isReady())
+      navigation.navigate("Pair");
   }, [incoming, ready, machine, navigation]);
   useEffect(() => {
     machine?.start();
@@ -91,6 +92,7 @@ export function App() {
     if (id === undefined) storage.removeItemSync("machine");
     else storage.setItemSync("machine", id);
     setIncoming("");
+    setReady(false);
     setSelected(id);
     setRevision((n) => n + 1);
   }
