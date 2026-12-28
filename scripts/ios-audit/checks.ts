@@ -13,6 +13,7 @@ export type SnapshotNode = {
   readonly type?: string;
   readonly role?: string;
   readonly label?: string;
+  readonly value?: string;
   readonly identifier?: string;
   readonly rect?: Rect;
   readonly hittable?: boolean;
@@ -38,6 +39,7 @@ export type AuditFinding = {
   readonly severity?: string;
   readonly role?: string;
   readonly label?: string;
+  readonly value?: string;
   readonly identifier?: string;
   readonly rect?: Rect;
 };
@@ -580,13 +582,26 @@ export function assertPreviewSceneLoaded(snapshot: Snapshot, scene: string, them
   }
 }
 
-export function assertAnyPreviewMarker(snapshot: Snapshot): void {
-  const found = snapshot.nodes.some(
-    (n) => typeof n.identifier === "string" && n.identifier.startsWith("crowbar-preview:"),
-  );
+export function assertAnyPreviewMarker(snapshot: Snapshot, validScenes?: readonly string[]): void {
+  const found = snapshot.nodes.some((n) => {
+    if (typeof n.identifier !== "string") return false;
+    const match = /^crowbar-preview:([a-z-]+):(light|dark)$/.exec(n.identifier);
+    if (!match) return false;
+    return !validScenes || validScenes.includes(match[1]!);
+  });
   if (!found) {
     throw new Error(
-      'Expected a "crowbar-preview:<scene>:<theme>" marker in accessibility tree before capturing (refusing to capture non-preview app).',
+      'Expected a valid "crowbar-preview:<scene>:<light|dark>" marker in accessibility tree before capturing (refusing to capture non-preview app).',
+    );
+  }
+}
+
+const SAFE_SCREEN_NAME = /^[a-z0-9][a-z0-9._-]*$/i;
+
+export function assertSafeScreenName(screen: string): void {
+  if (!SAFE_SCREEN_NAME.test(screen) || screen.includes("..")) {
+    throw new Error(
+      `Invalid screen name "${screen}". Use only letters, digits, '.', '_' or '-' with no path separators.`,
     );
   }
 }

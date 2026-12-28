@@ -211,3 +211,91 @@ test("scenarios refuse follow-up presses when preview marker disappears mid-flow
   assert.throws(() => question.run(disappearingMarkerDriver), /crowbar-preview:question:light/);
   assert.equal(pressed, 1);
 });
+
+test("offline-and-reconnecting checks the editable draft field value", () => {
+  const makeDriver = (draftValue: string): ScenarioDriver => {
+    let scene = "offline";
+    let theme: "light" | "dark" = "light";
+    return {
+      openScene(nextScene, nextTheme) {
+        scene = nextScene;
+        theme = nextTheme;
+      },
+      snapshot() {
+        const marker = {
+          index: 99,
+          parentIndex: 0,
+          kind: "other",
+          identifier: previewMarkerId(scene, theme),
+          rect: { x: 0, y: 0, width: 390, height: 844 },
+        };
+        if (scene === "offline") {
+          return {
+            appBundleId: BUNDLE,
+            viewport: { width: 390, height: 844 },
+            nodes: [
+              {
+                index: 0,
+                kind: "application",
+                label: "Crowbar Dev",
+                rect: { x: 0, y: 0, width: 390, height: 844 },
+              },
+              marker,
+              {
+                index: 1,
+                parentIndex: 0,
+                kind: "static-text",
+                label: "Machine offline",
+                rect: { x: 16, y: 80, width: 200, height: 24 },
+              },
+              {
+                index: 2,
+                parentIndex: 0,
+                kind: "static-text",
+                label: "Check the route card when useful offline",
+                rect: { x: 16, y: 120, width: 320, height: 40 },
+              },
+              {
+                index: 3,
+                parentIndex: 0,
+                kind: "text-view",
+                label: "Draft saved on this device",
+                value: draftValue,
+                editable: true,
+                hittable: true,
+                rect: { x: 16, y: 700, width: 320, height: 48 },
+              },
+            ],
+          };
+        }
+        return {
+          appBundleId: BUNDLE,
+          viewport: { width: 390, height: 844 },
+          nodes: [
+            {
+              index: 0,
+              kind: "application",
+              label: "Crowbar Dev",
+              rect: { x: 0, y: 0, width: 390, height: 844 },
+            },
+            marker,
+            {
+              index: 1,
+              parentIndex: 0,
+              kind: "static-text",
+              label: "Sample desktop · Live",
+              rect: { x: 16, y: 80, width: 240, height: 24 },
+            },
+          ],
+        };
+      },
+      press() {},
+      waitForText() {},
+      waitForAbsent() {},
+    };
+  };
+
+  const scenario = scenarios.find((s) => s.id === "offline-and-reconnecting")!;
+  assert.throws(() => scenario.run(makeDriver("")), /offline-draft-text/);
+  assert.doesNotThrow(() => scenario.run(makeDriver("Keep the station names on one line.")));
+});

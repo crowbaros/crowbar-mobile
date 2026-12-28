@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  assertAnyPreviewMarker,
+  assertSafeScreenName,
   diffCaptures,
   evaluateLayout,
   parseAuditEnvelope,
@@ -271,4 +273,44 @@ test("parseSnapshotEnvelope and parseAuditEnvelope fail closed on empty, truncat
     }),
   );
   assert.deepEqual(audit, { findings: [], limitations: ["simulator contrast unavailable"] });
+});
+
+test("assertAnyPreviewMarker requires a recognized scene and light/dark theme", () => {
+  const withMarker = (identifier: string) =>
+    baseSnapshot([
+      {
+        index: 0,
+        kind: "application",
+        label: "Crowbar Dev",
+        rect: { x: 0, y: 0, width: 393, height: 852 },
+      },
+      {
+        index: 1,
+        parentIndex: 0,
+        kind: "other",
+        identifier,
+        rect: { x: 0, y: 0, width: 393, height: 852 },
+      },
+    ]);
+
+  assert.throws(() => assertAnyPreviewMarker(withMarker("crowbar-preview:"), ["threads"]));
+  assert.throws(() =>
+    assertAnyPreviewMarker(withMarker("crowbar-preview:unknown:light"), ["threads"]),
+  );
+  assert.throws(() =>
+    assertAnyPreviewMarker(withMarker("crowbar-preview:threads:sepia"), ["threads"]),
+  );
+  assert.doesNotThrow(() =>
+    assertAnyPreviewMarker(withMarker("crowbar-preview:threads:light"), ["threads"]),
+  );
+});
+
+test("assertSafeScreenName rejects path traversal and accepts plain screen names", () => {
+  assert.throws(() => assertSafeScreenName("../baseline"), /Invalid screen name/);
+  assert.throws(() => assertSafeScreenName("nested/screen"), /Invalid screen name/);
+  assert.throws(() => assertSafeScreenName(".."), /Invalid screen name/);
+  assert.throws(() => assertSafeScreenName(""), /Invalid screen name/);
+  assert.throws(() => assertSafeScreenName(".hidden"), /Invalid screen name/);
+  assert.doesNotThrow(() => assertSafeScreenName("composer-dark"));
+  assert.doesNotThrow(() => assertSafeScreenName("screen_1.2"));
 });

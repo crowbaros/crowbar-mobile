@@ -56,7 +56,7 @@ function findRef(
 }
 
 function hasText(snapshot: Snapshot, pattern: RegExp): boolean {
-  return snapshot.nodes.some((n) => pattern.test(n.label ?? ""));
+  return snapshot.nodes.some((n) => pattern.test(n.label ?? "") || pattern.test(n.value ?? ""));
 }
 
 function assertTextPresent(snapshot: Snapshot, pattern: RegExp, context: string): void {
@@ -68,6 +68,33 @@ function assertTextPresent(snapshot: Snapshot, pattern: RegExp, context: string)
 function assertTextAbsent(snapshot: Snapshot, pattern: RegExp, context: string): void {
   if (hasText(snapshot, pattern)) {
     throw new Error(`Expected text matching ${pattern} to be absent (${context})`);
+  }
+}
+
+function isEditableNode(node: SnapshotNode): boolean {
+  return (
+    node.editable === true ||
+    node.kind === "text-field" ||
+    node.kind === "text-view" ||
+    node.type === "TextField" ||
+    node.type === "TextView"
+  );
+}
+
+function assertEditableValue(
+  snapshot: Snapshot,
+  labelPattern: RegExp,
+  valuePattern: RegExp,
+  context: string,
+): void {
+  const field = snapshot.nodes.find((n) => isEditableNode(n) && labelPattern.test(n.label ?? ""));
+  if (!field) {
+    throw new Error(`Expected editable field matching ${labelPattern} (${context})`);
+  }
+  if (!valuePattern.test(field.value ?? "") && !valuePattern.test(field.label ?? "")) {
+    throw new Error(
+      `Expected field "${field.label ?? ""}" value to match ${valuePattern} (${context})`,
+    );
   }
 }
 
@@ -274,8 +301,12 @@ export const scenarios: readonly Scenario[] = [
       assertCleanLayout(offline, "offline");
       assertTextPresent(offline, /Machine offline/i, "offline");
       assertTextPresent(offline, /Check the route card|useful offline/i, "offline-saved-turn");
-      assertTextPresent(offline, /Draft saved on this device/i, "offline-cached-draft");
-      assertTextPresent(offline, /Keep the station names on one line/i, "offline-draft-text");
+      assertEditableValue(
+        offline,
+        /Draft saved on this device/i,
+        /Keep the station names on one line/i,
+        "offline-draft-text",
+      );
 
       const live = openAndVerifyPreview(driver, "reconnecting", "dark", "Live");
       assertCleanLayout(live, "reconnected-live");

@@ -755,19 +755,21 @@ test("a failed oversized draft does not block an independent smaller edit", (t) 
   assert.equal(machine.getState().unsavedDrafts.has("small"), false);
   assert.equal(machine.getState().unsavedDrafts.has("big"), true);
   assert.equal(machine.getState().draftFailed, true);
-  machine.draft("tiny", "x");
   const realDraft = cache.draft.bind(cache);
-  let blockBig = true;
+  let blockedKeys = new Set(["big", "other"]);
   cache.draft = (id, key, text) => {
-    if (blockBig && key === "big") throw new Error("full");
+    if (blockedKeys.has(key)) throw new Error("full");
     realDraft(id, key, text);
   };
   machine.draft("other", "ok");
+  assert.equal(machine.getState().unsavedDrafts.has("other"), true);
+  assert.equal(machine.getState().unsavedDrafts.has("big"), true);
+  blockedKeys = new Set(["big"]);
   machine.flush();
   assert.equal(machine.getState().draftFailed, true);
   assert.equal(machine.getState().unsavedDrafts.has("other"), false);
   assert.equal(machine.getState().unsavedDrafts.has("big"), true);
-  blockBig = false;
+  blockedKeys = new Set();
   db.exec("PRAGMA max_page_count = 1024");
   machine.flush();
   assert.equal(cache.drafts(registration.id).get("big")?.length, 16384);

@@ -7,6 +7,7 @@ import { renderAnnotatedImage, renderComparisonImage } from "./ios-audit/annotat
 import {
   assertAnyPreviewMarker,
   assertPreviewSceneLoaded,
+  assertSafeScreenName,
   capturePassed,
   collectOverlayBoxes,
   diffCaptures,
@@ -55,12 +56,13 @@ async function captureScreen(input: {
   outDir: string;
   expectedPreview?: { readonly scene: string; readonly theme: string };
 }): Promise<AuditCapture> {
+  assertSafeScreenName(input.screen);
   const snapshotRaw = runAgentDevice(input.bin, ["snapshot", "--json"], input.forwarded);
   const snapshot = parseSnapshotEnvelope(snapshotRaw);
   if (input.expectedPreview) {
     assertPreviewSceneLoaded(snapshot, input.expectedPreview.scene, input.expectedPreview.theme);
   } else {
-    assertAnyPreviewMarker(snapshot);
+    assertAnyPreviewMarker(snapshot, allScenes);
   }
 
   fs.mkdirSync(input.outDir, { recursive: true });
@@ -104,6 +106,7 @@ function loadCaptures(dir: string, label: string): Map<string, AuditCapture> {
   for (const file of fs.readdirSync(dir).sort()) {
     if (!file.endsWith(".json")) continue;
     const capture = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")) as AuditCapture;
+    assertSafeScreenName(capture.screen);
     out.set(capture.screen, capture);
   }
   if (out.size === 0) {
