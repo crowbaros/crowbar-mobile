@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { type Row, type Thread } from "@crowbar/contracts";
 import {
   activity,
+  replyControls,
   readOutput,
   choose,
   grouped,
@@ -72,6 +73,20 @@ test("thread lists partition by archive and project and keep both waiting states
     "Waiting on desktop · Unread",
   );
   assert.equal(snapshot.threads[0].id, "b");
+});
+
+test("a completed turn offers a reply even while the harness stays open", () => {
+  const reply = { field: "Reply", action: "Send", stopTurn: undefined };
+  assert.deepEqual(replyControls(), reply);
+  const turn = "18446744073709551615";
+  for (const state of ["done", "stopped", "failed", "interrupted"] as const) {
+    assert.deepEqual(replyControls({ turn, state }), reply);
+  }
+  assert.deepEqual(replyControls({ turn, state: "running" }), {
+    field: "Steer this turn",
+    action: "Steer",
+    stopTurn: turn,
+  });
 });
 
 test("fold placement counts UTF-8 bytes and preserves all text and row order at every character boundary", () => {

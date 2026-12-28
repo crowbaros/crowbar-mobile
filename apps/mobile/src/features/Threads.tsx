@@ -19,6 +19,7 @@ import {
   grouped,
   historyPager,
   type HistoryPage,
+  replyControls,
   seenForOpenThread,
 } from "./content";
 import { TurnView } from "./Turn";
@@ -123,10 +124,9 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   } = useMachine();
   const thread = snapshot.threads.find((t) => t.id === id);
   const turns = snapshot.turns.filter((t) => t.thread === id);
-  const running = turns
-    .slice()
-    .reverse()
-    .find((t) => t.state === "running");
+  const { field, action, stopTurn } = replyControls(
+    live ? turns.at(-1) : undefined,
+  );
   const key = "thread:" + id;
   const text = drafts.get(key) ?? "";
   const { run, busy, error } = useAction();
@@ -310,9 +310,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
             <Field
               label={
                 live
-                  ? thread.working
-                    ? "Steer this turn"
-                    : "Reply"
+                  ? field
                   : machine.draftUnsaved(key)
                     ? "Unsaved draft"
                     : "Draft saved on this device"
@@ -328,7 +326,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   {thread.model}
                 </Copy>
               )}
-              {running && (
+              {stopTurn && (
                 <Action
                   title="Stop"
                   disabled={!live || busy}
@@ -337,14 +335,14 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                       await machine.request({
                         type: "stop",
                         thread: id,
-                        turn: running.turn,
+                        turn: stopTurn,
                       });
                     })
                   }
                 />
               )}
               <Action
-                title={busy ? "Working…" : thread.working ? "Steer" : "Send"}
+                title={busy ? "Working…" : action}
                 primary
                 disabled={!text.trim() || !live || busy}
                 onPress={send}
