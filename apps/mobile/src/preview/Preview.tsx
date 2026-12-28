@@ -3,6 +3,7 @@ import { Linking } from "react-native";
 import { openDatabaseSync } from "expo-sqlite";
 import { Workspace } from "../router/App";
 import { cacheFor } from "../native/cache";
+import { Catalog } from "./Catalog";
 import { sampleClient } from "./host";
 import { previewRoutes, previewSpec, type PreviewSpec } from "./scenes";
 
@@ -30,6 +31,9 @@ export function Preview() {
       listener.remove();
     };
   }, []);
+  if (selection.spec.scene === "catalog") {
+    return <Catalog key={selection.revision} initialAppearance={selection.spec.appearance} />;
+  }
   return <Sample key={selection.revision} {...selection.spec} />;
 }
 

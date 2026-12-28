@@ -269,7 +269,12 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           />
           <View style={[styles.row, { justifyContent: "flex-end" }]}>
             {thread.model && (
-              <Copy kind="note" numberOfLines={1} style={{ flex: 1 }}>
+              <Copy
+                kind="note"
+                numberOfLines={1}
+                accessibilityLabel={`Model ${thread.model}`}
+                style={{ flex: 1 }}
+              >
                 {thread.model}
               </Copy>
             )}

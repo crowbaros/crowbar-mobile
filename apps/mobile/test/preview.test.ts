@@ -41,6 +41,10 @@ test("every sample route opens with only its own data, and only preview links se
       );
     }
     const routes = previewRoutes(scene);
+    if (scene === "catalog") {
+      assert.deepEqual(routes, [{ name: "Threads" }]);
+      continue;
+    }
     if (scene === "pair") {
       assert.deepEqual(client.list(), []);
       assert.deepEqual(routes, [{ name: "Pair" }]);

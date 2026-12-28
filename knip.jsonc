@@ -3,7 +3,7 @@
   "ignoreBinaries": ["bwrap"],
   "workspaces": {
     ".": {
-      "entry": ["oxlint-plugin-crowbar/index.ts", "scripts/*.ts"],
+      "entry": ["scripts/*.ts"],
       "project": ["oxlint-plugin-crowbar/**/*.ts", "scripts/**/*.ts"],
     },
     "apps/mobile": {

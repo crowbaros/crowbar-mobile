@@ -16,14 +16,26 @@ pnpm ios:preview show stream dark
 
 Each `show` opens a fresh sample. Tap Reply to raise the keyboard. Settings changes the app theme independently of the simulator’s appearance. The preview defaults to Light. Ctrl+C in the first terminal closes Metro and its tunnel.
 
-| Scene                                           | What to check                                                                      |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `threads`, `empty`                              | Project groups, unread status, Current and Archived, an empty list                 |
-| `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                   |
-| `stream`                                        | Streaming text, steering, stopping and completion                                  |
-| `permission`, `question`, `private`, `desktop`  | Decisions, custom answers, masked dummy input and desktop-only requests            |
-| `offline`, `reconnecting`, `error`, `read-only` | Cached turns, delayed connection, Retry and restricted controls                    |
-| `settings`, `options`, `new`, `pair`            | Appearance, thread settings, starting a local conversation and the unpaired screen |
+| Scene                                           | What to check                                                                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `threads`, `empty`                              | Project groups, unread status, Current and Archived, an empty list                                                  |
+| `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                                                    |
+| `stream`                                        | Streaming text, steering, stopping and completion                                                                   |
+| `permission`, `question`, `private`, `desktop`  | Decisions, custom answers, masked dummy input and desktop-only requests                                             |
+| `offline`, `reconnecting`, `error`, `read-only` | Cached turns, delayed connection, Retry and restricted controls                                                     |
+| `settings`, `options`, `new`, `pair`, `catalog` | Appearance, thread settings, starting a local conversation, unpaired screen and the design-system Component Catalog |
+
+## Automated layout audit and scripted scenarios
+
+Run deterministic layout/accessibility checks and scripted multi-step flows against the running preview using your `agent-device` launcher:
+
+```sh
+pnpm ios:audit sweep --out /tmp/crowbar-audit/after --agent-device "$AGENT_DEVICE" -- "${TARGET_ARGS[@]}"
+pnpm ios:audit compare --before /tmp/crowbar-audit/before --after /tmp/crowbar-audit/after --out /tmp/crowbar-audit/diff --fail-on-regression
+pnpm ios:scenarios --agent-device "$AGENT_DEVICE" -- "${TARGET_ARGS[@]}"
+```
+
+The audit verifies zero render errors, zero clipped fixed chrome, zero overlapping sibling controls, zero controls under system bars or the software keyboard, and 44pt minimum touch targets, generating `report.md` and annotated PNGs. Never commit generated audit output.
 
 Use dummy text only. Samples are held in a separate in-memory database and reset on a new scene or reload. Sends and decisions are local simulations. Pairing is disabled. Use a [physical phone](verification.md) for Secure Enclave signing, camera scans and real network checks.
 

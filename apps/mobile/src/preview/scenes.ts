@@ -19,6 +19,7 @@ export const scenes = [
   "settings",
   "options",
   "pair",
+  "catalog",
 ] as const;
 
 export type Scene = (typeof scenes)[number];
