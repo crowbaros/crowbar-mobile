@@ -1,0 +1,52 @@
+# Preview Crowbar on an iPhone simulator
+
+The development client runs on a Mac. Metro runs in the worktree you edit, which can be on Linux. The preview uses the app’s own screens, fonts, navigation, client and SQLite cache. A scripted desktop supplies the responses. No pairing, model calls or live data are needed.
+
+## Start a preview
+
+From the repository root, install dependencies with `pnpm install --frozen-lockfile` once per worktree. Run `pnpm ios:preview` to start Metro and open Crowbar Dev on the configured simulator. Accept **Open in Crowbar Dev** if iOS asks. Look for **Sample desktop** on the thread list.
+
+Keep that terminal open. Edit a component to see Fast Refresh. Running `pnpm ios:preview` again reopens the same worktree's active preview. In another terminal, try the following commands.
+
+```sh
+pnpm ios:preview show thread light
+pnpm ios:preview show composer paper
+pnpm ios:preview show stream dark
+```
+
+Each `show` opens a fresh sample. Tap Reply to raise the keyboard. Settings changes the app theme independently of the simulator’s appearance. The preview defaults to Light. Ctrl+C in the first terminal closes Metro and its tunnel.
+
+| Scene | What to check |
+| --- | --- |
+| `threads`, `empty` | Project groups, unread status, Current and Archived, an empty list |
+| `thread`, `composer` | Earlier turns, work details, changed files and a multiline draft |
+| `stream` | Streaming text, steering, stopping and completion |
+| `permission`, `question`, `private`, `desktop` | Decisions, custom answers, masked dummy input and desktop-only requests |
+| `offline`, `reconnecting`, `error`, `read-only` | Cached turns, delayed connection, Retry and restricted controls |
+| `settings`, `options`, `new`, `pair` | Appearance, thread settings, starting a local conversation and the unpaired screen |
+
+Use dummy text only. Samples are held in a separate in-memory database and reset on a new scene or reload. Sends and decisions are local simulations. Pairing is disabled. Use a [physical phone](verification.md) for Secure Enclave signing, camera scans and real network checks.
+
+## Work with agents
+
+In T3 Code, enable **Use devices** and **Agents can use devices** in the development environment’s Devices settings. For a remote Mac, select **Add source → Machine over SSH**, enter the same SSH alias used below and test the connection. Start a fresh agent session after enabling access. Open **Device** in the thread’s right panel to watch or interact with the simulator.
+
+Agents can run `pnpm ios:preview serve` to bring up Metro and the tunnel without choosing a simulator. The command prints the Expo launch link. Use `pnpm --silent ios:preview url` to retrieve it again. Open that link in Crowbar Dev with the device launcher, then use links of the form `crowbar-dev://preview/question/dark`. See the [agent skill](../.agents/skills/crowbar-ios-preview/SKILL.md) for the full workflow.
+
+To compare two sizes, run `pnpm ios:preview open --device "Larger iPhone"` with the second simulator’s name. Pass `--device` to `show` to target it. Two simulators can share Metro while showing different samples. Concurrent worktrees need different simulators and ports. Use the same `--port` on every command for a given worktree.
+
+## Recover a preview
+
+- If the Mac sleeps or SSH drops, wake the Mac and run `pnpm ios:preview` again. The preview process exits when the tunnel closes.
+- If a port is busy, `pnpm --silent ios:preview url` checks whether the server belongs to this worktree and has the sample desktop enabled. Leave unrelated servers running. Use `pnpm ios:preview --port 8082` to choose a different port.
+- If a scene link opens the Expo launcher, use `pnpm ios:preview open`, wait for **Sample desktop** and retry the scene. If the simulator has no Crowbar Dev app, run `pnpm ios:simulator` first.
+- If the software keyboard stays hidden, disable **I/O → Keyboard → Connect Hardware Keyboard** in Simulator for that phone.
+
+## Set up a new machine
+
+1. Install Node 24 or newer and the pnpm version pinned in the root package on both machines. On the Mac, install Xcode, an iOS simulator runtime and CocoaPods. Select Xcode under **Settings → Locations → Command Line Tools**. Verify that `xcrun simctl list devices available`, `node --version`, `pnpm --version` and `pod --version` work from the shell the preview will use.
+2. Choose a dedicated simulator in Xcode. Keep the host and device choices local. With a remote Mac, verify noninteractive SSH and set `git config --local crowbar.iosHost <ssh-alias>`. Omit the host when developing directly on the Mac. Set `git config --local crowbar.iosDevice "<simulator name>"`. The environment variables `CROWBAR_IOS_HOST` and `CROWBAR_IOS_DEVICE` override these defaults.
+3. Run `pnpm ios:simulator`. To install on multiple simulators from a single build, pass their names as separate quoted arguments. This sends the current build inputs to a disposable directory on the Mac over SSH, runs Expo prebuild and CocoaPods, and builds a Debug simulator app. Use it only with trusted worktrees. CocoaPods needs Xcode user script sandboxing disabled for this build. The command leaves the Mac’s checkout, signing settings and global Xcode preferences alone.
+4. Run `pnpm ios:preview`. The server binds to loopback. For a remote Mac the command creates an SSH reverse forward on the same loopback port and checks it before printing the link. The default port is 8081. Rebuild after changing native modules, native dependencies or Expo config plugins.
+
+The preview starts with `EXPO_PUBLIC_CROWBAR_PREVIEW=1` in development. Normal development starts with real pairing. Production builds exclude the preview modules even if the flag is set.

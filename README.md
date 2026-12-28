@@ -13,6 +13,10 @@ owns the threads, pairing grants and device list. There is no relay or push serv
   navigation, the iOS Keychain and Secure Enclave. Pairing needs a physical
   iPhone. Expo Go cannot load the signing module.
 
+## Preview the iPhone UI
+
+Run `pnpm ios:preview` to open the development client with interactive sample threads. Use `pnpm ios:preview show composer paper` to jump to a multiline draft. The [preview guide](docs/ios-preview.md) covers first-time setup, remote Macs, T3 Code and the available scenes.
+
 ## Run the checks
 
 Use Node 24 or later and pnpm 10.34.10. From the repository root run
