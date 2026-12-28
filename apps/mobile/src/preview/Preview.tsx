@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Linking } from "react-native";
+import { Linking, View } from "react-native";
 import { openDatabaseSync } from "expo-sqlite";
 import { Workspace } from "../router/App";
 import { cacheFor } from "../native/cache";
@@ -31,10 +31,16 @@ export function Preview() {
       listener.remove();
     };
   }, []);
-  if (selection.spec.scene === "catalog") {
-    return <Catalog key={selection.revision} initialAppearance={selection.spec.appearance} />;
-  }
-  return <Sample key={selection.revision} {...selection.spec} />;
+  const marker = `crowbar-preview:${selection.spec.scene}:${selection.spec.appearance.toLowerCase()}`;
+  return (
+    <View style={{ flex: 1 }} testID={marker}>
+      {selection.spec.scene === "catalog" ? (
+        <Catalog key={selection.revision} initialAppearance={selection.spec.appearance} />
+      ) : (
+        <Sample key={selection.revision} {...selection.spec} />
+      )}
+    </View>
+  );
 }
 
 function Sample({ scene, appearance }: PreviewSpec) {

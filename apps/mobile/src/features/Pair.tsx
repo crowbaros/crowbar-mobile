@@ -175,6 +175,8 @@ export function Pair({ navigation }: Screen<"Pair">) {
                 autoCapitalize="none"
                 onChangeText={(value) => {
                   clearLink();
+                  setManual(false);
+                  setScan(false);
                   setLink(value);
                 }}
               />

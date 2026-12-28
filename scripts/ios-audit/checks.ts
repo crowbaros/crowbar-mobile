@@ -518,7 +518,11 @@ export function parseSnapshotEnvelope(raw: string): Snapshot {
     viewport?: { width: number; height: number };
     appBundleId?: string;
     keyboard?: { kind?: string; rect?: Rect };
+    truncated?: boolean;
   };
+  if (data.truncated === true) {
+    throw new Error("agent-device snapshot was truncated; capture is incomplete");
+  }
   const nodes = Array.isArray(data.nodes) ? data.nodes : [];
   if (nodes.length === 0) {
     throw new Error("agent-device snapshot returned no accessibility nodes");
@@ -560,4 +564,18 @@ export function parseAuditEnvelope(raw: string): {
     ? payload.limitations.filter((item): item is string => typeof item === "string")
     : [];
   return { findings: payload.findings, limitations };
+}
+
+export function previewMarkerId(scene: string, theme: string): string {
+  return `crowbar-preview:${scene}:${theme.toLowerCase()}`;
+}
+
+export function assertPreviewSceneLoaded(snapshot: Snapshot, scene: string, theme: string): void {
+  const expected = previewMarkerId(scene, theme);
+  const found = snapshot.nodes.some((n) => n.identifier === expected);
+  if (!found) {
+    throw new Error(
+      `Expected active preview scene marker "${expected}" in accessibility tree (is Crowbar Dev running in preview mode with EXPO_PUBLIC_CROWBAR_PREVIEW=1?)`,
+    );
+  }
 }

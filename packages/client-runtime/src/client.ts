@@ -220,7 +220,12 @@ export class MachineClient {
     this.removed = true;
     this.stop();
     this.pendingDrafts.clear();
-    this.update({ drafts: new Map(), draftFailed: false, cacheFailed: false });
+    this.update({
+      drafts: new Map(),
+      unsavedDrafts: new Set(),
+      draftFailed: false,
+      cacheFailed: false,
+    });
   }
 
   pauseForRemoval() {
@@ -375,11 +380,15 @@ export class MachineClient {
 
   flush() {
     if (this.removed) return;
-    if (this.state.draftFailed && this.writeDrafts(this.state.drafts)) {
-      this.update({
-        draftFailed: false,
-        unsavedDrafts: new Set(this.pendingDrafts),
-      });
+    if (this.state.draftFailed) {
+      const beforePending = this.pendingDrafts.size;
+      const allSaved = this.writeDrafts(this.state.drafts);
+      if (allSaved || this.pendingDrafts.size !== beforePending) {
+        this.update({
+          draftFailed: !allSaved,
+          unsavedDrafts: new Set(this.pendingDrafts),
+        });
+      }
     }
     if (this.checkpoint === undefined && !this.state.cacheFailed) return;
     const { cursor, snapshot } = this.state;

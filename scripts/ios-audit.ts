@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { scenes as allScenes } from "../apps/mobile/src/preview/scenes.ts";
 import { renderAnnotatedImage, renderComparisonImage } from "./ios-audit/annotate.ts";
 import {
+  assertPreviewSceneLoaded,
   capturePassed,
   collectOverlayBoxes,
   diffCaptures,
@@ -51,6 +52,7 @@ async function captureScreen(input: {
   forwarded: string[];
   screen: string;
   outDir: string;
+  expectedPreview?: { readonly scene: string; readonly theme: string };
 }): Promise<AuditCapture> {
   fs.mkdirSync(input.outDir, { recursive: true });
   const pngPath = path.join(input.outDir, `${input.screen}.png`);
@@ -59,6 +61,9 @@ async function captureScreen(input: {
   const auditRaw = runAgentDevice(input.bin, ["audit", "--json"], input.forwarded);
 
   const snapshot = parseSnapshotEnvelope(snapshotRaw);
+  if (input.expectedPreview) {
+    assertPreviewSceneLoaded(snapshot, input.expectedPreview.scene, input.expectedPreview.theme);
+  }
   const checks = evaluateLayout(snapshot, APP_ID);
   const { findings, limitations } = parseAuditEnvelope(auditRaw);
   const capture: AuditCapture = {
@@ -181,6 +186,7 @@ async function main() {
           forwarded,
           screen: `${scene}-${theme}`,
           outDir,
+          expectedPreview: { scene, theme },
         });
         captures.push(capture);
       }

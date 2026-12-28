@@ -52,8 +52,8 @@ export default defineRule({
     const filename = normalizePath(context.filename);
     if (isTestFile(filename) || !filename.includes("/apps/mobile/src/features/")) return {};
 
-    // Track local `const s = StyleSheet.create({ key: { backgroundColor: ... } })` chrome keys.
     const sheetChrome = new Map<string, Map<string, string>>();
+    const pendingStyles: Array<{ componentName: string; expr: ESTree.Node }> = [];
 
     function checkStyleExpr(
       node: ESTree.Node | null,
@@ -113,7 +113,13 @@ export default defineRule({
         for (const attr of node.attributes) {
           if (attr.type !== "JSXAttribute" || attr.name.name !== "style") continue;
           if (!attr.value || attr.value.type !== "JSXExpressionContainer") continue;
-          checkStyleExpr(attr.value.expression, (bad, key) => {
+          if (attr.value.expression.type === "JSXEmptyExpression") continue;
+          pendingStyles.push({ componentName, expr: attr.value.expression });
+        }
+      },
+      "Program:exit"() {
+        for (const { componentName, expr } of pendingStyles) {
+          checkStyleExpr(expr, (bad, key) => {
             context.report({
               node: bad,
               message: `${componentName} owns its visual chrome; add a semantic variant in components/ui/ instead of overriding "${key}".`,

@@ -301,6 +301,41 @@ const cases: Case[] = [
     code: "test({ timeout: 500 }, () => {});\n",
     valid: false,
   },
+  {
+    name: "no-test-timeout-or-unreasoned-skip rejects template-literal skip option",
+    rule: "crowbar/no-test-timeout-or-unreasoned-skip",
+    filename: "packages/client-runtime/test/sample.test.ts",
+    code: 'test("a", { skip: `later` }, () => {});\n',
+    valid: false,
+  },
+  {
+    name: "layer-imports rejects any Node builtin such as dns in client-runtime",
+    rule: "crowbar/layer-imports",
+    filename: "packages/client-runtime/src/sample.ts",
+    code: 'import dns from "dns";\nexport const x = dns;\n',
+    valid: false,
+  },
+  {
+    name: "no-preview-in-production rejects static template-literal dynamic import",
+    rule: "crowbar/no-preview-in-production",
+    filename: "apps/mobile/src/features/Sample.ts",
+    code: "export const p = () => import(`../preview/host`);\n",
+    valid: false,
+  },
+  {
+    name: "no-primitive-restyle catches bottom-of-file StyleSheet.create",
+    rule: "crowbar/no-primitive-restyle",
+    filename: "apps/mobile/src/features/Sample.tsx",
+    code: 'import { StyleSheet } from "react-native";\nexport const x = <Action style={s.box} title="Go" onPress={() => {}} />;\nconst s = StyleSheet.create({ box: { backgroundColor: "red" } });\n',
+    valid: false,
+  },
+  {
+    name: "no-secret-persistence catches case 'secret': handlers",
+    rule: "crowbar/no-secret-persistence",
+    filename: "apps/mobile/src/features/Prompts.tsx",
+    code: 'export function f(kind: string) { switch (kind) { case "secret": console.log("leak"); } }\n',
+    valid: false,
+  },
 ];
 
 test("oxlint-plugin-crowbar enforces all custom architectural, UI, security, and test rules", () => {

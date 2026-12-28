@@ -760,6 +760,8 @@ test("a failed oversized draft does not block an independent smaller edit", (t) 
   assert.equal(cache.drafts(registration.id).get("big")?.length, 16384);
   assert.equal(machine.getState().draftFailed, false);
   assert.equal(machine.getState().unsavedDrafts.has("big"), false);
+  machine.discard();
+  assert.equal(machine.getState().unsavedDrafts.size, 0);
 });
 
 test("a forgotten machine cannot restore a pending draft during screen cleanup or after re-pairing", async (t) => {

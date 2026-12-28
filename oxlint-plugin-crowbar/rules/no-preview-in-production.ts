@@ -21,7 +21,12 @@ function targetsPreview(filename: string, source: string): boolean {
 
 function literalString(node: unknown): string | null {
   const expr = unwrapExpression(node);
-  return expr?.type === "Literal" && typeof expr.value === "string" ? expr.value : null;
+  if (!expr) return null;
+  if (expr.type === "Literal" && typeof expr.value === "string") return expr.value;
+  if (expr.type === "TemplateLiteral" && expr.expressions.length === 0) {
+    return expr.quasis[0]?.value.cooked ?? null;
+  }
+  return null;
 }
 
 const IMPORT_MSG =

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  assertPreviewSceneLoaded,
   evaluateLayout,
   keyboardRect,
   parseSnapshotEnvelope,
@@ -86,6 +87,18 @@ function assertCleanLayout(snapshot: Snapshot, context: string): void {
   }
 }
 
+function openAndVerifyPreview(
+  driver: ScenarioDriver,
+  scene: string,
+  theme: "light" | "dark",
+  waitText?: string,
+): Snapshot {
+  driver.openScene(scene, theme, waitText ? { waitText } : undefined);
+  const snap = driver.snapshot();
+  assertPreviewSceneLoaded(snap, scene, theme);
+  return snap;
+}
+
 export function createAgentDeviceDriver(bin: string, forwarded: string[]): ScenarioDriver {
   const run = (args: string[], timeout = 60_000) =>
     execFileSync(bin, [...args, ...forwarded], {
@@ -123,8 +136,7 @@ export const scenarios: readonly Scenario[] = [
     id: "threads-filter",
     summary: "Switch between Current and Archived threads and verify selection changes",
     run(driver) {
-      driver.openScene("threads", "light", { waitText: "Sample desktop" });
-      const before = driver.snapshot();
+      const before = openAndVerifyPreview(driver, "threads", "light", "Sample desktop");
       assertCleanLayout(before, "threads-current");
       assertSelected(before, /Current/, "threads-current");
 
@@ -143,8 +155,7 @@ export const scenarios: readonly Scenario[] = [
     id: "composer-keyboard",
     summary: "Focus seeded multiline draft, raise keyboard, and verify input & Send stay above it",
     run(driver) {
-      driver.openScene("composer", "dark", { waitText: "Send" });
-      const initial = driver.snapshot();
+      const initial = openAndVerifyPreview(driver, "composer", "dark", "Send");
       assertCleanLayout(initial, "composer-initial");
 
       const inputRef = findRef(
@@ -162,6 +173,14 @@ export const scenarios: readonly Scenario[] = [
           "Expected software keyboard to appear after focusing Reply (disable Hardware Keyboard in Simulator).",
         );
       }
+      const replyInput = findNode(
+        focused,
+        /Reply/i,
+        (n) => n.editable === true || n.kind === "text-field",
+      );
+      if (!replyInput.rect || replyInput.rect.y + replyInput.rect.height > kb.y + 1) {
+        throw new Error("Expected Reply input to remain visible above the software keyboard");
+      }
       const sendBtn = findNode(focused, /^Send$/);
       if (
         sendBtn.hittable !== true ||
@@ -174,10 +193,9 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "stream-stop",
-    summary: "Stop a live streaming turn and verify the Stop control clears",
+    summary: "Stop a live streaming turn and verify stopped state on the thread",
     run(driver) {
-      driver.openScene("stream", "light", { waitText: "Stop" });
-      const streaming = driver.snapshot();
+      const streaming = openAndVerifyPreview(driver, "stream", "light", "Stop");
       assertCleanLayout(streaming, "stream-running");
       assertTextPresent(streaming, /^Stop$/, "stream-running");
 
@@ -186,14 +204,15 @@ export const scenarios: readonly Scenario[] = [
       const stopped = driver.snapshot();
       assertCleanLayout(stopped, "stream-stopped");
       assertTextAbsent(stopped, /^Stop$/, "stream-stopped");
+      assertTextPresent(stopped, /^stopped$/i, "stream-stopped");
+      assertTextPresent(stopped, /Reply/i, "stream-stopped-thread");
     },
   },
   {
     id: "prompts-permission",
-    summary: "Answer a permission request and verify the prompt clears",
+    summary: "Answer a permission request and verify the prompt clears while staying in the thread",
     run(driver) {
-      driver.openScene("permission", "dark", { waitText: "Allow once" });
-      const initial = driver.snapshot();
+      const initial = openAndVerifyPreview(driver, "permission", "dark", "Allow once");
       assertCleanLayout(initial, "permission-initial");
       assertTextPresent(initial, /^Allow once$/, "permission-initial");
 
@@ -202,14 +221,14 @@ export const scenarios: readonly Scenario[] = [
       const resolved = driver.snapshot();
       assertCleanLayout(resolved, "permission-resolved");
       assertTextAbsent(resolved, /^Allow once$/, "permission-resolved");
+      assertTextPresent(resolved, /Reply/i, "permission-resolved-thread");
     },
   },
   {
     id: "prompts-question",
-    summary: "Select an option, submit a question prompt, and verify it clears",
+    summary: "Select an option, submit a question prompt, and verify it clears in the thread",
     run(driver) {
-      driver.openScene("question", "light", { waitText: "Submit answer" });
-      const initial = driver.snapshot();
+      const initial = openAndVerifyPreview(driver, "question", "light", "Submit answer");
       assertCleanLayout(initial, "question-initial");
       const choice = initial.nodes.find(
         (n) =>
@@ -236,21 +255,21 @@ export const scenarios: readonly Scenario[] = [
       const resolved = driver.snapshot();
       assertCleanLayout(resolved, "question-resolved");
       assertTextAbsent(resolved, /^Submit answer$/, "question-resolved");
+      assertTextPresent(resolved, /Reply/i, "question-resolved-thread");
     },
   },
   {
     id: "offline-and-reconnecting",
-    summary: "Verify offline saved threads and reconnecting transition back to Live",
+    summary: "Verify offline saved turns and reconnecting transition back to Live",
     run(driver) {
-      driver.openScene("offline", "light", { waitText: "Machine offline" });
-      const offline = driver.snapshot();
+      const offline = openAndVerifyPreview(driver, "offline", "light", "Machine offline");
       assertCleanLayout(offline, "offline");
       assertTextPresent(offline, /Machine offline/i, "offline");
+      assertTextPresent(offline, /Draft saved on this device/i, "offline-cached-draft");
 
-      driver.openScene("reconnecting", "dark", { waitText: "Live" });
-      const live = driver.snapshot();
+      const live = openAndVerifyPreview(driver, "reconnecting", "dark", "Live");
       assertCleanLayout(live, "reconnected-live");
-      assertTextPresent(live, /Live/, "reconnected-live");
+      assertTextPresent(live, /Sample desktop · Live/, "reconnected-live");
       assertTextAbsent(live, /Connecting/, "reconnected-live");
     },
   },
@@ -258,8 +277,7 @@ export const scenarios: readonly Scenario[] = [
     id: "catalog-themes",
     summary: "Verify Component Catalog renders cleanly and toggles Light / Dark",
     run(driver) {
-      driver.openScene("catalog", "light", { waitText: "Component catalog" });
-      const light = driver.snapshot();
+      const light = openAndVerifyPreview(driver, "catalog", "light", "Component catalog");
       assertCleanLayout(light, "catalog-light");
       assertSelected(light, /^(?:✓\s*)?Light$/, "catalog-light");
 

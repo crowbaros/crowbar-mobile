@@ -243,8 +243,21 @@ test("diffCaptures compares stable keys with occurrence counts without coordinat
   assert.match(renderMarkdownReport([after]), /FAIL/);
 });
 
-test("parseSnapshotEnvelope and parseAuditEnvelope fail closed on empty or error envelopes", () => {
+test("parseSnapshotEnvelope and parseAuditEnvelope fail closed on empty, truncated, or error envelopes", () => {
   assert.throws(() => parseSnapshotEnvelope("{}"), /no accessibility nodes/);
+  assert.throws(
+    () =>
+      parseSnapshotEnvelope(
+        JSON.stringify({
+          success: true,
+          data: {
+            truncated: true,
+            nodes: [{ index: 0, kind: "application", label: "Crowbar Dev" }],
+          },
+        }),
+      ),
+    /truncated/,
+  );
   assert.throws(
     () => parseAuditEnvelope('{"success":false,"error":{"message":"blocked"}}'),
     /blocked/,

@@ -1,28 +1,7 @@
+import { isBuiltin } from "node:module";
 import path from "node:path";
 import { defineRule, type ESTree } from "@oxlint/plugins";
 import { isTestFile, normalizePath, unwrapExpression } from "../utils.ts";
-
-const NODE_BUILTINS = new Set([
-  "assert",
-  "buffer",
-  "child_process",
-  "crypto",
-  "events",
-  "fs",
-  "http",
-  "https",
-  "module",
-  "net",
-  "os",
-  "path",
-  "process",
-  "sqlite",
-  "stream",
-  "timers",
-  "url",
-  "util",
-  "worker_threads",
-]);
 
 function resolveTarget(filename: string, source: string): string {
   if (!source.startsWith(".")) return source;
@@ -45,7 +24,7 @@ function checkImport(filename: string, source: string): string | null {
       source.startsWith("expo") ||
       source.startsWith("@react-navigation/") ||
       source.startsWith("node:") ||
-      NODE_BUILTINS.has(source.split("/")[0] ?? "") ||
+      isBuiltin(source) ||
       resolved.includes("/apps/")
     ) {
       return `packages/client-runtime is platform-agnostic; inject a port instead of importing "${source}".`;
@@ -103,7 +82,12 @@ function checkImport(filename: string, source: string): string | null {
 
 function literalString(node: unknown): string | null {
   const expr = unwrapExpression(node);
-  return expr?.type === "Literal" && typeof expr.value === "string" ? expr.value : null;
+  if (!expr) return null;
+  if (expr.type === "Literal" && typeof expr.value === "string") return expr.value;
+  if (expr.type === "TemplateLiteral" && expr.expressions.length === 0) {
+    return expr.quasis[0]?.value.cooked ?? null;
+  }
+  return null;
 }
 
 export default defineRule({

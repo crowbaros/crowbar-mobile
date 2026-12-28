@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { scenarios, type ScenarioDriver } from "./scenarios.ts";
-import type { Snapshot } from "../ios-audit/checks.ts";
+import { previewMarkerId, type Snapshot } from "../ios-audit/checks.ts";
 
 const BUNDLE = "org.crowbaros.crowbar.dev";
 
-function inertSnapshot(): Snapshot {
+function inertSnapshot(scene: string, theme: string, withMarker = true): Snapshot {
   return {
     appBundleId: BUNDLE,
     viewport: { width: 390, height: 844 },
@@ -16,6 +16,17 @@ function inertSnapshot(): Snapshot {
         label: "Crowbar Dev",
         rect: { x: 0, y: 0, width: 390, height: 844 },
       },
+      ...(withMarker
+        ? [
+            {
+              index: 99,
+              parentIndex: 0,
+              kind: "other",
+              identifier: previewMarkerId(scene, theme),
+              rect: { x: 0, y: 0, width: 390, height: 844 },
+            },
+          ]
+        : []),
       {
         index: 1,
         parentIndex: 0,
@@ -116,24 +127,25 @@ function inertSnapshot(): Snapshot {
 }
 
 test("every interactive scenario fails against an inert driver that ignores taps", () => {
+  let active = { scene: "threads", theme: "light" };
   const inertDriver: ScenarioDriver = {
-    openScene() {},
-    snapshot: inertSnapshot,
+    openScene(scene, theme) {
+      active = { scene, theme };
+    },
+    snapshot: () => inertSnapshot(active.scene, active.theme, true),
     press() {},
     waitForText() {},
     waitForAbsent() {},
   };
 
-  const interactiveIds = [
+  for (const id of [
     "threads-filter",
     "composer-keyboard",
     "stream-stop",
     "prompts-permission",
     "prompts-question",
     "catalog-themes",
-  ];
-
-  for (const id of interactiveIds) {
+  ]) {
     const scenario = scenarios.find((s) => s.id === id);
     assert.ok(scenario, `expected scenario ${id}`);
     assert.throws(
@@ -141,4 +153,41 @@ test("every interactive scenario fails against an inert driver that ignores taps
       `expected scenario "${id}" to fail when taps do nothing`,
     );
   }
+});
+
+test("stream-stop fails if Stop disappears naturally without a stopped state", () => {
+  let calls = 0;
+  const naturalFinishDriver: ScenarioDriver = {
+    openScene() {},
+    snapshot() {
+      calls++;
+      const base = inertSnapshot("stream", "light", true);
+      if (calls === 1) return base;
+      return {
+        ...base,
+        nodes: base.nodes.filter((n) => n.label !== "Stop"),
+      };
+    },
+    press() {},
+    waitForText() {},
+    waitForAbsent() {},
+  };
+  const streamStop = scenarios.find((s) => s.id === "stream-stop")!;
+  assert.throws(() => streamStop.run(naturalFinishDriver), /stopped/i);
+});
+
+test("scenarios refuse to press anything when preview scene marker is missing", () => {
+  let pressed = 0;
+  const nonPreviewDriver: ScenarioDriver = {
+    openScene() {},
+    snapshot: () => inertSnapshot("permission", "dark", false),
+    press() {
+      pressed++;
+    },
+    waitForText() {},
+    waitForAbsent() {},
+  };
+  const permission = scenarios.find((s) => s.id === "prompts-permission")!;
+  assert.throws(() => permission.run(nonPreviewDriver), /crowbar-preview:permission:dark/);
+  assert.equal(pressed, 0);
 });

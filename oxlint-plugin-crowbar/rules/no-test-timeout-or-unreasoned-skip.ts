@@ -43,6 +43,13 @@ function enabledOptionKey(node: unknown, keys: ReadonlySet<string>): string | nu
     ) {
       return key;
     }
+    if (
+      val?.type === "TemplateLiteral" &&
+      val.expressions.length === 0 &&
+      (val.quasis[0]?.value.cooked ?? "").length > 0
+    ) {
+      return key;
+    }
   }
   return null;
 }
