@@ -5,6 +5,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
 ## Three deterministic tiers
 
 ### Tier 1 â€” Static checks, contracts, and client runtime (`pnpm check`, every PR & CI)
+
 - **Static guardrails:** TypeScript (`tsc --noEmit`), Oxlint + `oxlint-plugin-crowbar`, Oxfmt, `knip`, and React Compiler coverage (`apps/mobile/test/reactCompilerCoverage.test.ts`).
 - **Contracts & runtime (`packages/contracts`, `packages/client-runtime`):** Focus on **property-based and state-machine invariants** over repetitive example tables:
   - Protocol schema round-trips, fixture parity against `crowbaros` v1, and scope enforcement.
@@ -12,6 +13,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
 - **Loopback host integration (Linux with Bubblewrap):** `pnpm exec tsx packages/client-runtime/test/service.ts /path/to/crowbar-remote` exercises real P-256 DPoP signing, HTTP/WS replay, and revocation against the real host binary without tailnet access.
 
 ### Tier 2 â€” Deterministic simulator layout & accessibility audit (`pnpm ios:audit`, local / SSH Mac / agents)
+
 - Runs against PR #3's in-memory sample desktop (`pnpm ios:preview`) and `agent-device`.
 - Sweeps affected scenes (or the full matrix including `catalog`) across **`Light` + `Dark`** and **Compact (iPhone) + Wide (iPhone Duo / iPad)** viewports.
 - Asserts deterministic invariants from the native accessibility tree:
@@ -23,6 +25,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
 - Outputs `report.md` and annotated PNGs; `compare --before <dir> --after <dir> --fail-on-regression` gates regressions cleanly. Never commit generated audit artifacts.
 
 ### Tier 3 â€” Deterministic scripted simulator scenarios (`pnpm ios:scenarios`, local / SSH Mac / agents)
+
 - Drives multi-step user journeys on the real iOS Simulator against the deterministic scripted desktop host (no live LLM calls, no network flakiness):
   - Sending, streaming, steering, and stopping a turn without scroll-position jumps when reading back.
   - Draft persistence across thread switches and navigation.

@@ -1,9 +1,4 @@
-import {
-  execFileSync,
-  spawn,
-  spawnSync,
-  type ChildProcess,
-} from "node:child_process";
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
@@ -28,18 +23,9 @@ const config = (key: string) =>
     encoding: "utf8",
   }).stdout?.trim();
 const host = process.env.CROWBAR_IOS_HOST ?? config("iosHost");
-const device =
-  values.device ?? process.env.CROWBAR_IOS_DEVICE ?? config("iosDevice");
-const ssh = [
-  "-T",
-  "-o",
-  "BatchMode=yes",
-  "-o",
-  "ConnectTimeout=10",
-  "-o",
-  "ControlPath=none",
-];
-const usage = `pnpm ios:preview [start|serve|open|url|show SCENE [light|dark|paper]] [--device NAME] [--port NUMBER]
+const device = values.device ?? process.env.CROWBAR_IOS_DEVICE ?? config("iosDevice");
+const ssh = ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ControlPath=none"];
+const usage = `pnpm ios:preview [start|serve|open|url|show SCENE [light|dark]] [--device NAME] [--port NUMBER]
 
 start   Run Metro, forward it to the Mac, and open Crowbar Dev.
 serve   Run Metro and the tunnel. Print the link for an agent to open.
@@ -54,19 +40,16 @@ function simctl(...args: string[]) {
   const cmd = ["simctl", ...args];
   const stdio = ["ignore", "ignore", "inherit"] as const;
   if (host)
-    execFileSync(
-      "ssh",
-      [...ssh, "--", host, "xcrun " + cmd.map(quote).join(" ")],
-      { stdio: [...stdio], timeout: 120000 },
-    );
+    execFileSync("ssh", [...ssh, "--", host, "xcrun " + cmd.map(quote).join(" ")], {
+      stdio: [...stdio],
+      timeout: 120000,
+    });
   else execFileSync("xcrun", cmd, { stdio: [...stdio], timeout: 120000 });
 }
 
 function open(url: string) {
   if (!device)
-    throw new Error(
-      "Choose an iPhone simulator with --device or git config crowbar.iosDevice.",
-    );
+    throw new Error("Choose an iPhone simulator with --device or git config crowbar.iosDevice.");
   simctl("bootstatus", device, "-b");
   simctl("openurl", device, url);
   console.log("Sent preview link to " + device + ".");
@@ -80,9 +63,7 @@ async function devLink() {
     status.headers.get("x-react-native-project-root") !== mobile ||
     (await status.text()) !== "packager-status:running"
   )
-    throw new Error(
-      "Metro on this port belongs to a different project or worktree.",
-    );
+    throw new Error("Metro on this port belongs to a different project or worktree.");
   const [manifest, response] = await Promise.all([
     fetch(base, {
       headers: { "expo-platform": "ios", accept: "application/expo+json" },
@@ -97,13 +78,8 @@ async function devLink() {
       "Metro is running without the sample desktop. Use pnpm ios:preview on a free --port.",
     );
   const link = new URL((await response.json()).url);
-  if (
-    link.protocol !== "crowbar-dev:" ||
-    link.searchParams.get("__expo_url") !== base
-  )
-    throw new Error(
-      "Expected a loopback Crowbar Dev server. Start pnpm ios:preview serve.",
-    );
+  if (link.protocol !== "crowbar-dev:" || link.searchParams.get("__expo_url") !== base)
+    throw new Error("Expected a loopback Crowbar Dev server. Start pnpm ios:preview serve.");
   link.searchParams.set("__expo_disable_fab", "1");
   link.searchParams.set("__expo_disable_auto_launch", "1");
   link.searchParams.set("__expo_disable_onboarding", "1");
@@ -154,15 +130,10 @@ async function serve() {
     child.once("error", stop);
     child.once("exit", () => {
       children.delete(child);
-      stop(
-        new Error(
-          tool + " stopped. Check the output above and try a free --port.",
-        ),
-      );
+      stop(new Error(tool + " stopped. Check the output above and try a free --port."));
     });
   }
-  for (const name of ["SIGINT", "SIGHUP", "SIGTERM"])
-    process.once(name, () => stop());
+  for (const name of ["SIGINT", "SIGHUP", "SIGTERM"]) process.once(name, () => stop());
 
   try {
     const env: NodeJS.ProcessEnv = {
@@ -174,9 +145,7 @@ async function serve() {
     };
     delete env.CI;
     delete env.NO_COLOR;
-    const expo = createRequire(resolve(mobile, "package.json")).resolve(
-      "expo/bin/cli",
-    );
+    const expo = createRequire(resolve(mobile, "package.json")).resolve("expo/bin/cli");
     watch(
       spawn(
         process.execPath,
@@ -201,8 +170,7 @@ async function serve() {
       try {
         link = await devLink();
       } catch (error) {
-        if (!(error instanceof TypeError) || Date.now() >= deadline)
-          throw error;
+        if (!(error instanceof TypeError) || Date.now() >= deadline) throw error;
         await delay(150, undefined, { signal });
       }
     }
@@ -255,9 +223,7 @@ async function main() {
   if (!Number.isInteger(port) || port < 1024 || port > 65535)
     throw new Error("Use a port between 1024 and 65535.");
   if (command !== "url" && !host && process.platform !== "darwin")
-    throw new Error(
-      "Set git config crowbar.iosHost to the SSH alias of a Mac with Xcode.",
-    );
+    throw new Error("Set git config crowbar.iosHost to the SSH alias of a Mac with Xcode.");
   if (command === "show") {
     const link = "crowbar-dev://preview/" + scene + "/" + theme.toLowerCase();
     if (positionals.length > 3 || !previewSpec(link)) throw new Error(usage);

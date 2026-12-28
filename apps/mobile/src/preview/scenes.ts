@@ -1,4 +1,4 @@
-import type { Appearance } from "../design/theme";
+import type { Appearance } from "../design/tokens";
 import type { Routes } from "../router/routes";
 
 export const scenes = [
@@ -25,22 +25,16 @@ export type Scene = (typeof scenes)[number];
 export type PreviewSpec = { scene: Scene; appearance: Appearance };
 
 export function previewSpec(url: string): PreviewSpec | undefined {
-  const match =
-    /^crowbar-dev:\/\/preview\/([a-z-]+)(?:\/(light|dark|paper))?\/?$/.exec(
-      url,
-    );
+  const match = /^crowbar-dev:\/\/preview\/([a-z-]+)(?:\/(light|dark))?\/?$/.exec(url);
   if (!match) return;
   const scene = scenes.find((name) => name === match[1]);
   if (!scene) return;
-  const appearance =
-    match[2] === "dark" ? "Dark" : match[2] === "paper" ? "Paper" : "Light";
+  const appearance: Appearance = match[2] === "dark" ? "Dark" : "Light";
   return { scene, appearance };
 }
 
 type Route = {
-  [K in keyof Routes]: Routes[K] extends undefined
-    ? { name: K }
-    : { name: K; params: Routes[K] };
+  [K in keyof Routes]: Routes[K] extends undefined ? { name: K } : { name: K; params: Routes[K] };
 }[keyof Routes];
 
 export function previewRoutes(scene: Scene): Route[] {
@@ -54,11 +48,7 @@ export function previewRoutes(scene: Scene): Route[] {
     case "new":
       return [list, { name: "New" }];
     case "options":
-      return [
-        list,
-        thread("thread"),
-        { name: "Options", params: { id: "thread" } },
-      ];
+      return [list, thread("thread"), { name: "Options", params: { id: "thread" } }];
     case "composer":
     case "offline":
     case "read-only":

@@ -15,7 +15,7 @@ owns the threads, pairing grants and device list. There is no relay or push serv
 
 ## Preview the iPhone UI
 
-Run `pnpm ios:preview` to open the development client with interactive sample threads. Use `pnpm ios:preview show composer paper` to jump to a multiline draft. The [preview guide](docs/ios-preview.md) covers first-time setup, remote Macs, T3 Code and the available scenes.
+Run `pnpm ios:preview` to open the development client with interactive sample threads. Use `pnpm ios:preview show composer dark` to jump to a multiline draft. The [preview guide](docs/ios-preview.md) covers first-time setup, remote Macs, T3 Code and the available scenes.
 
 ## Run the checks
 
@@ -71,10 +71,10 @@ prebuild, then run `pnpm ios --configuration Release`. Repeat prebuild
 after changing team type. Use the same environment for prebuild, Xcode
 and Metro. If Metro is already running for a different variant, restart it.
 
-| Build | Pairing link | Bundle suffix |
-| --- | --- | --- |
-| Crowbar Dev | `crowbar-dev://pair` | `.dev` |
-| Crowbar | `crowbar://pair` | none |
+| Build       | Pairing link         | Bundle suffix |
+| ----------- | -------------------- | ------------- |
+| Crowbar Dev | `crowbar-dev://pair` | `.dev`        |
+| Crowbar     | `crowbar://pair`     | none          |
 
 Personal Team adds `.personal` to either suffix. Never check in signing
 credentials, profiles, local team settings or device identifiers.

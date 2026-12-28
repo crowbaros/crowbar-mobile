@@ -19,11 +19,7 @@ test("a first message explains why access must be chosen even with one available
   assert.equal(selected.activeMode, "full");
   assert.equal(selected.hint, "");
   const ask = { id: "ask-first", label: "Ask first" };
-  const safe = firstMessageChoices(
-    { ...harness, modes: [...harness.modes, ask] },
-    null,
-    null,
-  );
+  const safe = firstMessageChoices({ ...harness, modes: [...harness.modes, ask] }, null, null);
   assert.equal(safe.activeMode, ask.id);
   assert.equal(safe.hint, "");
 });

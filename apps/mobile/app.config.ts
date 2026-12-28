@@ -17,12 +17,9 @@ const config: ExpoConfig = {
   ios: {
     supportsTablet: true,
     bundleIdentifier: identifier + suffix + (personal ? ".personal" : ""),
-    appleTeamId: personal
-      ? process.env.PERSONAL_TEAM_ID
-      : process.env.APPLE_TEAM_ID,
+    appleTeamId: personal ? process.env.PERSONAL_TEAM_ID : process.env.APPLE_TEAM_ID,
     infoPlist: {
-      NSCameraUsageDescription:
-        "Scan a pairing code from your CrowbarOS machine.",
+      NSCameraUsageDescription: "Scan a pairing code from your CrowbarOS machine.",
     },
   },
   android: { package: identifier + suffix },
@@ -40,6 +37,9 @@ const config: ExpoConfig = {
     "expo-font",
     ...(dev ? ["expo-dev-client"] : []),
   ],
+  experiments: {
+    reactCompiler: true,
+  },
 };
 
 export default config;

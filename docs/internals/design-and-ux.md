@@ -1,6 +1,6 @@
 # Design and UX
 
-**Creative North Star:** CrowbarOS's *"Quiet surface. Sharp mind."* delivered with first-class native iOS ergonomics.
+**Creative North Star:** CrowbarOS's _"Quiet surface. Sharp mind."_ delivered with first-class native iOS ergonomics.
 
 ## Appearance and tokens
 
@@ -20,7 +20,7 @@ Crowbar mobile supports **System, Light, and Dark** appearances. (Warm Paper is 
 - **Group with space before boxes.** Avoid boxes inside boxes. Separate regions with one primary mechanism (background shift, subtle hairline, or spacing—not all three at once).
 - **Spacing scale:** 4pt base (`4, 8, 12, 16, 24, 32`). Space between groups is at least twice the space inside a group.
 - **Contrast and touch targets:** Minimum 4.5:1 for text (including muted text carrying meaning), 3:1 for icons, borders, and focus rings; minimum `44×44pt` touch targets for interactive controls; respect iOS Dynamic Type without clipping.
-- **Copy:** Sentence case for headings, labels, and actions. Verbs that name the action (*"Archive thread"*, *"Forget machine"*, never *"OK"*). Errors state what happened and what to do next without blaming the user.
+- **Copy:** Sentence case for headings, labels, and actions. Verbs that name the action (_"Archive thread"_, _"Forget machine"_, never _"OK"_). Errors state what happened and what to do next without blaming the user.
 
 ## Banned "button soup" anti-patterns
 

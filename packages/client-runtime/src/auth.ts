@@ -74,10 +74,7 @@ export function postTransport(fetch: Fetch): AuthPlatform["post"] {
         }),
         deadline,
       ]);
-      const text =
-        response.status === 200
-          ? await Promise.race([response.text(), deadline])
-          : "";
+      const text = response.status === 200 ? await Promise.race([response.text(), deadline]) : "";
       return { status: response.status, text };
     } finally {
       clearTimeout(timer);
@@ -101,8 +98,7 @@ export class OriginChangedError extends AuthError {
 }
 
 export class UnsupportedVersion extends Error {
-  static readonly guidance =
-    "Update Crowbar or CrowbarOS to a compatible version.";
+  static readonly guidance = "Update Crowbar or CrowbarOS to a compatible version.";
   constructor() {
     super(UnsupportedVersion.guidance);
   }
@@ -119,11 +115,8 @@ function invalid(): never {
 }
 
 function originFor(value: string) {
-  const match = /^(?:https:\/\/)?([a-z0-9.-]+)(?::([1-9]\d{0,4}))?\/?$/i.exec(
-    value,
-  );
-  if (!match || match[1].length > 253 || Number(match[2]) > 65535)
-    return invalid();
+  const match = /^(?:https:\/\/)?([a-z0-9.-]+)(?::([1-9]\d{0,4}))?\/?$/i.exec(value);
+  if (!match || match[1].length > 253 || Number(match[2]) > 65535) return invalid();
   const host = match[1].toLowerCase();
   for (const label of host.split(".")) {
     if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) return invalid();
@@ -170,15 +163,9 @@ const now = () => Math.floor(Date.now() / 1000);
 export class Auth {
   constructor(private readonly platform: AuthPlatform) {}
 
-  private async headers(
-    key: Key,
-    htm: "POST" | "GET",
-    htu: string,
-    token?: string,
-  ) {
+  private async headers(key: Key, htm: "POST" | "GET", htu: string, token?: string) {
     const header = { typ: "dpop+jwt", alg: "ES256", jwk: key.jwk };
-    const ath =
-      token === undefined ? undefined : await this.platform.digest(token);
+    const ath = token === undefined ? undefined : await this.platform.digest(token);
     const claims = { htm, htu, iat: now(), jti: this.platform.nonce(), ath };
     const input = encode(header) + "." + encode(claims);
     const signature = await this.platform.sign(key.handle, input);
@@ -216,10 +203,7 @@ export class Auth {
     const value = await this.platform.load(id);
     if (!value) throw new RevokedError();
     const creds: Credentials = JSON.parse(value);
-    if (
-      creds.origin !== registration.origin ||
-      creds.origin !== originFor(creds.origin)
-    ) {
+    if (creds.origin !== registration.origin || creds.origin !== originFor(creds.origin)) {
       throw new RevokedError();
     }
     return creds;
@@ -228,13 +212,8 @@ export class Auth {
   private async negotiate(creds: Credentials): Promise<Registration> {
     const { session, origin, key } = creds;
     const { x, y } = key.jwk;
-    const jkt = await this.platform.digest(
-      JSON.stringify({ crv: "P-256", kty: "EC", x, y }),
-    );
-    if (
-      jkt !== session.cnf.jkt ||
-      session.scopes.some((s) => !scopes.includes(s))
-    )
+    const jkt = await this.platform.digest(JSON.stringify({ crv: "P-256", kty: "EC", x, y }));
+    if (jkt !== session.cnf.jkt || session.scopes.some((s) => !scopes.includes(s)))
       return invalid();
     const data = await this.post(creds, "auth/negotiate", {
       versions: ["v1"],
@@ -264,9 +243,7 @@ export class Auth {
       device_name: deviceName.trim() || "Phone",
       scopes,
     };
-    const parsed = Session.safeParse(
-      await this.post({ origin, key }, "auth/exchange", body),
-    );
+    const parsed = Session.safeParse(await this.post({ origin, key }, "auth/exchange", body));
     if (!parsed.success) return invalid();
     const creds = { origin, key, session: parsed.data };
     const registration = await this.negotiate(creds);
@@ -274,8 +251,7 @@ export class Auth {
     const previous = existing
       ? JSON.parse(existing).origin
       : known.find((record) => record.id === registration.id)?.origin;
-    if (previous && previous !== origin)
-      throw new OriginChangedError(registration.id, previous);
+    if (previous && previous !== origin) throw new OriginChangedError(registration.id, previous);
     await this.platform.save(registration.id, JSON.stringify(creds));
     return registration;
   }
@@ -299,10 +275,7 @@ export class Auth {
     const operation = Request.safeParse(request);
     if (!operation.success) return invalid();
     const scope = requiredScope(operation.data);
-    if (
-      !creds.session.scopes.includes(scope) ||
-      !registration.scopes.includes(scope)
-    )
+    if (!creds.session.scopes.includes(scope) || !registration.scopes.includes(scope))
       throw new AuthError(403);
     const reply = Reply.safeParse(
       await this.post(
@@ -312,10 +285,7 @@ export class Auth {
         operation.data.type === "choices" ? 25_000 : undefined,
       ),
     );
-    if (
-      !reply.success ||
-      (operation.data.type === "answer_secret" && reply.data.type !== "ok")
-    )
+    if (!reply.success || (operation.data.type === "answer_secret" && reply.data.type !== "ok"))
       return invalid();
     return reply.data;
   }
@@ -330,12 +300,7 @@ export class Auth {
     )
       return invalid();
     const url = creds.origin + "/ws/v1";
-    const headers = await this.headers(
-      creds.key,
-      "GET",
-      url,
-      parsed.data.ticket,
-    );
+    const headers = await this.headers(creds.key, "GET", url, parsed.data.ticket);
     return this.platform.socket(url.replace(/^https:/, "wss:"), headers);
   }
 

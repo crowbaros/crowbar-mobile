@@ -5,6 +5,7 @@ Crowbar mobile should feel like working with Lever from the computer—calm, dir
 ## Target interaction model (v1)
 
 ### Thread list / Sidebar
+
 - Project-grouped **inset rows** showing title, concise secondary metadata (model, draft badge, relative activity), and quiet status markers for **Unread**, **Working/Streaming**, and **Needs you** (pending prompt or desktop wait).
 - **Current / Archived** filter via a native segmented control or header filter menu—not stacked toggle buttons.
 - Native **swipe actions** on rows for Archive/Restore and Mark unread.
@@ -12,6 +13,7 @@ Crowbar mobile should feel like working with Lever from the computer—calm, dir
 - Persistent sidebar on Medium/Expanded widths (unfolded iPhone Duo and iPad); root list pushing to Thread on Compact (iPhone / folded Duo).
 
 ### Conversation and docked inline composer
+
 - Full-bleed calm transcript: subtle quiet surface for user turns, borderless prose for Agent responses, clear Markdown rendering (headings, code blocks, lists, inline code).
 - Compact **disclosure rows** for work items, reasoning, subagent groups, and changed-file summaries. Tapping expands compact inline details or opens an inspector sheet (or trailing column on Expanded widths) for long paged output (`read_text`) and changed file lists (`turn_changes`).
 - Inline thumbnails for generated/attached turn images (`read_image`) opening a zoomable full-screen viewer.
@@ -22,13 +24,16 @@ Crowbar mobile should feel like working with Lever from the computer—calm, dir
 - Loading **Earlier turns** (`turns` pagination) preserves the visible turn's reading position; scrolling up while streaming disengages auto-follow and shows a quiet jump-to-latest pill.
 
 ### New thread flow
+
 - Tapping **New thread** opens directly into a **draft thread view** with the exact same docked inline composer and native `UIMenu` selectors for **Project, Harness, Model, Effort, and Mode** (no form screen of stacked accordion pickers).
 - Sending transitions seamlessly in place to the live `Thread` view, clearing the `new` draft only after host confirmation.
 
 ### Thread management
+
 - Secondary thread actions (**Rename**, **Mark unread**, **Archive / Restore**) live in a native header **`...` `UIMenu`** (with a focused alert/sheet for Rename), eliminating the separate modal `Options` form screen.
 
 ### Prompts and desktop-only waits
+
 - **Permission and Question prompts** appear as structured, quiet inline cards directly above the composer: clear prompt summary, monospace detail when present, tappable list/choice rows (single- or multi-select) plus custom reply input when allowed, and one primary submit/decision action.
 - **Private requests (`answer_secret`)** render masked memory-only fields with clear guidance ("Never enter your CrowbarOS login or administrator password"), zero persistence, and immediate clear on submit/decline/unmount.
 - **Desktop-only waits (`root_ask`, `window_share`)** render as a calm passive status card (**Waiting on desktop**) with **no approval button**.

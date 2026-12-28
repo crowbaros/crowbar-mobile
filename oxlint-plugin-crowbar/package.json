@@ -1,0 +1,5 @@
+{
+  "name": "@crowbar/oxlint-plugin-crowbar",
+  "private": true,
+  "type": "module"
+}

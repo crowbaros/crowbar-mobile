@@ -1,19 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Linking, Platform, View } from "react-native";
+import { Alert, Linking, View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import { OriginChangedError, parsePairing } from "@crowbar/client-runtime";
-import {
-  Action,
-  Copy,
-  Field,
-  Notice,
-  Page,
-  palettes,
-  styles,
-  type Appearance,
-} from "../design/theme";
+import { appearanceOptions } from "../design/tokens";
+import { Action, Copy, Field, Notice, Page, styles } from "../components/ui";
+import { defaultDeviceName } from "../layout/platform";
 import { useAction, useSession } from "../layout/session";
+import { openPair } from "../router/navigation";
 import type { Screen } from "../router/routes";
 
 function useForget(run: ReturnType<typeof useAction>["run"]) {
@@ -50,47 +44,42 @@ export function Pair({ navigation }: Screen<"Pair">) {
   const [host, setHost] = useState("");
   const [code, setCode] = useState("");
   const [previous, setPrevious] = useState<{ id: string; origin: string }>();
-  const [deviceName, setDeviceName] = useState(
-    Platform.OS === "ios" && Platform.isPad ? "iPad" : "iPhone",
-  );
+  const [deviceName, setDeviceName] = useState(defaultDeviceName);
   const { run, busy, error } = useAction();
   const forget = useForget(run);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- lock modal swipe-dismiss gesture while pairing is in flight
   useEffect(() => {
     navigation.setOptions({ gestureEnabled: !busy });
   }, [navigation, busy]);
-  useEffect(() => {
-    if (incoming) {
-      setScan(false);
-      setManual(false);
-      setLink(incoming);
-      clearLink();
-    }
-  }, [incoming, clearLink]);
-  const input = manual ? { host, code } : link;
+
+  const activeLink = incoming || link;
+  const activeManual = !incoming && manual;
+  const activeScan = !incoming && scan;
+  const input = activeManual ? { host, code } : activeLink;
   let origin = "";
   try {
     origin = parsePairing(input).origin;
   } catch {}
-  const filled = manual ? host && code : link;
+  const filled = activeManual ? host && code : activeLink;
+
   function pair() {
     void run(async () => {
       setPrevious(undefined);
-      const registration = await client
-        .pair(input, deviceName.trim())
-        .catch((reason) => {
-          if (!(reason instanceof OriginChangedError)) throw reason;
-          setPrevious({ id: reason.id, origin: reason.origin });
-          return undefined;
-        });
+      const registration = await client.pair(input, deviceName.trim()).catch((reason) => {
+        if (!(reason instanceof OriginChangedError)) throw reason;
+        setPrevious({ id: reason.id, origin: reason.origin });
+        return undefined;
+      });
       setCode("");
       setLink("");
+      clearLink();
       if (!registration) return;
       select(registration.id);
-      void Haptics.notificationAsync(
-        Haptics.NotificationFeedbackType.Success,
-      ).catch(() => {});
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     }, "Could not pair. Check Tailscale and try a fresh code from this machine.");
   }
+
   return (
     <Page>
       <View style={styles.group}>
@@ -101,11 +90,9 @@ export function Pair({ navigation }: Screen<"Pair">) {
         <Copy kind="code" selectable>
           crowbar remote pair
         </Copy>
-        <Copy kind="note">
-          Use the code within five minutes. Both devices need Tailscale.
-        </Copy>
+        <Copy kind="note">Use the code within five minutes. Both devices need Tailscale.</Copy>
       </View>
-      {scan && permission?.granted ? (
+      {activeScan && permission?.granted ? (
         <>
           <CameraView
             style={{ width: "100%", aspectRatio: 1 }}
@@ -113,6 +100,7 @@ export function Pair({ navigation }: Screen<"Pair">) {
             onBarcodeScanned={({ data }) => {
               if (scanned.current) return;
               scanned.current = true;
+              clearLink();
               setLink(data);
               setManual(false);
               setScan(false);
@@ -134,16 +122,16 @@ export function Pair({ navigation }: Screen<"Pair">) {
                 disabled={busy}
                 primary={!filled}
                 onPress={() => {
+                  clearLink();
                   scanned.current = false;
                   if (permission?.granted) setScan(true);
-                  else
-                    void requestPermission().then((result) =>
-                      setScan(result.granted),
-                    );
+                  else {
+                    void requestPermission().then((result) => setScan(result.granted));
+                  }
                 }}
               />
             )}
-            {manual ? (
+            {activeManual ? (
               <>
                 <Field
                   label="Host"
@@ -169,20 +157,26 @@ export function Pair({ navigation }: Screen<"Pair">) {
               <Field
                 label="Pairing link"
                 placeholder="Paste link"
-                value={link}
+                value={activeLink}
                 secureTextEntry
                 textContentType="none"
                 editable={!busy}
                 autoCorrect={false}
                 autoComplete="off"
                 autoCapitalize="none"
-                onChangeText={setLink}
+                onChangeText={(value) => {
+                  clearLink();
+                  setLink(value);
+                }}
               />
             )}
             <Action
-              title={manual ? "Use a pairing link" : "Enter host and code"}
+              title={activeManual ? "Use a pairing link" : "Enter host and code"}
               disabled={busy}
-              onPress={() => setManual(!manual)}
+              onPress={() => {
+                clearLink();
+                setManual(!activeManual);
+              }}
             />
           </View>
           {origin ? (
@@ -196,9 +190,7 @@ export function Pair({ navigation }: Screen<"Pair">) {
                 editable={!busy}
                 onChangeText={setDeviceName}
               />
-              <Copy kind="note">
-                Use a name you’ll recognize in the list of paired devices.
-              </Copy>
+              <Copy kind="note">Use a name you’ll recognize in the list of paired devices.</Copy>
               <Action
                 primary
                 title={busy ? "Pairing…" : "Pair"}
@@ -214,14 +206,10 @@ export function Pair({ navigation }: Screen<"Pair">) {
               <Notice text="This machine has a different address. Check the change on your machine. Its previously trusted address is shown below." />
               <Copy kind="code">{previous.origin}</Copy>
               <Copy>
-                To change the address, forget the machine here or in Settings.
-                Then pair with a fresh code.
+                To change the address, forget the machine here or in Settings. Then pair with a
+                fresh code.
               </Copy>
-              <Action
-                title="Forget machine"
-                disabled={busy}
-                onPress={() => forget(previous)}
-              />
+              <Action title="Forget machine" disabled={busy} onPress={() => forget(previous)} />
             </View>
           )}
           <Notice text={error} />
@@ -231,7 +219,10 @@ export function Pair({ navigation }: Screen<"Pair">) {
         <Action
           title="Cancel"
           disabled={busy}
-          onPress={() => navigation.goBack()}
+          onPress={() => {
+            clearLink();
+            navigation.goBack();
+          }}
         />
       )}
     </Page>
@@ -243,16 +234,17 @@ export function Settings({ navigation }: Screen<"Settings">) {
   const machines = client.list();
   const current = machine?.getState().registration.id;
   const { run, busy, error } = useAction();
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- lock modal swipe-dismiss gesture while forgetting a machine
   useEffect(() => {
     navigation.setOptions({ gestureEnabled: !busy });
   }, [navigation, busy]);
+
   const forget = useForget(run);
   return (
     <Page>
       <View style={styles.group}>
-        <Copy kind="label">
-          {machines.length > 1 ? "Switch machine" : "Machine"}
-        </Copy>
+        <Copy kind="label">{machines.length > 1 ? "Switch machine" : "Machine"}</Copy>
         {machines.map((m) => (
           <View key={m.id}>
             <Action
@@ -263,23 +255,15 @@ export function Settings({ navigation }: Screen<"Settings">) {
             >
               <Copy kind="note">{m.origin}</Copy>
             </Action>
-            <Action
-              title="Forget machine"
-              disabled={busy}
-              onPress={() => forget(m)}
-            />
+            <Action title="Forget machine" disabled={busy} onPress={() => forget(m)} />
           </View>
         ))}
         <Notice text={error} />
-        <Action
-          title="Pair a machine"
-          disabled={busy}
-          onPress={() => navigation.navigate("Pair")}
-        />
+        <Action title="Pair a machine" disabled={busy} onPress={() => openPair(navigation)} />
       </View>
       <View style={styles.group}>
         <Copy kind="label">Appearance</Copy>
-        {(Object.keys(palettes) as Appearance[]).map((name) => (
+        {appearanceOptions.map((name) => (
           <Action
             key={name}
             title={name}
@@ -288,11 +272,7 @@ export function Settings({ navigation }: Screen<"Settings">) {
           />
         ))}
       </View>
-      <Action
-        title="Done"
-        disabled={busy}
-        onPress={() => navigation.goBack()}
-      />
+      <Action title="Done" disabled={busy} onPress={() => navigation.goBack()} />
     </Page>
   );
 }

@@ -30,5 +30,5 @@ CI compares the three files in `packages/contracts/fixtures/v1/` (`auth.json`, `
 
 1. Copy all three JSON files from the same `crowbaros` commit under `libs/crowbar-protocol/fixtures/remote/v1/`.
 2. Update the pinned commit SHA in both `.github/workflows/ci.yml` and `README.md` in the same PR.
-3. Update `packages/contracts/src/`, `packages/client-runtime/src/`, and `docs/internals/lever-parity.md` (moving resolved items out of *Known v1 protocol gaps*).
+3. Update `packages/contracts/src/`, `packages/client-runtime/src/`, and `docs/internals/lever-parity.md` (moving resolved items out of _Known v1 protocol gaps_).
 4. Keep local hostnames, Tailscale addresses, device IDs, signing identities, and pairing grants out of Git and shared PR evidence.

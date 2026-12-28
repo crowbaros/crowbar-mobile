@@ -2,7 +2,7 @@
 
 Crowbar mobile is the iOS companion for [CrowbarOS](https://github.com/crowbaros/crowbaros) Lever threads over Tailscale—targeting **iPhone, iPhone Duo, and iPad**. Two people build it, Jim Martin and Jason Alexander, each working with coding agents.
 
-**North star:** Working with Lever on your phone or tablet should feel like working with Lever on your computer—quiet, calm, native iOS craft (*"Quiet surface. Sharp mind."*), never a stack of generic buttons.
+**North star:** Working with Lever on your phone or tablet should feel like working with Lever on your computer—quiet, calm, native iOS craft (_"Quiet surface. Sharp mind."_), never a stack of generic buttons.
 
 ## Ways to hurt yourself
 
@@ -58,13 +58,13 @@ Most changes do not need a doc update. Agents can read the code.
 
 Read the matching doc before changing code in that area:
 
-| Area | Read first |
-| --- | --- |
-| Package boundaries, ports & state lifecycle | [architecture.md](docs/internals/architecture.md) |
-| Adaptive layout (iPhone/Duo/iPad) & navigation | [layout-and-navigation.md](docs/internals/layout-and-navigation.md) |
-| Visual identity, semantic tokens & UI craft | [design-and-ux.md](docs/internals/design-and-ux.md) |
-| Desktop Lever parity & known v1 protocol gaps | [lever-parity.md](docs/internals/lever-parity.md) |
-| Deterministic testing, keep bar & simulator audits | [testing.md](docs/internals/testing.md) |
+| Area                                                     | Read first                                                          |
+| -------------------------------------------------------- | ------------------------------------------------------------------- |
+| Package boundaries, ports & state lifecycle              | [architecture.md](docs/internals/architecture.md)                   |
+| Adaptive layout (iPhone/Duo/iPad) & navigation           | [layout-and-navigation.md](docs/internals/layout-and-navigation.md) |
+| Visual identity, semantic tokens & UI craft              | [design-and-ux.md](docs/internals/design-and-ux.md)                 |
+| Desktop Lever parity & known v1 protocol gaps            | [lever-parity.md](docs/internals/lever-parity.md)                   |
+| Deterministic testing, keep bar & simulator audits       | [testing.md](docs/internals/testing.md)                             |
 | Secrets, Secure Enclave, preview isolation & v1 fixtures | [security-and-protocol.md](docs/internals/security-and-protocol.md) |
 
 ## Taste

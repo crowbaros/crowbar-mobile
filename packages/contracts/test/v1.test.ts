@@ -152,7 +152,13 @@ test("only the v1 allowlist can cross the request boundary", () => {
     { type: "answer_share", thread: "t", request: "r", answer: "once" },
     { type: "send", target: { type: "thread", thread: "t", shares: [] }, text: "Hi" },
     { type: "answer_secret", prompt: "p", thread: "t", answer: { type: "decline", values: {} } },
-    { type: "read_text", thread: "t", turn: "1", source: { type: "message", path: "x" }, offset: 0 },
+    {
+      type: "read_text",
+      thread: "t",
+      turn: "1",
+      source: { type: "message", path: "x" },
+      offset: 0,
+    },
     { type: "read_text", thread: "t", turn: "1", source: { type: "answer" }, offset: 2 ** 32 },
     { type: "read_image", thread: "t", image: "i", path: "x" },
   ])

@@ -1,10 +1,55 @@
-import { memo, useContext, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { View } from "react-native";
+import { CodeBlock, Copy, InlineText, styles } from "../components/ui";
 import { markdownBlocks } from "./markdownBlocks";
-import { Text, View } from "react-native";
-import { Colors, Copy, fonts, styles } from "../design/theme";
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
-  const c = useContext(Colors);
+type InlinePart = {
+  type: string;
+  content: string;
+};
+
+type StyledSpan = {
+  text: string;
+  bold: boolean;
+  italic: boolean;
+  code: boolean;
+};
+
+function parseInlineSpans(parts: readonly InlinePart[] | null): StyledSpan[] {
+  if (!parts) return [];
+  const spans: StyledSpan[] = [];
+  let bold = false;
+  let italic = false;
+  for (const part of parts) {
+    switch (part.type) {
+      case "strong_open":
+        bold = true;
+        break;
+      case "strong_close":
+        bold = false;
+        break;
+      case "em_open":
+        italic = true;
+        break;
+      case "em_close":
+        italic = false;
+        break;
+      case "code_inline":
+        spans.push({ text: part.content, bold, italic, code: true });
+        break;
+      case "softbreak":
+      case "hardbreak":
+        spans.push({ text: "\n", bold: false, italic: false, code: false });
+        break;
+      default:
+        spans.push({ text: part.content, bold, italic, code: false });
+        break;
+    }
+  }
+  return spans;
+}
+
+export function Markdown({ text }: { text: string }) {
   const blocks: ReactNode[] = [];
   for (const { token, marker, heading, indent } of markdownBlocks(text)) {
     const key = blocks.length;
@@ -15,69 +60,20 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
         blocks.push(
           <View key={key} style={{ marginLeft, flexDirection: "row" }}>
             {marker ? <Copy>{marker}</Copy> : null}
-            <Copy
-              kind="code"
-              selectable
-              style={{
-                flex: 1,
-                backgroundColor: c.surface,
-                padding: 12,
-                borderRadius: 10,
-              }}
-            >
-              {token.content.replace(/\n$/, "")}
-            </Copy>
+            <CodeBlock>{token.content.replace(/\n$/, "")}</CodeBlock>
           </View>,
         );
         break;
       case "inline": {
-        let bold = false;
-        let italic = false;
+        const spans = parseInlineSpans(token.children);
         blocks.push(
-          <Copy
-            key={key}
-            kind={heading ? "label" : "body"}
-            style={{ marginLeft }}
-            selectable
-          >
+          <Copy key={key} kind={heading ? "label" : "body"} style={{ marginLeft }} selectable>
             {marker}
-            {token.children?.map((part, index) => {
-              switch (part.type) {
-                case "strong_open":
-                  bold = true;
-                  return null;
-                case "strong_close":
-                  bold = false;
-                  return null;
-                case "em_open":
-                  italic = true;
-                  return null;
-                case "em_close":
-                  italic = false;
-                  return null;
-                case "code_inline":
-                  return (
-                    <Text key={index} style={[styles.code, { color: c.focus }]}>
-                      {part.content}
-                    </Text>
-                  );
-                case "softbreak":
-                case "hardbreak":
-                  return "\n";
-                default:
-                  return (
-                    <Text
-                      key={index}
-                      style={{
-                        fontFamily: bold ? fonts.bold : undefined,
-                        fontStyle: italic ? "italic" : "normal",
-                      }}
-                    >
-                      {part.content}
-                    </Text>
-                  );
-              }
-            })}
+            {spans.map((span, index) => (
+              <InlineText key={index} bold={span.bold} italic={span.italic} code={span.code}>
+                {span.text}
+              </InlineText>
+            ))}
           </Copy>,
         );
         break;
@@ -85,4 +81,4 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
     }
   }
   return <View style={styles.group}>{blocks}</View>;
-});
+}

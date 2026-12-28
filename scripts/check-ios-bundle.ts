@@ -9,9 +9,7 @@ function files(map: SourceMap): string[] {
 }
 
 const maps = globSync("apps/mobile/dist/_expo/static/js/ios/*.hbc.map");
-const sources = maps.flatMap((file) =>
-  files(JSON.parse(readFileSync(file, "utf8"))),
-);
+const sources = maps.flatMap((file) => files(JSON.parse(readFileSync(file, "utf8"))));
 assert.ok(
   sources.some((name) => name.endsWith("/src/native/auth.ts")),
   "Expected the production iOS bundle with native pairing",

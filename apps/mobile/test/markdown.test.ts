@@ -3,10 +3,7 @@ import assert from "node:assert/strict";
 import { markdownBlocks } from "../src/features/markdownBlocks.ts";
 
 function rendered(text: string) {
-  return Array.from(
-    markdownBlocks(text),
-    ({ marker, token }) => marker + token.content,
-  );
+  return Array.from(markdownBlocks(text), ({ marker, token }) => marker + token.content);
 }
 
 test("ordered steps keep their start, delimiter and counter across nested lists", () => {
@@ -28,10 +25,10 @@ test("ordered steps keep their start, delimiter and counter across nested lists"
 });
 
 test("markers belong to the first block of an item and leave code syntax intact", () => {
-  assert.deepEqual(
-    rendered(
-      "1. Start\n\n   More text\n\n2. ```sh\n   4. code\n   ```\n\nDone",
-    ),
-    ["1.  Start", "More text", "2.  4. code\n", "Done"],
-  );
+  assert.deepEqual(rendered("1. Start\n\n   More text\n\n2. ```sh\n   4. code\n   ```\n\nDone"), [
+    "1.  Start",
+    "More text",
+    "2.  4. code\n",
+    "Done",
+  ]);
 });

@@ -1,10 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  AppState,
-  Linking,
-  useColorScheme,
-} from "react-native";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, AppState, Linking, useColorScheme } from "react-native";
 import {
   NavigationContainer,
   useNavigationContainerRef,
@@ -24,7 +19,13 @@ import storage from "expo-sqlite/kv-store";
 import { Client } from "@crowbar/client-runtime";
 import { createAuth } from "../native/auth";
 import { createCache } from "../native/cache";
-import { Colors, fonts, palettes, type Appearance } from "../design/theme";
+import {
+  ThemeContext,
+  fonts,
+  palettes,
+  type Appearance,
+  type AppearancePreference,
+} from "../design/tokens";
 import { SessionContext } from "../layout/session";
 import { Pair, Settings } from "../features/Pair";
 import { Threads, Thread } from "../features/Threads";
@@ -63,22 +64,17 @@ export function Workspace({
     return machines.find((m) => m.id === previous)?.id ?? machines[0]?.id;
   });
   const scheme = useColorScheme();
-  const [appearance, change] = useState<Appearance>(() => {
+  const [appearance, change] = useState<AppearancePreference>(() => {
     const saved = initialAppearance ?? preferences?.getItemSync("appearance");
-    return saved === "Dark" || saved === "Light" || saved === "Paper"
-      ? saved
-      : scheme === "light"
-        ? "Light"
-        : "Dark";
+    return saved === "Dark" || saved === "Light" || saved === "System" ? saved : "System";
   });
   const [revision, setRevision] = useState(0);
-  const machine = useMemo(
-    () => (selected ? client.machine(selected) : undefined),
-    [client, selected],
-  );
+  const machine = selected ? client.machine(selected) : undefined;
   const navigation = useNavigationContainerRef<Routes>();
   const [incoming, setIncoming] = useState("");
   const [ready, setReady] = useState(false);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- subscribe to external OS deep-link events
   useEffect(() => {
     if (!preferences) return;
     function handle(url: string | null | undefined) {
@@ -90,10 +86,15 @@ export function Workspace({
     const links = Linking.addEventListener("url", (event) => handle(event.url));
     return () => links.remove();
   }, [preferences]);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- push Pair modal imperatively on incoming deep link once navigation mounts
   useEffect(() => {
-    if (incoming && ready && machine && navigation.isReady())
+    if (incoming && ready && machine && navigation.isReady()) {
       navigation.navigate("Pair");
+    }
   }, [incoming, ready, machine, navigation]);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind MachineClient lifecycle to mount and OS AppState transitions
   useEffect(() => {
     machine?.start();
     const subscription = AppState.addEventListener("change", (state) => {
@@ -114,28 +115,30 @@ export function Workspace({
     setSelected(id);
     setRevision((n) => n + 1);
   }
-  function setAppearance(next: Appearance) {
+  function setAppearance(next: AppearancePreference) {
     preferences?.setItemSync("appearance", next);
     change(next);
   }
-  const dark = appearance === "Dark";
-  const c = palettes[appearance];
+  const resolved: Appearance =
+    appearance === "System" ? (scheme === "light" ? "Light" : "Dark") : appearance;
+  const dark = resolved === "Dark";
+  const tokens = palettes[resolved];
   const base = dark ? DarkTheme : DefaultTheme;
   const theme = {
     ...base,
     colors: {
       ...base.colors,
-      primary: c.accent,
-      background: c.canvas,
-      card: c.surface,
-      text: c.text,
-      border: c.surface,
+      primary: tokens.accent,
+      background: tokens.bg.canvas,
+      card: tokens.bg.surface,
+      text: tokens.text.primary,
+      border: tokens.border.subtle,
     },
   };
   if (!loaded && !error) return <ActivityIndicator />;
   return (
     <SafeAreaProvider>
-      <Colors.Provider value={c}>
+      <ThemeContext.Provider value={tokens}>
         <SessionContext.Provider
           value={{
             client,
@@ -157,11 +160,14 @@ export function Workspace({
           >
             <Stack.Navigator
               screenOptions={{
-                headerTitleStyle: { fontFamily: fonts.bold, color: c.text },
-                headerTintColor: c.accent,
+                headerTitleStyle: {
+                  fontFamily: fonts.bold,
+                  color: tokens.text.primary,
+                },
+                headerTintColor: tokens.accent,
                 headerShadowVisible: false,
                 headerBackButtonDisplayMode: "minimal",
-                headerStyle: { backgroundColor: c.surface },
+                headerStyle: { backgroundColor: tokens.bg.surface },
               }}
             >
               {machine && (
@@ -169,11 +175,7 @@ export function Workspace({
                   <Stack.Screen name="Threads" component={Threads} />
                   <Stack.Screen name="Thread" component={Thread} />
                   <Stack.Group screenOptions={{ presentation: "modal" }}>
-                    <Stack.Screen
-                      name="New"
-                      component={New}
-                      options={{ title: "New thread" }}
-                    />
+                    <Stack.Screen name="New" component={New} options={{ title: "New thread" }} />
                     <Stack.Screen
                       name="Options"
                       component={Options}
@@ -194,7 +196,7 @@ export function Workspace({
             </Stack.Navigator>
           </NavigationContainer>
         </SessionContext.Provider>
-      </Colors.Provider>
+      </ThemeContext.Provider>
     </SafeAreaProvider>
   );
 }

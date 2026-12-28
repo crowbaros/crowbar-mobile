@@ -36,7 +36,9 @@ export type Capabilities = z.infer<typeof Capabilities>;
 const unsigned = z
   .string()
   .refine(
-    (value) => /^(0|[1-9][0-9]{0,19})$/.test(value) && (value.length < 20 || value <= "18446744073709551615"),
+    (value) =>
+      /^(0|[1-9][0-9]{0,19})$/.test(value) &&
+      (value.length < 20 || value <= "18446744073709551615"),
   );
 export const TurnId = unsigned;
 export type TurnId = z.infer<typeof TurnId>;
@@ -48,6 +50,7 @@ export type Resume = z.infer<typeof Resume>;
 export const SortKey = z
   .string()
   .refine(
-    (value) => /^(0|-?[1-9][0-9]{0,18})$/.test(value) && BigInt.asIntN(64, BigInt(value)) === BigInt(value),
+    (value) =>
+      /^(0|-?[1-9][0-9]{0,18})$/.test(value) && BigInt.asIntN(64, BigInt(value)) === BigInt(value),
   );
 export type SortKey = z.infer<typeof SortKey>;

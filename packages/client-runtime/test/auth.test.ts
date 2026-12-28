@@ -1,36 +1,19 @@
 import assert from "node:assert/strict";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import test from "node:test";
-import {
-  ProofHeader,
-  ProofClaims,
-  ExchangeProofClaims,
-} from "@crowbar/contracts";
-import {
-  Auth,
-  AuthError,
-  parsePairing,
-  postTransport,
-  RevokedError,
-} from "../src/auth.ts";
+import { ProofHeader, ProofClaims, ExchangeProofClaims } from "@crowbar/contracts";
+import { Auth, AuthError, parsePairing, postTransport, RevokedError } from "../src/auth.ts";
 import { nodePlatform } from "./auth-node.ts";
 
 const origin = "https://desk.example.org:8443";
 const machine = { id: "0123456789abcdef0123456789abcdef", name: "Desktop" };
 const manual = { host: origin, code: "one_time-code" };
-const hash = (value: string) =>
-  createHash("sha256").update(value).digest("base64url");
-const decode = (value: string) =>
-  JSON.parse(Buffer.from(value, "base64url").toString());
+const hash = (value: string) => createHash("sha256").update(value).digest("base64url");
+const decode = (value: string) => JSON.parse(Buffer.from(value, "base64url").toString());
 
 test("both schemes and the CLI host and code resolve to the same HTTPS origin", () => {
   for (const scheme of ["crowbar", "crowbar-dev"]) {
-    const link =
-      scheme +
-      "://pair?host=" +
-      encodeURIComponent(origin) +
-      "&code=" +
-      manual.code;
+    const link = scheme + "://pair?host=" + encodeURIComponent(origin) + "&code=" + manual.code;
     assert.deepEqual(parsePairing(link), parsePairing(manual));
     assert.deepEqual(parsePairing(link), { origin, grant: manual.code });
     for (const suffix of [
@@ -58,11 +41,10 @@ test("both schemes and the CLI host and code resolve to the same HTTPS origin", 
   ]) {
     assert.throws(() => parsePairing({ host, code: manual.code }), AuthError);
   }
-  assert.throws(
-    () => parsePairing("crowbar://pair?host=%&code=sample"),
-    AuthError,
-  );
+  assert.throws(() => parsePairing("crowbar://pair?host=%&code=sample"), AuthError);
 });
+
+const FIXED_NOW_SEC = 2_000_000_000;
 
 function server(scopes = ["lever:read", "lever:operate", "lever:secrets"]) {
   const platform = nodePlatform();
@@ -77,12 +59,12 @@ function server(scopes = ["lever:read", "lever:operate", "lever:secrets"]) {
     device_id: "phone-1",
     scopes,
     cnf: { jkt: "" },
-    expires_at: Math.floor(Date.now() / 1000) + 86400,
+    expires_at: FIXED_NOW_SEC + 86400,
   };
   const ticket = {
     ticket: "ticket",
     cnf: session.cnf,
-    expires_at: Math.floor(Date.now() / 1000) + 30,
+    expires_at: FIXED_NOW_SEC + 30,
   };
   const capabilities = { version: "v1", machine: { ...machine }, scopes };
   platform.post = async (url, headers, body) => {
@@ -115,7 +97,8 @@ function server(scopes = ["lever:read", "lever:operate", "lever:secrets"]) {
   };
 }
 
-test("pair, reopen, renew, request and upgrade sign each target with one key and fresh nonces", async () => {
+test("pair, reopen, renew, request and upgrade sign each target with one key and fresh nonces", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: FIXED_NOW_SEC * 1000 });
   const { platform, auth, calls, session, ticket } = server();
   const registration = await auth.pair(manual);
   assert.deepEqual(registration, {
@@ -146,9 +129,7 @@ test("pair, reopen, renew, request and upgrade sign each target with one key and
     scopes: session.scopes,
   });
   const nonces = new Set<string>();
-  const firstKey = ProofHeader.parse(
-    decode(calls[0].headers.DPoP.split(".")[0]),
-  ).jwk;
+  const firstKey = ProofHeader.parse(decode(calls[0].headers.DPoP.split(".")[0])).jwk;
   const key = createPublicKey({ key: firstKey, format: "jwk" });
   for (const { url, headers } of calls) {
     const [head, payload, signature] = headers.DPoP.split(".");
@@ -165,7 +146,7 @@ test("pair, reopen, renew, request and upgrade sign each target with one key and
     const claims = decode(payload);
     assert.equal(claims.htm, upgrade ? "GET" : "POST");
     assert.equal(claims.htu, url.replace(/^wss:/, "https:"));
-    assert.ok(Math.abs(claims.iat - Date.now() / 1000) < 60);
+    assert.equal(claims.iat, FIXED_NOW_SEC);
     nonces.add(claims.jti);
     if (url.endsWith("/exchange")) {
       ExchangeProofClaims.parse(claims);
@@ -178,9 +159,7 @@ test("pair, reopen, renew, request and upgrade sign each target with one key and
   }
   assert.equal(nonces.size, calls.length);
   const saved = await platform.load(machine.id);
-  assert.ok(
-    saved && !saved.includes(manual.code) && !saved.includes(ticket.ticket),
-  );
+  assert.ok(saved && !saved.includes(manual.code) && !saved.includes(ticket.ticket));
   await reopened.forget(machine.id);
   await assert.rejects(reopened.renew(registration), RevokedError);
 });
@@ -188,10 +167,7 @@ test("pair, reopen, renew, request and upgrade sign each target with one key and
 test("read-only pairing and mismatched cache origins fail closed before dispatch", async () => {
   const { auth, calls } = server(["lever:read"]);
   const registration = await auth.pair(manual);
-  await assert.rejects(
-    auth.request(registration, { type: "seen", thread: "x" }),
-    { status: 403 },
-  );
+  await assert.rejects(auth.request(registration, { type: "seen", thread: "x" }), { status: 403 });
   await assert.rejects(
     auth.socket({ ...registration, origin: "https://other.example.org" }),
     RevokedError,
@@ -215,10 +191,7 @@ test("a different origin cannot reuse an existing machine ID and renewal cannot 
   const { auth, platform } = server();
   const registration = await auth.pair(manual);
   const original = await platform.load(registration.id);
-  await assert.rejects(
-    auth.pair({ ...manual, host: "https://another.example.org" }),
-    AuthError,
-  );
+  await assert.rejects(auth.pair({ ...manual, host: "https://another.example.org" }), AuthError);
   assert.equal(await platform.load(registration.id), original);
   const other = server();
   await other.auth.pair(manual);
@@ -335,10 +308,7 @@ test("model discovery can take the full host budget", async (t) => {
   platform.post = postTransport(
     async () =>
       new Promise((done) =>
-        setTimeout(
-          () => done({ status: 200, text: async () => JSON.stringify(reply) }),
-          17500,
-        ),
+        setTimeout(() => done({ status: 200, text: async () => JSON.stringify(reply) }), 17500),
       ),
   );
   const lookup = auth.request(registration, {
@@ -373,10 +343,7 @@ test("forgetting a machine removes only its local view, keys and drafts and perm
     origin: first.origin,
     id: first.id,
   });
-  assert.equal(
-    client.machine(first.id).getState().drafts.get("thread"),
-    "local",
-  );
+  assert.equal(client.machine(first.id).getState().drafts.get("thread"), "local");
   await client.forget(first.id);
   assert.equal(await platform.load(first.id), null);
   assert.equal(client.list().length, 1);
@@ -435,9 +402,6 @@ for (const failure of ["Keychain", "SQLite", "inactive", "switched"]) {
     }
     selected.resume();
     await flush();
-    assert.equal(
-      connections,
-      failure === "inactive" ? 0 : failure === "Keychain" ? 3 : 1,
-    );
+    assert.equal(connections, failure === "inactive" ? 0 : failure === "Keychain" ? 3 : 1);
   });
 }

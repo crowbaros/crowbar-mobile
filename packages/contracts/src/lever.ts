@@ -24,7 +24,14 @@ const responses = z.record(text, text);
 
 export const Target = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("thread"), thread }),
-  z.strictObject({ type: z.literal("new"), project, instance: text, model: text, effort, mode: text }),
+  z.strictObject({
+    type: z.literal("new"),
+    project,
+    instance: text,
+    model: text,
+    effort,
+    mode: text,
+  }),
 ]);
 export type Target = z.infer<typeof Target>;
 export const SecretAnswer = z.discriminatedUnion("type", [
@@ -38,7 +45,13 @@ export const Request = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("threads"), archived }),
   z.strictObject({ type: z.literal("turns"), thread, before: TurnId.nullable() }),
   z.strictObject({ type: z.literal("choices"), project, thread: thread.nullable() }),
-  z.strictObject({ type: z.literal("read_text"), thread, turn, source: TextSource, offset: z.uint32() }),
+  z.strictObject({
+    type: z.literal("read_text"),
+    thread,
+    turn,
+    source: TextSource,
+    offset: z.uint32(),
+  }),
   z.strictObject({ type: z.literal("turn_changes"), thread, turn }),
   z.strictObject({ type: z.literal("read_image"), thread, image: text }),
   z.strictObject({ type: z.literal("send"), target: Target, text }),

@@ -1,18 +1,12 @@
-import { useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-  AppState,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  SectionList,
-  View,
-} from "react-native";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AppState, FlatList, SectionList, View } from "react-native";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useIsFocused } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { Turn } from "@crowbar/contracts";
-import { Action, Copy, Field, Notice, styles } from "../design/theme";
+import { Action, Copy, Field, KeyboardPage, Notice, styles } from "../components/ui";
 import { Status, useAction, useMachine } from "../layout/session";
+import { openNewThread, openSettings, openThreadOptions, selectThread } from "../router/navigation";
 import type { Screen } from "../router/routes";
 import {
   activity,
@@ -29,31 +23,21 @@ import { promptAccess } from "./promptAccess";
 export function Threads({ navigation }: Screen<"Threads">) {
   const { snapshot, drafts, live, operate, transport } = useMachine();
   const [archived, setArchived] = useState(false);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync Settings button into native navigation header
   useLayoutEffect(() => {
     navigation.setOptions({
-      headerRight: () => (
-        <Action
-          title="Settings"
-          onPress={() => navigation.navigate("Settings")}
-        />
-      ),
+      headerRight: () => <Action title="Settings" onPress={() => openSettings(navigation)} />,
     });
   }, [navigation]);
+
   return (
     <SafeAreaView edges={["bottom", "left", "right"]} style={{ flex: 1 }}>
       <View style={[styles.page, { gap: 12, flex: 1 }]}>
         <Status />
         <View style={styles.row}>
-          <Action
-            title="Current"
-            selected={!archived}
-            onPress={() => setArchived(false)}
-          />
-          <Action
-            title="Archived"
-            selected={archived}
-            onPress={() => setArchived(true)}
-          />
+          <Action title="Current" selected={!archived} onPress={() => setArchived(false)} />
+          <Action title="Archived" selected={archived} onPress={() => setArchived(true)} />
         </View>
         <SectionList
           sections={grouped(snapshot, archived)}
@@ -69,17 +53,13 @@ export function Threads({ navigation }: Screen<"Threads">) {
             </Copy>
           )}
           renderItem={({ item }) => {
-            const detail = [
-              activity(item),
-              drafts.has("thread:" + item.id) && "Draft",
-              item.model,
-            ]
+            const detail = [activity(item), drafts.has("thread:" + item.id) && "Draft", item.model]
               .filter(Boolean)
               .join(" · ");
             return (
               <Action
                 title={item.title || "Untitled thread"}
-                onPress={() => navigation.navigate("Thread", { id: item.id })}
+                onPress={() => selectThread(navigation, item.id)}
               >
                 {detail && <Copy kind="note">{detail}</Copy>}
               </Action>
@@ -101,7 +81,7 @@ export function Threads({ navigation }: Screen<"Threads">) {
           <Action
             title={drafts.has("new") ? "Continue new thread" : "New thread"}
             primary
-            onPress={() => navigation.navigate("New")}
+            onPress={() => openNewThread(navigation)}
           />
         )}
       </View>
@@ -124,9 +104,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   } = useMachine();
   const thread = snapshot.threads.find((t) => t.id === id);
   const turns = snapshot.turns.filter((t) => t.thread === id);
-  const { field, action, stopTurn } = replyControls(
-    live ? turns.at(-1) : undefined,
-  );
+  const { field, action, stopTurn } = replyControls(live ? turns.at(-1) : undefined);
   const key = "thread:" + id;
   const text = drafts.get(key) ?? "";
   const { run, busy, error } = useAction();
@@ -135,70 +113,59 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const follow = useRef(true);
   const focused = useIsFocused();
   const header = useHeaderHeight();
-  const [foreground, setForeground] = useState(
-    AppState.currentState === "active",
-  );
+  const [foreground, setForeground] = useState(AppState.currentState === "active");
   const [page, setPage] = useState<HistoryPage>({ status: "ready" });
   const loading = live && page.status === "loading";
-  const loadError =
-    live && page.status === "failed" ? "Could not load this conversation." : "";
+  const loadError = live && page.status === "failed" ? "Could not load this conversation." : "";
   const [seenError, setSeenError] = useState("");
+  const visibleSeenError = thread?.unread === false ? "" : seenError;
   const [shouldMarkSeen] = useState(seenForOpenThread);
+  const pagerRef = useRef<ReturnType<typeof historyPager> | null>(null);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync thread title and Options button into native navigation header
   useLayoutEffect(() => {
     navigation.setOptions({
       title: thread?.title || "Thread",
       headerRight: operate
-        ? () => (
-            <Action
-              title="Options"
-              onPress={() => navigation.navigate("Options", { id })}
-            />
-          )
+        ? () => <Action title="Options" onPress={() => openThreadOptions(navigation, id)} />
         : undefined,
     });
   }, [navigation, id, thread?.title, operate]);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- subscribe to OS AppState foreground changes
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (state) =>
-      setForeground(state === "active"),
-    );
+    const sub = AppState.addEventListener("change", (state) => setForeground(state === "active"));
     return () => sub.remove();
   }, []);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- dispatch remote Seen acknowledgement when an unread thread is active in foreground
   useEffect(() => {
-    if (thread?.unread === false) setSeenError("");
-    if (
-      shouldMarkSeen(thread?.unread, live && focused && foreground && operate)
-    ) {
+    if (shouldMarkSeen(thread?.unread, live && focused && foreground && operate)) {
       void machine.request({ type: "seen", thread: id }).catch(() => {
-        if (
-          machine
-            .getState()
-            .snapshot.threads.some((t) => t.id === id && t.unread)
-        ) {
-          setSeenError(
-            "Could not mark as read. Reopen this thread to try again.",
-          );
+        if (machine.getState().snapshot.threads.some((t) => t.id === id && t.unread)) {
+          setSeenError("Could not mark as read. Reopen this thread to try again.");
         }
       });
     }
-  }, [
-    machine,
-    id,
-    live,
-    focused,
-    foreground,
-    operate,
-    thread?.unread,
-    shouldMarkSeen,
-  ]);
+  }, [machine, id, live, focused, foreground, operate, thread?.unread, shouldMarkSeen]);
 
-  const pager = useMemo(
-    () => historyPager((before) => machine.history(id, before), setPage),
-    [machine, id],
-  );
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind thread history pager lifecycle to machine/thread identity
   useLayoutEffect(() => {
-    if (live) void pager.resume(snapshotVersion);
-    return pager.cancel;
-  }, [live, pager, snapshotVersion]);
+    const pager = historyPager((before) => machine.history(id, before), setPage);
+    pagerRef.current = pager;
+    return () => {
+      pager.cancel();
+      if (pagerRef.current === pager) pagerRef.current = null;
+    };
+  }, [machine, id]);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- trigger history page fetch when connection becomes live or snapshot refreshes
+  useLayoutEffect(() => {
+    const pager = pagerRef.current;
+    if (live && pager) void pager.resume(snapshotVersion);
+    return () => pager?.cancel();
+  }, [live, snapshotVersion, machine, id]);
+
   function send() {
     void run(async () => {
       const reply = await machine.request({
@@ -206,151 +173,130 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         target: { type: "thread", thread: id },
         text,
       });
-      if (
-        (reply.type !== "sent" && reply.type !== "queued") ||
-        reply.thread !== id
-      )
+      if ((reply.type !== "sent" && reply.type !== "queued") || reply.thread !== id) {
         throw new Error();
+      }
       if (machine.getState().drafts.get(key) === text) machine.draft(key, "");
       follow.current = true;
     });
   }
 
   return (
-    <SafeAreaView edges={["bottom", "left", "right"]} style={{ flex: 1 }}>
-      <KeyboardAvoidingView
-        keyboardVerticalOffset={header}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={[styles.page, { paddingVertical: 8, flex: 1, gap: 8 }]}
-      >
-        <Status />
-        <Notice text={seenError} />
-        <FlatList
-          data={turns}
-          ref={list}
-          keyExtractor={(turn) => turn.turn}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingVertical: 12, gap: 24 }}
-          onContentSizeChange={() => {
-            if (follow.current) list.current?.scrollToEnd({ animated: false });
-          }}
-          onScroll={(event) => {
-            const { contentOffset, contentSize, layoutMeasurement } =
-              event.nativeEvent;
-            follow.current =
-              contentOffset.y + layoutMeasurement.height >=
-              contentSize.height - 64;
-            setReadingBack(!follow.current);
-          }}
-          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-          ListHeaderComponent={
-            <View>
-              <Notice text={loadError} />
-              {live && (page.before || loading || loadError !== "") && (
-                <Action
-                  disabled={loading}
-                  title={
-                    loading
-                      ? "Loading…"
-                      : loadError
-                        ? "Try again"
-                        : "Earlier turns"
-                  }
-                  onPress={() => void pager.load(page.before)}
-                />
-              )}
-            </View>
-          }
-          renderItem={({ item }) => <TurnView turn={item} />}
-          ListEmptyComponent={
-            !loading && !loadError ? (
-              <Copy kind="note">
-                {live ? "No turns yet." : "No saved turns."}
-              </Copy>
-            ) : undefined
-          }
-          ListFooterComponent={
-            <View style={{ gap: 16 }}>
-              {thread?.desktop_waiting.map((wait) => (
-                <Copy key={wait} kind="label">
-                  Waiting on desktop ·{" "}
-                  {wait === "root_ask"
-                    ? "Administrator approval"
-                    : "Window share"}
-                </Copy>
-              ))}
-              {thread?.pending.map((prompt) => (
-                <PromptView
-                  key={JSON.stringify([cursor?.epoch, prompt.id])}
-                  prompt={prompt}
-                  thread={id}
-                  access={promptAccess(
-                    prompt.type,
-                    registration.scopes,
-                    transport,
-                    live && focused && foreground,
-                  )}
-                />
-              ))}
-            </View>
-          }
-        />
-        {readingBack && (
-          <Action
-            title="Latest turn"
-            onPress={() => {
-              follow.current = true;
-              list.current?.scrollToEnd({ animated: false });
-            }}
-          />
-        )}
-        <Notice text={error} />
-        {thread && operate && !thread.archived && transport !== "revoked" && (
-          <View style={styles.group}>
-            <Field
-              label={
-                live
-                  ? field
-                  : machine.draftUnsaved(key)
-                    ? "Unsaved draft"
-                    : "Draft saved on this device"
-              }
-              value={text}
-              multiline
-              onChangeText={(value) => machine.draft(key, value)}
-              style={{ maxHeight: 112 }}
-            />
-            <View style={[styles.row, { justifyContent: "flex-end" }]}>
-              {thread.model && (
-                <Copy kind="note" numberOfLines={1} style={{ flex: 1 }}>
-                  {thread.model}
-                </Copy>
-              )}
-              {stopTurn && (
-                <Action
-                  title="Stop"
-                  disabled={!live || busy}
-                  onPress={() =>
-                    void run(async () => {
-                      await machine.request({
-                        type: "stop",
-                        thread: id,
-                        turn: stopTurn,
-                      });
-                    })
-                  }
-                />
-              )}
+    <KeyboardPage headerOffset={header}>
+      <Status />
+      <Notice text={visibleSeenError} />
+      <FlatList
+        data={turns}
+        ref={list}
+        keyExtractor={(turn) => turn.turn}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingVertical: 12, gap: 24 }}
+        onContentSizeChange={() => {
+          if (follow.current) list.current?.scrollToEnd({ animated: false });
+        }}
+        onScroll={(event) => {
+          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+          follow.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 64;
+          setReadingBack(!follow.current);
+        }}
+        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+        ListHeaderComponent={
+          <View>
+            <Notice text={loadError} />
+            {live && (page.before || loading || loadError !== "") && (
               <Action
-                title={busy ? "Working…" : action}
-                primary
-                disabled={!text.trim() || !live || busy}
-                onPress={send}
+                disabled={loading}
+                title={loading ? "Loading…" : loadError ? "Try again" : "Earlier turns"}
+                onPress={() => void pagerRef.current?.load(page.before)}
               />
-            </View>
+            )}
           </View>
-        )}
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+        }
+        renderItem={({ item }) => <TurnView turn={item} />}
+        ListEmptyComponent={
+          !loading && !loadError ? (
+            <Copy kind="note">{live ? "No turns yet." : "No saved turns."}</Copy>
+          ) : undefined
+        }
+        ListFooterComponent={
+          <View style={{ gap: 16 }}>
+            {thread?.desktop_waiting.map((wait) => (
+              <Copy key={wait} kind="label">
+                Waiting on desktop ·{" "}
+                {wait === "root_ask" ? "Administrator approval" : "Window share"}
+              </Copy>
+            ))}
+            {thread?.pending.map((prompt) => (
+              <PromptView
+                key={JSON.stringify([cursor?.epoch, prompt.id])}
+                prompt={prompt}
+                thread={id}
+                access={promptAccess(
+                  prompt.type,
+                  registration.scopes,
+                  transport,
+                  live && focused && foreground,
+                )}
+              />
+            ))}
+          </View>
+        }
+      />
+      {readingBack && (
+        <Action
+          title="Latest turn"
+          onPress={() => {
+            follow.current = true;
+            list.current?.scrollToEnd({ animated: false });
+          }}
+        />
+      )}
+      <Notice text={error} />
+      {thread && operate && !thread.archived && transport !== "revoked" && (
+        <View style={styles.group}>
+          <Field
+            label={
+              live
+                ? field
+                : machine.draftUnsaved(key)
+                  ? "Unsaved draft"
+                  : "Draft saved on this device"
+            }
+            value={text}
+            multiline
+            onChangeText={(value) => machine.draft(key, value)}
+            style={{ maxHeight: 112 }}
+          />
+          <View style={[styles.row, { justifyContent: "flex-end" }]}>
+            {thread.model && (
+              <Copy kind="note" numberOfLines={1} style={{ flex: 1 }}>
+                {thread.model}
+              </Copy>
+            )}
+            {stopTurn && (
+              <Action
+                title="Stop"
+                disabled={!live || busy}
+                onPress={() =>
+                  void run(async () => {
+                    await machine.request({
+                      type: "stop",
+                      thread: id,
+                      turn: stopTurn,
+                    });
+                  })
+                }
+              />
+            )}
+            <Action
+              title={busy ? "Working…" : action}
+              primary
+              disabled={!text.trim() || !live || busy}
+              onPress={send}
+            />
+          </View>
+        </View>
+      )}
+    </KeyboardPage>
   );
 }

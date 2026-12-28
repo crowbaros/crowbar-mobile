@@ -40,9 +40,10 @@ export class Cache {
   }
 
   list(): Registration[] {
-    const rows = this.db.all(
-      "SELECT id,name,origin,scopes FROM machines ORDER BY rowid",
-    ) as Record<string, string>[];
+    const rows = this.db.all("SELECT id,name,origin,scopes FROM machines ORDER BY rowid") as Record<
+      string,
+      string
+    >[];
     return rows.map(({ id, name, origin, scopes }) => ({
       ...Machine.parse({ id, name }),
       origin,
@@ -86,35 +87,26 @@ export class Cache {
   }
 
   save(id: string, cursor: Cursor, snapshot: Snapshot, offline: Turn[] = []) {
-    const refreshed = offline.length
-      ? new Set(snapshot.turns.map(turnKey))
-      : undefined;
+    const refreshed = offline.length ? new Set(snapshot.turns.map(turnKey)) : undefined;
     const view = JSON.stringify({
       cursor,
-      offline: refreshed
-        ? recent(offline.filter((turn) => !refreshed.has(turnKey(turn))))
-        : [],
+      offline: refreshed ? recent(offline.filter((turn) => !refreshed.has(turnKey(turn)))) : [],
       snapshot: { ...snapshot, turns: recent(snapshot.turns) },
     });
     this.db.run("UPDATE machines SET view=? WHERE id=?", view, id);
   }
 
   drafts(id: string) {
-    const rows = this.db.all(
-      "SELECT key,text FROM drafts WHERE machine=?",
-      id,
-    ) as { key: string; text: string }[];
+    const rows = this.db.all("SELECT key,text FROM drafts WHERE machine=?", id) as {
+      key: string;
+      text: string;
+    }[];
     return new Map(rows.map(({ key, text }) => [key, text]));
   }
 
   draft(id: string, key: string, text: string) {
     if (text)
-      this.db.run(
-        "INSERT OR REPLACE INTO drafts(machine,key,text) VALUES(?,?,?)",
-        id,
-        key,
-        text,
-      );
+      this.db.run("INSERT OR REPLACE INTO drafts(machine,key,text) VALUES(?,?,?)", id, key, text);
     else this.db.run("DELETE FROM drafts WHERE machine=? AND key=?", id, key);
   }
 }

@@ -41,9 +41,7 @@ export function apply(snapshot: Snapshot, event: Event): Snapshot | undefined {
       return { ...snapshot, projects: event.projects };
     case "threads": {
       const removed = new Set(event.removed);
-      const records = new Map(
-        snapshot.threads.map((thread) => [thread.id, thread]),
-      );
+      const records = new Map(snapshot.threads.map((thread) => [thread.id, thread]));
       for (const id of removed) records.delete(id);
       for (const thread of event.threads) records.set(thread.id, thread);
       return {
@@ -57,9 +55,7 @@ export function apply(snapshot: Snapshot, event: Event): Snapshot | undefined {
     case "answer_delta":
     case "turn_changes": {
       const turns = [...snapshot.turns];
-      const i = turns.findIndex(
-        (turn) => turn.thread === event.thread && turn.turn === event.turn,
-      );
+      const i = turns.findIndex((turn) => turn.thread === event.thread && turn.turn === event.turn);
       if (i < 0) return event.type === "answer_delta" ? undefined : snapshot;
       const old = turns[i];
       turns[i] =

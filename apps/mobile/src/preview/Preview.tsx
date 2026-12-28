@@ -7,12 +7,11 @@ import { sampleClient } from "./host";
 import { previewRoutes, previewSpec, type PreviewSpec } from "./scenes";
 
 export function Preview() {
-  const [selection, select] = useState<{ spec: PreviewSpec; revision: number }>(
-    {
-      spec: { scene: "threads", appearance: "Light" },
-      revision: 0,
-    },
-  );
+  const [selection, select] = useState<{ spec: PreviewSpec; revision: number }>({
+    spec: { scene: "threads", appearance: "Light" },
+    revision: 0,
+  });
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- subscribe to simulator preview deep links from OS Linking
   useEffect(() => {
     let current = true;
     function open(url: string) {
@@ -35,20 +34,22 @@ export function Preview() {
 }
 
 function Sample({ scene, appearance }: PreviewSpec) {
-  const [client, setClient] = useState<ReturnType<typeof sampleClient>>();
-  useEffect(() => {
+  const [session] = useState(() => {
     const db = openDatabaseSync(":memory:", { useNewConnection: true });
-    const sample = sampleClient(cacheFor(db), scene);
-    setClient(sample);
+    return { db, client: sampleClient(cacheFor(db), scene) };
+  });
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- stop sample machines and close in-memory SQLite handle on unmount
+  useEffect(() => {
     return () => {
-      for (const item of sample.list()) sample.machine(item.id).stop();
-      db.closeSync();
+      for (const item of session.client.list()) {
+        session.client.machine(item.id).stop();
+      }
+      session.db.closeSync();
     };
-  }, [scene]);
-  if (!client) return null;
+  }, [session]);
   return (
     <Workspace
-      client={client}
+      client={session.client}
       initialAppearance={appearance}
       initialState={{ routes: previewRoutes(scene) }}
     />
