@@ -67,6 +67,44 @@ export function ListSection({
   );
 }
 
+export function GroupedItemFrame({
+  first,
+  last,
+  children,
+}: {
+  readonly first: boolean;
+  readonly last: boolean;
+  readonly children: ReactNode;
+}) {
+  const theme = useTheme();
+  const cardBg = theme.mode === "Light" ? theme.bg.elevated : theme.bg.surface;
+  return (
+    <View
+      style={[
+        listStyles.groupedItem,
+        {
+          backgroundColor: cardBg,
+          borderColor: theme.border.subtle,
+          borderTopLeftRadius: first ? radius.lg : 0,
+          borderTopRightRadius: first ? radius.lg : 0,
+          borderBottomLeftRadius: last ? radius.lg : 0,
+          borderBottomRightRadius: last ? radius.lg : 0,
+          borderTopWidth: first ? StyleSheet.hairlineWidth : 0,
+          borderBottomWidth: last ? StyleSheet.hairlineWidth : 0,
+        },
+      ]}
+    >
+      {children}
+      {!last ? (
+        <View
+          style={[listStyles.divider, { backgroundColor: theme.border.subtle }]}
+          accessibilityElementsHidden
+        />
+      ) : null}
+    </View>
+  );
+}
+
 export function ListRow({
   title,
   subtitle,
@@ -124,6 +162,7 @@ export function ListRow({
             {detail}
           </Text>
         ) : null}
+        {trailing && stackDetail ? <View style={listStyles.metaRow}>{trailing}</View> : null}
       </View>
       {detail && !stackDetail ? (
         <Text
@@ -134,7 +173,7 @@ export function ListRow({
           {detail}
         </Text>
       ) : null}
-      {trailing}
+      {trailing && !stackDetail ? <View style={listStyles.trailing}>{trailing}</View> : null}
       {selected && showCheckmark ? (
         <SFSymbol name="checkmark" size={16} weight="semibold" tone="accent" />
       ) : null}
@@ -253,6 +292,12 @@ const listStyles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
+  groupedItem: {
+    borderCurve: "continuous",
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    overflow: "hidden",
+  },
   divider: {
     height: StyleSheet.hairlineWidth,
     marginLeft: spacing.lg,
@@ -273,6 +318,11 @@ const listStyles = StyleSheet.create({
   },
   leading: {
     alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  trailing: {
+    alignItems: "flex-end",
     justifyContent: "center",
     flexShrink: 0,
   },

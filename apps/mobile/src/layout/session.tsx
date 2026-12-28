@@ -1,7 +1,8 @@
 import { createContext, useContext, useRef, useState, useSyncExternalStore } from "react";
+import { View } from "react-native";
 import { UnsupportedVersion, type Client, type MachineClient } from "@crowbar/client-runtime";
 import type { AppearancePreference } from "../design/tokens";
-import { Action, Copy } from "../components/ui";
+import { Button, Notice, StatusPill, styles } from "../components/ui";
 
 type Session = {
   client: Client;
@@ -31,12 +32,14 @@ export function useMachine() {
 export function Status() {
   const { machine, live, operate, registration, transport, cacheFailed, draftFailed } =
     useMachine();
+  const isError = transport === "revoked" || transport === "unsupported";
+  const isOffline = transport === "offline";
   const status =
     transport === "unsupported"
       ? UnsupportedVersion.guidance
       : transport === "revoked"
         ? "Could not authenticate. Check the clocks on both devices and retry. If access was revoked, pair again in Settings."
-        : transport === "offline"
+        : isOffline
           ? "Machine offline or asleep. Showing saved threads."
           : transport === "connecting"
             ? "Connecting…"
@@ -45,25 +48,44 @@ export function Status() {
                 ? "Live"
                 : "Read only"
               : "Syncing…";
+  const label = `${registration.name} · ${status}`;
+
   return (
-    <>
-      <Copy kind="note" accessibilityLiveRegion="polite">
-        {registration.name} · {status}
-      </Copy>
+    <View style={styles.group}>
+      {isError ? (
+        <Notice
+          tone="error"
+          text={label}
+          action={
+            <Button
+              title="Retry"
+              variant="secondary"
+              size="compact"
+              onPress={() => machine.retryAuthentication()}
+            />
+          }
+        />
+      ) : isOffline ? (
+        <Notice tone="warn" text={label} />
+      ) : (
+        <View accessibilityLiveRegion="polite">
+          <StatusPill
+            label={label}
+            tone={live ? (operate ? "live" : "neutral") : "neutral"}
+            dot={live ? (operate ? "live" : "muted") : "muted"}
+          />
+        </View>
+      )}
       {draftFailed && (
-        <Copy kind="note" accessibilityRole="alert">
-          Could not save your drafts. Free up storage before closing Crowbar.
-        </Copy>
+        <Notice
+          tone="error"
+          text="Could not save your drafts. Free up storage before closing Crowbar."
+        />
       )}
       {cacheFailed && (
-        <Copy kind="note" accessibilityRole="alert">
-          Could not save recent turns. Check available storage.
-        </Copy>
+        <Notice tone="error" text="Could not save recent turns. Check available storage." />
       )}
-      {(transport === "revoked" || transport === "unsupported") && (
-        <Action title="Retry" onPress={() => machine.retryAuthentication()} />
-      )}
-    </>
+    </View>
   );
 }
 

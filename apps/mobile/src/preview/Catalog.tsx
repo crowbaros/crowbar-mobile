@@ -27,6 +27,7 @@ import {
   StatusDot,
   StatusPill,
   Surface,
+  SwipeableRow,
   styles,
   type MenuItem,
 } from "../components/ui";
@@ -173,16 +174,35 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               title="Inset grouped rows"
               footer={`Last overflow menu action: ${lastMenuAction}`}
             >
-              <ListRow
+              <SwipeableRow
                 key="unread"
-                title="Next departure on the route card"
-                subtitle="GPT-6.3 · Draft"
-                statusLabel="Unread"
-                detail="2m"
-                leading={<StatusDot tone="unread" />}
-                chevron
-                onPress={() => {}}
-              />
+                actions={[
+                  {
+                    id: "unread",
+                    label: "Unread",
+                    icon: "envelope.badge",
+                    tone: "accent",
+                    onPress: () => setLastMenuAction("Swipe unread"),
+                  },
+                  {
+                    id: "archive",
+                    label: "Archive",
+                    icon: "archivebox",
+                    tone: "neutral",
+                    onPress: () => setLastMenuAction("Swipe archive"),
+                  },
+                ]}
+              >
+                <ListRow
+                  title="Next departure on the route card"
+                  subtitle="GPT-6.3 · Draft"
+                  statusLabel="Unread"
+                  detail="2m"
+                  leading={<StatusDot tone="unread" />}
+                  chevron
+                  onPress={() => {}}
+                />
+              </SwipeableRow>
               <ListRow
                 key="working"
                 title="Compare two walking routes"

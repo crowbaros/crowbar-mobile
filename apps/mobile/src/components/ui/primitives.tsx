@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type TextInputProps,
   type TextProps,
@@ -373,12 +374,16 @@ export function KeyboardPage({
 export function Notice({
   text,
   tone = "error",
+  action,
 }: {
   readonly text: string;
   readonly tone?: "error" | "warn" | "info";
+  readonly action?: ReactNode;
 }) {
   const theme = useTheme();
+  const { fontScale } = useWindowDimensions();
   if (!text) return null;
+  const stackAction = fontScale >= 1.3;
   const backgroundColor =
     tone === "error"
       ? theme.bg.dangerSurface
@@ -402,12 +407,27 @@ export function Notice({
     <View
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      style={[styles.notice, { backgroundColor, borderColor }]}
+      style={[
+        styles.notice,
+        {
+          backgroundColor,
+          borderColor,
+          flexDirection: stackAction && action ? "column" : "row",
+          alignItems: stackAction && action ? "stretch" : "flex-start",
+        },
+      ]}
     >
-      <View style={{ paddingTop: 2 }}>
-        <SFSymbol name={icon} size={15} weight="semibold" tone={iconTone} />
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.sm, flex: 1 }}>
+        <View style={{ paddingTop: 2 }}>
+          <SFSymbol name={icon} size={15} weight="semibold" tone={iconTone} />
+        </View>
+        <Text style={[styles.note, { color: theme.text.primary, flex: 1 }]}>{text}</Text>
       </View>
-      <Text style={[styles.note, { color: theme.text.primary, flex: 1 }]}>{text}</Text>
+      {action ? (
+        <View style={{ flexShrink: 0, alignSelf: stackAction ? "flex-start" : "center" }}>
+          {action}
+        </View>
+      ) : null}
     </View>
   );
 }
