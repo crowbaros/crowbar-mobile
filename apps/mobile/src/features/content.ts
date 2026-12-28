@@ -37,6 +37,12 @@ export function activity(thread: Thread) {
     .join(" · ");
 }
 
+export function replyControls(latest?: Pick<Turn, "state" | "turn">) {
+  return latest?.state === "running"
+    ? { field: "Steer this turn", action: "Steer", stopTurn: latest.turn }
+    : { field: "Reply", action: "Send", stopTurn: undefined };
+}
+
 export function interleave({ answer, rows }: Pick<Turn, "answer" | "rows">) {
   const parts: (string | Row)[] = [];
   let bytes = 0;

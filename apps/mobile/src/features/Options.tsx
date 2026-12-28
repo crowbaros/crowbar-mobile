@@ -3,7 +3,7 @@ import { View } from "react-native";
 import type { Instance, Request } from "@crowbar/contracts";
 import { Action, Copy, Field, Notice, Page, styles } from "../design/theme";
 import { Status, useAction, useMachine } from "../layout/session";
-import { newThreadMode } from "./content";
+import { firstMessageChoices } from "./firstMessage";
 import type { Screen } from "../router/routes";
 
 function useChoices(project: string | null, thread: string | null) {
@@ -104,17 +104,27 @@ export function New({ navigation }: Screen<"New">) {
   const [mode, setMode] = useState<string | null>(null);
   const { instances, feedback } = useChoices(project, null);
   const instance = instances.find((i) => i.id === harness) ?? instances[0];
-  const model =
-    instance?.models.find((m) => m.id === modelId) ?? instance?.models[0];
-  const activeMode = newThreadMode(instance?.modes ?? [], mode);
+  const { models, modes, model, activeMode, hint } = firstMessageChoices(
+    instance,
+    modelId,
+    mode,
+  );
   const level = model?.efforts.find((e) => e.id === effort)?.id ?? null;
   const { run, busy, error } = useAction();
   useEffect(() => {
     navigation.setOptions({ gestureEnabled: !busy });
   }, [navigation, busy]);
   const text = drafts.get("new") ?? "";
-  function start() {
-    if (!instance || !model || !activeMode) return;
+  const canSend =
+    live &&
+    operate &&
+    !busy &&
+    !!text.trim() &&
+    !!instance &&
+    !!model &&
+    !!activeMode;
+  function send() {
+    if (!canSend) return;
     void run(async () => {
       const reply = await machine.request({
         type: "send",
@@ -180,30 +190,31 @@ export function New({ navigation }: Screen<"New">) {
               label="Model"
               disabled={busy || !live}
               value={model?.id ?? null}
-              values={instance.models.map(named)}
+              values={models.map(named)}
               onChange={(id) => {
                 setModel(id);
                 setEffort(null);
               }}
             />
-            <Picker
-              label="Effort"
-              disabled={busy || !live}
-              value={level}
-              values={[defaultEffort, ...(model?.efforts ?? [])]}
-              onChange={setEffort}
-            />
+            {model && (
+              <Picker
+                label="Effort"
+                disabled={busy || !live}
+                value={level}
+                values={[defaultEffort, ...model.efforts]}
+                onChange={setEffort}
+              />
+            )}
             <Picker
               label="Mode"
               disabled={busy || !live}
               value={activeMode ?? null}
-              values={instance.modes}
+              values={modes}
               onChange={setMode}
             />
-            {(!model || !instance.modes.length) && (
-              <Copy kind="note">
-                This harness has no available Model or mode. Choose another
-                harness.
+            {live && operate && hint && (
+              <Copy kind="note" accessibilityLiveRegion="polite">
+                {hint}
               </Copy>
             )}
           </>
@@ -211,12 +222,10 @@ export function New({ navigation }: Screen<"New">) {
       </View>
       <Notice text={error} />
       <Action
-        title={busy ? "Starting…" : "Start thread"}
+        title={busy ? "Sending…" : "Send"}
         primary
-        disabled={
-          !live || !operate || !model || !activeMode || busy || !text.trim()
-        }
-        onPress={start}
+        disabled={!canSend}
+        onPress={send}
       />
       <Action
         title="Close"
