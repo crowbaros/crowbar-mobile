@@ -142,21 +142,32 @@ export function ListRow({
     </View>
   );
 
+  const computedLabel =
+    accessibilityLabel ?? [title, statusLabel, subtitle, detail].filter(Boolean).join(", ");
+  const computedState = {
+    disabled,
+    ...(selected === undefined ? {} : { selected }),
+  };
+
   if (!onPress) {
-    return <View style={listStyles.rowContainer}>{content}</View>;
+    return (
+      <View
+        accessible
+        accessibilityLabel={computedLabel}
+        accessibilityState={computedState}
+        style={listStyles.rowContainer}
+      >
+        {content}
+      </View>
+    );
   }
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={
-        accessibilityLabel ?? [title, statusLabel, subtitle, detail].filter(Boolean).join(", ")
-      }
+      accessibilityLabel={computedLabel}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{
-        disabled,
-        ...(selected === undefined ? {} : { selected }),
-      }}
+      accessibilityState={computedState}
       disabled={disabled}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}

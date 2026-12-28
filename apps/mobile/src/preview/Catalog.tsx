@@ -70,6 +70,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
   const [selectedModel, setSelectedModel] = useState("gpt-6.3");
   const [selectedEffort, setSelectedEffort] = useState("high");
   const [selectedMode, setSelectedMode] = useState("ask-first");
+  const [selectedAccess, setSelectedAccess] = useState<string | null>(null);
   const [selectedChoice, setSelectedChoice] = useState("street");
   const [multiChoice, setMultiChoice] = useState<string[]>(["offline"]);
   const [workOpen, setWorkOpen] = useState(true);
@@ -96,6 +97,10 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
   const modeMenu = modeItems.map((item) => ({
     ...item,
     selected: item.id === selectedMode,
+  }));
+  const accessMenu = modeItems.map((item) => ({
+    ...item,
+    selected: item.id === selectedAccess,
   }));
   const overflowMenu: readonly MenuItem[] = [
     { id: "rename", title: "Rename thread", icon: "pencil" },
@@ -294,11 +299,13 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   onSelect={setSelectedMode}
                 />
                 <MenuPill
-                  label="Needs choice"
-                  tone="warn"
+                  label={
+                    modeItems.find((item) => item.id === selectedAccess)?.title ?? "Needs choice"
+                  }
+                  tone={selectedAccess ? "accent" : "warn"}
                   menuTitle="Access"
-                  items={modeMenu}
-                  onSelect={setSelectedMode}
+                  items={accessMenu}
+                  onSelect={setSelectedAccess}
                 />
                 <MenuPill
                   label="Disabled menu"
