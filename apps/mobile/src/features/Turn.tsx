@@ -1,0 +1,340 @@
+import { memo, useContext, useState } from "react";
+import { Image, Modal, Pressable, ScrollView, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import type { ChangedFile, Row, TextSource, Turn } from "@crowbar/contracts";
+import { Action, Colors, Copy, Notice, styles } from "../design/theme";
+import { useAction, useMachine } from "../layout/session";
+import { interleave } from "./content";
+import { Markdown } from "./Markdown";
+
+function TextDetail({
+  turn,
+  source,
+  label,
+  preview,
+}: {
+  turn: Turn;
+  source: TextSource;
+  label: string;
+  preview?: string;
+}) {
+  const { machine, live } = useMachine();
+  const { busy, error, run } = useAction();
+  const [open, setOpen] = useState(false);
+  const [full, setFull] = useState("");
+  const [offset, setOffset] = useState<number | null>(0);
+  function load() {
+    if (offset === null) return;
+    const start = offset;
+    void run(async () => {
+      const reply = await machine.request({
+        type: "read_text",
+        thread: turn.thread,
+        turn: turn.turn,
+        source,
+        offset: start,
+      });
+      if (
+        reply.type !== "text" ||
+        (reply.next_offset !== null && reply.next_offset <= start)
+      )
+        throw new Error();
+      setFull((old) => old + reply.text);
+      setOffset(reply.next_offset);
+    }, "Could not read this output. Try again when connected.");
+  }
+  return (
+    <View style={styles.group}>
+      <Action
+        title={label}
+        expanded={open}
+        onPress={() => {
+          if (!open && live && !busy && offset === 0) load();
+          setOpen(!open);
+        }}
+      />
+      {open && (
+        <>
+          <Copy kind="code" selectable>
+            {full ||
+              preview ||
+              (busy
+                ? "Loading…"
+                : live
+                  ? "No output."
+                  : "Connect to load this output.")}
+          </Copy>
+          {offset !== null && live && !busy && (
+            <Action
+              title={offset ? "Load more" : "Read output"}
+              onPress={load}
+            />
+          )}
+          <Notice text={error} />
+        </>
+      )}
+    </View>
+  );
+}
+
+function Fold({ row, turn }: { row: Row; turn: Turn }) {
+  const [open, setOpen] = useState(false);
+  if (row.type === "steer") return <Copy selectable>Steered · {row.text}</Copy>;
+  if (row.type === "work")
+    return (
+      <TextDetail
+        turn={turn}
+        source={{ type: "work", id: row.work.id }}
+        label={row.work.title + " · " + row.work.state}
+        preview={row.work.preview}
+      />
+    );
+  if (row.type === "thought")
+    return (
+      <TextDetail
+        turn={turn}
+        source={{ type: "thought", id: row.id }}
+        label="Reasoning"
+        preview={row.preview}
+      />
+    );
+  let message = 0;
+  return (
+    <View style={styles.group}>
+      <Action
+        title={row.title + " · " + row.state}
+        expanded={open}
+        onPress={() => setOpen(!open)}
+      />
+      {open && (
+        <View style={{ paddingLeft: 16, gap: 12 }}>
+          {row.items.map((item, i) => {
+            if (item.type === "work")
+              return (
+                <TextDetail
+                  key={i}
+                  turn={turn}
+                  label={item.work.title + " · " + item.work.state}
+                  preview={item.work.preview}
+                  source={{
+                    type: "subagent_work",
+                    subagent: row.id,
+                    id: item.work.id,
+                  }}
+                />
+              );
+            const index = message++;
+            return (
+              <View key={i}>
+                <Copy kind="label">{item.role}</Copy>
+                <Markdown text={item.text} />
+                {turn.cut.some(
+                  (s) =>
+                    s.type === "subagent_message" &&
+                    s.subagent === row.id &&
+                    s.index === index,
+                ) && (
+                  <TextDetail
+                    turn={turn}
+                    label="Full message"
+                    source={{
+                      type: "subagent_message",
+                      subagent: row.id,
+                      index,
+                    }}
+                  />
+                )}
+              </View>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function Changes({ turn }: { turn: Turn }) {
+  const { machine, live } = useMachine();
+  const { busy, error, run } = useAction();
+  const [files, setFiles] = useState<ChangedFile[]>();
+  if (!turn.changes) return null;
+  const { files: count, incomplete, with_others } = turn.changes;
+  function toggle() {
+    if (files) return setFiles(undefined);
+    void run(async () => {
+      const reply = await machine.request({
+        type: "turn_changes",
+        thread: turn.thread,
+        turn: turn.turn,
+      });
+      if (reply.type !== "turn_changes") throw new Error();
+      setFiles(reply.files);
+    }, "Could not read the changed files. Try again when connected.");
+  }
+  return (
+    <View style={styles.group}>
+      <Action
+        title={
+          busy
+            ? "Loading…"
+            : count + (count === 1 ? " changed file" : " changed files")
+        }
+        disabled={busy || (!live && !files)}
+        expanded={!!files}
+        onPress={toggle}
+      />
+      {incomplete && (
+        <Copy kind="note">Some changes could not be counted.</Copy>
+      )}
+      {with_others > 0 && (
+        <Copy kind="note">Shared changes · {with_others}</Copy>
+      )}
+      {files?.map((file) => (
+        <Copy key={file.path} kind="code" selectable>
+          {file.kind} · {file.path}
+        </Copy>
+      ))}
+      <Notice text={error} />
+    </View>
+  );
+}
+
+function Picture({
+  thread,
+  image,
+  number,
+}: {
+  thread: string;
+  image: string;
+  number: number;
+}) {
+  const { machine, live } = useMachine();
+  const c = useContext(Colors);
+  const { busy, error, run } = useAction();
+  const [uri, setUri] = useState("");
+  const [open, setOpen] = useState(false);
+  const [invalid, setInvalid] = useState(false);
+  const title = "Image " + number;
+  function load() {
+    void run(async () => {
+      const reply = await machine.request({
+        type: "read_image",
+        thread,
+        image,
+      });
+      if (
+        reply.type !== "image" ||
+        !/^image\/(png|jpeg|webp|gif)$/.test(reply.mime_type)
+      )
+        throw new Error();
+      setUri("data:" + reply.mime_type + ";base64," + reply.data_base64);
+      setOpen(true);
+    }, "Could not load this image. Try again when connected.");
+  }
+  if (!uri)
+    return (
+      <View>
+        <Action
+          title={busy ? "Opening…" : title}
+          disabled={busy || !live}
+          onPress={load}
+        />
+        <Notice text={error} />
+      </View>
+    );
+  if (invalid) return <Copy kind="note">This image cannot be displayed.</Copy>;
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        onPress={() => setOpen(true)}
+      >
+        <Image
+          source={{ uri }}
+          style={{ width: 96, height: 68 }}
+          resizeMode="contain"
+          onError={() => setInvalid(true)}
+        />
+      </Pressable>
+      <Modal visible={open} onRequestClose={() => setOpen(false)}>
+        <SafeAreaView style={{ backgroundColor: c.canvas, flex: 1 }}>
+          <Action title="Close image" onPress={() => setOpen(false)} />
+          <ScrollView maximumZoomScale={5} contentContainerStyle={{ flex: 1 }}>
+            <Image
+              source={{ uri }}
+              accessibilityLabel={title}
+              resizeMode="contain"
+              style={{ flex: 1 }}
+            />
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+    </>
+  );
+}
+
+export const TurnView = memo(function TurnView({ turn }: { turn: Turn }) {
+  const c = useContext(Colors);
+  return (
+    <View style={{ gap: 12 }}>
+      <View
+        style={[
+          styles.group,
+          { padding: 12, backgroundColor: c.surface, borderRadius: 10 },
+        ]}
+      >
+        <Copy kind="label">You</Copy>
+        <Copy selectable>{turn.message}</Copy>
+        {turn.cut.some((s) => s.type === "message") && (
+          <TextDetail
+            turn={turn}
+            source={{ type: "message" }}
+            label="Full message"
+          />
+        )}
+      </View>
+      <Copy kind="label" style={{ color: c.agent }}>
+        Agent
+      </Copy>
+      {interleave(turn).map((part, i) =>
+        typeof part === "string" ? (
+          <Markdown key={i} text={part} />
+        ) : (
+          <Fold key={i} row={part} turn={turn} />
+        ),
+      )}
+      {turn.cut.some((s) => s.type === "answer") && (
+        <TextDetail
+          turn={turn}
+          source={{ type: "answer" }}
+          label="Full answer"
+        />
+      )}
+      {turn.images.length > 0 && (
+        <View style={styles.row}>
+          {turn.images.map((image, i) => (
+            <Picture
+              key={image}
+              image={image}
+              thread={turn.thread}
+              number={i + 1}
+            />
+          ))}
+        </View>
+      )}
+      <Changes turn={turn} />
+      {turn.queued.map((item) => (
+        <Copy key={item.id} kind="note">
+          {item.state} · {item.text}
+        </Copy>
+      ))}
+      {turn.state !== "done" && (
+        <Copy kind="note">
+          {turn.state === "running" ? "Working…" : turn.state}
+        </Copy>
+      )}
+      {turn.error && <Notice text={turn.error} />}
+    </View>
+  );
+});

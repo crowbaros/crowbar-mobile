@@ -1,0 +1,135 @@
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { type Row, type Thread } from "@crowbar/contracts";
+import {
+  activity,
+  choose,
+  grouped,
+  interleave,
+  questionResponses,
+  seenForOpenThread,
+} from "../src/features/content";
+
+function thread(id: string, project: string | null, updated: string): Thread {
+  return {
+    id,
+    project,
+    updated,
+    order: null,
+    title: id,
+    pending: [],
+    desktop_waiting: [],
+    unread: false,
+    working: false,
+    archived: false,
+    instance: null,
+    model: null,
+    mode: null,
+    effort: null,
+  };
+}
+
+test("thread lists partition by archive and project and keep both waiting states distinct", () => {
+  const waiting: Thread = {
+    ...thread("a", "p", "9223372036854775807"),
+    pending: [
+      { type: "secret", reason: "Private answer", id: "x", fields: [] },
+    ],
+    unread: true,
+    desktop_waiting: ["root_ask", "window_share"],
+  };
+  const snapshot = {
+    projects: [{ id: "p", name: "Library" }],
+    turns: [],
+    threads: [
+      thread("b", "p", "9223372036854775806"),
+      waiting,
+      thread("c", null, "9"),
+      { ...thread("d", "p", "10"), archived: true },
+      thread("e", "other", "1000"),
+    ],
+  };
+  const groups = (archived: boolean) =>
+    grouped(snapshot, archived).map((group) => [
+      group.title,
+      group.data.map((t) => t.id),
+    ]);
+  assert.deepEqual(groups(false), [
+    ["Library", ["a", "b"]],
+    ["other", ["e"]],
+    ["No project", ["c"]],
+  ]);
+  assert.deepEqual(groups(true), [["Library", ["d"]]]);
+  assert.equal(activity(waiting), "Needs you · Waiting on desktop · Unread");
+  assert.equal(
+    activity({ ...waiting, pending: [] }),
+    "Waiting on desktop · Unread",
+  );
+  assert.equal(snapshot.threads[0].id, "b");
+});
+
+test("fold placement counts UTF-8 bytes and preserves all text and row order at every character boundary", () => {
+  const points = [..."café ⚙️ 🐦‍⬛ e\u0301\nFinal"];
+  const answer = points.join("");
+  for (let i = 0; i <= points.length; i++) {
+    for (let j = i; j <= points.length; j++) {
+      const rows: Row[] = [i, j].map((end, n) => ({
+        type: "steer",
+        at: Buffer.byteLength(points.slice(0, end).join("")),
+        text: String(n),
+      }));
+      assert.deepEqual(
+        interleave({ answer, rows }),
+        [
+          points.slice(0, i).join(""),
+          rows[0],
+          points.slice(i, j).join(""),
+          rows[1],
+          points.slice(j).join(""),
+        ].filter(Boolean),
+      );
+    }
+  }
+});
+
+test("single-choice replies replace and multi-select replies toggle labels in selection order", () => {
+  assert.deepEqual(choose(["A"], "B", false), ["B"]);
+  const answers = choose(["B"], "A", true);
+  assert.deepEqual(answers, ["B", "A"]);
+  assert.deepEqual(choose(answers, "B", true), ["A"]);
+  assert.deepEqual(choose(answers, "A", true), ["B"]);
+});
+
+test("an ambiguous Seen result never retries on reconnect, resync or foreground", () => {
+  const submit = seenForOpenThread();
+  assert.equal(submit(true, false), false);
+  assert.equal(submit(true, true), true);
+  for (const unread of [true, undefined, true]) {
+    assert.equal(submit(unread, false), false);
+    assert.equal(submit(unread, true), false);
+  }
+  const reopened = seenForOpenThread();
+  assert.equal(reopened(true, true), true);
+  assert.equal(reopened(false, true), false);
+  assert.equal(reopened(true, true), true);
+});
+
+test("question replies follow the desktop convention of selected labels or trimmed freeform text keyed by question ID", () => {
+  const options = [
+    { id: "a", label: "Alpha" },
+    { id: "b", label: "Beta" },
+  ];
+  const questions = [
+    { id: "q1", prompt: "Which options?", multi_select: true, options },
+    { id: "q2", prompt: "Other?", multi_select: false, options: [] },
+  ];
+  const selected = new Map([["q1", options.map((o) => o.label)]]);
+  const custom = new Map([
+    ["q2", "  Another option  "],
+    ["removed", "Stale answer"],
+  ]);
+  assert.deepEqual(questionResponses(questions, selected, custom), {
+    q1: "Alpha, Beta",
+    q2: "Another option",
+  });
+});

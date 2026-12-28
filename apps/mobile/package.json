@@ -1,0 +1,41 @@
+{
+  "name": "@crowbar/mobile",
+  "private": true,
+  "version": "0.1.0",
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "ios": "expo run:ios --device",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@crowbar/contracts": "workspace:*",
+    "@crowbar/client-runtime": "workspace:*",
+    "@expo-google-fonts/ibm-plex-mono": "^0.4.2",
+    "@expo-google-fonts/manrope": "^0.4.3",
+    "@react-navigation/elements": "^2.9.49",
+    "@react-navigation/native": "^7.5.5",
+    "@react-navigation/native-stack": "^7.22.0",
+    "expo": "~55.0.32",
+    "expo-build-properties": "~55.0.18",
+    "expo-camera": "~55.0.23",
+    "expo-crypto": "~55.0.19",
+    "expo-dev-client": "~55.0.41",
+    "expo-font": "~55.0.8",
+    "expo-haptics": "~55.0.18",
+    "expo-modules-core": "55.0.27",
+    "expo-secure-store": "~55.0.18",
+    "expo-sqlite": "~55.0.20",
+    "expo-status-bar": "~55.0.6",
+    "markdown-it": "^14.1.1",
+    "react": "19.2.0",
+    "react-native": "0.83.10",
+    "react-native-safe-area-context": "~5.6.2",
+    "react-native-screens": "~4.23.0"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.1.2",
+    "@types/react": "~19.2.2"
+  }
+}
