@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { AccessibilityInfo, Platform, View } from "react-native";
 import type { Instance, Request } from "@crowbar/contracts";
 import { Action, Copy, Field, Notice, Page, styles } from "../design/theme";
 import { Status, useAction, useMachine } from "../layout/session";
@@ -110,6 +110,12 @@ export function New({ navigation }: Screen<"New">) {
     mode,
   );
   const level = model?.efforts.find((e) => e.id === effort)?.id ?? null;
+  useEffect(() => {
+    if (Platform.OS === "ios" && live && operate && hint)
+      AccessibilityInfo.announceForAccessibilityWithOptions(hint, {
+        queue: true,
+      });
+  }, [hint, live, operate]);
   const { run, busy, error } = useAction();
   useEffect(() => {
     navigation.setOptions({ gestureEnabled: !busy });
