@@ -29,15 +29,22 @@ function hasOptionKey(node: unknown, keys: ReadonlySet<string>): boolean {
   );
 }
 
-function hasTruthyOptionKey(node: unknown, keys: ReadonlySet<string>): boolean {
+function enabledOptionKey(node: unknown, keys: ReadonlySet<string>): string | null {
   const expr = unwrapExpression(node);
-  if (!expr || expr.type !== "ObjectExpression") return false;
-  return expr.properties.some((prop) => {
-    if (prop.type !== "Property") return false;
+  if (!expr || expr.type !== "ObjectExpression") return null;
+  for (const prop of expr.properties) {
+    if (prop.type !== "Property") continue;
     const key = getPropertyName(prop.key);
+    if (!key || !keys.has(key)) continue;
     const val = unwrapExpression(prop.value);
-    return key !== null && keys.has(key) && val?.type === "Literal" && val.value === true;
-  });
+    if (
+      val?.type === "Literal" &&
+      (val.value === true || (typeof val.value === "string" && val.value.length > 0))
+    ) {
+      return key;
+    }
+  }
+  return null;
 }
 
 function enclosingStatement(node: ESTree.Node): ESTree.Node {
@@ -69,17 +76,35 @@ export default defineRule({
 
     return {
       CallExpression(node) {
+        const callee = unwrapExpression(node.callee);
+        if (callee?.type === "MemberExpression" && !callee.computed) {
+          const prop = getPropertyName(callee.property);
+          if (prop === "skip" || prop === "todo") {
+            const obj = unwrapExpression(callee.object);
+            if (
+              obj?.type === "Identifier" &&
+              (obj.name === "t" || obj.name === "ctx" || obj.name === "context")
+            ) {
+              reportUnlessQuarantined(node, true);
+              return;
+            }
+          }
+        }
+
         const root = chainRoot(node.callee);
         if (!root || !TEST_FUNCTIONS.has(root)) return;
-        const [, second, third] = node.arguments;
-        if (hasOptionKey(second, TIMEOUT_OPTIONS) || hasOptionKey(third, TIMEOUT_OPTIONS)) {
-          context.report({ node, message: TIMEOUT_MESSAGE });
+        for (const arg of node.arguments.slice(0, 3)) {
+          if (hasOptionKey(arg, TIMEOUT_OPTIONS)) {
+            context.report({ node, message: TIMEOUT_MESSAGE });
+            break;
+          }
         }
-        if (hasTruthyOptionKey(second, SKIP_OR_FOCUS) || hasTruthyOptionKey(third, SKIP_OR_FOCUS)) {
-          const isOnly =
-            hasTruthyOptionKey(second, new Set(["only"])) ||
-            hasTruthyOptionKey(third, new Set(["only"]));
-          reportUnlessQuarantined(node, !isOnly);
+        for (const arg of node.arguments.slice(0, 3)) {
+          const match = enabledOptionKey(arg, SKIP_OR_FOCUS);
+          if (match) {
+            reportUnlessQuarantined(node, match !== "only");
+            break;
+          }
         }
       },
       MemberExpression(node) {

@@ -15,9 +15,9 @@ type ChoiceResult = {
 };
 
 function useChoices(project: string | null, thread: string | null) {
-  const { machine, live, operate } = useMachine();
+  const { machine, live, operate, liveGeneration, registration } = useMachine();
   const [attempt, retry] = useState(0);
-  const requestKey = `${project ?? ""}:${thread ?? ""}:${attempt}`;
+  const requestKey = `${registration.id}:${liveGeneration ?? 0}:${project ?? ""}:${thread ?? ""}:${attempt}`;
   const [result, setResult] = useState<ChoiceResult | null>(null);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- fetch available Lever harnesses and models from host
@@ -40,6 +40,7 @@ function useChoices(project: string | null, thread: string | null) {
       });
     return () => {
       current = false;
+      setResult(null);
     };
   }, [machine, live, operate, project, thread, requestKey]);
 

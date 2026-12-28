@@ -73,7 +73,7 @@ export const palettes: Record<Appearance, ThemeTokens> = {
     agent: "#981E87",
     status: {
       live: "#086A78",
-      warn: "#9E6A00",
+      warn: "#7A5100",
       danger: "#B42318",
     },
   },

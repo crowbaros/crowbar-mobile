@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { ThemeContext, palettes, type Appearance } from "../design/tokens";
+import { useAppFonts } from "../design/useAppFonts";
 import {
   Action,
   CodeBlock,
   Copy,
   Field,
+  ImageTrigger,
   InlineText,
   Notice,
   Page,
@@ -16,12 +18,17 @@ import {
 } from "../components/ui";
 
 export function Catalog({ initialAppearance }: { initialAppearance: Appearance }) {
+  const fontsReady = useAppFonts();
   const [appearance, setAppearance] = useState<Appearance>(initialAppearance);
   const [expanded, setExpanded] = useState(false);
+  const [loadingDemo, setLoadingDemo] = useState(false);
+  const [imageOpened, setImageOpened] = useState(false);
   const [draft, setDraft] = useState("Sample multiline draft");
   const [secret, setSecret] = useState("");
   const tokens = palettes[appearance];
   const dark = appearance === "Dark";
+
+  if (!fontsReady) return <ActivityIndicator />;
 
   return (
     <SafeAreaProvider>
@@ -68,7 +75,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
 
             <View style={styles.group}>
               <Copy kind="label" accessibilityRole="header">
-                Surface and actions
+                Surface, actions, and media
               </Copy>
               <Surface>
                 <Copy kind="label">Quiet surface</Copy>
@@ -79,6 +86,11 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 <Action title="Secondary" onPress={() => {}} />
                 <Action title="Selected" selected onPress={() => {}} />
                 <Action title="Disabled" disabled onPress={() => {}} />
+                <Action
+                  title={loadingDemo ? "Loading…" : "Toggle loading"}
+                  disabled={loadingDemo}
+                  onPress={() => setLoadingDemo(true)}
+                />
               </View>
               <Action
                 title="Disclosure row"
@@ -88,6 +100,17 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               {expanded && (
                 <Copy kind="code">Expanded detail payload visible for visual inspection.</Copy>
               )}
+              <ImageTrigger
+                label="Preview sample image"
+                onPress={() => setImageOpened(!imageOpened)}
+              >
+                <Surface>
+                  <Copy kind="label">ImageTrigger</Copy>
+                  <Copy kind="note">
+                    {imageOpened ? "Image preview toggled open." : "Tap to test image trigger."}
+                  </Copy>
+                </Surface>
+              </ImageTrigger>
             </View>
 
             <View style={styles.group}>
@@ -102,7 +125,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 placeholder="Dummy token only"
                 onChangeText={setSecret}
               />
-              <Notice text="Sample alert notice explaining what happened and how to recover." />
+              <Notice text="Sample error notice explaining what happened and how to recover." />
             </View>
           </Page>
         </SafeAreaView>

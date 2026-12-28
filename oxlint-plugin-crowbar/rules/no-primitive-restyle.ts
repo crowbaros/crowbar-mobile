@@ -1,5 +1,11 @@
 import { defineRule, type ESTree } from "@oxlint/plugins";
-import { getPropertyName, isTestFile, normalizePath, unwrapExpression } from "../utils.ts";
+import {
+  getPropertyName,
+  isIdentifier,
+  isTestFile,
+  normalizePath,
+  unwrapExpression,
+} from "../utils.ts";
 
 const OWNED_PRIMITIVES = new Set([
   "Action",
@@ -22,21 +28,16 @@ const CHROME_KEYS = new Set([
   "shadowOpacity",
 ]);
 
-function checkStyleExpr(node: ESTree.Node | null, report: (bad: ESTree.Node, key: string) => void) {
-  const expr = unwrapExpression(node);
-  if (!expr) return;
-  if (expr.type === "ArrayExpression") {
-    for (const el of expr.elements) {
-      if (el) checkStyleExpr(el, report);
-    }
-    return;
-  }
-  if (expr.type !== "ObjectExpression") return;
+function chromeKeysInObject(
+  expr: ESTree.ObjectExpression,
+): Array<{ node: ESTree.Node; key: string }> {
+  const hits: Array<{ node: ESTree.Node; key: string }> = [];
   for (const prop of expr.properties) {
     if (prop.type !== "Property") continue;
     const key = getPropertyName(prop.key);
-    if (key && CHROME_KEYS.has(key)) report(prop, key);
+    if (key && CHROME_KEYS.has(key)) hits.push({ node: prop, key });
   }
+  return hits;
 }
 
 export default defineRule({
@@ -51,7 +52,61 @@ export default defineRule({
     const filename = normalizePath(context.filename);
     if (isTestFile(filename) || !filename.includes("/apps/mobile/src/features/")) return {};
 
+    // Track local `const s = StyleSheet.create({ key: { backgroundColor: ... } })` chrome keys.
+    const sheetChrome = new Map<string, Map<string, string>>();
+
+    function checkStyleExpr(
+      node: ESTree.Node | null,
+      report: (bad: ESTree.Node, key: string) => void,
+    ) {
+      const expr = unwrapExpression(node);
+      if (!expr) return;
+      if (expr.type === "ArrayExpression") {
+        for (const el of expr.elements) {
+          if (el) checkStyleExpr(el, report);
+        }
+        return;
+      }
+      if (expr.type === "ObjectExpression") {
+        for (const hit of chromeKeysInObject(expr)) report(hit.node, hit.key);
+        return;
+      }
+      if (expr.type === "MemberExpression" && !expr.computed) {
+        const obj = unwrapExpression(expr.object);
+        const prop = getPropertyName(expr.property);
+        if (obj?.type === "Identifier" && prop) {
+          const badKey = sheetChrome.get(obj.name)?.get(prop);
+          if (badKey) report(expr, badKey);
+        }
+      }
+    }
+
     return {
+      VariableDeclarator(node) {
+        if (node.id.type !== "Identifier" || !node.init) return;
+        const init = unwrapExpression(node.init);
+        if (
+          !init ||
+          init.type !== "CallExpression" ||
+          init.callee.type !== "MemberExpression" ||
+          !isIdentifier(init.callee.object, "StyleSheet") ||
+          getPropertyName(init.callee.property) !== "create"
+        ) {
+          return;
+        }
+        const arg = unwrapExpression(init.arguments[0]);
+        if (!arg || arg.type !== "ObjectExpression") return;
+        const entries = new Map<string, string>();
+        for (const prop of arg.properties) {
+          if (prop.type !== "Property") continue;
+          const styleKey = getPropertyName(prop.key);
+          const styleObj = unwrapExpression(prop.value);
+          if (!styleKey || !styleObj || styleObj.type !== "ObjectExpression") continue;
+          const [firstHit] = chromeKeysInObject(styleObj);
+          if (firstHit) entries.set(styleKey, firstHit.key);
+        }
+        if (entries.size > 0) sheetChrome.set(node.id.name, entries);
+      },
       JSXOpeningElement(node) {
         if (node.name.type !== "JSXIdentifier" || !OWNED_PRIMITIVES.has(node.name.name)) return;
         const componentName = node.name.name;

@@ -21,6 +21,14 @@ export default defineRule({
       ImportDeclaration(node) {
         if (node.source.value !== "react-native") return;
         for (const specifier of node.specifiers) {
+          if (specifier.type === "ImportNamespaceSpecifier") {
+            context.report({
+              node: specifier,
+              message:
+                'Do not namespace-import "react-native" in features/; use named imports so device/primitive guardrails can verify usage.',
+            });
+            continue;
+          }
           if (specifier.type !== "ImportSpecifier") continue;
           const imported = getPropertyName(specifier.imported);
           if (imported && BANNED_IMPORTS.has(imported)) {

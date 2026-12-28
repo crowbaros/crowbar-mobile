@@ -30,12 +30,14 @@ import {
 
 export interface MachineState extends View {
   snapshotVersion: number;
+  liveGeneration: number;
   cacheFailed: boolean;
   draftFailed: boolean;
   registration: Registration;
   transport: "offline" | "connecting" | "online" | "revoked" | "unsupported";
   sync: "cached" | "syncing" | "live";
   drafts: ReadonlyMap<string, string>;
+  unsavedDrafts: ReadonlySet<string>;
 }
 
 type Connection = Pick<Auth, "request" | "renew" | "socket">;
@@ -128,10 +130,12 @@ export class MachineClient {
       transport: "offline",
       sync: "cached",
       snapshotVersion: 0,
+      liveGeneration: 0,
       cacheFailed: false,
       draftFailed: false,
       ...view,
       drafts: cache.drafts(registration.id),
+      unsavedDrafts: new Set<string>(),
     };
     this.visible = this.display();
   }
@@ -165,7 +169,12 @@ export class MachineClient {
     if (text) drafts.set(key, text);
     else drafts.delete(key);
     this.pendingDrafts.add(key);
-    this.update({ drafts, draftFailed: !this.writeDrafts(drafts) });
+    const saved = this.writeDrafts(drafts);
+    this.update({
+      drafts,
+      draftFailed: !saved,
+      unsavedDrafts: new Set(this.pendingDrafts),
+    });
   }
 
   draftUnsaved(key: string) {
@@ -361,13 +370,17 @@ export class MachineClient {
     this.target = undefined;
     const generation = this.generation;
     this.heartbeat = setTimeout(() => this.probe(generation), 30_000);
-    this.update({ sync: "live" });
+    this.update({ sync: "live", liveGeneration: generation });
   }
 
   flush() {
     if (this.removed) return;
-    if (this.state.draftFailed && this.writeDrafts(this.state.drafts))
-      this.update({ draftFailed: false });
+    if (this.state.draftFailed && this.writeDrafts(this.state.drafts)) {
+      this.update({
+        draftFailed: false,
+        unsavedDrafts: new Set(this.pendingDrafts),
+      });
+    }
     if (this.checkpoint === undefined && !this.state.cacheFailed) return;
     const { cursor, snapshot } = this.state;
     if (cursor) this.save(snapshot, cursor);

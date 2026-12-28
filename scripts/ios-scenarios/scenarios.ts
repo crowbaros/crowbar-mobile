@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import {
   evaluateLayout,
+  keyboardRect,
   parseSnapshotEnvelope,
   type Snapshot,
   type SnapshotNode,
@@ -16,8 +17,8 @@ export type ScenarioDriver = {
   ) => void;
   readonly snapshot: () => Snapshot;
   readonly press: (ref: string) => void;
-  readonly type: (text: string) => void;
   readonly waitForText: (pattern: string, timeoutMs?: number) => void;
+  readonly waitForAbsent: (selector: string, timeoutMs?: number) => void;
 };
 
 export type Scenario = {
@@ -26,18 +27,55 @@ export type Scenario = {
   readonly run: (driver: ScenarioDriver) => void;
 };
 
+function findNode(
+  snapshot: Snapshot,
+  pattern: RegExp,
+  predicate?: (n: SnapshotNode) => boolean,
+): SnapshotNode {
+  const node = snapshot.nodes.find(
+    (item) => pattern.test(item.label ?? "") && (predicate ? predicate(item) : true),
+  );
+  if (!node) {
+    throw new Error(`Could not find element matching ${pattern}`);
+  }
+  return node;
+}
+
 function findRef(
   snapshot: Snapshot,
   pattern: RegExp,
   predicate?: (n: SnapshotNode) => boolean,
 ): string {
-  const node = snapshot.nodes.find(
-    (item) => item.ref && pattern.test(item.label ?? "") && (predicate ? predicate(item) : true),
+  const node = findNode(
+    snapshot,
+    pattern,
+    (n) => Boolean(n.ref) && (predicate ? predicate(n) : true),
   );
-  if (!node?.ref) {
-    throw new Error(`Could not find interactive element matching ${pattern}`);
+  return node.ref!.startsWith("@") ? node.ref! : `@${node.ref!}`;
+}
+
+function hasText(snapshot: Snapshot, pattern: RegExp): boolean {
+  return snapshot.nodes.some((n) => pattern.test(n.label ?? ""));
+}
+
+function assertTextPresent(snapshot: Snapshot, pattern: RegExp, context: string): void {
+  if (!hasText(snapshot, pattern)) {
+    throw new Error(`Expected text matching ${pattern} (${context})`);
   }
-  return node.ref.startsWith("@") ? node.ref : `@${node.ref}`;
+}
+
+function assertTextAbsent(snapshot: Snapshot, pattern: RegExp, context: string): void {
+  if (hasText(snapshot, pattern)) {
+    throw new Error(`Expected text matching ${pattern} to be absent (${context})`);
+  }
+}
+
+function assertSelected(snapshot: Snapshot, pattern: RegExp, context: string): void {
+  const node = findNode(snapshot, pattern, (n) => n.kind === "button" || n.selected !== undefined);
+  const selected = node.selected === true || (node.label ?? "").includes("✓");
+  if (!selected) {
+    throw new Error(`Expected ${pattern} to be selected (${context})`);
+  }
 }
 
 function assertCleanLayout(snapshot: Snapshot, context: string): void {
@@ -71,11 +109,11 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
     press(ref) {
       run(["press", ref.startsWith("@") ? ref : `@${ref}`, "--settle"]);
     },
-    type(text) {
-      run(["type", text]);
-    },
     waitForText(pattern, timeoutMs = 10_000) {
       run(["wait", "text", pattern, String(timeoutMs)], timeoutMs + 5000);
+    },
+    waitForAbsent(selector, timeoutMs = 10_000) {
+      run(["wait", "absent", selector, String(timeoutMs)], timeoutMs + 5000);
     },
   };
 }
@@ -83,25 +121,32 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
 export const scenarios: readonly Scenario[] = [
   {
     id: "threads-filter",
-    summary: "Switch between Current and Archived threads cleanly",
+    summary: "Switch between Current and Archived threads and verify selection changes",
     run(driver) {
       driver.openScene("threads", "light", { waitText: "Sample desktop" });
       const before = driver.snapshot();
       assertCleanLayout(before, "threads-current");
+      assertSelected(before, /Current/, "threads-current");
+
       driver.press(findRef(before, /Archived/));
       const archived = driver.snapshot();
       assertCleanLayout(archived, "threads-archived");
+      assertSelected(archived, /Archived/, "threads-archived");
+
       driver.press(findRef(archived, /Current/));
-      assertCleanLayout(driver.snapshot(), "threads-current-again");
+      const restored = driver.snapshot();
+      assertCleanLayout(restored, "threads-current-again");
+      assertSelected(restored, /Current/, "threads-current-again");
     },
   },
   {
     id: "composer-keyboard",
-    summary: "Focus seeded multiline draft and keep input & Send reachable",
+    summary: "Focus seeded multiline draft, raise keyboard, and verify input & Send stay above it",
     run(driver) {
       driver.openScene("composer", "dark", { waitText: "Send" });
       const initial = driver.snapshot();
       assertCleanLayout(initial, "composer-initial");
+
       const inputRef = findRef(
         initial,
         /Reply/i,
@@ -110,19 +155,37 @@ export const scenarios: readonly Scenario[] = [
       driver.press(inputRef);
       const focused = driver.snapshot();
       assertCleanLayout(focused, "composer-focused");
-      findRef(focused, /^Send$/);
+
+      const kb = keyboardRect(focused);
+      if (!kb) {
+        throw new Error(
+          "Expected software keyboard to appear after focusing Reply (disable Hardware Keyboard in Simulator).",
+        );
+      }
+      const sendBtn = findNode(focused, /^Send$/);
+      if (
+        sendBtn.hittable !== true ||
+        !sendBtn.rect ||
+        sendBtn.rect.y + sendBtn.rect.height > kb.y + 1
+      ) {
+        throw new Error("Expected Send button to remain hittable and above the software keyboard");
+      }
     },
   },
   {
-    id: "stream-steer-stop",
-    summary: "Stop a live streaming turn cleanly without layout errors",
+    id: "stream-stop",
+    summary: "Stop a live streaming turn and verify the Stop control clears",
     run(driver) {
       driver.openScene("stream", "light", { waitText: "Stop" });
       const streaming = driver.snapshot();
       assertCleanLayout(streaming, "stream-running");
+      assertTextPresent(streaming, /^Stop$/, "stream-running");
+
       driver.press(findRef(streaming, /^Stop$/));
+      driver.waitForAbsent('label="Stop"', 10_000);
       const stopped = driver.snapshot();
       assertCleanLayout(stopped, "stream-stopped");
+      assertTextAbsent(stopped, /^Stop$/, "stream-stopped");
     },
   },
   {
@@ -132,14 +195,18 @@ export const scenarios: readonly Scenario[] = [
       driver.openScene("permission", "dark", { waitText: "Allow once" });
       const initial = driver.snapshot();
       assertCleanLayout(initial, "permission-initial");
+      assertTextPresent(initial, /^Allow once$/, "permission-initial");
+
       driver.press(findRef(initial, /^Allow once$/));
+      driver.waitForAbsent('label="Allow once"', 10_000);
       const resolved = driver.snapshot();
       assertCleanLayout(resolved, "permission-resolved");
+      assertTextAbsent(resolved, /^Allow once$/, "permission-resolved");
     },
   },
   {
     id: "prompts-question",
-    summary: "Select an option and submit a structured question prompt",
+    summary: "Select an option, submit a question prompt, and verify it clears",
     run(driver) {
       driver.openScene("question", "light", { waitText: "Submit answer" });
       const initial = driver.snapshot();
@@ -152,11 +219,23 @@ export const scenarios: readonly Scenario[] = [
           n.label &&
           !/^(Options|Submit answer|Send|Back)$/i.test(n.label),
       );
-      if (!choice?.ref) throw new Error("Could not find a selectable question option");
+      if (!choice?.ref || !choice.label) {
+        throw new Error("Could not find a selectable question option");
+      }
+      const choiceLabel = choice.label.replace(/^✓\s*/, "");
       driver.press(choice.ref);
       const selected = driver.snapshot();
+      assertSelected(
+        selected,
+        new RegExp(choiceLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+        "question-selected",
+      );
+
       driver.press(findRef(selected, /^Submit answer$/));
-      assertCleanLayout(driver.snapshot(), "question-resolved");
+      driver.waitForAbsent('label="Submit answer"', 10_000);
+      const resolved = driver.snapshot();
+      assertCleanLayout(resolved, "question-resolved");
+      assertTextAbsent(resolved, /^Submit answer$/, "question-resolved");
     },
   },
   {
@@ -164,19 +243,30 @@ export const scenarios: readonly Scenario[] = [
     summary: "Verify offline saved threads and reconnecting transition back to Live",
     run(driver) {
       driver.openScene("offline", "light", { waitText: "Machine offline" });
-      assertCleanLayout(driver.snapshot(), "offline");
+      const offline = driver.snapshot();
+      assertCleanLayout(offline, "offline");
+      assertTextPresent(offline, /Machine offline/i, "offline");
+
       driver.openScene("reconnecting", "dark", { waitText: "Live" });
-      assertCleanLayout(driver.snapshot(), "reconnected-live");
+      const live = driver.snapshot();
+      assertCleanLayout(live, "reconnected-live");
+      assertTextPresent(live, /Live/, "reconnected-live");
+      assertTextAbsent(live, /Connecting/, "reconnected-live");
     },
   },
   {
     id: "catalog-themes",
-    summary: "Verify Component Catalog renders cleanly in both Light and Dark",
+    summary: "Verify Component Catalog renders cleanly and toggles Light / Dark",
     run(driver) {
       driver.openScene("catalog", "light", { waitText: "Component catalog" });
-      assertCleanLayout(driver.snapshot(), "catalog-light");
-      driver.openScene("catalog", "dark", { waitText: "Component catalog" });
-      assertCleanLayout(driver.snapshot(), "catalog-dark");
+      const light = driver.snapshot();
+      assertCleanLayout(light, "catalog-light");
+      assertSelected(light, /^(?:✓\s*)?Light$/, "catalog-light");
+
+      driver.press(findRef(light, /^(?:✓\s*)?Dark$/));
+      const toggled = driver.snapshot();
+      assertCleanLayout(toggled, "catalog-toggled-dark");
+      assertSelected(toggled, /^(?:✓\s*)?Dark$/, "catalog-toggled-dark");
     },
   },
 ];

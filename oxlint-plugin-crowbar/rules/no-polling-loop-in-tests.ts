@@ -30,24 +30,38 @@ function someDescendant(node: unknown, match: (node: ESTree.Node) => boolean): b
   return false;
 }
 
+function executorUsesTimer(executor: unknown): boolean {
+  const expr = unwrapExpression(executor);
+  if (!expr) return false;
+  if (expr.type === "Identifier") return TIMERS.has(expr.name);
+  if (expr.type === "ArrowFunctionExpression" || expr.type === "FunctionExpression") {
+    return someDescendant(
+      expr.body,
+      (child) => child.type === "Identifier" && TIMERS.has(child.name),
+    );
+  }
+  return false;
+}
+
 function isTickWait(node: ESTree.Node): boolean {
-  if (node.type === "AwaitExpression") {
-    const arg = unwrapExpression(node.argument);
-    if (!arg) return false;
+  if (node.type !== "AwaitExpression") return false;
+  const arg = unwrapExpression(node.argument);
+  if (!arg) return false;
+  if (arg.type === "CallExpression") {
+    const callee = unwrapExpression(arg.callee);
     if (
-      arg.type === "CallExpression" &&
-      arg.callee.type === "MemberExpression" &&
-      isIdentifier(arg.callee.object, "Promise") &&
-      getPropertyName(arg.callee.property) === "resolve"
+      callee?.type === "MemberExpression" &&
+      isIdentifier(callee.object, "Promise") &&
+      getPropertyName(callee.property) === "resolve"
     ) {
       return true;
     }
-    if (arg.type === "NewExpression" && isIdentifier(arg.callee, "Promise")) {
-      return someDescendant(
-        arg.arguments[0],
-        (child) => child.type === "Identifier" && TIMERS.has(child.name),
-      );
+    if (callee?.type === "Identifier" && TIMERS.has(callee.name)) {
+      return true;
     }
+  }
+  if (arg.type === "NewExpression" && isIdentifier(arg.callee, "Promise")) {
+    return executorUsesTimer(arg.arguments[0]);
   }
   return false;
 }

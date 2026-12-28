@@ -1,5 +1,6 @@
+import path from "node:path";
 import { defineRule, type ESTree } from "@oxlint/plugins";
-import { getPropertyName, isTestFile, normalizePath } from "../utils.ts";
+import { getPropertyName, isTestFile, normalizePath, unwrapExpression } from "../utils.ts";
 
 function isAllowedPreviewFile(filename: string): boolean {
   return (
@@ -10,6 +11,21 @@ function isAllowedPreviewFile(filename: string): boolean {
     filename.includes("/scripts/")
   );
 }
+
+function targetsPreview(filename: string, source: string): boolean {
+  if (/(?:^|\/)preview(?:\/|$)/.test(source)) return true;
+  if (!source.startsWith(".")) return false;
+  const resolved = normalizePath(path.posix.resolve(path.posix.dirname(filename), source));
+  return resolved.includes("/apps/mobile/src/preview/");
+}
+
+function literalString(node: unknown): string | null {
+  const expr = unwrapExpression(node);
+  return expr?.type === "Literal" && typeof expr.value === "string" ? expr.value : null;
+}
+
+const IMPORT_MSG =
+  "Simulator preview modules may only be imported from apps/mobile/index.ts or apps/mobile/src/preview/.";
 
 export default defineRule({
   meta: {
@@ -22,24 +38,32 @@ export default defineRule({
     const filename = normalizePath(context.filename);
     if (isAllowedPreviewFile(filename)) return {};
 
-    function checkImport(
-      node: ESTree.ImportDeclaration | ESTree.ExportNamedDeclaration | ESTree.ExportAllDeclaration,
-    ) {
-      const source = node.source?.value;
-      if (typeof source !== "string") return;
-      if (/(?:^|\/)preview(?:\/|$)/.test(source)) {
-        context.report({
-          node: node.source!,
-          message:
-            "Simulator preview modules may only be imported from apps/mobile/index.ts or apps/mobile/src/preview/.",
-        });
+    function checkSource(node: ESTree.Node, source: string | null) {
+      if (source && targetsPreview(filename, source)) {
+        context.report({ node, message: IMPORT_MSG });
       }
     }
 
+    function checkStatic(
+      node: ESTree.ImportDeclaration | ESTree.ExportNamedDeclaration | ESTree.ExportAllDeclaration,
+    ) {
+      const source = node.source?.value;
+      if (typeof source === "string") checkSource(node.source!, source);
+    }
+
     return {
-      ImportDeclaration: checkImport,
-      ExportNamedDeclaration: checkImport,
-      ExportAllDeclaration: checkImport,
+      ImportDeclaration: checkStatic,
+      ExportNamedDeclaration: checkStatic,
+      ExportAllDeclaration: checkStatic,
+      ImportExpression(node) {
+        checkSource(node.source, literalString(node.source));
+      },
+      CallExpression(node) {
+        const callee = unwrapExpression(node.callee);
+        if (callee?.type === "Identifier" && callee.name === "require") {
+          checkSource(node.arguments[0] ?? node, literalString(node.arguments[0]));
+        }
+      },
       MemberExpression(node) {
         const prop = getPropertyName(node.property);
         if (prop === "EXPO_PUBLIC_CROWBAR_PREVIEW") {

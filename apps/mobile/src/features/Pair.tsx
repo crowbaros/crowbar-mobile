@@ -53,6 +53,15 @@ export function Pair({ navigation }: Screen<"Pair">) {
     navigation.setOptions({ gestureEnabled: !busy });
   }, [navigation, busy]);
 
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- clear incoming pairing grant whenever Pair dismisses (including native swipe-dismiss)
+  useEffect(() => {
+    const unsubscribe = navigation.addListener("beforeRemove", clearLink);
+    return () => {
+      unsubscribe();
+      clearLink();
+    };
+  }, [navigation, clearLink]);
+
   const activeLink = incoming || link;
   const activeManual = !incoming && manual;
   const activeScan = !incoming && scan;

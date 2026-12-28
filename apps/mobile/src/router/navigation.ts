@@ -8,6 +8,13 @@ export function selectThread<Name extends keyof Routes>(
   navigation: StackNav<Name>,
   id: string,
 ): void {
+  const top = navigation.getState().routes.at(-1);
+  if (top?.name === "Thread") {
+    const currentId = (top.params as Routes["Thread"] | undefined)?.id;
+    if (currentId === id) return;
+    navigation.replace("Thread", { id });
+    return;
+  }
   navigation.dispatch(StackActions.push("Thread", { id }));
 }
 

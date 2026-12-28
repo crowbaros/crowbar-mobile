@@ -9,11 +9,6 @@ import {
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { useFonts } from "expo-font";
-import { Manrope_400Regular } from "@expo-google-fonts/manrope/400Regular";
-import { Manrope_600SemiBold } from "@expo-google-fonts/manrope/600SemiBold";
-import { Manrope_700Bold } from "@expo-google-fonts/manrope/700Bold";
-import { IBMPlexMono_400Regular } from "@expo-google-fonts/ibm-plex-mono/400Regular";
 import { StatusBar } from "expo-status-bar";
 import storage from "expo-sqlite/kv-store";
 import { Client } from "@crowbar/client-runtime";
@@ -26,6 +21,7 @@ import {
   type Appearance,
   type AppearancePreference,
 } from "../design/tokens";
+import { useAppFonts } from "../design/useAppFonts";
 import { SessionContext } from "../layout/session";
 import { Pair, Settings } from "../features/Pair";
 import { Threads, Thread } from "../features/Threads";
@@ -52,12 +48,7 @@ export function Workspace({
   initialAppearance,
   initialState,
 }: WorkspaceProps) {
-  const [loaded, error] = useFonts({
-    Manrope_400Regular,
-    Manrope_600SemiBold,
-    Manrope_700Bold,
-    IBMPlexMono_400Regular,
-  });
+  const fontsReady = useAppFonts();
   const [selected, setSelected] = useState<string | undefined>(() => {
     const previous = preferences?.getItemSync("machine");
     const machines = client.list();
@@ -135,7 +126,7 @@ export function Workspace({
       border: tokens.border.subtle,
     },
   };
-  if (!loaded && !error) return <ActivityIndicator />;
+  if (!fontsReady) return <ActivityIndicator />;
   return (
     <SafeAreaProvider>
       <ThemeContext.Provider value={tokens}>

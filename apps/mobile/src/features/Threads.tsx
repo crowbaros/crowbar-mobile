@@ -99,6 +99,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     live,
     operate,
     drafts,
+    unsavedDrafts,
     registration,
     transport,
   } = useMachine();
@@ -256,11 +257,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         <View style={styles.group}>
           <Field
             label={
-              live
-                ? field
-                : machine.draftUnsaved(key)
-                  ? "Unsaved draft"
-                  : "Draft saved on this device"
+              live ? field : unsavedDrafts.has(key) ? "Unsaved draft" : "Draft saved on this device"
             }
             value={text}
             multiline

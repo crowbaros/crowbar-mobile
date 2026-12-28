@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { scenes as allScenes } from "../apps/mobile/src/preview/scenes.ts";
 import { renderAnnotatedImage, renderComparisonImage } from "./ios-audit/annotate.ts";
 import {
+  capturePassed,
   collectOverlayBoxes,
   diffCaptures,
   evaluateLayout,
@@ -13,9 +14,11 @@ import {
   renderDiffReport,
   renderMarkdownReport,
   type AuditCapture,
+  type ScreenDiff,
 } from "./ios-audit/checks.ts";
 
 const APP_ID = "org.crowbaros.crowbar.dev";
+const VALID_THEMES = new Set(["light", "dark"]);
 
 const usage = `pnpm ios:audit <capture|sweep|compare|report> [options] [-- <agent-device target args...>]
 
@@ -43,14 +46,6 @@ function runAgentDevice(bin: string, args: string[], forwarded: string[]): strin
   });
 }
 
-function safeAudit(bin: string, forwarded: string[]): string {
-  try {
-    return runAgentDevice(bin, ["audit", "--json"], forwarded);
-  } catch {
-    return JSON.stringify({ success: true, data: { findings: [] } });
-  }
-}
-
 async function captureScreen(input: {
   bin: string;
   forwarded: string[];
@@ -61,16 +56,17 @@ async function captureScreen(input: {
   const pngPath = path.join(input.outDir, `${input.screen}.png`);
   runAgentDevice(input.bin, ["screenshot", pngPath], input.forwarded);
   const snapshotRaw = runAgentDevice(input.bin, ["snapshot", "--json"], input.forwarded);
-  const auditRaw = safeAudit(input.bin, input.forwarded);
+  const auditRaw = runAgentDevice(input.bin, ["audit", "--json"], input.forwarded);
 
   const snapshot = parseSnapshotEnvelope(snapshotRaw);
   const checks = evaluateLayout(snapshot, APP_ID);
-  const findings = parseAuditEnvelope(auditRaw);
+  const { findings, limitations } = parseAuditEnvelope(auditRaw);
   const capture: AuditCapture = {
     screen: input.screen,
     viewport: snapshot.viewport,
     checks,
     findings,
+    ...(limitations.length > 0 ? { limitations } : {}),
   };
 
   fs.writeFileSync(
@@ -82,19 +78,25 @@ async function captureScreen(input: {
     pngPath,
     outPath: path.join(input.outDir, `${input.screen}-annotated.png`),
     boxes: collectOverlayBoxes(capture),
+    passed: capturePassed(capture),
     title: input.screen,
     viewport: capture.viewport,
   });
   return capture;
 }
 
-function loadCaptures(dir: string): Map<string, AuditCapture> {
+function loadCaptures(dir: string, label: string): Map<string, AuditCapture> {
+  if (!fs.existsSync(dir)) {
+    throw new Error(`${label} directory does not exist: ${dir}`);
+  }
   const out = new Map<string, AuditCapture>();
-  if (!fs.existsSync(dir)) return out;
   for (const file of fs.readdirSync(dir).sort()) {
     if (!file.endsWith(".json")) continue;
     const capture = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")) as AuditCapture;
     out.set(capture.screen, capture);
+  }
+  if (out.size === 0) {
+    throw new Error(`${label} directory contains no audit capture JSON files: ${dir}`);
   }
   return out;
 }
@@ -151,6 +153,7 @@ async function main() {
           .map((s) => s.trim())
           .filter(Boolean)
       : ["threads", "thread", "composer", "permission", "question", "offline", "catalog"];
+    if (chosenScenes.length === 0) throw new Error("sweep requires at least one scene.");
     for (const s of chosenScenes) {
       if (!(allScenes as readonly string[]).includes(s)) {
         throw new Error(`Unknown preview scene: ${s}`);
@@ -160,6 +163,12 @@ async function main() {
       .themes!.split(",")
       .map((t) => t.trim().toLowerCase())
       .filter(Boolean);
+    if (themes.length === 0) throw new Error("sweep requires at least one theme.");
+    for (const theme of themes) {
+      if (!VALID_THEMES.has(theme)) {
+        throw new Error(`Unknown theme "${theme}". Expected: light, dark.`);
+      }
+    }
     const captures: AuditCapture[] = [];
 
     for (const scene of chosenScenes) {
@@ -197,19 +206,35 @@ async function main() {
     const beforeDir = path.resolve(values.before);
     const afterDir = path.resolve(values.after);
     const outDir = path.resolve(values.out);
+    const beforeMap = loadCaptures(beforeDir, "--before");
+    const afterMap = loadCaptures(afterDir, "--after");
     fs.mkdirSync(outDir, { recursive: true });
-    const beforeMap = loadCaptures(beforeDir);
-    const afterMap = loadCaptures(afterDir);
-    const diffs = [];
+    const diffs: ScreenDiff[] = [];
 
-    for (const [screen, after] of afterMap) {
-      const before = beforeMap.get(screen) ?? {
+    const allScreens = [...new Set([...beforeMap.keys(), ...afterMap.keys()])].sort();
+    for (const screen of allScreens) {
+      const before = beforeMap.get(screen);
+      const after = afterMap.get(screen);
+      if (!after) {
+        diffs.push({
+          screen,
+          beforeFailures: before
+            ? before.checks.filter((c) => !c.pass).length + before.findings.length
+            : 0,
+          afterFailures: 1,
+          regressions: [`missing capture in after: ${screen}`],
+          fixed: [],
+          unchanged: [],
+        });
+        continue;
+      }
+      const baseline: AuditCapture = before ?? {
         screen,
         viewport: after.viewport,
         checks: [],
         findings: [],
       };
-      diffs.push(diffCaptures(before, after));
+      diffs.push(diffCaptures(baseline, after));
       const beforePng = path.join(beforeDir, `${screen}.png`);
       const afterPng = path.join(afterDir, `${screen}.png`);
       if (fs.existsSync(beforePng) && fs.existsSync(afterPng)) {
@@ -217,10 +242,11 @@ async function main() {
           beforePng,
           afterPng,
           outPath: path.join(outDir, `${screen}-diff.png`),
-          beforeBoxes: collectOverlayBoxes(before),
+          beforeBoxes: collectOverlayBoxes(baseline),
           afterBoxes: collectOverlayBoxes(after),
+          afterPassed: capturePassed(after),
           screen,
-          beforeViewport: before.viewport,
+          beforeViewport: baseline.viewport,
           afterViewport: after.viewport,
         });
       }
@@ -240,8 +266,8 @@ async function main() {
     if (!values.dir || !values.out) throw new Error("report requires --dir and --out.");
     const dir = path.resolve(values.dir);
     const outDir = path.resolve(values.out);
+    const captures = [...loadCaptures(dir, "--dir").values()];
     fs.mkdirSync(outDir, { recursive: true });
-    const captures = [...loadCaptures(dir).values()];
     for (const capture of captures) {
       const pngPath = path.join(dir, `${capture.screen}.png`);
       if (fs.existsSync(pngPath)) {
@@ -249,6 +275,7 @@ async function main() {
           pngPath,
           outPath: path.join(outDir, `${capture.screen}-annotated.png`),
           boxes: collectOverlayBoxes(capture),
+          passed: capturePassed(capture),
           title: capture.screen,
           viewport: capture.viewport,
         });

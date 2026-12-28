@@ -89,11 +89,12 @@ export async function renderAnnotatedImage(input: {
   pngPath: string;
   outPath: string;
   boxes: readonly OverlayBox[];
+  passed: boolean;
   title: string;
   viewport: { readonly width: number; readonly height: number };
 }): Promise<void> {
   fs.mkdirSync(path.dirname(input.outPath), { recursive: true });
-  const bannerBg = input.boxes.length === 0 ? "#166534" : "#991b1b";
+  const bannerBg = input.passed ? "#166534" : "#991b1b";
   const panel = await renderPanel({
     pngPath: input.pngPath,
     boxes: input.boxes,
@@ -111,6 +112,7 @@ export async function renderComparisonImage(input: {
   outPath: string;
   beforeBoxes: readonly OverlayBox[];
   afterBoxes: readonly OverlayBox[];
+  afterPassed: boolean;
   screen: string;
   beforeViewport: { readonly width: number; readonly height: number };
   afterViewport: { readonly width: number; readonly height: number };
@@ -131,7 +133,7 @@ export async function renderComparisonImage(input: {
       pngPath: input.afterPng,
       boxes: input.afterBoxes,
       bannerText: `AFTER · ${input.screen}`,
-      bannerBg: input.afterBoxes.length === 0 ? "#166534" : "#991b1b",
+      bannerBg: input.afterPassed ? "#166534" : "#991b1b",
       viewport: input.afterViewport,
       targetWidth: panelWidth,
     }),

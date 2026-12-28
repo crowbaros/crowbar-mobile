@@ -26,6 +26,14 @@ export default defineRule({
       ImportDeclaration(node) {
         if (node.source.value !== "react-native") return;
         for (const specifier of node.specifiers) {
+          if (specifier.type === "ImportNamespaceSpecifier") {
+            context.report({
+              node: specifier,
+              message:
+                'Use explicit named imports from "react-native" and compose design-system primitives from components/ui/.',
+            });
+            continue;
+          }
           if (specifier.type !== "ImportSpecifier") continue;
           const imported = getPropertyName(specifier.imported);
           if (imported && RAW_PRIMITIVES.has(imported)) {

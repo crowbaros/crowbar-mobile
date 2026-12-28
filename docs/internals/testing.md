@@ -26,11 +26,14 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
 
 ### Tier 3 â€” Deterministic scripted simulator scenarios (`pnpm ios:scenarios`, local / SSH Mac / agents)
 
-- Drives multi-step user journeys on the real iOS Simulator against the deterministic scripted desktop host (no live LLM calls, no network flakiness):
-  - Sending, streaming, steering, and stopping a turn without scroll-position jumps when reading back.
-  - Draft persistence across thread switches and navigation.
-  - Answering permission, question, and private prompts.
-  - Offline browsing and reconnect transition back to `Live`.
+- Drives multi-step user journeys on the real iOS Simulator against the deterministic scripted desktop host (no live LLM calls, no network flakiness) and asserts concrete post-action state transitions:
+  - `threads-filter`: switching between Current and Archived threads.
+  - `composer-keyboard`: focusing the seeded draft, raising the software keyboard, and verifying the input and `Send` stay reachable above it.
+  - `stream-stop`: stopping a live streaming turn and confirming `Stop` clears.
+  - `prompts-permission` & `prompts-question`: answering permission and structured question prompts and confirming they clear.
+  - `offline-and-reconnecting`: browsing offline state and waiting for `reconnecting` to transition back to `Live`.
+  - `catalog-themes`: toggling `Light` and `Dark` in the Component Catalog.
+- Planned for Phase 2 as the new Lever UI lands: live steering assertions, scroll-position preservation while streaming, cross-navigation draft restoration, and private-prompt submission.
 - Uses bounded accessibility-state waitsâ€”never fixed sleeps.
 
 ## Keep bar
@@ -44,8 +47,8 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
 
 ## Anti-flakiness rules (enforced by lint)
 
-- **No real-time waits in tests:** `setTimeout`, `setInterval`, `setImmediate`, and `timers/promises` are banned in `*.test.*` (`crowbar/no-real-time-wait-in-tests`). Drive deterministic clocks, fake hosts, or explicit events/promises.
-- **No polling loops in tests:** `while`/`for` loops awaiting inside tests are banned (`crowbar/no-polling-loop-in-tests`).
+- **No real-time waits in tests:** `setTimeout`, `setInterval`, and `timers/promises.setTimeout` / `setInterval` are banned in `*.test.*` (`crowbar/no-real-time-wait-in-tests`) unless explicitly driven by `mock.timers.enable` inside the same test. Single-turn `setImmediate` flushes paired with fake timers are permitted.
+- **No polling loops in tests:** `while`/`for` loops awaiting ticks or timers inside tests are banned (`crowbar/no-polling-loop-in-tests`).
 - **No wall-clock assertions:** `Date.now()` and `performance.now()` are banned in tests (`crowbar/no-wall-clock-in-tests`). Assert on events, states, and counts.
 - **No per-test timeouts or unreasoned skips:** `timeout` options, `.only`, and `.skip` without a tracking reason comment are banned (`crowbar/no-test-timeout-or-unreasoned-skip`).
 

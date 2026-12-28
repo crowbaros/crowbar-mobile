@@ -5,25 +5,39 @@ const SINK_METHODS = new Set([
   "draft",
   "setItem",
   "setItemSync",
+  "setItemAsync",
+  "setParams",
   "log",
   "info",
   "warn",
   "error",
   "debug",
+  "trace",
   "runSync",
+  "runAsync",
   "execSync",
+  "execAsync",
 ]);
 
+const BARE_SINKS = new Set(["draft"]);
+
 function mentionsSecretContext(text: string): boolean {
-  return /\b(?:answer_secret|PrivateAnswer|secretValues|secretAnswer)\b/.test(text);
+  return /\b(?:answer_secret|PrivateAnswer|secretValues|secretAnswer)\b|\btype\s*===?\s*["']secret["']/.test(
+    text,
+  );
 }
 
-function isSecretSink(callee: ESTree.Node): string | null {
+function secretSinkName(callee: ESTree.Node): string | null {
   const expr = unwrapExpression(callee);
-  if (!expr || expr.type !== "MemberExpression") return null;
-  const prop = getPropertyName(expr.property);
-  if (!prop || !SINK_METHODS.has(prop)) return null;
-  return prop;
+  if (!expr) return null;
+  if (expr.type === "Identifier" && BARE_SINKS.has(expr.name)) {
+    return expr.name;
+  }
+  if (expr.type === "MemberExpression") {
+    const prop = getPropertyName(expr.property);
+    if (prop && SINK_METHODS.has(prop)) return prop;
+  }
+  return null;
 }
 
 export default defineRule({
@@ -46,7 +60,7 @@ export default defineRule({
 
     return {
       CallExpression(node) {
-        const sink = isSecretSink(node.callee);
+        const sink = secretSinkName(node.callee);
         if (!sink) return;
         context.report({
           node: node.callee,

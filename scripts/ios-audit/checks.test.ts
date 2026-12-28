@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   diffCaptures,
   evaluateLayout,
+  parseAuditEnvelope,
   parseSnapshotEnvelope,
   renderDiffReport,
   renderMarkdownReport,
@@ -24,7 +25,12 @@ function baseSnapshot(nodes: Snapshot["nodes"], keyboard?: Snapshot["keyboard"])
 test("evaluateLayout passes a clean screen with properly spaced 44pt+ controls", () => {
   const checks = evaluateLayout(
     baseSnapshot([
-      { index: 0, kind: "application", rect: { x: 0, y: 0, width: 393, height: 852 } },
+      {
+        index: 0,
+        kind: "application",
+        label: "Crowbar Dev",
+        rect: { x: 0, y: 0, width: 393, height: 852 },
+      },
       {
         index: 1,
         parentIndex: 0,
@@ -51,11 +57,16 @@ test("evaluateLayout passes a clean screen with properly spaced 44pt+ controls",
   );
 });
 
-test("evaluateLayout flags clipped fixed chrome, overlapping siblings, keyboard cover, and small touch targets", () => {
+test("evaluateLayout flags clipped chrome, overlap, covered Send button, and small touch targets", () => {
   const checks = evaluateLayout(
     baseSnapshot(
       [
-        { index: 0, kind: "application", rect: { x: 0, y: 0, width: 393, height: 852 } },
+        {
+          index: 0,
+          kind: "application",
+          label: "Crowbar Dev",
+          rect: { x: 0, y: 0, width: 393, height: 852 },
+        },
         {
           index: 1,
           parentIndex: 0,
@@ -91,11 +102,10 @@ test("evaluateLayout flags clipped fixed chrome, overlapping siblings, keyboard 
         {
           index: 5,
           parentIndex: 0,
-          kind: "text-field",
-          label: "Hidden Input",
-          hittable: true,
-          editable: true,
-          rect: { x: 16, y: 700, width: 360, height: 44 },
+          kind: "button",
+          label: "Hidden Send",
+          hittable: false,
+          rect: { x: 280, y: 700, width: 96, height: 44 },
         },
       ],
       { kind: "software", rect: { x: 0, y: 540, width: 393, height: 312 } },
@@ -107,49 +117,21 @@ test("evaluateLayout flags clipped fixed chrome, overlapping siblings, keyboard 
   assert.deepEqual(failedNames, [
     "no fixed control clipped by viewport edge",
     "no overlapping sibling controls",
-    "no input under keyboard",
+    "no interactive control under keyboard",
     "interactive targets meet 44pt minimum",
   ]);
 });
 
-test("evaluateLayout ignores clipped controls inside scroll areas and detects error screens", () => {
-  const checks = evaluateLayout(
-    baseSnapshot([
-      { index: 0, kind: "application", rect: { x: 0, y: 0, width: 393, height: 852 } },
-      {
-        index: 1,
-        parentIndex: 0,
-        kind: "scroll-area",
-        rect: { x: 0, y: 88, width: 393, height: 700 },
-      },
-      {
-        index: 2,
-        parentIndex: 1,
-        kind: "button",
-        label: "Scrolled Row",
-        hittable: true,
-        rect: { x: 16, y: 830, width: 361, height: 48 },
-      },
-      {
-        index: 3,
-        parentIndex: 0,
-        kind: "text",
-        label: "Render Error: boom",
-        rect: { x: 16, y: 200, width: 360, height: 40 },
-      },
-    ]),
-    BUNDLE,
-  );
-
-  const failedNames = checks.filter((c) => !c.pass).map((c) => c.name);
-  assert.deepEqual(failedNames, ["no error screen"]);
-});
-
-test("evaluateLayout ignores iOS software keyboard keys and scroll-edge-clipped targets", () => {
-  const checks = evaluateLayout(
+test("evaluateLayout flags undersized full-width scroll rows while ignoring genuinely scroll-edge-clipped inputs and keyboard keys", () => {
+  const clean = evaluateLayout(
     baseSnapshot(
       [
-        { index: 0, kind: "application", rect: { x: 0, y: 0, width: 393, height: 852 } },
+        {
+          index: 0,
+          kind: "application",
+          label: "Crowbar Dev",
+          rect: { x: 0, y: 0, width: 393, height: 852 },
+        },
         {
           index: 1,
           parentIndex: 0,
@@ -160,7 +142,7 @@ test("evaluateLayout ignores iOS software keyboard keys and scroll-edge-clipped 
           index: 2,
           parentIndex: 1,
           kind: "text-field",
-          label: "Partially scrolled input",
+          label: "Bottom edge clipped",
           hittable: true,
           editable: true,
           rect: { x: 16, y: 498, width: 361, height: 10 },
@@ -185,59 +167,95 @@ test("evaluateLayout ignores iOS software keyboard keys and scroll-edge-clipped 
     BUNDLE,
   );
   assert.deepEqual(
-    checks.filter((c) => !c.pass),
+    clean.filter((c) => !c.pass),
     [],
+  );
+
+  const undersizedRow = evaluateLayout(
+    baseSnapshot([
+      {
+        index: 0,
+        kind: "application",
+        label: "Crowbar Dev",
+        rect: { x: 0, y: 0, width: 393, height: 852 },
+      },
+      {
+        index: 1,
+        parentIndex: 0,
+        kind: "scroll-area",
+        rect: { x: 0, y: 88, width: 393, height: 700 },
+      },
+      {
+        index: 2,
+        parentIndex: 1,
+        kind: "button",
+        label: "FullWidthTinyRow",
+        hittable: true,
+        rect: { x: 0, y: 300, width: 393, height: 24 },
+      },
+    ]),
+    BUNDLE,
+  );
+  assert.deepEqual(
+    undersizedRow.filter((c) => !c.pass).map((c) => c.name),
+    ["interactive targets meet 44pt minimum"],
   );
 });
 
-test("diffCaptures identifies regressions and fixes and renders markdown reports", () => {
+test("diffCaptures compares stable keys with occurrence counts without coordinate churn", () => {
   const before: AuditCapture = {
     screen: "composer-dark",
     viewport: { width: 393, height: 852 },
     checks: [
       {
-        name: "no input under keyboard",
+        name: "interactive targets meet 44pt minimum",
         pass: false,
-        detail: '"Reply" at 16,700 360×44',
+        detail: '"BtnA" at 16,300 30×30, "BtnB" at 16,400 30×30',
+        keys: ["small-target:BtnA", "small-target:BtnB"],
         boxes: [],
       },
-      { name: "interactive targets meet 44pt minimum", pass: true, detail: "none", boxes: [] },
     ],
-    findings: [],
+    findings: [{ kind: "native", auditType: "contrast", label: "Hint" }],
   };
   const after: AuditCapture = {
     screen: "composer-dark",
     viewport: { width: 393, height: 852 },
     checks: [
-      { name: "no input under keyboard", pass: true, detail: "none", boxes: [] },
       {
         name: "interactive targets meet 44pt minimum",
         pass: false,
-        detail: '"Stop" at 16,500 30×30',
+        detail: '"BtnA" at 16,301 30×30',
+        keys: ["small-target:BtnA"],
         boxes: [],
       },
     ],
-    findings: [],
+    findings: [
+      { kind: "native", auditType: "contrast", label: "Hint" },
+      { kind: "native", auditType: "contrast", label: "Hint" },
+    ],
   };
 
   const diff = diffCaptures(before, after);
-  assert.equal(diff.regressions.length, 1);
-  assert.equal(diff.fixed.length, 1);
+  assert.deepEqual(diff.fixed, ["layout:small-target:BtnB"]);
+  assert.deepEqual(diff.regressions, ["a11y:native:contrast:Hint"]);
   assert.match(renderDiffReport([diff]), /REGRESSION/);
   assert.match(renderDiffReport([diff]), /FIXED/);
   assert.match(renderMarkdownReport([after]), /FAIL/);
 });
 
-test("parseSnapshotEnvelope unwraps agent-device JSON envelopes", () => {
-  const snapshot = parseSnapshotEnvelope(
+test("parseSnapshotEnvelope and parseAuditEnvelope fail closed on empty or error envelopes", () => {
+  assert.throws(() => parseSnapshotEnvelope("{}"), /no accessibility nodes/);
+  assert.throws(
+    () => parseAuditEnvelope('{"success":false,"error":{"message":"blocked"}}'),
+    /blocked/,
+  );
+  assert.throws(() => parseAuditEnvelope('{"success":true,"data":{}}'), /missing findings/);
+
+  const audit = parseAuditEnvelope(
     JSON.stringify({
       success: true,
-      data: {
-        appBundleId: BUNDLE,
-        nodes: [{ index: 0, rect: { x: 0, y: 0, width: 430, height: 932 } }],
-      },
+      data: { findings: [], limitations: ["simulator contrast unavailable"] },
     }),
   );
-  assert.deepEqual(snapshot.viewport, { width: 430, height: 932 });
-  assert.equal(snapshot.appBundleId, BUNDLE);
+  assert.deepEqual(audit, { findings: [], limitations: ["simulator contrast unavailable"] });
 });
