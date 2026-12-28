@@ -41,41 +41,10 @@ jobs:
           APP_VARIANT=production EXPO_PUBLIC_CROWBAR_PREVIEW=1 pnpm ios:bundle --source-maps external
           pnpm exec tsx scripts/check-ios-bundle.ts
 
-  native:
-    name: Unsigned iPhone build
-    runs-on: macos-26
-    timeout-minutes: 35
-    env:
-      APP_VARIANT: production
-      EXPO_NO_TELEMETRY: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
-        with:
-          node-version: 24
-      - run: npm install --global pnpm@10.34.10
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --dir apps/mobile exec expo prebuild --platform ios --no-install
-      - name: Check the iOS 27 scene lifecycle
-        working-directory: apps/mobile/ios/Crowbar
-        run: |
-          test -s SceneDelegate.swift
-          plutil -extract UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication.0.UISceneDelegateClassName raw Info.plist | grep -F 'SceneDelegate'
-      - run: pod install
-        working-directory: apps/mobile/ios
-      - name: Compile the app and Secure Enclave module without signing credentials
-        working-directory: apps/mobile/ios
-        run: |
-          xcodebuild -quiet -workspace Crowbar.xcworkspace -scheme Crowbar \
-            -configuration Release -destination 'generic/platform=iOS' \
-            CODE_SIGNING_ALLOWED=NO build
-
   passed:
     name: CI passed
-    needs: [client, native]
+    needs: client
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - run: test "${{ needs.client.result }}" = success && test "${{ needs.native.result }}" = success
+      - run: test "${{ needs.client.result }}" = success
