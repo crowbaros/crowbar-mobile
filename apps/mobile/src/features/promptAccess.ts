@@ -8,11 +8,7 @@ export function promptAccess(
   available: boolean,
 ) {
   const scope = type === "secret" ? "lever:secrets" : "lever:operate";
-  if (
-    transport === "revoked" ||
-    transport === "unsupported" ||
-    !scopes.includes(scope)
-  )
+  if (transport === "revoked" || transport === "unsupported" || !scopes.includes(scope))
     return "denied";
   return transport === "online" && available ? "enabled" : "paused";
 }

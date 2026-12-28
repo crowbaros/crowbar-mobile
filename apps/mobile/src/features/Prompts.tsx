@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import type { Prompt } from "@crowbar/contracts";
-import { Action, Copy, Field, Notice, styles } from "../design/theme";
+import { Action, Copy, Field, Notice, styles } from "../components/ui";
 import { useAction, useMachine } from "../layout/session";
 import { choose, questionResponses } from "./content";
 import type { promptAccess } from "./promptAccess";
@@ -34,14 +34,15 @@ function PrivateAnswer({
   const { machine } = useMachine();
   const { busy, error, run } = useAction();
   const values = useRef(new Map<string, string>());
-  const [ready, setReady] = useState(
-    prompt.fields.every((field) => field.optional),
-  );
+  const [ready, setReady] = useState(prompt.fields.every((field) => field.optional));
   const [generation, reset] = useState(0);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- wipe in-memory secret values immediately on unmount
   useEffect(() => {
     const pending = values.current;
     return () => pending.clear();
   }, []);
+
   function submit(provide: boolean) {
     void run(async () => {
       const entries = Object.fromEntries(values.current);
@@ -52,9 +53,7 @@ function PrivateAnswer({
         type: "answer_secret",
         prompt: prompt.id,
         thread,
-        answer: provide
-          ? { type: "provide", values: entries }
-          : { type: "decline" },
+        answer: provide ? { type: "provide", values: entries } : { type: "decline" },
       });
     }, "Could not confirm the private answer. Check the request on your machine.");
   }
@@ -62,9 +61,7 @@ function PrivateAnswer({
     <View style={styles.group}>
       <Copy kind="label">Private request</Copy>
       <Copy>{prompt.reason}</Copy>
-      <Copy kind="note">
-        Never enter your CrowbarOS login or administrator password.
-      </Copy>
+      <Copy kind="note">Never enter your CrowbarOS login or administrator password.</Copy>
       {prompt.fields.map((field) => (
         <Field
           key={field.name + ":" + generation}
@@ -80,11 +77,7 @@ function PrivateAnswer({
           onChangeText={(value) => {
             if (value) values.current.set(field.name, value);
             else values.current.delete(field.name);
-            setReady(
-              prompt.fields.every(
-                (f) => f.optional || values.current.has(f.name),
-              ),
-            );
+            setReady(prompt.fields.every((f) => f.optional || values.current.has(f.name)));
           }}
         />
       ))}
@@ -94,11 +87,7 @@ function PrivateAnswer({
           disabled={!enabled || !ready || busy}
           onPress={() => submit(true)}
         />
-        <Action
-          title="Decline"
-          disabled={!enabled || busy}
-          onPress={() => submit(false)}
-        />
+        <Action title="Decline" disabled={!enabled || busy} onPress={() => submit(false)} />
       </View>
       <Notice text={error} />
     </View>
@@ -114,13 +103,13 @@ function Answer({
   const { busy, error, run } = useAction();
   const [selected, setSelected] = useState(new Map<string, string[]>());
   const [custom, setCustom] = useState(new Map<string, string>());
-  function answer(answer: string, responses: Record<string, string> = {}) {
+  function answer(answerId: string, responses: Record<string, string> = {}) {
     void run(async () => {
       await machine.request({
         type: "answer",
         thread,
         prompt: prompt.id,
-        answer,
+        answer: answerId,
         responses,
       });
     }, "Could not confirm your answer. Check whether the request is still waiting.");
@@ -166,11 +155,7 @@ function Answer({
                 setSelected(
                   new Map(selected).set(
                     q.id,
-                    choose(
-                      selected.get(q.id) ?? [],
-                      option.label,
-                      q.multi_select,
-                    ),
+                    choose(selected.get(q.id) ?? [], option.label, q.multi_select),
                   ),
                 );
               }}

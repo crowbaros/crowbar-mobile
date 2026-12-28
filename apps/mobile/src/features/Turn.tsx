@@ -1,8 +1,9 @@
-import { memo, useContext, useState } from "react";
-import { Image, Modal, Pressable, ScrollView, View } from "react-native";
+import { useState } from "react";
+import { Image, Modal, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { ChangedFile, Row, TextSource, Turn } from "@crowbar/contracts";
-import { Action, Colors, Copy, Notice, styles } from "../design/theme";
+import { useTheme } from "../design/tokens";
+import { Action, Copy, ImageTrigger, Notice, Surface, styles } from "../components/ui";
 import { useAction, useMachine } from "../layout/session";
 import { interleave, partKey, readOutput, subagentItems } from "./content";
 import { Markdown } from "./Markdown";
@@ -28,13 +29,13 @@ function TextDetail({
   const { text: full, next_offset: offset } = output;
   function load() {
     void run(async () => {
-      const next = await readOutput(output, async (offset) => {
+      const next = await readOutput(output, async (nextOffset) => {
         const reply = await machine.request({
           type: "read_text",
           thread: turn.thread,
           turn: turn.turn,
           source,
-          offset,
+          offset: nextOffset,
         });
         if (reply.type !== "text") throw new Error();
         return reply;
@@ -57,21 +58,11 @@ function TextDetail({
           <Copy kind="code" selectable>
             {full ||
               preview ||
-              (busy
-                ? "Loading…"
-                : live
-                  ? "No output."
-                  : "Connect to load this output.")}
+              (busy ? "Loading…" : live ? "No output." : "Connect to load this output.")}
           </Copy>
           {live && !busy && (
             <Action
-              title={
-                offset === null
-                  ? "Refresh output"
-                  : offset
-                    ? "Load more"
-                    : "Read output"
-              }
+              title={offset === null ? "Refresh output" : offset ? "Load more" : "Read output"}
               onPress={load}
             />
           )}
@@ -133,9 +124,7 @@ function Fold({ row, turn }: { row: Row; turn: Turn }) {
                 <Markdown text={item.text} />
                 {turn.cut.some(
                   (s) =>
-                    s.type === "subagent_message" &&
-                    s.subagent === row.id &&
-                    s.index === index,
+                    s.type === "subagent_message" && s.subagent === row.id && s.index === index,
                 ) && (
                   <TextDetail
                     turn={turn}
@@ -177,21 +166,13 @@ function Changes({ turn }: { turn: Turn }) {
   return (
     <View style={styles.group}>
       <Action
-        title={
-          busy
-            ? "Loading…"
-            : count + (count === 1 ? " changed file" : " changed files")
-        }
+        title={busy ? "Loading…" : count + (count === 1 ? " changed file" : " changed files")}
         disabled={busy || (!live && !files)}
         expanded={!!files}
         onPress={toggle}
       />
-      {incomplete && (
-        <Copy kind="note">Some changes could not be counted.</Copy>
-      )}
-      {with_others > 0 && (
-        <Copy kind="note">Shared changes · {with_others}</Copy>
-      )}
+      {incomplete && <Copy kind="note">Some changes could not be counted.</Copy>}
+      {with_others > 0 && <Copy kind="note">Shared changes · {with_others}</Copy>}
       {files?.map((file) => (
         <Copy key={file.path} kind="code" selectable>
           {file.kind} · {file.path}
@@ -202,17 +183,9 @@ function Changes({ turn }: { turn: Turn }) {
   );
 }
 
-function Picture({
-  thread,
-  image,
-  number,
-}: {
-  thread: string;
-  image: string;
-  number: number;
-}) {
+function Picture({ thread, image, number }: { thread: string; image: string; number: number }) {
   const { machine, live } = useMachine();
-  const c = useContext(Colors);
+  const theme = useTheme();
   const { busy, error, run } = useAction();
   const [uri, setUri] = useState("");
   const [open, setOpen] = useState(false);
@@ -225,11 +198,9 @@ function Picture({
         thread,
         image,
       });
-      if (
-        reply.type !== "image" ||
-        !/^image\/(png|jpeg|webp|gif)$/.test(reply.mime_type)
-      )
+      if (reply.type !== "image" || !/^image\/(png|jpeg|webp|gif)$/.test(reply.mime_type)) {
         throw new Error();
+      }
       setUri("data:" + reply.mime_type + ";base64," + reply.data_base64);
       setOpen(true);
     }, "Could not load this image. Try again when connected.");
@@ -237,31 +208,23 @@ function Picture({
   if (!uri)
     return (
       <View>
-        <Action
-          title={busy ? "Opening…" : title}
-          disabled={busy || !live}
-          onPress={load}
-        />
+        <Action title={busy ? "Opening…" : title} disabled={busy || !live} onPress={load} />
         <Notice text={error} />
       </View>
     );
   if (invalid) return <Copy kind="note">This image cannot be displayed.</Copy>;
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={title}
-        onPress={() => setOpen(true)}
-      >
+      <ImageTrigger label={title} onPress={() => setOpen(true)}>
         <Image
           source={{ uri }}
           style={{ width: 96, height: 68 }}
           resizeMode="contain"
           onError={() => setInvalid(true)}
         />
-      </Pressable>
+      </ImageTrigger>
       <Modal visible={open} onRequestClose={() => setOpen(false)}>
-        <SafeAreaView style={{ backgroundColor: c.canvas, flex: 1 }}>
+        <SafeAreaView style={{ backgroundColor: theme.bg.canvas, flex: 1 }}>
           <Action title="Close image" onPress={() => setOpen(false)} />
           <ScrollView maximumZoomScale={5} contentContainerStyle={{ flex: 1 }}>
             <Image
@@ -277,27 +240,17 @@ function Picture({
   );
 }
 
-export const TurnView = memo(function TurnView({ turn }: { turn: Turn }) {
-  const c = useContext(Colors);
+export function TurnView({ turn }: { turn: Turn }) {
   return (
     <View style={{ gap: 12 }}>
-      <View
-        style={[
-          styles.group,
-          { padding: 12, backgroundColor: c.surface, borderRadius: 10 },
-        ]}
-      >
+      <Surface>
         <Copy kind="label">You</Copy>
         <Copy selectable>{turn.message}</Copy>
         {turn.cut.some((s) => s.type === "message") && (
-          <TextDetail
-            turn={turn}
-            source={{ type: "message" }}
-            label="Full message"
-          />
+          <TextDetail turn={turn} source={{ type: "message" }} label="Full message" />
         )}
-      </View>
-      <Copy kind="label" style={{ color: c.agent }}>
+      </Surface>
+      <Copy kind="label" tone="agent">
         Agent
       </Copy>
       {interleave(turn).map((part, i) =>
@@ -308,21 +261,12 @@ export const TurnView = memo(function TurnView({ turn }: { turn: Turn }) {
         ),
       )}
       {turn.cut.some((s) => s.type === "answer") && (
-        <TextDetail
-          turn={turn}
-          source={{ type: "answer" }}
-          label="Full answer"
-        />
+        <TextDetail turn={turn} source={{ type: "answer" }} label="Full answer" />
       )}
       {turn.images.length > 0 && (
         <View style={styles.row}>
           {turn.images.map((image, i) => (
-            <Picture
-              key={image}
-              image={image}
-              thread={turn.thread}
-              number={i + 1}
-            />
+            <Picture key={image} image={image} thread={turn.thread} number={i + 1} />
           ))}
         </View>
       )}
@@ -333,11 +277,9 @@ export const TurnView = memo(function TurnView({ turn }: { turn: Turn }) {
         </Copy>
       ))}
       {turn.state !== "done" && (
-        <Copy kind="note">
-          {turn.state === "running" ? "Working…" : turn.state}
-        </Copy>
+        <Copy kind="note">{turn.state === "running" ? "Working…" : turn.state}</Copy>
       )}
       {turn.error && <Notice text={turn.error} />}
     </View>
   );
-});
+}

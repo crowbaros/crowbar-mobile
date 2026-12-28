@@ -12,9 +12,7 @@ import {
 export function grouped({ threads, projects }: Snapshot, archived: boolean) {
   const titles = new Map(projects.map((p) => [p.id, p.name]));
   const groups = new Map<string | null, Thread[]>();
-  for (const thread of threads
-    .filter((t) => t.archived === archived)
-    .sort(compareThreads)) {
+  for (const thread of threads.filter((t) => t.archived === archived).sort(compareThreads)) {
     const group = groups.get(thread.project) ?? [];
     group.push(thread);
     groups.set(thread.project, group);
@@ -84,10 +82,7 @@ export function questionResponses(
   custom: Map<string, string>,
 ) {
   return Object.fromEntries(
-    questions.map(({ id }) => [
-      id,
-      custom.get(id)?.trim() || selected.get(id)?.join(", ") || "",
-    ]),
+    questions.map(({ id }) => [id, custom.get(id)?.trim() || selected.get(id)?.join(", ") || ""]),
   );
 }
 

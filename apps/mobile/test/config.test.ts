@@ -19,18 +19,15 @@ test("both build variants isolate their app identity, signing and pairing scheme
         PERSONAL_TEAM_ID: "PERSONALEX",
         BUNDLE_ID: "org.example.companion",
       };
-      const raw = execFileSync(
-        process.execPath,
-        [cli, "config", "--type", "public", "--json"],
-        { cwd: root, encoding: "utf8", env },
-      );
+      const raw = execFileSync(process.execPath, [cli, "config", "--type", "public", "--json"], {
+        cwd: root,
+        encoding: "utf8",
+        env,
+      });
       const config = JSON.parse(raw);
       assert.equal(config.name, release ? "Crowbar" : "Crowbar Dev");
       assert.equal(config.scheme, release ? "crowbar" : "crowbar-dev");
-      assert.equal(
-        config.ios.appleTeamId,
-        personal ? env.PERSONAL_TEAM_ID : env.APPLE_TEAM_ID,
-      );
+      assert.equal(config.ios.appleTeamId, personal ? env.PERSONAL_TEAM_ID : env.APPLE_TEAM_ID);
       identifiers.add(config.ios.bundleIdentifier);
       const properties = config.plugins.find(
         (plugin: unknown[]) => plugin[0] === "expo-build-properties",

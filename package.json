@@ -1,20 +1,32 @@
 {
   "name": "crowbar-mobile",
   "private": true,
-  "packageManager": "pnpm@10.34.10",
-  "engines": { "node": ">=24" },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test packages/*/test/*.test.ts apps/mobile/test/*.test.ts",
-    "check": "pnpm typecheck && pnpm test",
+    "lint": "oxlint",
+    "fmt": "oxfmt --write .",
+    "fmt:check": "oxfmt --check .",
+    "knip": "knip",
+    "test": "tsx --test packages/*/test/*.test.ts apps/mobile/test/*.test.ts oxlint-plugin-crowbar/test/*.test.ts scripts/*/*.test.ts",
+    "check": "pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm knip && pnpm test",
     "ios:bundle": "pnpm --dir apps/mobile exec expo export --platform ios",
     "ios:preview": "tsx scripts/ios-preview.ts",
+    "ios:audit": "tsx scripts/ios-audit.ts",
+    "ios:scenarios": "tsx scripts/ios-scenarios.ts",
     "ios:simulator": "bash scripts/ios-simulator.sh"
   },
   "devDependencies": {
+    "@oxlint/plugins": "^1.100.0",
     "@types/node": "^24",
-    "prettier": "^3.8.1",
+    "knip": "^6.59.0",
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0",
+    "sharp": "^0.35.6",
     "tsx": "^4.21.0",
     "typescript": "~5.9.3"
-  }
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@10.34.10"
 }

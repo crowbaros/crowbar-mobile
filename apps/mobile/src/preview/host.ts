@@ -1,9 +1,4 @@
-import {
-  Client,
-  RevokedError,
-  type Cache,
-  type Registration,
-} from "@crowbar/client-runtime";
+import { Client, RevokedError, type Cache, type Registration } from "@crowbar/client-runtime";
 import {
   type Event,
   type Frame,
@@ -28,13 +23,10 @@ export function sampleClient(cache: Cache, scene: Scene) {
       name: "Sample desktop",
       origin: "https://desktop.example.org",
       scopes:
-        scene === "read-only"
-          ? ["lever:read"]
-          : ["lever:read", "lever:operate", "lever:secrets"],
+        scene === "read-only" ? ["lever:read"] : ["lever:read", "lever:operate", "lever:secrets"],
     });
     cache.save(machineId, host.cursor(), host.snapshot());
-    if (scene === "composer" || scene === "offline")
-      cache.draft(machineId, "thread:thread", draft);
+    if (scene === "composer" || scene === "offline") cache.draft(machineId, "thread:thread", draft);
   }
   return client;
 }
@@ -60,9 +52,7 @@ class SampleHost {
     return {
       projects,
       threads,
-      turns: threads.flatMap((t) =>
-        turns.filter((row) => row.thread === t.id).slice(-pageSize),
-      ),
+      turns: threads.flatMap((t) => turns.filter((row) => row.thread === t.id).slice(-pageSize)),
     };
   }
 
@@ -82,8 +72,7 @@ class SampleHost {
   }
 
   async socket() {
-    const receive = (frame: Frame) =>
-      socket.onmessage?.({ data: JSON.stringify(frame) });
+    const receive = (frame: Frame) => socket.onmessage?.({ data: JSON.stringify(frame) });
     const socket = {
       onopen: undefined as (() => void) | undefined,
       onmessage: undefined as ((message: { data: string }) => void) | undefined,
@@ -200,9 +189,7 @@ class SampleHost {
         return {
           type: "threads",
           cursor,
-          threads: this.data.threads.filter(
-            (t) => t.archived === request.archived,
-          ),
+          threads: this.data.threads.filter((t) => t.archived === request.archived),
         };
       case "send":
         return this.send(request);
@@ -213,9 +200,7 @@ class SampleHost {
     switch (request.type) {
       case "turns": {
         const { before } = request;
-        const page = turns.filter(
-          (t) => !before || BigInt(t.turn) < BigInt(before),
-        );
+        const page = turns.filter((t) => !before || BigInt(t.turn) < BigInt(before));
         const current = page.at(-1);
         if (current?.state === "running") this.streamAnswer(item, current);
         return {
@@ -251,9 +236,7 @@ class SampleHost {
         });
         break;
       case "stop": {
-        const current = turns.find(
-          (t) => t.turn === request.turn && t.state === "running",
-        );
+        const current = turns.find((t) => t.turn === request.turn && t.state === "running");
         if (current) this.finish(item, current, "stopped");
         break;
       }

@@ -39,9 +39,7 @@ function thread(id: string, project: string | null, updated: string): Thread {
 test("thread lists partition by archive and project and keep both waiting states distinct", () => {
   const waiting: Thread = {
     ...thread("a", "p", "9223372036854775807"),
-    pending: [
-      { type: "secret", reason: "Private answer", id: "x", fields: [] },
-    ],
+    pending: [{ type: "secret", reason: "Private answer", id: "x", fields: [] }],
     unread: true,
     desktop_waiting: ["root_ask", "window_share"],
   };
@@ -57,10 +55,7 @@ test("thread lists partition by archive and project and keep both waiting states
     ],
   };
   const groups = (archived: boolean) =>
-    grouped(snapshot, archived).map((group) => [
-      group.title,
-      group.data.map((t) => t.id),
-    ]);
+    grouped(snapshot, archived).map((group) => [group.title, group.data.map((t) => t.id)]);
   assert.deepEqual(groups(false), [
     ["Library", ["a", "b"]],
     ["other", ["e"]],
@@ -68,10 +63,7 @@ test("thread lists partition by archive and project and keep both waiting states
   ]);
   assert.deepEqual(groups(true), [["Library", ["d"]]]);
   assert.equal(activity(waiting), "Needs you · Waiting on desktop · Unread");
-  assert.equal(
-    activity({ ...waiting, pending: [] }),
-    "Waiting on desktop · Unread",
-  );
+  assert.equal(activity({ ...waiting, pending: [] }), "Waiting on desktop · Unread");
   assert.equal(snapshot.threads[0].id, "b");
 });
 
@@ -170,9 +162,7 @@ test("the next output read appends a page or refreshes a completed command from 
   assert.equal(second.text, "ÅB");
   assert.equal((await readOutput(second, page)).text, "ÅBC");
   assert.deepEqual(requests, [0, 2, 0]);
-  await assert.rejects(
-    readOutput(first, async () => ({ text: "", next_offset: 2 })),
-  );
+  await assert.rejects(readOutput(first, async () => ({ text: "", next_offset: 2 })));
 });
 
 test("expanded output stays with its own fold as text and other work arrive", () => {
@@ -192,15 +182,10 @@ test("expanded output stays with its own fold as text and other work arrive", ()
     items: [],
     at: 0,
   };
-  const keys = interleave({ answer: "A", rows: [agent, thought, row] }).map(
-    partKey,
-  );
+  const keys = interleave({ answer: "A", rows: [agent, thought, row] }).map(partKey);
   assert.equal(keys[3], partKey(row, 0));
   assert.equal(new Set(keys).size, 4);
-  assert.notEqual(
-    partKey(row, 0),
-    partKey({ ...row, work: { ...work, id: "other" } }, 0),
-  );
+  assert.notEqual(partKey(row, 0), partKey({ ...row, work: { ...work, id: "other" } }, 0));
 });
 test("subagent work uses its id while message positions count messages only", () => {
   const message = { type: "message" as const, role: "answer", text: "hi" };

@@ -1,0 +1,57 @@
+# Testing and deterministic verification
+
+Verify behavior at the lowest deterministic layer that catches real regressions—not by piling up brittle mocks or waiting on timers.
+
+## Three deterministic tiers
+
+### Tier 1 — Static checks, contracts, and client runtime (`pnpm check`, every PR & CI)
+
+- **Static guardrails:** TypeScript (`tsc --noEmit`), Oxlint + `oxlint-plugin-crowbar`, Oxfmt, `knip`, and React Compiler coverage (`apps/mobile/test/reactCompilerCoverage.test.ts`).
+- **Contracts & runtime (`packages/contracts`, `packages/client-runtime`):** Focus on **property-based and state-machine invariants** over repetitive example tables:
+  - Protocol schema round-trips, fixture parity against `crowbaros` v1, and scope enforcement.
+  - Replay cursor/epoch ordering, resync replacement without losing offline reading history, draft durability and unsaved tracking, read-only enforcement, and revocation teardown.
+- **Loopback host integration (Linux with Bubblewrap):** `pnpm exec tsx packages/client-runtime/test/service.ts /path/to/crowbar-remote` exercises real P-256 DPoP signing, HTTP/WS replay, and revocation against the real host binary without tailnet access.
+
+### Tier 2 — Deterministic simulator layout & accessibility audit (`pnpm ios:audit`, local / SSH Mac / agents)
+
+- Runs against PR #3's in-memory sample desktop (`pnpm ios:preview`) and `agent-device`.
+- Sweeps affected scenes (or the full matrix including `catalog`) across **`Light` + `Dark`** and **Compact (iPhone) + Wide (iPhone Duo / iPad)** viewports.
+- Asserts deterministic invariants from the native accessibility tree:
+  - Foreground app has no JS/RedBox/syntax error screen.
+  - Zero clipped fixed-chrome controls at viewport edges.
+  - Zero overlapping sibling interactive controls.
+  - Zero interactive controls hidden under system bars or the active software keyboard.
+  - Interactive touch targets meet the `44×44pt` minimum.
+- Outputs `report.md` and annotated PNGs; `compare --before <dir> --after <dir> --fail-on-regression` gates regressions cleanly. Never commit generated audit artifacts.
+
+### Tier 3 — Deterministic scripted simulator scenarios (`pnpm ios:scenarios`, local / SSH Mac / agents)
+
+- Drives multi-step user journeys on the real iOS Simulator against the deterministic scripted desktop host (no live LLM calls, no network flakiness) and asserts concrete post-action state transitions:
+  - `threads-filter`: switching between Current and Archived threads.
+  - `composer-keyboard`: focusing the seeded draft, raising the software keyboard, and verifying the input and `Send` stay reachable above it.
+  - `stream-stop`: stopping a live streaming turn and confirming `Stop` clears and `stopped` appears.
+  - `prompts-permission` & `prompts-question`: answering permission and structured question prompts and confirming they clear.
+  - `offline-and-reconnecting`: browsing offline state and waiting for `reconnecting` to transition back to `Live`.
+  - `catalog-themes`: toggling `Light` and `Dark` in the Component Catalog.
+- Planned for Phase 2 as the new Lever UI lands: live steering assertions, scroll-position preservation while streaming, cross-navigation draft restoration, and private-prompt submission.
+- Uses bounded accessibility-state waits—never fixed sleeps.
+
+## Keep bar
+
+- **Proof is not automatically a permanent test.** Every bug fix needs proof in the PR's Verification section (a repro command, audit report, scenario run, or before/after captures). Delete temporary proof tests before committing unless they clear the keep bar below. Zero new tests is a valid outcome for narrow UI polish.
+- **Commit a permanent test only when both hold:**
+  1. It catches a realistic regression that TypeScript, schemas, Oxlint, and existing tests miss.
+  2. Users would hit it and we would hotfix it—or it guards security/secrets, data loss/corruption, protocol/replay correctness, stuck runs, or layout/navigation invariants.
+- **Leave out:** What TypeScript or Zod already guarantees, mock-call mirrors, trivial prop wiring, static copy snapshots, and redundant rows exercising the same branch. When several example tests differ only in inputs, prefer one property test.
+- **Extend before adding:** Prefer adding a case to an existing test file or scenario over creating a new standalone test file.
+
+## Anti-flakiness rules (enforced by lint)
+
+- **No real-time waits in tests:** `setTimeout`, `setInterval`, and `timers/promises.setTimeout` / `setInterval` are banned in `*.test.*` (`crowbar/no-real-time-wait-in-tests`) unless explicitly driven by `mock.timers.enable` inside the same test. Single-turn `setImmediate` flushes paired with fake timers are permitted.
+- **No polling loops in tests:** `while`/`for` loops awaiting ticks or timers inside tests are banned (`crowbar/no-polling-loop-in-tests`).
+- **No wall-clock assertions:** `Date.now()` and `performance.now()` are banned in tests (`crowbar/no-wall-clock-in-tests`). Assert on events, states, and counts.
+- **No per-test timeouts or unreasoned skips:** `timeout` options, `.only`, and `.skip` without a tracking reason comment are banned (`crowbar/no-test-timeout-or-unreasoned-skip`).
+
+## Physical device verification
+
+Simulator audits and scenarios cannot establish Secure Enclave hardware signing, real camera QR scanning, Tailscale handoff, or background/sleep recovery. Those remain in [docs/verification.md](../verification.md).

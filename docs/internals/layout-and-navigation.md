@@ -1,0 +1,30 @@
+# Layout and navigation
+
+Crowbar mobile targets **iPhone, iPhone Duo (foldable), and iPad**. Keeping one codebase clean across compact phones, unfolding screens, and wide tablets depends on one rule: **each layer makes one layout decision, and no layer makes another's.**
+
+## The five layers
+
+1. **Router (`apps/mobile/src/router/`).** The navigation stack is the source of truth for what is selected, what is pushed, and which sheet or modal is open. Rotating, folding, unfolding, or resizing re-renders the same stack without losing drafts or reading position. Routes declare their presentation via shared route presets (`page`, `sheet`, `modal`) rather than ad-hoc per-screen options.
+2. **Workspace shell (`apps/mobile/src/layout/`).** Owns width-class placement and column geometry:
+   - **Compact** (iPhone, folded iPhone Duo, narrow split `< 600pt`): thread list is the root; opening a thread pushes onto the stack; inspectors present as sheets.
+   - **Medium** (unfolded iPhone Duo, medium iPad split `600–840pt`): collapsible/floating sidebar beside the active thread; inspectors present as sheets.
+   - **Expanded** (landscape iPhone Duo, wide iPad `>= 840pt`): persistent sidebar beside the active thread, with an optional trailing inspector column for long work output, subagent logs, or changed files.
+3. **Feature screens (`apps/mobile/src/features/`).** Place content by semantic role only. A feature screen **never** reads `Platform`, `Dimensions`, or `useWindowDimensions` (`crowbar/no-feature-device-branching`), and never chooses routes, header insets, or column layouts by device size.
+4. **Design system (`apps/mobile/src/components/ui/`, `apps/mobile/src/design/`).** Owns safe-area handling, keyboard insets, grouped containers, headers/bars, and touch targets. Platform or native-control splits live here or in layer 5.
+5. **Native (`apps/mobile/modules/`, `apps/mobile/src/native/`).** Supplies native UIKit controls where JS chrome falls short (native menus, split-view / bar behavior, native media viewers).
+
+## Selecting versus drilling in
+
+Opening a destination has two distinct intents—do not blur them with raw `navigation.navigate`:
+
+- **Select** switches the active detail view (for example, choosing a thread from the list). On Compact it pushes/replaces cleanly; on Medium/Expanded it updates the detail pane in place without piling duplicate routes onto the stack.
+- **Drill in / Present** pushes a deeper view or opens a sheet/modal (`Pair`, `Settings`, inspector detail) so Back or dismiss always returns to the exact prior context.
+
+Use the explicit navigation helpers in `apps/mobile/src/router/navigation.ts`. Direct `navigation.navigate("Thread", ...)` is banned by lint (`crowbar/no-ambiguous-detail-navigation`).
+
+## Traps
+
+- **Folding and rotation must preserve state.** Never key the entire workspace on width class or orientation; keep `MachineClient`, unsent drafts, and scroll anchors stable across Compact ↔ Medium ↔ Expanded transitions.
+- **Scroll position while streaming and paging.** Following the bottom of a streaming turn must stop the moment the user scrolls up to read earlier content, and loading `Earlier turns` must preserve the visible turn's viewport offset (`maintainVisibleContentPosition`).
+- **Keyboard reachability.** Every screen with a composer or text input must keep the input and its primary submit/stop action visible above the iOS software keyboard without obscuring the active prompt or draft.
+- **Sheet races on iOS.** Presenting a second modal or alert while a sheet is still dismissing races UIKit transitions; dismiss cleanly before presenting the next route.

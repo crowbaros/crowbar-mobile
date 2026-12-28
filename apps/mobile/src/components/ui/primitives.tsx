@@ -1,0 +1,283 @@
+import { useState, type ReactNode } from "react";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type TextInputProps,
+  type TextProps,
+  type ViewStyle,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { fonts, radius, spacing, useTheme } from "../../design/tokens";
+
+export const styles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    alignItems: "center",
+  },
+  group: { gap: spacing.sm },
+  page: {
+    padding: spacing.lg,
+    gap: spacing.xl,
+    maxWidth: 720,
+    width: "100%",
+    alignSelf: "center",
+  },
+  body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 24 },
+  title: { fontFamily: fonts.bold, fontSize: 24, lineHeight: 30 },
+  label: { fontFamily: fonts.label, fontSize: 16, lineHeight: 22 },
+  note: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20 },
+  code: { fontFamily: fonts.mono, fontSize: 14, lineHeight: 21 },
+  action: {
+    minHeight: 44,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    justifyContent: "center",
+    flexShrink: 1,
+  },
+  field: {
+    minHeight: 44,
+    maxHeight: 144,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  codeBlock: {
+    flex: 1,
+    padding: spacing.md,
+    borderRadius: radius.md,
+  },
+  surface: {
+    padding: spacing.md,
+    borderRadius: radius.md,
+    gap: spacing.sm,
+  },
+});
+
+export function Copy({
+  kind = "body",
+  tone = "default",
+  style,
+  ...props
+}: TextProps & {
+  kind?: "body" | "label" | "title" | "note" | "code";
+  tone?: "default" | "muted" | "agent" | "focus";
+}) {
+  const theme = useTheme();
+  const color =
+    tone === "agent"
+      ? theme.agent
+      : tone === "focus"
+        ? theme.focus
+        : tone === "muted" || kind === "note"
+          ? theme.text.muted
+          : theme.text.primary;
+  return <Text {...props} style={[styles[kind], { color }, style]} />;
+}
+
+export function InlineText({
+  bold,
+  italic,
+  code,
+  children,
+}: {
+  bold?: boolean;
+  italic?: boolean;
+  code?: boolean;
+  children: ReactNode;
+}) {
+  const theme = useTheme();
+  if (code) {
+    return <Text style={[styles.code, { color: theme.focus }]}>{children}</Text>;
+  }
+  return (
+    <Text
+      style={{
+        fontFamily: bold ? fonts.bold : undefined,
+        fontStyle: italic ? "italic" : "normal",
+      }}
+    >
+      {children}
+    </Text>
+  );
+}
+
+export function CodeBlock({ children }: { children: string }) {
+  const theme = useTheme();
+  return (
+    <Text
+      selectable
+      style={[
+        styles.code,
+        styles.codeBlock,
+        { color: theme.text.primary, backgroundColor: theme.bg.surface },
+      ]}
+    >
+      {children}
+    </Text>
+  );
+}
+
+export function Surface({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.surface, { backgroundColor: theme.bg.surface }, style]}>{children}</View>
+  );
+}
+
+export function ImageTrigger({
+  label,
+  onPress,
+  children,
+}: {
+  label: string;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}>
+      {children}
+    </Pressable>
+  );
+}
+
+type ActionProps = {
+  title: string;
+  onPress: () => void;
+  primary?: boolean;
+  disabled?: boolean;
+  selected?: boolean;
+  expanded?: boolean;
+  children?: ReactNode;
+};
+
+export function Action({
+  title,
+  onPress,
+  primary,
+  disabled,
+  selected,
+  expanded,
+  children,
+}: ActionProps) {
+  const theme = useTheme();
+  const [focus, setFocus] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled, selected, expanded }}
+      onFocus={() => setFocus(true)}
+      onBlur={() => setFocus(false)}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.action,
+        {
+          backgroundColor:
+            primary && !disabled
+              ? theme.accent
+              : pressed || selected || disabled
+                ? theme.bg.surface
+                : "transparent",
+          outlineColor: theme.focus,
+          outlineWidth: focus ? 2 : 0,
+          outlineOffset: 2,
+          opacity: pressed ? 0.72 : 1,
+        },
+      ]}
+    >
+      <Copy
+        kind="label"
+        style={{
+          color: disabled ? theme.text.muted : primary ? theme.text.onAccent : theme.accent,
+          textAlign: primary ? "center" : "left",
+        }}
+      >
+        {selected ? "✓ " : ""}
+        {title}
+        {expanded === undefined ? "" : expanded ? "  −" : "  +"}
+      </Copy>
+      {children}
+    </Pressable>
+  );
+}
+
+export function Field({ label, style, ...props }: TextInputProps & { label: string }) {
+  const theme = useTheme();
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <Copy kind="label">{label}</Copy>
+      <TextInput
+        accessibilityLabel={label}
+        placeholderTextColor={theme.text.muted}
+        selectionColor={theme.accent}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        {...props}
+        style={[
+          styles.body,
+          styles.field,
+          {
+            color: theme.text.primary,
+            backgroundColor: theme.bg.surface,
+            borderColor: focused ? theme.focus : theme.border.strong,
+            outlineWidth: focused ? 2 : 0,
+            outlineColor: theme.focus,
+          },
+          style,
+        ]}
+      />
+    </View>
+  );
+}
+
+export function Page({ children }: { children: ReactNode }) {
+  return (
+    <SafeAreaView edges={["bottom", "left", "right"]} style={{ flex: 1 }}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+        contentContainerStyle={styles.page}
+      >
+        {children}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+export function KeyboardPage({
+  headerOffset,
+  children,
+}: {
+  headerOffset: number;
+  children: ReactNode;
+}) {
+  return (
+    <SafeAreaView edges={["bottom", "left", "right"]} style={{ flex: 1 }}>
+      <KeyboardAvoidingView
+        keyboardVerticalOffset={headerOffset}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={[styles.page, { paddingVertical: spacing.sm, flex: 1, gap: spacing.sm }]}
+      >
+        {children}
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+export function Notice({ text }: { text: string }) {
+  return text ? (
+    <Copy accessibilityRole="alert" accessibilityLiveRegion="polite">
+      {text}
+    </Copy>
+  ) : null;
+}

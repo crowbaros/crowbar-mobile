@@ -28,9 +28,7 @@ const registration: Registration = {
   origin: "https://example.org",
   scopes: ["lever:read", "lever:operate", "lever:secrets"],
 };
-const thread = Thread.parse(
-  lever.replies.find((r) => r.type === "threads")!.threads![0],
-);
+const thread = Thread.parse(lever.replies.find((r) => r.type === "threads")!.threads![0]);
 const turn = Turn.parse(lever.events.find((e) => e.type === "turn")!.turn);
 const snapshot: Snapshot = {
   projects: [{ id: "p1", name: "Example" }],
@@ -88,8 +86,7 @@ function setup(t: TestContext) {
     renew: async (item: Registration) => item,
     request: async (_item: Registration, request: Request): Promise<Reply> => {
       requests.push(request);
-      if (request.type === "projects")
-        return { type: "projects", cursor: watermark, projects: [] };
+      if (request.type === "projects") return { type: "projects", cursor: watermark, projects: [] };
       return { type: "ok" };
     },
     socket: async () => {
@@ -131,14 +128,8 @@ test("only the next sequence in this epoch follows, through the full u64 range",
     const value = 2n ** n - 1n;
     for (const difference of [-1n, 0n, 1n, 2n, 5n]) {
       if (value + difference < 0n) continue;
-      assert.equal(
-        follows(cursor(value), cursor(value + difference)),
-        difference === 1n,
-      );
-      assert.equal(
-        follows(cursor(value), cursor(value + difference, "f".repeat(32))),
-        false,
-      );
+      assert.equal(follows(cursor(value), cursor(value + difference)), difference === 1n);
+      assert.equal(follows(cursor(value), cursor(value + difference, "f".repeat(32))), false);
     }
   }
   assert.ok(follows(cursor(2n ** 64n - 2n), cursor(2n ** 64n - 1n)));
@@ -342,15 +333,10 @@ test("every host event updates its records and removal drops the thread and all 
   socket.receive(initial());
   let seq = 0;
   for (const event of lever.events) {
-    socket.receive(
-      Frame.parse({ type: "event", cursor: cursor(++seq), event }),
-    );
+    socket.receive(Frame.parse({ type: "event", cursor: cursor(++seq), event }));
     assert.deepEqual(machine.getState().cursor, cursor(seq));
     if (event.type === "turn_changes")
-      assert.deepEqual(
-        machine.getState().snapshot.turns[0].changes,
-        event.summary,
-      );
+      assert.deepEqual(machine.getState().snapshot.turns[0].changes, event.summary);
   }
   assert.equal(machine.getState().snapshot.threads[0].unread, false);
   assert.equal(machine.getState().snapshot.turns[0].state, "failed");
@@ -514,14 +500,11 @@ test("a model lookup timeout leaves a working stream available for Stop", async 
     if (req.type === "choices") throw new AuthError(0);
     return { type: "ok" };
   };
-  await assert.rejects(
-    machine.request({ type: "choices", project: null, thread: null }),
-  );
+  await assert.rejects(machine.request({ type: "choices", project: null, thread: null }));
   assert.equal(machine.getState().sync, "live");
-  assert.deepEqual(
-    await machine.request({ type: "stop", thread: thread.id, turn: turn.turn }),
-    { type: "ok" },
-  );
+  assert.deepEqual(await machine.request({ type: "stop", thread: thread.id, turn: turn.turn }), {
+    type: "ok",
+  });
 });
 
 test("a heartbeat ahead by a frame does not hide a live prompt", async (t) => {
@@ -566,20 +549,16 @@ test("offline history survives a host epoch but never fills the live view or rev
     snapshot: { ...snapshot, turns: [] },
   });
   assert.deepEqual(machine.getState().snapshot.turns, []);
-  assert.deepEqual(
-    new Client(cache, auth).machine(registration.id).getState().snapshot.turns,
-    [idle],
-  );
+  assert.deepEqual(new Client(cache, auth).machine(registration.id).getState().snapshot.turns, [
+    idle,
+  ]);
   socket.receive({
     type: "event",
     cursor: cursor(1, "e".repeat(32)),
     event: { type: "threads", threads: [], removed: [thread.id] },
   });
   machine.stop();
-  assert.deepEqual(
-    new Client(cache, auth).machine(registration.id).getState().snapshot.turns,
-    [],
-  );
+  assert.deepEqual(new Client(cache, auth).machine(registration.id).getState().snapshot.turns, []);
 });
 
 test("history returns the page boundary even if an older active turn is already in the snapshot", async (t) => {
@@ -604,8 +583,7 @@ test("correcting the clock permits a fresh explicit authentication without retry
   socket.receive(initial());
   let sends = 0;
   auth.request = async (_, request) => {
-    if (request.type === "projects")
-      return { type: "projects", projects: [], cursor: cursor(0) };
+    if (request.type === "projects") return { type: "projects", projects: [], cursor: cursor(0) };
     sends++;
     throw new RevokedError();
   };
@@ -724,9 +702,7 @@ test("a draft stays editable when storage fills and saves its latest value on th
 
 for (const timeout of [false, true]) {
   test(
-    "a superseded history " +
-      (timeout ? "timeout" : "reply") +
-      " cannot disrupt a healthy stream",
+    "a superseded history " + (timeout ? "timeout" : "reply") + " cannot disrupt a healthy stream",
     async (t) => {
       const { machine, start, auth } = setup(t);
       const socket = await start();
@@ -776,11 +752,34 @@ test("a failed oversized draft does not block an independent smaller edit", (t) 
   assert.equal(cache.drafts(registration.id).get("small"), "after");
   assert.equal(machine.draftUnsaved("small"), false);
   assert.equal(machine.draftUnsaved("big"), true);
+  assert.equal(machine.getState().unsavedDrafts.has("small"), false);
+  assert.equal(machine.getState().unsavedDrafts.has("big"), true);
   assert.equal(machine.getState().draftFailed, true);
+  const realDraft = cache.draft.bind(cache);
+  let blockedKeys = new Set(["big", "other"]);
+  cache.draft = (id, key, text) => {
+    if (blockedKeys.has(key)) throw new Error("full");
+    realDraft(id, key, text);
+  };
+  machine.draft("other", "ok");
+  assert.equal(machine.getState().unsavedDrafts.has("other"), true);
+  assert.equal(machine.getState().unsavedDrafts.has("big"), true);
+  blockedKeys = new Set(["big"]);
+  machine.flush();
+  assert.equal(machine.getState().draftFailed, true);
+  assert.equal(machine.getState().unsavedDrafts.has("other"), false);
+  assert.equal(machine.getState().unsavedDrafts.has("big"), true);
+  blockedKeys = new Set();
   db.exec("PRAGMA max_page_count = 1024");
   machine.flush();
   assert.equal(cache.drafts(registration.id).get("big")?.length, 16384);
   assert.equal(machine.getState().draftFailed, false);
+  assert.equal(machine.getState().unsavedDrafts.has("big"), false);
+  db.exec("PRAGMA max_page_count = 1");
+  machine.draft("unsaved-before-discard", "d".repeat(16384));
+  assert.equal(machine.getState().unsavedDrafts.has("unsaved-before-discard"), true);
+  machine.discard();
+  assert.equal(machine.getState().unsavedDrafts.size, 0);
 });
 
 test("a forgotten machine cannot restore a pending draft during screen cleanup or after re-pairing", async (t) => {

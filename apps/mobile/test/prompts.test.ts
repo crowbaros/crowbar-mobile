@@ -6,19 +6,13 @@ test("a private request stays mounted but cannot be answered during interruption
   const scopes = ["lever:secrets"];
   for (const transport of ["offline", "connecting", "online"] as const) {
     assert.equal(promptAccess("secret", scopes, transport, false), "paused");
-    assert.equal(
-      promptAccess("secret", ["lever:operate"], transport, true),
-      "denied",
-    );
+    assert.equal(promptAccess("secret", ["lever:operate"], transport, true), "denied");
   }
   assert.equal(promptAccess("secret", scopes, "online", true), "enabled");
   for (const transport of ["revoked", "unsupported"] as const)
     assert.equal(promptAccess("secret", scopes, transport, false), "denied");
   for (const type of ["permission", "questions"] as const) {
     assert.equal(promptAccess(type, scopes, "online", true), "denied");
-    assert.equal(
-      promptAccess(type, ["lever:operate"], "online", true),
-      "enabled",
-    );
+    assert.equal(promptAccess(type, ["lever:operate"], "online", true), "enabled");
   }
 });

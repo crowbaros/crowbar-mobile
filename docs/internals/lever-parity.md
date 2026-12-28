@@ -1,0 +1,50 @@
+# Desktop Lever parity
+
+Crowbar mobile should feel like working with Lever from the computer—calm, direct, and low-friction—adapted naturally to touch and iOS universal layouts while staying truthful to the pinned `v1` remote protocol.
+
+## Target interaction model (v1)
+
+### Thread list / Sidebar
+
+- Project-grouped **inset rows** showing title, concise secondary metadata (model, draft badge, relative activity), and quiet status markers for **Unread**, **Working/Streaming**, and **Needs you** (pending prompt or desktop wait).
+- **Current / Archived** filter via a native segmented control or header filter menu—not stacked toggle buttons.
+- Native **swipe actions** on rows for Archive/Restore and Mark unread.
+- Native navigation bar with a compact machine/connection status indicator (not a noisy text paragraph pushed into every page), Settings icon, and New Thread icon.
+- Persistent sidebar on Medium/Expanded widths (unfolded iPhone Duo and iPad); root list pushing to Thread on Compact (iPhone / folded Duo).
+
+### Conversation and docked inline composer
+
+- Full-bleed calm transcript: subtle quiet surface for user turns, borderless prose for Agent responses, clear Markdown rendering (headings, code blocks, lists, inline code).
+- Compact **disclosure rows** for work items, reasoning, subagent groups, and changed-file summaries. Tapping expands compact inline details or opens an inspector sheet (or trailing column on Expanded widths) for long paged output (`read_text`) and changed file lists (`turn_changes`).
+- Inline thumbnails for generated/attached turn images (`read_image`) opening a zoomable full-screen viewer.
+- **Docked inline composer** anchored above the keyboard (like desktop Lever and T3 Code):
+  - Auto-growing multiline input with iOS dictation support and preserved per-thread drafts across navigation, rotation, and reconnects.
+  - Compact inline **native `UIMenu` pills/chips** directly on the composer toolbar for **Harness / Model / Effort / Mode** (calling `set_model`, `set_effort`, `set_mode` in place—eliminating the need to leave the thread).
+  - Clear single primary icon action on the trailing edge: **Send** when idle, **Steer** when a turn is running and the composer has text, plus a crisp **Stop** control while running.
+- Loading **Earlier turns** (`turns` pagination) preserves the visible turn's reading position; scrolling up while streaming disengages auto-follow and shows a quiet jump-to-latest pill.
+
+### New thread flow
+
+- Tapping **New thread** opens directly into a **draft thread view** with the exact same docked inline composer and native `UIMenu` selectors for **Project, Harness, Model, Effort, and Mode** (no form screen of stacked accordion pickers).
+- Sending transitions seamlessly in place to the live `Thread` view, clearing the `new` draft only after host confirmation.
+
+### Thread management
+
+- Secondary thread actions (**Rename**, **Mark unread**, **Archive / Restore**) live in a native header **`...` `UIMenu`** (with a focused alert/sheet for Rename), eliminating the separate modal `Options` form screen.
+
+### Prompts and desktop-only waits
+
+- **Permission and Question prompts** appear as structured, quiet inline cards directly above the composer: clear prompt summary, monospace detail when present, tappable list/choice rows (single- or multi-select) plus custom reply input when allowed, and one primary submit/decision action.
+- **Private requests (`answer_secret`)** render masked memory-only fields with clear guidance ("Never enter your CrowbarOS login or administrator password"), zero persistence, and immediate clear on submit/decline/unmount.
+- **Desktop-only waits (`root_ask`, `window_share`)** render as a calm passive status card (**Waiting on desktop**) with **no approval button**.
+
+## Known v1 protocol gaps (tracked for `crowbaros`)
+
+The pinned `v1` protocol (`packages/contracts/src/lever.ts`) does **not** yet expose the following desktop Lever capabilities. Do not fabricate fake controls, disabled placeholders, or local workarounds for them in mobile until `crowbaros` adds protocol support:
+
+1. **Composer attachments:** Uploading images or files from the phone into a new message or steer.
+2. **Queued-message editing/cancellation:** Editing or cancelling an individual queued follow-up turn.
+3. **Per-subagent stop:** Stopping a single child/review subagent independently (`v1` `stop` targets `thread` + `turn`).
+4. **Full file diff hunks:** Inspecting line-by-line diffs (`v1` `turn_changes` returns changed paths, change kinds, and summary counts only).
+5. **Host slash-command / skill catalog:** Autocompleting host-defined slash commands or skills in the composer.
+6. **Server-side thread search and pinned threads:** Searching across full thread history on the host or pinning threads.

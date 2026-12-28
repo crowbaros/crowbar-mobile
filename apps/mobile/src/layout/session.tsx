@@ -1,17 +1,7 @@
-import {
-  createContext,
-  useContext,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import {
-  UnsupportedVersion,
-  type Client,
-  type MachineClient,
-} from "@crowbar/client-runtime";
-import type { Appearance } from "../design/theme";
-import { Action, Copy } from "../design/theme";
+import { createContext, useContext, useRef, useState, useSyncExternalStore } from "react";
+import { UnsupportedVersion, type Client, type MachineClient } from "@crowbar/client-runtime";
+import type { AppearancePreference } from "../design/tokens";
+import { Action, Copy } from "../components/ui";
 
 type Session = {
   client: Client;
@@ -19,8 +9,8 @@ type Session = {
   select: (id: string | undefined) => void;
   incoming: string;
   clearLink: () => void;
-  appearance: Appearance;
-  setAppearance: (appearance: Appearance) => void;
+  appearance: AppearancePreference;
+  setAppearance: (appearance: AppearancePreference) => void;
 };
 
 export const SessionContext = createContext<Session | null>(null);
@@ -39,15 +29,8 @@ export function useMachine() {
 }
 
 export function Status() {
-  const {
-    machine,
-    live,
-    operate,
-    registration,
-    transport,
-    cacheFailed,
-    draftFailed,
-  } = useMachine();
+  const { machine, live, operate, registration, transport, cacheFailed, draftFailed } =
+    useMachine();
   const status =
     transport === "unsupported"
       ? UnsupportedVersion.guidance
@@ -100,10 +83,9 @@ export function useAction() {
       await action();
     } catch (reason) {
       setError(reason instanceof UnsupportedVersion ? reason.message : failure);
-    } finally {
-      lock.current = false;
-      setBusy(false);
     }
+    lock.current = false;
+    setBusy(false);
   }
   return { busy, error, run };
 }

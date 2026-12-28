@@ -5,12 +5,7 @@ import { setImmediate as flush } from "node:timers/promises";
 import { AuthError, Cache } from "@crowbar/client-runtime";
 import { directions, draft, harness, history } from "../src/preview/fixtures";
 import { sampleClient } from "../src/preview/host";
-import {
-  previewRoutes,
-  previewSpec,
-  scenes,
-  type Scene,
-} from "../src/preview/scenes";
+import { previewRoutes, previewSpec, scenes, type Scene } from "../src/preview/scenes";
 
 function setup(t: TestContext, scene: Scene) {
   const db = new DatabaseSync(":memory:");
@@ -39,15 +34,17 @@ async function tick(t: TestContext, ms = 0) {
 test("every sample route opens with only its own data, and only preview links select a scene", async (t) => {
   for (const scene of scenes) {
     const { client, machine } = setup(t, scene);
-    for (const appearance of ["Light", "Dark", "Paper"]) {
+    for (const appearance of ["Light", "Dark"]) {
       assert.deepEqual(
-        previewSpec(
-          "crowbar-dev://preview/" + scene + "/" + appearance.toLowerCase(),
-        ),
+        previewSpec("crowbar-dev://preview/" + scene + "/" + appearance.toLowerCase()),
         { scene, appearance },
       );
     }
     const routes = previewRoutes(scene);
+    if (scene === "catalog") {
+      assert.deepEqual(routes, [{ name: "Threads" }]);
+      continue;
+    }
     if (scene === "pair") {
       assert.deepEqual(client.list(), []);
       assert.deepEqual(routes, [{ name: "Pair" }]);
@@ -59,8 +56,7 @@ test("every sample route opens with only its own data, and only preview links se
     assert.equal(snapshot.threads.length === 0, scene === "empty");
     assert.equal(routes[0].name, "Threads");
     for (const route of routes) {
-      if ("params" in route)
-        assert.ok(snapshot.threads.some((row) => row.id === route.params.id));
+      if ("params" in route) assert.ok(snapshot.threads.some((row) => row.id === route.params.id));
     }
   }
   for (const link of [
@@ -77,8 +73,7 @@ test("every sample route opens with only its own data, and only preview links se
 test("streaming preserves earlier snapshots and each observed answer is a prefix, including across a reconnect", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const { machine } = setup(t, "stream");
-  const current = () =>
-    machine.getState().snapshot.turns.find((row) => row.thread === "stream")!;
+  const current = () => machine.getState().snapshot.turns.find((row) => row.thread === "stream")!;
   machine.start();
   await tick(t);
   await machine.history("stream");
@@ -89,10 +84,7 @@ test("streaming preserves earlier snapshots and each observed answer is a prefix
   const check = () => {
     const { answer } = current();
     assert.equal(initial.answer, start);
-    assert.ok(
-      answer.startsWith(previous) && expected.startsWith(answer),
-      answer,
-    );
+    assert.ok(answer.startsWith(previous) && expected.startsWith(answer), answer);
     previous = answer;
   };
   await tick(t, 400);
@@ -123,8 +115,7 @@ test("drafts, paging, sends and prompt responses use the real client and reset w
   let before = await machine.history("thread");
   assert.ok(before);
   while (before) before = await machine.history("thread", before);
-  const rows = () =>
-    state().snapshot.turns.filter((t) => t.thread === "thread");
+  const rows = () => state().snapshot.turns.filter((t) => t.thread === "thread");
   assert.deepEqual(
     rows().map((t) => t.message),
     history().map((t) => t.message),
@@ -142,23 +133,16 @@ test("drafts, paging, sends and prompt responses use the real client and reset w
     answer: "yes",
     responses: {},
   });
-  assert.deepEqual(
-    state().snapshot.threads.find((t) => t.id === "permission")?.pending,
-    [],
-  );
+  assert.deepEqual(state().snapshot.threads.find((t) => t.id === "permission")?.pending, []);
   const reset = setup(t, "composer").machine.getState();
-  assert.equal(
-    reset.snapshot.threads.find((t) => t.id === "permission")?.pending.length,
-    1,
-  );
+  assert.equal(reset.snapshot.threads.find((t) => t.id === "permission")?.pending.length, 1);
   assert.ok(!reset.snapshot.turns.some((t) => t.message === "A sample reply"));
 });
 
 test("steering preserves the running turn and stopping prevents further deltas", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const { machine } = setup(t, "stream");
-  const turns = () =>
-    machine.getState().snapshot.turns.filter((row) => row.thread === "stream");
+  const turns = () => machine.getState().snapshot.turns.filter((row) => row.thread === "stream");
   machine.start();
   await tick(t);
   await machine.history("stream");
@@ -183,8 +167,7 @@ test("steering preserves the running turn and stopping prevents further deltas",
   await tick(t, 30000);
   assert.deepEqual(turns(), [{ ...steered, state: "stopped" }]);
   assert.equal(
-    machine.getState().snapshot.threads.find((row) => row.id === "stream")
-      ?.working,
+    machine.getState().snapshot.threads.find((row) => row.id === "stream")?.working,
     false,
   );
 });
@@ -220,12 +203,7 @@ test("a new sample conversation can be renamed and archived without altering oth
 
 test("offline, reconnecting, revoked and read-only samples enforce real client restrictions", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  for (const scene of [
-    "offline",
-    "reconnecting",
-    "error",
-    "read-only",
-  ] as const) {
+  for (const scene of ["offline", "reconnecting", "error", "read-only"] as const) {
     const { machine } = setup(t, scene);
     machine.start();
     await tick(t);
@@ -242,9 +220,7 @@ test("offline, reconnecting, revoked and read-only samples enforce real client r
     } else {
       assert.equal(
         state().transport,
-        { offline: "offline", reconnecting: "connecting", error: "revoked" }[
-          scene
-        ],
+        { offline: "offline", reconnecting: "connecting", error: "revoked" }[scene],
       );
       await assert.rejects(send, /reconnect/);
       if (scene === "error") machine.retryAuthentication();

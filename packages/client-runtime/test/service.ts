@@ -144,7 +144,10 @@ async function unusedPort() {
 
 function launch(port: number) {
   const proxy = "http://" + loopback + ":" + port;
-  const serve = { TCP: { 8443: { HTTPS: true } }, Web: { [host]: { Handlers: { "/": { Proxy: proxy } } } } };
+  const serve = {
+    TCP: { 8443: { HTTPS: true } },
+    Web: { [host]: { Handlers: { "/": { Proxy: proxy } } } },
+  };
   mkdirSync(dir + "/.config/crowbaros", { recursive: true });
   writeFileSync(
     dir + "/.config/crowbaros/remote.json",
@@ -325,7 +328,10 @@ async function exercise(port: number, db: DatabaseSync) {
     assert.equal(serve.frames[start], "event");
     assert.deepEqual(actions, ["seen", "mark-unread", "answer-secret"]);
     machine.resume();
-    await waitFor("foreground snapshot", () => state().sync === "live" && serve.frames.at(-1) === "resync");
+    await waitFor(
+      "foreground snapshot",
+      () => state().sync === "live" && serve.frames.at(-1) === "resync",
+    );
     assert.equal(answer(), "ABC");
     assert(!JSON.stringify(state().snapshot).includes(secret));
     assert(!readFileSync(dir + "/cache.db").includes(secret));
@@ -344,7 +350,8 @@ async function exercise(port: number, db: DatabaseSync) {
     machine.stop();
     const reader = new Client(cache, auth);
     const read = PairingGrant.parse(await control({ action: "pair", scopes: ["lever:read"] }));
-    const link = "crowbar-dev://pair?host=" + encodeURIComponent(read.origin) + "&code=" + read.grant;
+    const link =
+      "crowbar-dev://pair?host=" + encodeURIComponent(read.origin) + "&code=" + read.grant;
     const paired = await reader.pair(link);
     assert.equal(paired.id, registration.id);
     assert.deepEqual(paired.scopes, ["lever:read"]);

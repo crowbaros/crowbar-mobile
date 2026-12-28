@@ -37,7 +37,12 @@ export const Prompt = z.discriminatedUnion("type", [
     answers: z.array(Choice),
   }),
   z.strictObject({ type: z.literal("questions"), id: text, questions: z.array(Question) }),
-  z.strictObject({ type: z.literal("secret"), id: text, reason: text, fields: z.array(SecretField) }),
+  z.strictObject({
+    type: z.literal("secret"),
+    id: text,
+    reason: text,
+    fields: z.array(SecretField),
+  }),
 ]);
 export type Prompt = z.infer<typeof Prompt>;
 export const DesktopWait = z.enum(["root_ask", "window_share"]);
@@ -117,7 +122,11 @@ export const QueuedState = z.enum([
 export type QueuedState = z.infer<typeof QueuedState>;
 export const Queued = z.strictObject({ id: text, text, state: QueuedState });
 export type Queued = z.infer<typeof Queued>;
-export const Changes = z.strictObject({ files: count, incomplete: z.boolean(), with_others: count });
+export const Changes = z.strictObject({
+  files: count,
+  incomplete: z.boolean(),
+  with_others: count,
+});
 export type Changes = z.infer<typeof Changes>;
 export const ChangeKind = z.enum(["added", "modified", "deleted"]);
 export type ChangeKind = z.infer<typeof ChangeKind>;

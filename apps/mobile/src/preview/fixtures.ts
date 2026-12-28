@@ -1,9 +1,4 @@
-import {
-  Snapshot,
-  type Instance,
-  type Thread,
-  type Turn,
-} from "@crowbar/contracts";
+import { Snapshot, type Instance, type Thread, type Turn } from "@crowbar/contracts";
 
 export const harness: Instance = {
   id: "codex",
@@ -22,11 +17,7 @@ export const harness: Instance = {
   ],
 };
 
-export function thread(
-  id: string,
-  title: string,
-  options: Partial<Thread> = {},
-): Thread {
+export function thread(id: string, title: string, options: Partial<Thread> = {}): Thread {
   return {
     id,
     title,
@@ -108,9 +99,7 @@ const exchanges = [
 ];
 
 export function history() {
-  return exchanges.map(([message, answer], i) =>
-    turn("thread", i + 1, message, answer),
-  );
+  return exchanges.map(([message, answer], i) => turn("thread", i + 1, message, answer));
 }
 
 export function samples() {
@@ -181,9 +170,7 @@ export function samples() {
             type: "secret",
             id: "demo",
             reason: "Use dummy text only. This sample discards your entry.",
-            fields: [
-              { name: "sample", label: "Sample value", optional: false },
-            ],
+            fields: [{ name: "sample", label: "Sample value", optional: false }],
           },
         ],
       }),

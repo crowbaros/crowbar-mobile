@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "ignorePatterns": [
+    "node_modules",
+    "host",
+    "pnpm-lock.yaml",
+    "apps/mobile/.expo",
+    "apps/mobile/dist",
+    "apps/mobile/ios",
+    "apps/mobile/android",
+    "packages/contracts/fixtures"
+  ]
+}

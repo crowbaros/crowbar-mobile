@@ -1,0 +1,607 @@
+type Rect = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+export type SnapshotNode = {
+  readonly index: number;
+  readonly parentIndex?: number;
+  readonly ref?: string;
+  readonly kind?: string;
+  readonly type?: string;
+  readonly role?: string;
+  readonly label?: string;
+  readonly value?: string;
+  readonly identifier?: string;
+  readonly rect?: Rect;
+  readonly hittable?: boolean;
+  readonly editable?: boolean;
+  readonly selected?: boolean;
+  readonly keyboardOwned?: boolean;
+  readonly bundleId?: string;
+  readonly systemBar?: string;
+};
+
+export type Snapshot = {
+  readonly nodes: readonly SnapshotNode[];
+  readonly viewport: { readonly width: number; readonly height: number };
+  readonly appBundleId?: string;
+  readonly keyboard?: { readonly kind?: string; readonly rect?: Rect };
+};
+
+export type AuditFinding = {
+  readonly ref?: string;
+  readonly kind: string;
+  readonly auditType?: string;
+  readonly description?: string;
+  readonly severity?: string;
+  readonly role?: string;
+  readonly label?: string;
+  readonly value?: string;
+  readonly identifier?: string;
+  readonly rect?: Rect;
+};
+
+export type LayoutCheck = {
+  readonly name: string;
+  readonly pass: boolean;
+  readonly detail: string;
+  readonly keys?: readonly string[];
+  readonly boxes: readonly OverlayBox[];
+};
+
+export type OverlayBox = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly tag: string;
+  readonly color: string;
+};
+
+export type AuditCapture = {
+  readonly screen: string;
+  readonly viewport: { readonly width: number; readonly height: number };
+  readonly checks: readonly LayoutCheck[];
+  readonly findings: readonly AuditFinding[];
+  readonly limitations?: readonly string[];
+};
+
+export type ScreenDiff = {
+  readonly screen: string;
+  readonly beforeFailures: number;
+  readonly afterFailures: number;
+  readonly regressions: readonly string[];
+  readonly fixed: readonly string[];
+  readonly unchanged: readonly string[];
+};
+
+const NOT_CONTROLS = new Set([
+  "application",
+  "navigation-bar",
+  "text",
+  "image",
+  "scroll-area",
+  "other",
+  "toolbar",
+  "tab-bar",
+  "activity-indicator",
+  "keyboard",
+  "key",
+  "StaticText",
+  "Other",
+  "ScrollView",
+  "Image",
+]);
+
+const ERROR_TEXT =
+  /\b(Render Error|Uncaught Error|Unhandled JS Exception|Syntax Error|RedBox|Unable to resolve module)\b/i;
+
+const MIN_TOUCH_PT = 44;
+const SCROLL_CLIP_TOLERANCE = 2;
+const IOS_STATUS_BAR_GUARD_PT = 40;
+const RED = "#ef4444";
+const AMBER = "#d97706";
+
+function area(rect: Rect): number {
+  return Math.max(0, rect.width) * Math.max(0, rect.height);
+}
+
+function intersection(a: Rect, b: Rect): number {
+  return (
+    Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
+    Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
+  );
+}
+
+function describeRect(rect: Rect | undefined): string {
+  return rect
+    ? `${Math.round(rect.x)},${Math.round(rect.y)} ${Math.round(rect.width)}×${Math.round(rect.height)}`
+    : "absent";
+}
+
+function nodeName(node: SnapshotNode): string {
+  return node.label || node.identifier || node.type || node.kind || "unlabelled";
+}
+
+function appOwned(node: SnapshotNode, snapshot: Snapshot): boolean {
+  return (
+    !node.systemBar &&
+    (node.bundleId === undefined ||
+      snapshot.appBundleId === undefined ||
+      node.bundleId === snapshot.appBundleId)
+  );
+}
+
+function ancestors(node: SnapshotNode, snapshot: Snapshot): SnapshotNode[] {
+  const byIndex = new Map(snapshot.nodes.map((candidate) => [candidate.index, candidate]));
+  const chain: SnapshotNode[] = [];
+  for (let parent = node.parentIndex; parent !== undefined;) {
+    const next = byIndex.get(parent);
+    if (!next || chain.includes(next)) break;
+    chain.push(next);
+    parent = next.parentIndex;
+  }
+  return chain;
+}
+
+function isKeyboardKey(node: SnapshotNode, snapshot: Snapshot): boolean {
+  if (node.keyboardOwned === true) return true;
+  if (node.kind === "key" || node.type === "Key") return true;
+  return ancestors(node, snapshot).some((p) => p.kind === "keyboard" || p.type === "Keyboard");
+}
+
+function isInteractiveCandidate(node: SnapshotNode, snapshot: Snapshot): boolean {
+  const kind = node.kind ?? node.type ?? "";
+  if (!node.rect || area(node.rect) <= 0) return false;
+  if (isKeyboardKey(node, snapshot) || !appOwned(node, snapshot)) return false;
+  if (node.editable === true || kind === "text-field") return true;
+  return !NOT_CONTROLS.has(kind);
+}
+
+function isControl(node: SnapshotNode, snapshot: Snapshot): boolean {
+  return node.hittable === true && isInteractiveCandidate(node, snapshot);
+}
+
+function isUndersizedDueToScrollClip(node: SnapshotNode, snapshot: Snapshot): boolean {
+  const rect = node.rect;
+  if (!rect) return false;
+  const scrollParent = ancestors(node, snapshot).find(
+    (p) => (p.kind === "scroll-area" || p.type === "ScrollView") && p.rect,
+  );
+  if (!scrollParent?.rect) return false;
+  const s = scrollParent.rect;
+  const heightShort = rect.height < MIN_TOUCH_PT - 0.5;
+  const widthShort = rect.width < MIN_TOUCH_PT - 0.5;
+
+  const touchesVerticalEdge =
+    Math.abs(rect.y - s.y) <= SCROLL_CLIP_TOLERANCE ||
+    Math.abs(rect.y + rect.height - (s.y + s.height)) <= SCROLL_CLIP_TOLERANCE;
+  const touchesHorizontalEdge =
+    Math.abs(rect.x - s.x) <= SCROLL_CLIP_TOLERANCE ||
+    Math.abs(rect.x + rect.width - (s.x + s.width)) <= SCROLL_CLIP_TOLERANCE;
+
+  if (heightShort && !touchesVerticalEdge) return false;
+  if (widthShort && !touchesHorizontalEdge) return false;
+  return heightShort || widthShort;
+}
+
+export function keyboardRect(snapshot: Snapshot): Rect | undefined {
+  if (snapshot.keyboard?.rect) return snapshot.keyboard.rect;
+  return snapshot.nodes.find((node) => node.type === "Keyboard" || node.kind === "keyboard")?.rect;
+}
+
+function isNativeSwitchNoise(node: SnapshotNode): boolean {
+  const kind = (node.kind ?? node.type ?? node.role ?? "").toLowerCase();
+  return kind.includes("switch") && (node.rect?.height ?? 0) >= 24 && (node.rect?.width ?? 0) >= 48;
+}
+
+function boxFor(node: SnapshotNode, tag: string, color: string): OverlayBox {
+  const rect = node.rect!;
+  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, tag, color };
+}
+
+function foregroundMatches(
+  snapshot: Snapshot,
+  bundleId: string,
+): { pass: boolean; detail: string } {
+  if (snapshot.nodes.length === 0) {
+    return { pass: false, detail: "empty snapshot" };
+  }
+  if (snapshot.appBundleId !== undefined) {
+    return {
+      pass: snapshot.appBundleId === bundleId,
+      detail: snapshot.appBundleId,
+    };
+  }
+  const root = snapshot.nodes[0];
+  const isAppRoot = root?.kind === "application" || root?.type === "Application";
+  const label = root?.label ?? "";
+  if (isAppRoot && /^Crowbar(?:\s+Dev)?$/i.test(label)) {
+    return { pass: true, detail: label };
+  }
+  return { pass: false, detail: label || "unknown foreground app" };
+}
+
+export function evaluateLayout(snapshot: Snapshot, bundleId: string): LayoutCheck[] {
+  const viewport: Rect = { x: 0, y: 0, ...snapshot.viewport };
+  const keyboard = keyboardRect(snapshot);
+  const controls = snapshot.nodes.filter((node) => isControl(node, snapshot));
+  const interactive = snapshot.nodes.filter((node) => isInteractiveCandidate(node, snapshot));
+  const errors = snapshot.nodes.filter((node) => ERROR_TEXT.test(node.label ?? ""));
+
+  const clipped = controls.filter((node) => {
+    const visible = intersection(node.rect!, viewport);
+    if (visible === 0 || visible >= area(node.rect!) * 0.98) return false;
+    return !ancestors(node, snapshot).some(
+      (parent) => parent.kind === "scroll-area" || parent.type === "ScrollView",
+    );
+  });
+
+  const siblings = controls.filter(
+    (node) => !ancestors(node, snapshot).some((parent) => parent.kind === "tab-bar"),
+  );
+  const stackedDetails: string[] = [];
+  const stackedKeys: string[] = [];
+  const stackedBoxes: OverlayBox[] = [];
+  for (const [index, a] of siblings.entries()) {
+    for (const b of siblings.slice(index + 1)) {
+      if (a.parentIndex !== b.parentIndex) continue;
+      const shared = intersection(a.rect!, b.rect!);
+      if (shared < Math.min(area(a.rect!), area(b.rect!)) * 0.25) continue;
+      const same =
+        describeRect(a.rect) === describeRect(b.rect) &&
+        (!a.label || !b.label || a.label === b.label);
+      if (!same) {
+        const pair = [nodeName(a), nodeName(b)].sort().join(" & ");
+        stackedDetails.push(`"${nodeName(a)}" and "${nodeName(b)}"`);
+        stackedKeys.push(`overlap:${pair}`);
+        stackedBoxes.push(boxFor(a, "overlap", RED), boxFor(b, "overlap", RED));
+      }
+    }
+  }
+
+  const bars = snapshot.nodes.filter((node) => node.systemBar && node.rect);
+  const underBars =
+    bars.length > 0
+      ? controls.filter((node) =>
+          bars.some((bar) => intersection(node.rect!, bar.rect!) > area(node.rect!) * 0.3),
+        )
+      : snapshot.viewport.height >= 600
+        ? controls.filter(
+            (node) =>
+              node.rect!.y < IOS_STATUS_BAR_GUARD_PT &&
+              !ancestors(node, snapshot).some(
+                (p) =>
+                  p.kind === "navigation-bar" ||
+                  p.type === "NavigationBar" ||
+                  p.kind === "scroll-area" ||
+                  p.type === "ScrollView",
+              ),
+          )
+        : [];
+
+  const coveredByKeyboard = keyboard
+    ? interactive.filter((node) => {
+        const rect = node.rect!;
+        if (intersection(rect, viewport) === 0) return false;
+        const inScroll = ancestors(node, snapshot).some(
+          (p) => p.kind === "scroll-area" || p.type === "ScrollView",
+        );
+        if (inScroll && node.kind !== "text-field" && node.editable !== true) return false;
+        return intersection(rect, keyboard) > area(rect) * 0.3;
+      })
+    : [];
+
+  const smallTargets = controls.filter((node) => {
+    if (isNativeSwitchNoise(node) || isUndersizedDueToScrollClip(node, snapshot)) return false;
+    const rect = node.rect!;
+    const visible = intersection(rect, viewport);
+    if (visible < area(rect) * 0.98) return false;
+    return rect.width < MIN_TOUCH_PT - 0.5 || rect.height < MIN_TOUCH_PT - 0.5;
+  });
+
+  const formatList = (nodes: readonly SnapshotNode[]) =>
+    nodes.map((node) => `"${nodeName(node)}" at ${describeRect(node.rect)}`).join(", ");
+
+  const fg = foregroundMatches(snapshot, bundleId);
+
+  return [
+    {
+      name: "app in front",
+      pass: fg.pass,
+      detail: fg.detail,
+      keys: fg.pass ? [] : [`foreground:${fg.detail}`],
+      boxes: [],
+    },
+    {
+      name: "no error screen",
+      pass: errors.length === 0,
+      detail: errors.map(nodeName).join(", ") || "none",
+      keys: errors.map((n) => `error:${nodeName(n)}`),
+      boxes: errors.filter((n) => n.rect).map((n) => boxFor(n, "error", RED)),
+    },
+    {
+      name: "no fixed control clipped by viewport edge",
+      pass: clipped.length === 0,
+      detail: formatList(clipped) || "none",
+      keys: clipped.map((n) => `clipped:${nodeName(n)}`),
+      boxes: clipped.map((n) => boxFor(n, "clipped", RED)),
+    },
+    {
+      name: "no overlapping sibling controls",
+      pass: stackedDetails.length === 0,
+      detail: stackedDetails.join("; ") || "none",
+      keys: stackedKeys,
+      boxes: stackedBoxes,
+    },
+    {
+      name: "no control under system bar",
+      pass: underBars.length === 0,
+      detail: formatList(underBars) || "none",
+      keys: underBars.map((n) => `system-bar:${nodeName(n)}`),
+      boxes: underBars.map((n) => boxFor(n, "system-bar", RED)),
+    },
+    {
+      name: "no interactive control under keyboard",
+      pass: coveredByKeyboard.length === 0,
+      detail: keyboard ? formatList(coveredByKeyboard) || "none" : "no keyboard",
+      keys: coveredByKeyboard.map((n) => `keyboard:${nodeName(n)}`),
+      boxes: coveredByKeyboard.map((n) => boxFor(n, "keyboard", RED)),
+    },
+    {
+      name: "interactive targets meet 44pt minimum",
+      pass: smallTargets.length === 0,
+      detail: formatList(smallTargets) || "none",
+      keys: smallTargets.map((n) => `small-target:${nodeName(n)}`),
+      boxes: smallTargets.map((n) =>
+        boxFor(n, `${Math.round(n.rect!.width)}×${Math.round(n.rect!.height)}`, AMBER),
+      ),
+    },
+  ];
+}
+
+function captureFailureKeys(capture: AuditCapture): string[] {
+  const keys: string[] = [];
+  for (const c of capture.checks) {
+    if (c.pass) continue;
+    if (c.keys && c.keys.length > 0) {
+      for (const k of c.keys) keys.push(`layout:${k}`);
+    } else {
+      keys.push(`layout:${c.name}`);
+    }
+  }
+  for (const f of capture.findings) {
+    const id = f.identifier || f.label || f.role || "node";
+    const auditType = f.auditType ? `:${f.auditType}` : "";
+    keys.push(`a11y:${f.kind}${auditType}:${id}`);
+  }
+  return keys;
+}
+
+function multisetCounts(items: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    counts.set(item, (counts.get(item) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export function diffCaptures(before: AuditCapture, after: AuditCapture): ScreenDiff {
+  const beforeKeys = captureFailureKeys(before);
+  const afterKeys = captureFailureKeys(after);
+  const beforeCounts = multisetCounts(beforeKeys);
+  const afterCounts = multisetCounts(afterKeys);
+
+  const regressions: string[] = [];
+  const fixed: string[] = [];
+  const unchanged: string[] = [];
+
+  const allKeys = new Set([...beforeCounts.keys(), ...afterCounts.keys()]);
+  for (const key of [...allKeys].sort()) {
+    const b = beforeCounts.get(key) ?? 0;
+    const a = afterCounts.get(key) ?? 0;
+    const kept = Math.min(b, a);
+    for (let i = 0; i < kept; i++) unchanged.push(key);
+    for (let i = 0; i < a - b; i++) regressions.push(key);
+    for (let i = 0; i < b - a; i++) fixed.push(key);
+  }
+
+  return {
+    screen: after.screen,
+    beforeFailures: beforeKeys.length,
+    afterFailures: afterKeys.length,
+    regressions,
+    fixed,
+    unchanged,
+  };
+}
+
+export function capturePassed(capture: AuditCapture): boolean {
+  return capture.checks.every((c) => c.pass) && capture.findings.length === 0;
+}
+
+export function collectOverlayBoxes(capture: AuditCapture): OverlayBox[] {
+  const boxes: OverlayBox[] = [];
+  for (const c of capture.checks) {
+    boxes.push(...c.boxes);
+  }
+  for (const f of capture.findings) {
+    if (f.rect) {
+      boxes.push({
+        x: f.rect.x,
+        y: f.rect.y,
+        width: f.rect.width,
+        height: f.rect.height,
+        tag: f.auditType ?? f.kind,
+        color: AMBER,
+      });
+    }
+  }
+  return boxes;
+}
+
+export function renderMarkdownReport(captures: readonly AuditCapture[]): string {
+  const lines = [
+    "# Crowbar iOS Layout & Accessibility Audit",
+    "",
+    "| Screen | Viewport | Layout Checks | A11y Findings | Status |",
+    "| --- | --- | --- | --- | --- |",
+  ];
+  for (const c of captures) {
+    const failed = c.checks.filter((item) => !item.pass);
+    const status = capturePassed(c) ? "PASS" : "FAIL";
+    lines.push(
+      `| ${c.screen} | ${c.viewport.width}×${c.viewport.height} | ${c.checks.length - failed.length}/${c.checks.length} | ${c.findings.length} | ${status} |`,
+    );
+  }
+  for (const c of captures) {
+    const failed = c.checks.filter((item) => !item.pass);
+    const limitations = c.limitations ?? [];
+    if (failed.length === 0 && c.findings.length === 0 && limitations.length === 0) continue;
+    lines.push("", `## ${c.screen}`);
+    for (const item of failed) {
+      lines.push(`- **FAIL** ${item.name}: ${item.detail}`);
+    }
+    for (const finding of c.findings) {
+      const tag = finding.auditType ? `${finding.kind}/${finding.auditType}` : finding.kind;
+      const desc = finding.description ? ` — ${finding.description}` : "";
+      lines.push(
+        `- **A11Y** ${tag} (${finding.label ?? finding.identifier ?? finding.role ?? "node"}) ${describeRect(finding.rect)}${desc}`,
+      );
+    }
+    for (const limitation of limitations) {
+      lines.push(`- **LIMITATION** ${limitation}`);
+    }
+  }
+  lines.push("");
+  return lines.join("\n");
+}
+
+export function renderDiffReport(diffs: readonly ScreenDiff[]): string {
+  const lines = [
+    "# Crowbar iOS Audit Comparison",
+    "",
+    "| Screen | Before | After | Regressions | Fixed |",
+    "| --- | --- | --- | --- | --- |",
+  ];
+  for (const d of diffs) {
+    lines.push(
+      `| ${d.screen} | ${d.beforeFailures} | ${d.afterFailures} | ${d.regressions.length} | ${d.fixed.length} |`,
+    );
+  }
+  for (const d of diffs) {
+    if (d.regressions.length === 0 && d.fixed.length === 0) continue;
+    lines.push("", `## ${d.screen}`);
+    for (const reg of d.regressions) lines.push(`- **REGRESSION** ${reg}`);
+    for (const fix of d.fixed) lines.push(`- **FIXED** ${fix}`);
+  }
+  lines.push("");
+  return lines.join("\n");
+}
+
+export function parseSnapshotEnvelope(raw: string): Snapshot {
+  const parsed = JSON.parse(raw) as {
+    success?: boolean;
+    error?: { message?: string; hint?: string };
+    data?: Record<string, unknown>;
+    nodes?: SnapshotNode[];
+    viewport?: { width: number; height: number };
+    appBundleId?: string;
+    keyboard?: { kind?: string; rect?: Rect };
+  };
+  if (parsed.success === false) {
+    throw new Error(parsed.error?.message ?? "agent-device snapshot failed");
+  }
+  const data = (parsed.data ?? parsed) as {
+    nodes?: SnapshotNode[];
+    viewport?: { width: number; height: number };
+    appBundleId?: string;
+    keyboard?: { kind?: string; rect?: Rect };
+    truncated?: boolean;
+  };
+  if (data.truncated === true) {
+    throw new Error("agent-device snapshot was truncated; capture is incomplete");
+  }
+  const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+  if (nodes.length === 0) {
+    throw new Error("agent-device snapshot returned no accessibility nodes");
+  }
+  const rootRect = nodes[0]?.rect;
+  const viewport =
+    data.viewport && data.viewport.width > 0 && data.viewport.height > 0
+      ? data.viewport
+      : rootRect && rootRect.width > 0 && rootRect.height > 0
+        ? { width: rootRect.width, height: rootRect.height }
+        : { width: 393, height: 852 };
+  return {
+    nodes,
+    viewport,
+    appBundleId: data.appBundleId,
+    keyboard: data.keyboard,
+  };
+}
+
+export function parseAuditEnvelope(raw: string): {
+  findings: AuditFinding[];
+  limitations: string[];
+} {
+  const parsed = JSON.parse(raw) as {
+    success?: boolean;
+    error?: { message?: string; hint?: string };
+    data?: { findings?: AuditFinding[]; limitations?: string[] };
+    findings?: AuditFinding[];
+    limitations?: string[];
+  };
+  if (parsed.success === false) {
+    throw new Error(parsed.error?.message ?? "agent-device audit failed");
+  }
+  const payload = parsed.data ?? parsed;
+  if (!Array.isArray(payload.findings)) {
+    throw new Error("agent-device audit response missing findings array");
+  }
+  const limitations = Array.isArray(payload.limitations)
+    ? payload.limitations.filter((item): item is string => typeof item === "string")
+    : [];
+  return { findings: payload.findings, limitations };
+}
+
+export function previewMarkerId(scene: string, theme: string): string {
+  return `crowbar-preview:${scene}:${theme.toLowerCase()}`;
+}
+
+export function assertPreviewSceneLoaded(snapshot: Snapshot, scene: string, theme: string): void {
+  const expected = previewMarkerId(scene, theme);
+  const found = snapshot.nodes.some((n) => n.identifier === expected);
+  if (!found) {
+    throw new Error(
+      `Expected active preview scene marker "${expected}" in accessibility tree (is Crowbar Dev running in preview mode with EXPO_PUBLIC_CROWBAR_PREVIEW=1?)`,
+    );
+  }
+}
+
+export function assertAnyPreviewMarker(snapshot: Snapshot, validScenes?: readonly string[]): void {
+  const found = snapshot.nodes.some((n) => {
+    if (typeof n.identifier !== "string") return false;
+    const match = /^crowbar-preview:([a-z-]+):(light|dark)$/.exec(n.identifier);
+    if (!match) return false;
+    return !validScenes || validScenes.includes(match[1]!);
+  });
+  if (!found) {
+    throw new Error(
+      'Expected a valid "crowbar-preview:<scene>:<light|dark>" marker in accessibility tree before capturing (refusing to capture non-preview app).',
+    );
+  }
+}
+
+const SAFE_SCREEN_NAME = /^[a-z0-9][a-z0-9._-]*$/i;
+
+export function assertSafeScreenName(screen: string): void {
+  if (!SAFE_SCREEN_NAME.test(screen) || screen.includes("..")) {
+    throw new Error(
+      `Invalid screen name "${screen}". Use only letters, digits, '.', '_' or '-' with no path separators.`,
+    );
+  }
+}

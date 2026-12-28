@@ -30,12 +30,14 @@ import {
 
 export interface MachineState extends View {
   snapshotVersion: number;
+  liveGeneration: number;
   cacheFailed: boolean;
   draftFailed: boolean;
   registration: Registration;
   transport: "offline" | "connecting" | "online" | "revoked" | "unsupported";
   sync: "cached" | "syncing" | "live";
   drafts: ReadonlyMap<string, string>;
+  unsavedDrafts: ReadonlySet<string>;
 }
 
 type Connection = Pick<Auth, "request" | "renew" | "socket">;
@@ -128,24 +130,22 @@ export class MachineClient {
       transport: "offline",
       sync: "cached",
       snapshotVersion: 0,
+      liveGeneration: 0,
       cacheFailed: false,
       draftFailed: false,
       ...view,
       drafts: cache.drafts(registration.id),
+      unsavedDrafts: new Set<string>(),
     };
     this.visible = this.display();
   }
 
   private display(): MachineState {
-    if (this.state.sync === "live" || this.offline.length === 0)
-      return this.state;
+    if (this.state.sync === "live" || this.offline.length === 0) return this.state;
     const { snapshot } = this.state;
     return {
       ...this.state,
-      snapshot: mergeTurns(
-        { ...snapshot, turns: this.offline },
-        snapshot.turns,
-      ),
+      snapshot: mergeTurns({ ...snapshot, turns: this.offline }, snapshot.turns),
     };
   }
 
@@ -169,7 +169,12 @@ export class MachineClient {
     if (text) drafts.set(key, text);
     else drafts.delete(key);
     this.pendingDrafts.add(key);
-    this.update({ drafts, draftFailed: !this.writeDrafts(drafts) });
+    const saved = this.writeDrafts(drafts);
+    this.update({
+      drafts,
+      draftFailed: !saved,
+      unsavedDrafts: new Set(this.pendingDrafts),
+    });
   }
 
   draftUnsaved(key: string) {
@@ -179,11 +184,7 @@ export class MachineClient {
   private writeDrafts(drafts: ReadonlyMap<string, string>) {
     for (const key of this.pendingDrafts) {
       try {
-        this.cache.draft(
-          this.state.registration.id,
-          key,
-          drafts.get(key) ?? "",
-        );
+        this.cache.draft(this.state.registration.id, key, drafts.get(key) ?? "");
       } catch {
         continue;
       }
@@ -200,10 +201,7 @@ export class MachineClient {
   }
 
   private terminal() {
-    return (
-      this.state.transport === "revoked" ||
-      this.state.transport === "unsupported"
-    );
+    return this.state.transport === "revoked" || this.state.transport === "unsupported";
   }
 
   start() {
@@ -222,7 +220,12 @@ export class MachineClient {
     this.removed = true;
     this.stop();
     this.pendingDrafts.clear();
-    this.update({ drafts: new Map(), draftFailed: false, cacheFailed: false });
+    this.update({
+      drafts: new Map(),
+      unsavedDrafts: new Set(),
+      draftFailed: false,
+      cacheFailed: false,
+    });
   }
 
   pauseForRemoval() {
@@ -231,8 +234,7 @@ export class MachineClient {
     const generation = this.generation;
     return (credentialsRemoved: boolean) => {
       if (generation !== this.generation) return;
-      if (credentialsRemoved)
-        this.update({ transport: "revoked", sync: "cached" });
+      if (credentialsRemoved) this.update({ transport: "revoked", sync: "cached" });
       if (restart) this.start();
     };
   }
@@ -274,10 +276,7 @@ export class MachineClient {
       this.update({ transport: "revoked", sync: "cached" });
       return;
     }
-    this.retry = setTimeout(
-      () => void this.connect(),
-      backoff(this.attempts++),
-    );
+    this.retry = setTimeout(() => void this.connect(), backoff(this.attempts++));
     this.update({ transport: "offline", sync: "cached" });
   }
 
@@ -331,8 +330,7 @@ export class MachineClient {
 
   resume() {
     if (!this.active || this.terminal() || this.foreground) return;
-    if (this.state.transport === "online")
-      this.resync(this.state.sync === "live");
+    if (this.state.transport === "online") this.resync(this.state.sync === "live");
     else void this.connect();
   }
 
@@ -360,8 +358,7 @@ export class MachineClient {
       .then((reply) => {
         if (generation !== this.generation || probeId !== this.probeId) return;
         if (reply.type !== "projects") return this.fail(generation);
-        if (this.state.cursor?.epoch !== reply.cursor.epoch)
-          return this.resync();
+        if (this.state.cursor?.epoch !== reply.cursor.epoch) return this.resync();
         this.target = reply.cursor;
         if (reached(this.state.cursor, reply.cursor)) this.live();
       })
@@ -378,33 +375,32 @@ export class MachineClient {
     this.target = undefined;
     const generation = this.generation;
     this.heartbeat = setTimeout(() => this.probe(generation), 30_000);
-    this.update({ sync: "live" });
+    this.update({ sync: "live", liveGeneration: generation });
   }
 
   flush() {
     if (this.removed) return;
-    if (this.state.draftFailed && this.writeDrafts(this.state.drafts))
-      this.update({ draftFailed: false });
+    if (this.state.draftFailed) {
+      const beforePending = this.pendingDrafts.size;
+      const allSaved = this.writeDrafts(this.state.drafts);
+      if (allSaved || this.pendingDrafts.size !== beforePending) {
+        this.update({
+          draftFailed: !allSaved,
+          unsavedDrafts: new Set(this.pendingDrafts),
+        });
+      }
+    }
     if (this.checkpoint === undefined && !this.state.cacheFailed) return;
     const { cursor, snapshot } = this.state;
     if (cursor) this.save(snapshot, cursor);
   }
 
-  private save(
-    snapshot: Snapshot,
-    cursor: Cursor,
-    snapshotVersion = this.state.snapshotVersion,
-  ) {
+  private save(snapshot: Snapshot, cursor: Cursor, snapshotVersion = this.state.snapshotVersion) {
     clearTimeout(this.checkpoint);
     this.checkpoint = undefined;
     let cacheFailed = false;
     try {
-      this.cache.save(
-        this.state.registration.id,
-        cursor,
-        snapshot,
-        this.offline,
-      );
+      this.cache.save(this.state.registration.id, cursor, snapshot, this.offline);
     } catch {
       cacheFailed = true;
     }
@@ -414,10 +410,7 @@ export class MachineClient {
   private receive(frame: Frame) {
     const { cursor } = frame;
     if (frame.type === "resync") {
-      if (
-        this.state.cursor?.epoch === cursor.epoch &&
-        !reached(cursor, this.state.cursor)
-      )
+      if (this.state.cursor?.epoch === cursor.epoch && !reached(cursor, this.state.cursor))
         return this.resync();
       this.invalidateReads();
       this.probeId++;
@@ -437,21 +430,11 @@ export class MachineClient {
         snapshot = mergeTurns({ ...snapshot, turns: history }, snapshot.turns);
       }
       const current = new Set(snapshot.turns.map(turnKey));
-      const previous = mergeTurns(
-        { ...snapshot, turns: this.offline },
-        this.state.snapshot.turns,
-      );
+      const previous = mergeTurns({ ...snapshot, turns: this.offline }, this.state.snapshot.turns);
       this.offline = previous.turns.filter(
-        (turn) =>
-          turn.state !== "running" &&
-          ids.has(turn.thread) &&
-          !current.has(turnKey(turn)),
+        (turn) => turn.state !== "running" && ids.has(turn.thread) && !current.has(turnKey(turn)),
       );
-      this.save(
-        snapshot,
-        cursor,
-        this.state.snapshotVersion + (unchanged ? 0 : 1),
-      );
+      this.save(snapshot, cursor, this.state.snapshotVersion + (unchanged ? 0 : 1));
       this.live();
       return;
     }
@@ -460,18 +443,12 @@ export class MachineClient {
     const { event } = frame;
     const snapshot = apply(this.state.snapshot, event);
     if (!snapshot) return this.resync();
-    if (
-      event.type === "turn" ||
-      event.type === "answer_delta" ||
-      event.type === "turn_changes"
-    ) {
+    if (event.type === "turn" || event.type === "answer_delta" || event.type === "turn_changes") {
       const { thread, turn } = event.type === "turn" ? event.turn : event;
       const key = turnKey({ thread, turn });
       if (
         event.type === "turn_changes" &&
-        !snapshot.turns.some(
-          (row) => row.thread === thread && row.turn === turn,
-        )
+        !snapshot.turns.some((row) => row.thread === thread && row.turn === turn)
       ) {
         if (this.reads.size)
           this.summaries.set(key, {
@@ -485,15 +462,9 @@ export class MachineClient {
     }
     if (event.type === "threads" && event.removed.length) {
       this.invalidateReads();
-      this.offline = this.offline.filter(
-        (turn) => !event.removed.includes(turn.thread),
-      );
+      this.offline = this.offline.filter((turn) => !event.removed.includes(turn.thread));
     }
-    if (
-      event.type === "answer_delta" ||
-      event.type === "turn" ||
-      event.type === "turn_changes"
-    ) {
+    if (event.type === "answer_delta" || event.type === "turn" || event.type === "turn_changes") {
       this.checkpoint ??= setTimeout(() => this.flush(), 350);
       this.update({ snapshot, cursor });
     } else this.save(snapshot, cursor);
@@ -503,24 +474,17 @@ export class MachineClient {
   async request(request: Request): Promise<Reply> {
     const { sync, registration } = this.state;
     if (sync !== "live") throw new Error("Wait for this machine to reconnect.");
-    if (!registration.scopes.includes(requiredScope(request)))
-      throw new AuthError(403);
+    if (!registration.scopes.includes(requiredScope(request))) throw new AuthError(403);
     const generation = this.generation;
     const revision = this.revision;
-    const staleHistory = () =>
-      request.type === "turns" && revision !== this.revision;
+    const staleHistory = () => request.type === "turns" && revision !== this.revision;
     try {
       const reply = await this.auth.request(registration, request);
       if (staleHistory()) throw new Error("History changed. Try again.");
       if (generation !== this.generation)
-        throw new Error(
-          "The connection changed. Check the thread before trying again.",
-        );
+        throw new Error("The connection changed. Check the thread before trying again.");
       if (reply.type === "error") throw new Error(reply.message);
-      if (
-        "cursor" in reply &&
-        reply.cursor.epoch !== this.state.cursor?.epoch
-      ) {
+      if ("cursor" in reply && reply.cursor.epoch !== this.state.cursor?.epoch) {
         this.resync();
         throw new Error("The machine restarted. Try again once connected.");
       }
@@ -529,9 +493,7 @@ export class MachineClient {
       if (
         error instanceof AuthError &&
         (error.status === 401 ||
-          (!staleHistory() &&
-            request.type !== "choices" &&
-            [0, 503].includes(error.status)))
+          (!staleHistory() && request.type !== "choices" && [0, 503].includes(error.status)))
       )
         this.fail(generation, error);
       throw error;
@@ -560,10 +522,7 @@ export class MachineClient {
     });
     if (reply.type !== "turns" || !start || !reached(reply.cursor, start))
       throw new Error("History is out of date.");
-    if (
-      !reached(this.state.cursor, reply.cursor) &&
-      this.revision === revision
-    ) {
+    if (!reached(this.state.cursor, reply.cursor) && this.revision === revision) {
       await this.waitFor(reply.cursor, revision);
     }
     const { cursor, snapshot } = this.state;
@@ -571,10 +530,7 @@ export class MachineClient {
       throw new Error("History changed. Try again.");
     const fresh = reply.turns.filter((turn) => {
       const last = this.changed.get(turnKey(turn));
-      return (
-        turn.thread === thread &&
-        (!last || BigInt(last) <= BigInt(reply.cursor.sequence))
-      );
+      return turn.thread === thread && (!last || BigInt(last) <= BigInt(reply.cursor.sequence));
     });
     const merged = fresh.map((turn) => {
       const key = turnKey(turn);

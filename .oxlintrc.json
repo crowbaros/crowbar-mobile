@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "import", "oxc"],
+  "jsPlugins": ["./oxlint-plugin-crowbar/index.ts"],
+  "categories": {
+    "correctness": "error"
+  },
+  "ignorePatterns": [
+    "node_modules/**",
+    "host/**",
+    "apps/mobile/.expo/**",
+    "apps/mobile/dist/**",
+    "apps/mobile/ios/**",
+    "apps/mobile/android/**",
+    "packages/contracts/fixtures/**"
+  ],
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "react/react-in-jsx-scope": "off",
+    "crowbar/layer-imports": "error",
+    "crowbar/no-ambiguous-detail-navigation": "error",
+    "crowbar/no-feature-device-branching": "error",
+    "crowbar/no-hermes-unsupported-apis": "error",
+    "crowbar/no-low-value-comments": "error",
+    "crowbar/no-manual-memo": "error",
+    "crowbar/no-polling-loop-in-tests": "error",
+    "crowbar/no-preview-in-production": "error",
+    "crowbar/no-primitive-restyle": "error",
+    "crowbar/no-raw-colors": "error",
+    "crowbar/no-raw-ui-primitives": "error",
+    "crowbar/no-real-time-wait-in-tests": "error",
+    "crowbar/no-secret-persistence": "error",
+    "crowbar/no-test-timeout-or-unreasoned-skip": "error",
+    "crowbar/no-unreasoned-state-sync": "error",
+    "crowbar/no-wall-clock-in-tests": "error",
+    "crowbar/require-suppression-reason": "error"
+  }
+}

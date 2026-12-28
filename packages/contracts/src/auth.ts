@@ -57,7 +57,11 @@ export const Session = z.strictObject({
   expires_at: timestamp,
 });
 export type Session = z.infer<typeof Session>;
-export const Ticket = z.strictObject({ ticket: credential, cnf: Confirmation, expires_at: timestamp });
+export const Ticket = z.strictObject({
+  ticket: credential,
+  cnf: Confirmation,
+  expires_at: timestamp,
+});
 export type Ticket = z.infer<typeof Ticket>;
 
 export const Device = z.strictObject({

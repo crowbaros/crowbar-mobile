@@ -1,49 +1,68 @@
 import { useEffect, useState } from "react";
-import { AccessibilityInfo, Platform, View } from "react-native";
+import { View } from "react-native";
 import type { Instance, Request } from "@crowbar/contracts";
-import { Action, Copy, Field, Notice, Page, styles } from "../design/theme";
+import { Action, Copy, Field, Notice, Page, styles } from "../components/ui";
+import { announcePoliteHint } from "../layout/platform";
 import { Status, useAction, useMachine } from "../layout/session";
+import { replaceWithThread } from "../router/navigation";
 import { firstMessageChoices } from "./firstMessage";
 import type { Screen } from "../router/routes";
 
+type ChoiceResult = {
+  key: string;
+  instances: Instance[];
+  failed: boolean;
+};
+
 function useChoices(project: string | null, thread: string | null) {
-  const { machine, live, operate } = useMachine();
+  const { machine, live, operate, liveGeneration, cursor, registration } = useMachine();
   const [attempt, retry] = useState(0);
-  const [instances, setInstances] = useState<Instance[]>([]);
-  const [notice, setNotice] = useState("");
+  const requestKey = `${registration.id}:${liveGeneration ?? 0}:${cursor?.epoch ?? ""}:${project ?? ""}:${thread ?? ""}:${attempt}`;
+  const [result, setResult] = useState<ChoiceResult | null>(null);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- fetch available Lever harnesses and models from host
   useEffect(() => {
     if (!live || !operate) return;
     let current = true;
-    setInstances([]);
-    setNotice("Loading Models…");
     void machine
       .request({ type: "choices", project, thread })
       .then((reply) => {
         if (!current) return;
-        if (reply.type !== "choices" || !reply.instances.length)
+        if (reply.type !== "choices" || !reply.instances.length) {
           throw new Error();
-        setInstances(reply.instances);
-        setNotice("");
+        }
+        setResult({ key: requestKey, instances: reply.instances, failed: false });
       })
       .catch(() => {
-        if (current)
-          setNotice(
-            "No Models available. Check Lever Settings on your machine.",
-          );
+        if (current) {
+          setResult({ key: requestKey, instances: [], failed: true });
+        }
       });
     return () => {
       current = false;
+      setResult(null);
     };
-  }, [machine, live, operate, project, thread, attempt]);
-  const feedback =
-    live && notice ? (
-      <View>
-        <Copy kind="note">{notice}</Copy>
-        {notice !== "Loading Models…" && (
-          <Action title="Try again" onPress={() => retry(attempt + 1)} />
-        )}
-      </View>
-    ) : null;
+  }, [machine, live, operate, project, thread, requestKey]);
+
+  const currentResult = result?.key === requestKey ? result : null;
+  const instances = live && operate && currentResult ? currentResult.instances : [];
+  const notice =
+    !live || !operate
+      ? ""
+      : currentResult === null
+        ? "Loading Models…"
+        : currentResult.failed
+          ? "No Models available. Check Lever Settings on your machine."
+          : "";
+
+  const feedback = notice ? (
+    <View>
+      <Copy kind="note">{notice}</Copy>
+      {notice !== "Loading Models…" && (
+        <Action title="Try again" onPress={() => retry(attempt + 1)} />
+      )}
+    </View>
+  ) : null;
   return { instances, feedback };
 }
 
@@ -104,31 +123,24 @@ export function New({ navigation }: Screen<"New">) {
   const [mode, setMode] = useState<string | null>(null);
   const { instances, feedback } = useChoices(project, null);
   const instance = instances.find((i) => i.id === harness) ?? instances[0];
-  const { models, modes, model, activeMode, hint } = firstMessageChoices(
-    instance,
-    modelId,
-    mode,
-  );
+  const { models, modes, model, activeMode, hint } = firstMessageChoices(instance, modelId, mode);
   const level = model?.efforts.find((e) => e.id === effort)?.id ?? null;
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- announce first-message access hint to VoiceOver
   useEffect(() => {
-    if (Platform.OS === "ios" && live && operate && hint)
-      AccessibilityInfo.announceForAccessibilityWithOptions(hint, {
-        queue: true,
-      });
+    if (live && operate && hint) announcePoliteHint(hint);
   }, [hint, live, operate]);
+
   const { run, busy, error } = useAction();
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- lock modal swipe-dismiss gesture while a send request is in flight
   useEffect(() => {
     navigation.setOptions({ gestureEnabled: !busy });
   }, [navigation, busy]);
+
   const text = drafts.get("new") ?? "";
   const canSend =
-    live &&
-    operate &&
-    !busy &&
-    !!text.trim() &&
-    !!instance &&
-    !!model &&
-    !!activeMode;
+    live && operate && !busy && !!text.trim() && !!instance && !!model && !!activeMode;
   function send() {
     if (!canSend) return;
     void run(async () => {
@@ -145,9 +157,10 @@ export function New({ navigation }: Screen<"New">) {
         text,
       });
       if (reply.type !== "sent" && reply.type !== "queued") throw new Error();
-      if (machine.getState().drafts.get("new") === text)
+      if (machine.getState().drafts.get("new") === text) {
         machine.draft("new", "");
-      navigation.replace("Thread", { id: reply.thread });
+      }
+      replaceWithThread(navigation, reply.thread);
     }, "Could not confirm the new thread. Check the thread list before trying again.");
   }
   return (
@@ -165,10 +178,7 @@ export function New({ navigation }: Screen<"New">) {
           label="Project"
           disabled={busy}
           value={project}
-          values={[
-            { id: null, label: "No project" },
-            ...snapshot.projects.map(named),
-          ]}
+          values={[{ id: null, label: "No project" }, ...snapshot.projects.map(named)]}
           onChange={(value) => {
             setProject(value);
             setHarness(null);
@@ -227,17 +237,8 @@ export function New({ navigation }: Screen<"New">) {
         )}
       </View>
       <Notice text={error} />
-      <Action
-        title={busy ? "Sending…" : "Send"}
-        primary
-        disabled={!canSend}
-        onPress={send}
-      />
-      <Action
-        title="Close"
-        disabled={busy}
-        onPress={() => navigation.goBack()}
-      />
+      <Action title={busy ? "Sending…" : "Send"} primary disabled={!canSend} onPress={send} />
+      <Action title="Close" disabled={busy} onPress={() => navigation.goBack()} />
     </Page>
   );
 }
@@ -251,9 +252,12 @@ export function Options({ navigation, route }: Screen<"Options">) {
   const [title, setTitle] = useState<string>();
   const { busy, error, run } = useAction();
   const disabled = !live || !operate || busy;
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- lock modal swipe-dismiss gesture while a thread update is in flight
   useEffect(() => {
     navigation.setOptions({ gestureEnabled: !busy });
   }, [navigation, busy]);
+
   if (!thread)
     return (
       <Page>
@@ -262,8 +266,7 @@ export function Options({ navigation, route }: Screen<"Options">) {
       </Page>
     );
   const current = instances.find((i) => i.id === thread.instance);
-  const instance =
-    instances.find((i) => i.id === harness) ?? current ?? instances[0];
+  const instance = instances.find((i) => i.id === harness) ?? current ?? instances[0];
   const model = current?.models.find((m) => m.id === thread.model);
   function update(request: Request, leave = false) {
     void run(async () => {
@@ -285,9 +288,7 @@ export function Options({ navigation, route }: Screen<"Options">) {
         <Action
           title="Rename"
           disabled={disabled || !title?.trim() || title === thread.title}
-          onPress={() =>
-            update({ type: "rename", thread: id, title: title!.trim() })
-          }
+          onPress={() => update({ type: "rename", thread: id, title: title!.trim() })}
         />
       </View>
       <View style={styles.group}>
@@ -325,18 +326,14 @@ export function Options({ navigation, route }: Screen<"Options">) {
               value={thread.effort}
               values={[defaultEffort, ...(model?.efforts ?? [])]}
               disabled={disabled}
-              onChange={(effort) =>
-                update({ type: "set_effort", thread: id, effort })
-              }
+              onChange={(effort) => update({ type: "set_effort", thread: id, effort })}
             />
             <Picker
               label="Mode"
               value={thread.mode}
               values={current.modes}
               disabled={disabled}
-              onChange={(mode) =>
-                mode && update({ type: "set_mode", thread: id, mode })
-              }
+              onChange={(mode) => mode && update({ type: "set_mode", thread: id, mode })}
             />
           </>
         )}
@@ -350,20 +347,11 @@ export function Options({ navigation, route }: Screen<"Options">) {
         <Action
           title={thread.archived ? "Restore thread" : "Archive thread"}
           disabled={disabled}
-          onPress={() =>
-            update(
-              { type: "archive", thread: id, archived: !thread.archived },
-              true,
-            )
-          }
+          onPress={() => update({ type: "archive", thread: id, archived: !thread.archived }, true)}
         />
       </View>
       <Notice text={error} />
-      <Action
-        title="Cancel"
-        disabled={busy}
-        onPress={() => navigation.goBack()}
-      />
+      <Action title="Cancel" disabled={busy} onPress={() => navigation.goBack()} />
     </Page>
   );
 }

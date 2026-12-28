@@ -1,0 +1,22 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": ["host/**"],
+  "ignoreBinaries": ["bwrap"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.ts"],
+      "project": ["oxlint-plugin-crowbar/**/*.ts", "scripts/**/*.ts"],
+    },
+    "apps/mobile": {
+      "project": ["src/**/*.{ts,tsx}", "test/*.ts"],
+      "ignoreDependencies": ["babel-plugin-react-compiler", "expo-system-ui"],
+    },
+    "packages/contracts": {
+      "project": ["src/**/*.ts", "test/**/*.ts"],
+    },
+    "packages/client-runtime": {
+      "entry": ["test/service.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"],
+    },
+  },
+}

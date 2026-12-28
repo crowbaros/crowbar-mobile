@@ -1,7 +1,7 @@
 {
   "name": "@crowbar/mobile",
-  "private": true,
   "version": "0.1.0",
+  "private": true,
   "main": "index.ts",
   "scripts": {
     "start": "expo start --dev-client",
@@ -10,8 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@crowbar/contracts": "workspace:*",
     "@crowbar/client-runtime": "workspace:*",
+    "@crowbar/contracts": "workspace:*",
     "@expo-google-fonts/ibm-plex-mono": "^0.4.2",
     "@expo-google-fonts/manrope": "^0.4.3",
     "@react-navigation/elements": "^2.9.49",
@@ -36,6 +36,7 @@
   },
   "devDependencies": {
     "@types/markdown-it": "^14.1.2",
-    "@types/react": "~19.3.0"
+    "@types/react": "~19.3.0",
+    "babel-plugin-react-compiler": "^1.0.0"
   }
 }
