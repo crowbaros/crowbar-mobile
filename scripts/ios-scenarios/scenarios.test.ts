@@ -213,7 +213,7 @@ test("scenarios refuse follow-up presses when preview marker disappears mid-flow
 });
 
 test("offline-and-reconnecting checks the editable draft field value", () => {
-  const makeDriver = (draftValue: string): ScenarioDriver => {
+  const makeDriver = (draftValue: string, editable = true): ScenarioDriver => {
     let scene = "offline";
     let theme: "light" | "dark" = "light";
     return {
@@ -261,7 +261,7 @@ test("offline-and-reconnecting checks the editable draft field value", () => {
                 kind: "text-view",
                 label: "Draft saved on this device",
                 value: draftValue,
-                editable: true,
+                editable,
                 hittable: true,
                 rect: { x: 16, y: 700, width: 320, height: 48 },
               },
@@ -297,5 +297,9 @@ test("offline-and-reconnecting checks the editable draft field value", () => {
 
   const scenario = scenarios.find((s) => s.id === "offline-and-reconnecting")!;
   assert.throws(() => scenario.run(makeDriver("")), /offline-draft-text/);
+  assert.throws(
+    () => scenario.run(makeDriver("Keep the station names on one line.", false)),
+    /offline-draft-text/,
+  );
   assert.doesNotThrow(() => scenario.run(makeDriver("Keep the station names on one line.")));
 });

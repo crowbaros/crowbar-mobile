@@ -72,8 +72,8 @@ function assertTextAbsent(snapshot: Snapshot, pattern: RegExp, context: string):
 }
 
 function isEditableNode(node: SnapshotNode): boolean {
+  if (node.editable !== undefined) return node.editable;
   return (
-    node.editable === true ||
     node.kind === "text-field" ||
     node.kind === "text-view" ||
     node.type === "TextField" ||
