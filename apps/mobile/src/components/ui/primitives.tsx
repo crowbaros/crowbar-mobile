@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { fonts, radius, spacing, useTheme } from "../../design/tokens";
+import { Symbol } from "./NativeControls";
 
 export const styles = StyleSheet.create({
   row: {
@@ -54,11 +55,23 @@ export const styles = StyleSheet.create({
     flex: 1,
     padding: spacing.md,
     borderRadius: radius.md,
+    borderCurve: "continuous",
   },
   surface: {
     padding: spacing.md,
     borderRadius: radius.md,
+    borderCurve: "continuous",
     gap: spacing.sm,
+  },
+  notice: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: radius.md,
+    borderCurve: "continuous",
+    borderWidth: StyleSheet.hairlineWidth,
   },
 });
 
@@ -110,15 +123,21 @@ export function InlineText({
   );
 }
 
-export function CodeBlock({ children }: { children: string }) {
+export function CodeBlock({ children, inset = false }: { children: string; inset?: boolean }) {
   const theme = useTheme();
+  const backgroundColor = inset && theme.mode === "Dark" ? theme.bg.canvas : theme.bg.surface;
   return (
     <Text
       selectable
       style={[
         styles.code,
         styles.codeBlock,
-        { color: theme.text.primary, backgroundColor: theme.bg.surface },
+        {
+          color: theme.text.primary,
+          backgroundColor,
+          borderColor: theme.border.subtle,
+          borderWidth: inset ? StyleSheet.hairlineWidth : 0,
+        },
       ]}
     >
       {children}
@@ -274,10 +293,44 @@ export function KeyboardPage({
   );
 }
 
-export function Notice({ text }: { text: string }) {
-  return text ? (
-    <Copy accessibilityRole="alert" accessibilityLiveRegion="polite">
-      {text}
-    </Copy>
-  ) : null;
+export function Notice({
+  text,
+  tone = "error",
+}: {
+  readonly text: string;
+  readonly tone?: "error" | "warn" | "info";
+}) {
+  const theme = useTheme();
+  if (!text) return null;
+  const backgroundColor =
+    tone === "error"
+      ? theme.bg.dangerSurface
+      : tone === "warn"
+        ? theme.bg.warnSurface
+        : theme.bg.surface;
+  const borderColor =
+    tone === "error"
+      ? theme.status.danger
+      : tone === "warn"
+        ? theme.status.warn
+        : theme.border.subtle;
+  const icon =
+    tone === "error"
+      ? "exclamationmark.circle"
+      : tone === "warn"
+        ? "exclamationmark.triangle"
+        : "info.circle";
+  const iconTone = tone === "error" ? "danger" : tone === "warn" ? "warn" : "muted";
+  return (
+    <View
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+      style={[styles.notice, { backgroundColor, borderColor }]}
+    >
+      <View style={{ paddingTop: 2 }}>
+        <Symbol name={icon} size={15} weight="semibold" tone={iconTone} />
+      </View>
+      <Text style={[styles.note, { color: theme.text.primary, flex: 1 }]}>{text}</Text>
+    </View>
+  );
 }

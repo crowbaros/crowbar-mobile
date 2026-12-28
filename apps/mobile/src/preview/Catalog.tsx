@@ -5,30 +5,122 @@ import { StatusBar } from "expo-status-bar";
 import { ThemeContext, palettes, type Appearance } from "../design/tokens";
 import { useAppFonts } from "../design/useAppFonts";
 import {
-  Action,
+  Button,
   CodeBlock,
+  ComposerBar,
   Copy,
+  DisclosureRow,
   Field,
+  HeaderMenuButton,
+  IconButton,
   ImageTrigger,
   InlineText,
+  ListChoiceRow,
+  ListRow,
+  ListSection,
+  MenuPill,
   Notice,
   Page,
+  PromptCard,
+  SegmentedControl,
+  StatusDot,
+  StatusPill,
   Surface,
+  Symbol,
   styles,
+  type MenuItem,
 } from "../components/ui";
+
+const themeOptions = [
+  { value: "Light" as const, label: "Light" },
+  { value: "Dark" as const, label: "Dark" },
+];
+
+const filterOptions = [
+  { value: "current" as const, label: "Current" },
+  { value: "archived" as const, label: "Archived" },
+];
+
+const disabledSegmentOptions = [
+  { value: "all" as const, label: "All" },
+  { value: "unread" as const, label: "Unread" },
+  { value: "drafts" as const, label: "Drafts" },
+];
+
+const modelItems: readonly MenuItem[] = [
+  { id: "gpt-6.3", title: "GPT-6.3", subtitle: "Default reasoning", icon: "sparkles" },
+  { id: "gpt-6.3-mini", title: "GPT-6.3 Mini", subtitle: "Fast replies", icon: "bolt" },
+];
+
+const effortItems: readonly MenuItem[] = [
+  { id: "default", title: "Default" },
+  { id: "medium", title: "Medium" },
+  { id: "high", title: "High" },
+];
+
+const modeItems: readonly MenuItem[] = [
+  { id: "ask-first", title: "Ask first", icon: "hand.raised" },
+  { id: "plan", title: "Plan", icon: "list.bullet.rectangle" },
+];
 
 export function Catalog({ initialAppearance }: { initialAppearance: Appearance }) {
   const fontsReady = useAppFonts();
   const [appearance, setAppearance] = useState<Appearance>(initialAppearance);
-  const [expanded, setExpanded] = useState(false);
+  const [filter, setFilter] = useState<"current" | "archived">("current");
+  const [selectedModel, setSelectedModel] = useState("gpt-6.3");
+  const [selectedEffort, setSelectedEffort] = useState("high");
+  const [selectedMode, setSelectedMode] = useState("ask-first");
+  const [selectedChoice, setSelectedChoice] = useState("street");
+  const [multiChoice, setMultiChoice] = useState<string[]>(["offline"]);
+  const [workOpen, setWorkOpen] = useState(true);
+  const [changesOpen, setChangesOpen] = useState(false);
   const [loadingDemo, setLoadingDemo] = useState(false);
+  const [streamingComposer, setStreamingComposer] = useState(false);
   const [imageOpened, setImageOpened] = useState(false);
-  const [draft, setDraft] = useState("Sample multiline draft");
+  const [draft, setDraft] = useState("Keep station names on a single line.");
   const [secret, setSecret] = useState("");
+  const [lastMenuAction, setLastMenuAction] = useState("None yet");
   const tokens = palettes[appearance];
   const dark = appearance === "Dark";
 
   if (!fontsReady) return <ActivityIndicator />;
+
+  const modelMenu = modelItems.map((item) => ({
+    ...item,
+    selected: item.id === selectedModel,
+  }));
+  const effortMenu = effortItems.map((item) => ({
+    ...item,
+    selected: item.id === selectedEffort,
+  }));
+  const modeMenu = modeItems.map((item) => ({
+    ...item,
+    selected: item.id === selectedMode,
+  }));
+  const overflowMenu: readonly MenuItem[] = [
+    { id: "rename", title: "Rename thread", icon: "pencil" },
+    { id: "unread", title: "Mark unread", icon: "envelope.badge" },
+    { id: "archive", title: "Archive thread", icon: "archivebox", section: "_divider" },
+    {
+      id: "forget",
+      title: "Forget machine",
+      icon: "trash",
+      destructive: true,
+      section: "_divider",
+    },
+  ];
+
+  const activeModelLabel =
+    modelItems.find((item) => item.id === selectedModel)?.title ?? selectedModel;
+  const activeEffortLabel =
+    effortItems.find((item) => item.id === selectedEffort)?.title ?? selectedEffort;
+  const activeModeLabel = modeItems.find((item) => item.id === selectedMode)?.title ?? selectedMode;
+
+  function toggleMulti(id: string) {
+    setMultiChoice((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }
 
   return (
     <SafeAreaProvider>
@@ -37,29 +129,308 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
         <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: tokens.bg.canvas }}>
           <Page>
             <View style={styles.group}>
-              <Copy kind="title" accessibilityRole="header">
-                Component catalog
-              </Copy>
+              <View style={[styles.row, { justifyContent: "space-between" }]}>
+                <Copy kind="title" accessibilityRole="header">
+                  Component catalog
+                </Copy>
+                <HeaderMenuButton
+                  accessibilityLabel="Sample thread actions"
+                  menuTitle="Thread actions"
+                  items={overflowMenu}
+                  onSelect={setLastMenuAction}
+                />
+              </View>
               <Copy kind="note">
-                Preview every design-system primitive across states and Light / Dark themes.
+                Native UIKit controls and Crowbar surfaces across states in Light and Dark.
+              </Copy>
+              <SegmentedControl
+                options={themeOptions}
+                value={appearance}
+                onChange={setAppearance}
+              />
+            </View>
+
+            <View style={styles.group}>
+              <Copy kind="label" accessibilityRole="header">
+                Status & segmented controls
               </Copy>
               <View style={styles.row}>
-                <Action
-                  title="Light"
-                  selected={appearance === "Light"}
-                  onPress={() => setAppearance("Light")}
+                <StatusPill label="Live" tone="live" dot="live" />
+                <StatusPill label="Working" tone="working" dot="working" />
+                <StatusPill label="Needs you" tone="warn" dot="warn" />
+                <StatusPill label="Revoked" tone="danger" dot="danger" />
+                <StatusPill label="Draft" tone="neutral" icon="pencil" />
+              </View>
+              <SegmentedControl options={filterOptions} value={filter} onChange={setFilter} />
+            </View>
+
+            <ListSection
+              title="Inset grouped rows"
+              footer={`Last overflow menu action: ${lastMenuAction}`}
+            >
+              <ListRow
+                title="Next departure on the route card"
+                subtitle="GPT-6.3 · Draft"
+                detail="2m"
+                leading={<StatusDot tone="unread" />}
+                chevron
+                onPress={() => {}}
+              />
+              <ListRow
+                title="Compare two walking routes"
+                subtitle="GPT-6.3"
+                leading={<StatusDot tone="working" />}
+                trailing={<StatusPill label="Working" tone="working" />}
+                chevron
+                onPress={() => {}}
+              />
+              <ListRow
+                title="Selected row state"
+                subtitle="Active machine or picked option"
+                selected
+                onPress={() => {}}
+              />
+              <ListRow
+                title="Disabled row state"
+                subtitle="Unavailable while offline"
+                disabled
+                onPress={() => {}}
+              />
+              <ListRow
+                title="Forget machine"
+                leading={<Symbol name="trash" size={16} tone="danger" />}
+                tone="destructive"
+                onPress={() => {}}
+              />
+            </ListSection>
+
+            <View style={styles.group}>
+              <Copy kind="label" accessibilityRole="header">
+                Buttons & native menus
+              </Copy>
+              <View style={styles.row}>
+                <Button title="Primary" variant="primary" onPress={() => {}} />
+                <Button title="Secondary" variant="secondary" onPress={() => {}} />
+                <Button title="Ghost" variant="ghost" onPress={() => {}} />
+                <Button title="Destructive" variant="destructive" icon="trash" onPress={() => {}} />
+              </View>
+              <View style={styles.row}>
+                <Button title="Disabled" variant="primary" disabled onPress={() => {}} />
+                <Button
+                  title={loadingDemo ? "Saving" : "Toggle loading"}
+                  variant="secondary"
+                  loading={loadingDemo}
+                  onPress={() => setLoadingDemo(!loadingDemo)}
                 />
-                <Action
-                  title="Dark"
-                  selected={appearance === "Dark"}
-                  onPress={() => setAppearance("Dark")}
+                <IconButton
+                  icon="gearshape"
+                  accessibilityLabel="Settings icon"
+                  variant="plain"
+                  onPress={() => {}}
+                />
+                <IconButton
+                  icon="square.and.pencil"
+                  accessibilityLabel="New thread icon"
+                  variant="tonal"
+                  onPress={() => {}}
+                />
+                <IconButton
+                  icon="arrow.up"
+                  accessibilityLabel="Send icon"
+                  variant="primary"
+                  onPress={() => {}}
+                />
+                <IconButton
+                  icon="stop.fill"
+                  accessibilityLabel="Stop icon"
+                  variant="danger"
+                  onPress={() => {}}
+                />
+              </View>
+              <View style={styles.row}>
+                <MenuPill
+                  label={activeModelLabel}
+                  icon="sparkles"
+                  menuTitle="Model"
+                  items={modelMenu}
+                  onSelect={setSelectedModel}
+                />
+                <MenuPill
+                  label={activeEffortLabel}
+                  menuTitle="Effort"
+                  items={effortMenu}
+                  onSelect={setSelectedEffort}
+                />
+                <MenuPill
+                  label={activeModeLabel}
+                  tone="accent"
+                  menuTitle="Mode"
+                  items={modeMenu}
+                  onSelect={setSelectedMode}
+                />
+                <MenuPill
+                  label="Disabled menu"
+                  disabled
+                  items={modeMenu}
+                  onSelect={setSelectedMode}
                 />
               </View>
             </View>
 
             <View style={styles.group}>
               <Copy kind="label" accessibilityRole="header">
-                Typography
+                Disclosure rows
+              </Copy>
+              <DisclosureRow
+                title="Checked the route card"
+                summary="6 checks passed"
+                status="done"
+                expanded={workOpen}
+                onPress={() => setWorkOpen(!workOpen)}
+              >
+                <CodeBlock inset>
+                  {"6 checks passed\nShort and long names fit at both sizes."}
+                </CodeBlock>
+              </DisclosureRow>
+              <DisclosureRow
+                title="Running timetable suite"
+                summary="In progress"
+                status="running"
+                expanded={false}
+                onPress={() => {}}
+              />
+              <DisclosureRow
+                title="2 changed files"
+                summary="RouteCard.tsx, RouteCard.test.ts"
+                status="neutral"
+                expanded={changesOpen}
+                onPress={() => setChangesOpen(!changesOpen)}
+              >
+                <Copy kind="code">modified · src/RouteCard.tsx</Copy>
+                <Copy kind="code">added · test/RouteCard.test.ts</Copy>
+              </DisclosureRow>
+              <DisclosureRow
+                title="Output truncated"
+                summary="Reconnect to load full log"
+                status="error"
+                disabled
+                onPress={() => {}}
+              />
+            </View>
+
+            <View style={styles.group}>
+              <Copy kind="label" accessibilityRole="header">
+                Inline prompt cards
+              </Copy>
+              <PromptCard
+                kind="permission"
+                eyebrow="Permission request"
+                title="Run the timetable tests?"
+                detail="pnpm test timetable"
+                actions={
+                  <>
+                    <Button title="Decline" variant="secondary" size="compact" onPress={() => {}} />
+                    <Button
+                      title="Allow once"
+                      variant="primary"
+                      size="compact"
+                      onPress={() => {}}
+                    />
+                  </>
+                }
+              />
+              <PromptCard
+                kind="question"
+                eyebrow="Question"
+                title="Which map should open first?"
+                error="Sample validation notice on a prompt card."
+                actions={
+                  <Button
+                    title="Submit answer"
+                    variant="primary"
+                    size="compact"
+                    onPress={() => {}}
+                  />
+                }
+              >
+                <ListSection>
+                  <ListChoiceRow
+                    title="Street map"
+                    selected={selectedChoice === "street"}
+                    onPress={() => setSelectedChoice("street")}
+                  />
+                  <ListChoiceRow
+                    title="Transit lines"
+                    selected={selectedChoice === "transit"}
+                    onPress={() => setSelectedChoice("transit")}
+                  />
+                </ListSection>
+                <ListSection title="Multi-select options">
+                  <ListChoiceRow
+                    title="Keep saved timetables offline"
+                    multiSelect
+                    selected={multiChoice.includes("offline")}
+                    onPress={() => toggleMulti("offline")}
+                  />
+                  <ListChoiceRow
+                    title="Show walking times"
+                    multiSelect
+                    selected={multiChoice.includes("walk")}
+                    onPress={() => toggleMulti("walk")}
+                  />
+                </ListSection>
+              </PromptCard>
+              <PromptCard
+                kind="desktop-wait"
+                eyebrow="Waiting on desktop"
+                title="Window share approval"
+                subtitle="Approve or cancel this request on your CrowbarOS machine."
+              />
+            </View>
+
+            <View style={styles.group}>
+              <Copy kind="label" accessibilityRole="header">
+                Docked inline composer
+              </Copy>
+              <ComposerBar
+                value={draft}
+                onChangeText={setDraft}
+                inputLabel="Catalog reply"
+                placeholder="Ask Lever or steer this turn…"
+                statusHint={streamingComposer ? "Streaming — ready to steer" : undefined}
+                toolbar={
+                  <>
+                    <MenuPill
+                      label={activeModelLabel}
+                      icon="sparkles"
+                      menuTitle="Model"
+                      items={modelMenu}
+                      onSelect={setSelectedModel}
+                    />
+                    <MenuPill
+                      label={activeEffortLabel}
+                      menuTitle="Effort"
+                      items={effortMenu}
+                      onSelect={setSelectedEffort}
+                    />
+                    <MenuPill
+                      label={activeModeLabel}
+                      menuTitle="Mode"
+                      items={modeMenu}
+                      onSelect={setSelectedMode}
+                    />
+                  </>
+                }
+                actionLabel={streamingComposer ? "Steer" : "Send"}
+                actionDisabled={!draft.trim()}
+                onAction={() => setStreamingComposer(!streamingComposer)}
+                onStop={streamingComposer ? () => setStreamingComposer(false) : undefined}
+              />
+            </View>
+
+            <View style={styles.group}>
+              <Copy kind="label" accessibilityRole="header">
+                Typography, media, & notices
               </Copy>
               <Copy kind="body">
                 Body prose with <InlineText bold>bold</InlineText>,{" "}
@@ -69,37 +440,10 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               <Copy kind="label" tone="agent">
                 Agent label
               </Copy>
-              <Copy kind="note">Secondary note copy</Copy>
-              <CodeBlock>{"const cursor = { epoch: 'a'.repeat(32), sequence: '42' };"}</CodeBlock>
-            </View>
-
-            <View style={styles.group}>
-              <Copy kind="label" accessibilityRole="header">
-                Surface, actions, and media
-              </Copy>
               <Surface>
                 <Copy kind="label">Quiet surface</Copy>
-                <Copy>Grouped content sits on a calm surface without nested borders.</Copy>
+                <Copy>User turns sit on a calm surface without nested borders.</Copy>
               </Surface>
-              <View style={styles.row}>
-                <Action title="Primary action" primary onPress={() => {}} />
-                <Action title="Secondary" onPress={() => {}} />
-                <Action title="Selected" selected onPress={() => {}} />
-                <Action title="Disabled" disabled onPress={() => {}} />
-                <Action
-                  title={loadingDemo ? "Loading…" : "Toggle loading"}
-                  disabled={loadingDemo}
-                  onPress={() => setLoadingDemo(true)}
-                />
-              </View>
-              <Action
-                title="Disclosure row"
-                expanded={expanded}
-                onPress={() => setExpanded(!expanded)}
-              />
-              {expanded && (
-                <Copy kind="code">Expanded detail payload visible for visual inspection.</Copy>
-              )}
               <ImageTrigger
                 label="Preview sample image"
                 onPress={() => setImageOpened(!imageOpened)}
@@ -111,13 +455,6 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   </Copy>
                 </Surface>
               </ImageTrigger>
-            </View>
-
-            <View style={styles.group}>
-              <Copy kind="label" accessibilityRole="header">
-                Inputs and notices
-              </Copy>
-              <Field label="Reply" multiline value={draft} onChangeText={setDraft} />
               <Field
                 label="Masked input"
                 secureTextEntry
@@ -126,6 +463,17 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 onChangeText={setSecret}
               />
               <Notice text="Sample error notice explaining what happened and how to recover." />
+              <Notice
+                tone="warn"
+                text="Sample warning notice for degraded connectivity or storage."
+              />
+              <Copy kind="note">Disabled segmented control state</Copy>
+              <SegmentedControl
+                options={disabledSegmentOptions}
+                value="all"
+                disabled
+                onChange={() => {}}
+              />
             </View>
           </Page>
         </SafeAreaView>
