@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { fonts, radius, spacing, useTheme } from "../../design/tokens";
-import { Symbol, type SymbolTone } from "./NativeControls";
+import { SFSymbol, type SymbolTone } from "./NativeControls";
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "destructive";
 
@@ -100,7 +100,12 @@ export function Button({
       {loading ? (
         <ActivityIndicator size="small" color={textColor} />
       ) : icon ? (
-        <Symbol name={icon} size={size === "compact" ? 14 : 16} weight="semibold" tone={iconTone} />
+        <SFSymbol
+          name={icon}
+          size={size === "compact" ? 14 : 16}
+          weight="semibold"
+          tone={iconTone}
+        />
       ) : null}
       <Text
         style={[
@@ -204,7 +209,7 @@ export function IconButton({
           {loading ? (
             <ActivityIndicator size="small" color={spinnerColor} />
           ) : (
-            <Symbol
+            <SFSymbol
               name={icon}
               size={variant === "plain" ? 20 : 16}
               weight={variant === "plain" ? "medium" : "semibold"}

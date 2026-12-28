@@ -121,7 +121,7 @@ const FALLBACK_GLYPHS: Record<string, string> = {
   desktopcomputer: "▣",
 };
 
-export function Symbol({
+export function SFSymbol({
   name,
   size = 16,
   weight = "medium",
@@ -353,11 +353,11 @@ export function MenuPill({
             { backgroundColor: pillBg, borderColor: theme.border.subtle },
           ]}
         >
-          {icon && <Symbol name={icon} size={13} weight="semibold" tone={iconTone} />}
+          {icon && <SFSymbol name={icon} size={13} weight="semibold" tone={iconTone} />}
           <Text numberOfLines={1} style={[nativeStyles.pillLabel, { color: textColor }]}>
             {label}
           </Text>
-          <Symbol name="chevron.up.chevron.down" size={10} weight="semibold" tone="muted" />
+          <SFSymbol name="chevron.up.chevron.down" size={10} weight="semibold" tone="muted" />
         </View>
       </View>
     </MenuTrigger>
@@ -388,7 +388,7 @@ export function HeaderMenuButton({
       accessibilityLabel={accessibilityLabel}
     >
       <View style={nativeStyles.headerIconBox}>
-        <Symbol name={icon} size={20} weight="medium" tone="accent" />
+        <SFSymbol name={icon} size={20} weight="medium" tone="accent" />
       </View>
     </MenuTrigger>
   );

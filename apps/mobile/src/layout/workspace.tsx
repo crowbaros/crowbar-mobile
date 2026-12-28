@@ -93,6 +93,10 @@ export function WorkspaceShell({
     readonly payload: InspectorPayload;
     readonly cacheKey: string;
   } | null>(null);
+  const [sheetTransition, setSheetTransition] = useState<{
+    readonly visible: boolean;
+    readonly dismissing: boolean;
+  }>({ visible: false, dismissing: false });
 
   const pendingAfterSheetDismiss = useRef<(() => void) | null>(null);
   const inspectorCacheRef = useRef<{
@@ -167,7 +171,17 @@ export function WorkspaceShell({
       ? { payload: activeInspector, cacheKey: activeCacheKey }
       : retainedSheet;
 
-  const isDismissingSheet = !showInspectorSheet && retainedSheet !== null;
+  if (sheetTransition.visible !== showInspectorSheet) {
+    setSheetTransition({
+      visible: showInspectorSheet,
+      dismissing: !showInspectorSheet && sheetTransition.visible,
+    });
+  }
+  const isDismissingSheet =
+    !showInspectorSheet &&
+    (retainedSheet !== null ||
+      sheetTransition.dismissing ||
+      (sheetTransition.visible && !showInspectorSheet));
 
   function ensureScopedInspectorCache() {
     if (
@@ -276,6 +290,7 @@ export function WorkspaceShell({
   }
 
   function handleSheetDismiss() {
+    setSheetTransition({ visible: false, dismissing: false });
     setRetainedSheet(null);
     const pending = pendingAfterSheetDismiss.current;
     pendingAfterSheetDismiss.current = null;
@@ -283,11 +298,13 @@ export function WorkspaceShell({
   }
 
   const sidebarInsets = { ...insets, right: 0 };
-  const mainInsets = {
-    ...insets,
-    left: showPersistentSidebar ? 0 : insets.left,
-    right: showInspectorColumn ? 0 : insets.right,
-  };
+  const mainInsets = hasActiveModal
+    ? insets
+    : {
+        ...insets,
+        left: showPersistentSidebar ? 0 : insets.left,
+        right: showInspectorColumn ? 0 : insets.right,
+      };
   const inspectorInsets = { ...insets, left: 0 };
   const sheetInsets = { top: 0, bottom: insets.bottom, left: insets.left, right: insets.right };
 

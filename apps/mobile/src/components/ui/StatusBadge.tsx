@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 import { fonts, radius, spacing, useTheme, type ThemeTokens } from "../../design/tokens";
-import { Symbol, type SymbolTone } from "./NativeControls";
+import { SFSymbol, type SymbolTone } from "./NativeControls";
 
 type StatusDotTone = "live" | "working" | "warn" | "danger" | "unread" | "muted";
 type StatusPillTone = "live" | "working" | "warn" | "danger" | "neutral" | "accent";
@@ -94,7 +94,7 @@ export function StatusPill({
       {dot ? (
         <StatusDot tone={dot} size={6} />
       ) : icon ? (
-        <Symbol name={icon} size={11} weight="semibold" tone={iconTone} />
+        <SFSymbol name={icon} size={11} weight="semibold" tone={iconTone} />
       ) : null}
       <Text numberOfLines={1} style={[statusStyles.label, { color: textColor }]}>
         {label}

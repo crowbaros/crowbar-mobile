@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, radius, spacing, useTheme } from "../../design/tokens";
-import { Symbol } from "./NativeControls";
+import { SFSymbol } from "./NativeControls";
 
 export const styles = StyleSheet.create({
   row: {
@@ -276,6 +276,7 @@ export function Page({
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const restored = useRef(false);
+  const viewportHeight = useRef(0);
   return (
     <View
       style={{
@@ -291,6 +292,9 @@ export function Page({
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={styles.page}
         scrollEventThrottle={64}
+        onLayout={(event) => {
+          viewportHeight.current = event.nativeEvent.layout.height;
+        }}
         onScroll={
           onScrollOffset
             ? (event) => {
@@ -310,9 +314,10 @@ export function Page({
             restored.current = true;
             return;
           }
-          if (contentHeight >= target) {
+          const maxScroll = Math.max(0, contentHeight - viewportHeight.current);
+          scrollRef.current?.scrollTo({ y: Math.min(target, maxScroll), animated: false });
+          if (maxScroll >= target) {
             restored.current = true;
-            scrollRef.current?.scrollTo({ y: target, animated: false });
           }
         }}
       >
@@ -385,7 +390,7 @@ export function Notice({
       style={[styles.notice, { backgroundColor, borderColor }]}
     >
       <View style={{ paddingTop: 2 }}>
-        <Symbol name={icon} size={15} weight="semibold" tone={iconTone} />
+        <SFSymbol name={icon} size={15} weight="semibold" tone={iconTone} />
       </View>
       <Text style={[styles.note, { color: theme.text.primary, flex: 1 }]}>{text}</Text>
     </View>

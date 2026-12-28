@@ -53,6 +53,7 @@ export function ThreadListContent({
   const insets = useSafeAreaInsets();
   const listRef = useRef<SectionList<(typeof snapshot.threads)[number]>>(null);
   const pendingRestoreRef = useRef<number | null>(null);
+  const viewportHeightRef = useRef(0);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- restore saved list scroll offset when switching Current/Archived filters or mounting
   useLayoutEffect(() => {
@@ -63,6 +64,7 @@ export function ThreadListContent({
       return;
     }
     pendingRestoreRef.current = target;
+    listRef.current?.getScrollResponder()?.scrollTo({ y: target, animated: false });
   }, [archived, getThreadListOffset]);
 
   return (
@@ -101,6 +103,9 @@ export function ThreadListContent({
           sections={grouped(snapshot, archived)}
           keyExtractor={(item) => item.id}
           stickySectionHeadersEnabled={false}
+          onLayout={(event) => {
+            viewportHeightRef.current = event.nativeEvent.layout.height;
+          }}
           onScrollBeginDrag={() => {
             pendingRestoreRef.current = null;
           }}
@@ -114,7 +119,9 @@ export function ThreadListContent({
             const target = pendingRestoreRef.current;
             if (target === null) return;
             listRef.current?.getScrollResponder()?.scrollTo({ y: target, animated: false });
-            if (contentHeight >= target) pendingRestoreRef.current = null;
+            if (contentHeight >= target + viewportHeightRef.current) {
+              pendingRestoreRef.current = null;
+            }
           }}
           renderSectionHeader={({ section }) => (
             <Copy
