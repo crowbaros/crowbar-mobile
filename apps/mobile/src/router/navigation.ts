@@ -1,8 +1,9 @@
-import { StackActions } from "@react-navigation/native";
+import { StackActions, type NavigationContainerRefWithCurrent } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { Routes } from "./routes";
 
 type StackNav<Name extends keyof Routes> = NativeStackNavigationProp<Routes, Name>;
+type RootNav = NavigationContainerRefWithCurrent<Routes>;
 
 export function selectThread<Name extends keyof Routes>(
   navigation: StackNav<Name>,
@@ -18,6 +19,23 @@ export function selectThread<Name extends keyof Routes>(
   navigation.dispatch(StackActions.push("Thread", { id }));
 }
 
+export function selectThreadFromRoot(navigation: RootNav, id: string): void {
+  if (!navigation.isReady()) return;
+  const top = navigation.getRootState()?.routes.at(-1);
+  if (top?.name === "Thread") {
+    const currentId = (top.params as Routes["Thread"] | undefined)?.id;
+    if (currentId === id) return;
+    navigation.dispatch(StackActions.replace("Thread", { id }));
+    return;
+  }
+  if (top?.name === "Threads") {
+    navigation.dispatch(StackActions.push("Thread", { id }));
+    return;
+  }
+  navigation.dispatch(StackActions.popToTop());
+  navigation.dispatch(StackActions.push("Thread", { id }));
+}
+
 export function replaceWithThread<Name extends keyof Routes>(
   navigation: StackNav<Name>,
   id: string,
@@ -29,6 +47,10 @@ export function openNewThread<Name extends keyof Routes>(navigation: StackNav<Na
   navigation.navigate("New");
 }
 
+export function openNewThreadFromRoot(navigation: RootNav): void {
+  if (navigation.isReady()) navigation.navigate("New");
+}
+
 export function openThreadOptions<Name extends keyof Routes>(
   navigation: StackNav<Name>,
   id: string,
@@ -38,6 +60,10 @@ export function openThreadOptions<Name extends keyof Routes>(
 
 export function openSettings<Name extends keyof Routes>(navigation: StackNav<Name>): void {
   navigation.navigate("Settings");
+}
+
+export function openSettingsFromRoot(navigation: RootNav): void {
+  if (navigation.isReady()) navigation.navigate("Settings");
 }
 
 export function openPair<Name extends keyof Routes>(navigation: StackNav<Name>): void {
