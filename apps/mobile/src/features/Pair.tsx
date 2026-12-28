@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Linking, View } from "react-native";
+import { Alert, Linking, Platform, View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
-import { parsePairing } from "@crowbar/client-runtime";
+import { OriginChangedError, parsePairing } from "@crowbar/client-runtime";
 import {
   Action,
   Copy,
@@ -16,6 +16,30 @@ import {
 import { useAction, useSession } from "../layout/session";
 import type { Screen } from "../router/routes";
 
+function useForget(run: ReturnType<typeof useAction>["run"]) {
+  const { client, machine, select } = useSession();
+  const current = machine?.getState().registration.id;
+  return function forget(m: { id: string; origin: string; name?: string }) {
+    Alert.alert(
+      "Forget " + (m.name ?? "this machine") + "?",
+      m.origin +
+        "\n\nThis removes its saved threads, unsent drafts and sign-in credential from this device. To revoke access, also remove this device on the CrowbarOS machine.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Forget machine",
+          style: "destructive",
+          onPress: () =>
+            void run(async () => {
+              await client.forget(m.id);
+              select(current === m.id ? client.list()[0]?.id : current);
+            }, "Could not finish removing this machine. Try again."),
+        },
+      ],
+    );
+  };
+}
+
 export function Pair({ navigation }: Screen<"Pair">) {
   const { client, incoming, clearLink, select, machine } = useSession();
   const [permission, requestPermission] = useCameraPermissions();
@@ -25,7 +49,12 @@ export function Pair({ navigation }: Screen<"Pair">) {
   const [link, setLink] = useState("");
   const [host, setHost] = useState("");
   const [code, setCode] = useState("");
+  const [previous, setPrevious] = useState<{ id: string; origin: string }>();
+  const [deviceName, setDeviceName] = useState(
+    Platform.OS === "ios" && Platform.isPad ? "iPad" : "iPhone",
+  );
   const { run, busy, error } = useAction();
+  const forget = useForget(run);
   useEffect(() => {
     navigation.setOptions({ gestureEnabled: !busy });
   }, [navigation, busy]);
@@ -45,9 +74,17 @@ export function Pair({ navigation }: Screen<"Pair">) {
   const filled = manual ? host && code : link;
   function pair() {
     void run(async () => {
-      const registration = await client.pair(input);
+      setPrevious(undefined);
+      const registration = await client
+        .pair(input, deviceName.trim())
+        .catch((reason) => {
+          if (!(reason instanceof OriginChangedError)) throw reason;
+          setPrevious({ id: reason.id, origin: reason.origin });
+          return undefined;
+        });
       setCode("");
       setLink("");
+      if (!registration) return;
       select(registration.id);
       void Haptics.notificationAsync(
         Haptics.NotificationFeedbackType.Success,
@@ -152,16 +189,41 @@ export function Pair({ navigation }: Screen<"Pair">) {
             <View style={styles.group}>
               <Copy>Check that this address matches your machine.</Copy>
               <Copy kind="code">{origin}</Copy>
+              <Field
+                label="Device name"
+                value={deviceName}
+                autoCorrect={false}
+                editable={!busy}
+                onChangeText={setDeviceName}
+              />
+              <Copy kind="note">
+                Use a name you’ll recognize in the list of paired devices.
+              </Copy>
               <Action
                 primary
                 title={busy ? "Pairing…" : "Pair"}
-                disabled={busy}
+                disabled={busy || !deviceName.trim()}
                 onPress={pair}
               />
             </View>
           ) : filled ? (
             <Notice text="Check the host and code, or scan the QR code again." />
           ) : null}
+          {previous && (
+            <View style={styles.group}>
+              <Notice text="This machine has a different address. Check the change on your machine. Its previously trusted address is shown below." />
+              <Copy kind="code">{previous.origin}</Copy>
+              <Copy>
+                To change the address, forget the machine here or in Settings.
+                Then pair with a fresh code.
+              </Copy>
+              <Action
+                title="Forget machine"
+                disabled={busy}
+                onPress={() => forget(previous)}
+              />
+            </View>
+          )}
           <Notice text={error} />
         </>
       )}
@@ -179,6 +241,12 @@ export function Pair({ navigation }: Screen<"Pair">) {
 export function Settings({ navigation }: Screen<"Settings">) {
   const { client, select, machine, appearance, setAppearance } = useSession();
   const machines = client.list();
+  const current = machine?.getState().registration.id;
+  const { run, busy, error } = useAction();
+  useEffect(() => {
+    navigation.setOptions({ gestureEnabled: !busy });
+  }, [navigation, busy]);
+  const forget = useForget(run);
   return (
     <Page>
       <View style={styles.group}>
@@ -186,17 +254,26 @@ export function Settings({ navigation }: Screen<"Settings">) {
           {machines.length > 1 ? "Switch machine" : "Machine"}
         </Copy>
         {machines.map((m) => (
-          <Action
-            key={m.id}
-            title={m.name}
-            selected={machine?.getState().registration.id === m.id}
-            onPress={() => select(m.id)}
-          >
-            <Copy kind="note">{m.origin}</Copy>
-          </Action>
+          <View key={m.id}>
+            <Action
+              title={m.name}
+              disabled={busy}
+              selected={current === m.id}
+              onPress={() => select(m.id)}
+            >
+              <Copy kind="note">{m.origin}</Copy>
+            </Action>
+            <Action
+              title="Forget machine"
+              disabled={busy}
+              onPress={() => forget(m)}
+            />
+          </View>
         ))}
+        <Notice text={error} />
         <Action
           title="Pair a machine"
+          disabled={busy}
           onPress={() => navigation.navigate("Pair")}
         />
       </View>
@@ -211,7 +288,11 @@ export function Settings({ navigation }: Screen<"Settings">) {
           />
         ))}
       </View>
-      <Action title="Done" onPress={() => navigation.goBack()} />
+      <Action
+        title="Done"
+        disabled={busy}
+        onPress={() => navigation.goBack()}
+      />
     </Page>
   );
 }

@@ -25,10 +25,13 @@ export function ordered(snapshot: Snapshot): Snapshot {
   };
 }
 
+export function turnKey({ thread, turn }: Pick<Turn, "thread" | "turn">) {
+  return JSON.stringify([thread, turn]);
+}
+
 export function mergeTurns(snapshot: Snapshot, incoming: Turn[]): Snapshot {
-  const key = (turn: Turn) => JSON.stringify([turn.thread, turn.turn]);
-  const turns = new Map(snapshot.turns.map((turn) => [key(turn), turn]));
-  for (const turn of incoming) turns.set(key(turn), turn);
+  const turns = new Map(snapshot.turns.map((turn) => [turnKey(turn), turn]));
+  for (const turn of incoming) turns.set(turnKey(turn), turn);
   return { ...snapshot, turns: Array.from(turns.values()).sort(compareTurns) };
 }
 

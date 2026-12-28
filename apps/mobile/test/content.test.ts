@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { type Row, type Thread } from "@crowbar/contracts";
 import {
   activity,
+  readOutput,
   choose,
   grouped,
   interleave,
@@ -132,4 +133,24 @@ test("question replies follow the desktop convention of selected labels or trimm
     q1: "Alpha, Beta",
     q2: "Another option",
   });
+});
+
+test("the next output read appends a page or refreshes a completed command from byte zero", async () => {
+  const requests: number[] = [];
+  const page = async (offset: number) => {
+    requests.push(offset);
+    return requests.length === 1
+      ? { text: "Å", next_offset: 2 }
+      : requests.length === 2
+        ? { text: "B", next_offset: null }
+        : { text: "ÅBC", next_offset: null };
+  };
+  const first = await readOutput({ text: "", next_offset: 0 }, page);
+  const second = await readOutput(first, page);
+  assert.equal(second.text, "ÅB");
+  assert.equal((await readOutput(second, page)).text, "ÅBC");
+  assert.deepEqual(requests, [0, 2, 0]);
+  await assert.rejects(
+    readOutput(first, async () => ({ text: "", next_offset: 2 })),
+  );
 });

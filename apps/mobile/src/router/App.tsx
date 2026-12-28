@@ -40,7 +40,7 @@ export function App() {
     IBMPlexMono_400Regular,
   });
   const [client] = useState(() => new Client(createCache(), createAuth()));
-  const [selected, setSelected] = useState(() => {
+  const [selected, setSelected] = useState<string | undefined>(() => {
     const previous = storage.getItemSync("machine");
     const machines = client.list();
     return machines.find((m) => m.id === previous)?.id ?? machines[0]?.id;
@@ -57,7 +57,7 @@ export function App() {
   const [revision, setRevision] = useState(0);
   const machine = useMemo(
     () => (selected ? client.machine(selected) : undefined),
-    [client, selected, revision],
+    [client, selected],
   );
   const navigation = useNavigationContainerRef<Routes>();
   const [incoming, setIncoming] = useState("");
@@ -79,6 +79,7 @@ export function App() {
     machine?.start();
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") machine?.resume();
+      else machine?.flush();
     });
     return () => {
       subscription.remove();
@@ -86,8 +87,9 @@ export function App() {
     };
   }, [machine]);
 
-  function select(id: string) {
-    storage.setItemSync("machine", id);
+  function select(id: string | undefined) {
+    if (id === undefined) storage.removeItemSync("machine");
+    else storage.setItemSync("machine", id);
     setIncoming("");
     setSelected(id);
     setRevision((n) => n + 1);
@@ -127,12 +129,12 @@ export function App() {
         >
           <StatusBar style={dark ? "light" : "dark"} />
           <NavigationContainer
+            key={revision}
             ref={navigation}
             theme={theme}
             onReady={() => setReady(true)}
           >
             <Stack.Navigator
-              key={revision}
               screenOptions={{
                 headerTitleStyle: { fontFamily: fonts.bold, color: c.text },
                 headerTintColor: c.accent,

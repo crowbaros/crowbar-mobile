@@ -278,3 +278,103 @@ test("an empty signed POST refuses redirects and times out even after receiving 
   await assert.rejects(response, { status: 0 });
   assert.ok(signal?.aborted);
 });
+
+test("a negotiated unsupported version stops retries, including on foreground", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { platform, auth, calls } = server();
+  const registration = await auth.pair(manual);
+  const { Cache, Client } = await import("../src/index.ts");
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(":memory:");
+  const cache = new Cache({
+    run: (sql, ...args) => {
+      db.prepare(sql).run(...args);
+    },
+    all: (sql, ...args) => db.prepare(sql).all(...args),
+  });
+  cache.register(registration);
+  const request = platform.post;
+  let incompatible = 0;
+  platform.post = async (url, headers, body) => {
+    if (url.endsWith("/negotiate")) {
+      incompatible++;
+      return { status: 200, text: JSON.stringify({ version: "unsupported" }) };
+    }
+    return request(url, headers, body);
+  };
+  const client = new Client(cache, auth).machine(registration.id);
+  t.after(() => {
+    client.stop();
+    db.close();
+  });
+  client.start();
+  await new Promise<void>((done) => setImmediate(done));
+  client.resume();
+  t.mock.timers.tick(30000);
+  await new Promise<void>((done) => setImmediate(done));
+  assert.equal(incompatible, 1);
+  assert.equal(client.getState().transport, "unsupported");
+  assert.equal(calls.filter((c) => c.url.endsWith("/renew")).length, 1);
+});
+
+test("model discovery can take the full host budget", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { auth, platform } = server();
+  const registration = await auth.pair(manual);
+  const reply = {
+    type: "choices",
+    cursor: { epoch: "b".repeat(32), sequence: "3" },
+    instances: [],
+  };
+  platform.post = postTransport(
+    async () =>
+      new Promise((done) =>
+        setTimeout(
+          () => done({ status: 200, text: async () => JSON.stringify(reply) }),
+          17500,
+        ),
+      ),
+  );
+  const lookup = auth.request(registration, {
+    type: "choices",
+    thread: null,
+    project: null,
+  });
+  await new Promise<void>((done) => setImmediate(done));
+  t.mock.timers.tick(17500);
+  assert.deepEqual(await lookup, reply);
+});
+
+test("forgetting a machine removes only its local view, keys and drafts and permits a new address", async (t) => {
+  const { Cache, Client } = await import("../src/index.ts");
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const cache = new Cache({
+    run: (sql, ...args) => {
+      db.prepare(sql).run(...args);
+    },
+    all: (sql, ...args) => db.prepare(sql).all(...args),
+  });
+  const { auth, platform, calls } = server();
+  const client = new Client(cache, auth);
+  const first = await client.pair(manual, "iPad");
+  assert.equal(JSON.parse(calls[0].body!).device_name, "iPad");
+  client.machine(first.id).draft("thread", "local");
+  cache.register({ ...first, id: "d".repeat(32) });
+  const moved = { ...manual, host: "https://desk.example.org:9443" };
+  await assert.rejects(client.pair(moved), {
+    origin: first.origin,
+    id: first.id,
+  });
+  assert.equal(
+    client.machine(first.id).getState().drafts.get("thread"),
+    "local",
+  );
+  await client.forget(first.id);
+  assert.equal(await platform.load(first.id), null);
+  assert.equal(client.list().length, 1);
+  assert.throws(() => client.machine(first.id));
+  assert.equal((await client.pair(moved)).origin, moved.host);
+  assert.equal(client.machine(first.id).getState().drafts.size, 0);
+});

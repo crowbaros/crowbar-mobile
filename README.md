@@ -91,8 +91,17 @@ credentials, profiles, local team settings or device identifiers.
    the desktop to cut off a device. Revocation stops network access.
    It cannot erase copies already on the phone.
 
-Each registration is pinned to its machine ID and HTTPS origin. Keep the
-host address stable. The session and wrapped key live in device-only
+Each registration is pinned to its machine ID and HTTPS origin. If the
+address changes, confirm it on the desktop. Choose **Forget machine** in
+Settings to remove the old credential, cached threads and drafts from
+this device. Pair again with a fresh code. If authentication fails, check
+both clocks and use **Retry**. This only retries sign-in.
+
+A fresh snapshot replaces the live view. Finished turns for threads still
+on that machine remain available separately for offline reading. Opening a
+thread while connected fetches its history from the host.
+
+The session and wrapped key live in device-only
 Keychain storage. SQLite holds machine metadata, projects, threads, recent
 turns, replay cursors and drafts in the app sandbox. Treat this data as
 private. Only submit third-party credentials through the masked private

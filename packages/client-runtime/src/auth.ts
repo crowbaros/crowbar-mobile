@@ -35,6 +35,7 @@ export interface AuthPlatform {
     url: string,
     headers: Headers,
     body?: string,
+    timeoutMs?: number,
   ): Promise<{ status: number; text: string }>;
   socket(url: string, headers: Headers): WebSocket;
 }
@@ -52,14 +53,14 @@ type Fetch = (
 ) => Promise<{ status: number; text(): Promise<string> }>;
 
 export function postTransport(fetch: Fetch): AuthPlatform["post"] {
-  return async (url, headers, body) => {
+  return async (url, headers, body, timeoutMs = 15_000) => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         reject(new AuthError(0));
         controller.abort();
-      }, 15_000);
+      }, timeoutMs);
     });
     try {
       const response = await Promise.race([
@@ -87,6 +88,23 @@ export function postTransport(fetch: Fetch): AuthPlatform["post"] {
 export class AuthError extends Error {
   constructor(public readonly status: number) {
     super("The remote request failed.");
+  }
+}
+
+export class OriginChangedError extends AuthError {
+  constructor(
+    readonly id: string,
+    readonly origin: string,
+  ) {
+    super(400);
+  }
+}
+
+export class UnsupportedVersion extends Error {
+  static readonly guidance =
+    "Update Crowbar or CrowbarOS to a compatible version.";
+  constructor() {
+    super(UnsupportedVersion.guidance);
   }
 }
 
@@ -173,13 +191,14 @@ export class Auth {
     { origin, key, session }: { origin: string; key: Key; session?: Session },
     path: string,
     body?: object,
+    timeoutMs?: number,
   ): Promise<unknown> {
     const url = origin + "/api/v1/" + path;
     const headers = await this.headers(key, "POST", url, session?.access_token);
     headers["Cache-Control"] = "no-store";
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const response = await this.platform
-      .post(url, headers, JSON.stringify(body))
+      .post(url, headers, JSON.stringify(body), timeoutMs)
       .catch(() => {
         throw new AuthError(0);
       });
@@ -222,7 +241,8 @@ export class Auth {
       scopes,
     });
     const result = Capabilities.safeParse(data);
-    if (!result.success || result.data.version !== "v1") return invalid();
+    if (!result.success) return invalid();
+    if (result.data.version === "unsupported") throw new UnsupportedVersion();
     const capabilities = result.data;
     if (
       !capabilities.scopes.includes("lever:read") ||
@@ -232,10 +252,18 @@ export class Auth {
     return { ...capabilities.machine, origin, scopes: capabilities.scopes };
   }
 
-  async pair(input: Pairing, deviceName = "Phone"): Promise<Registration> {
+  async pair(
+    input: Pairing,
+    deviceName = "Phone",
+    known: Registration[] = [],
+  ): Promise<Registration> {
     const { origin, grant } = parsePairing(input);
     const key = await this.platform.createKey();
-    const body: ExchangeRequest = { grant, device_name: deviceName, scopes };
+    const body: ExchangeRequest = {
+      grant,
+      device_name: deviceName.trim() || "Phone",
+      scopes,
+    };
     const parsed = Session.safeParse(
       await this.post({ origin, key }, "auth/exchange", body),
     );
@@ -243,7 +271,11 @@ export class Auth {
     const creds = { origin, key, session: parsed.data };
     const registration = await this.negotiate(creds);
     const existing = await this.platform.load(registration.id);
-    if (existing && JSON.parse(existing).origin !== origin) return invalid();
+    const previous = existing
+      ? JSON.parse(existing).origin
+      : known.find((record) => record.id === registration.id)?.origin;
+    if (previous && previous !== origin)
+      throw new OriginChangedError(registration.id, previous);
     await this.platform.save(registration.id, JSON.stringify(creds));
     return registration;
   }
@@ -273,7 +305,12 @@ export class Auth {
     )
       throw new AuthError(403);
     const reply = Reply.safeParse(
-      await this.post(creds, "lever/request", operation.data),
+      await this.post(
+        creds,
+        "lever/request",
+        operation.data,
+        operation.data.type === "choices" ? 25_000 : undefined,
+      ),
     );
     if (
       !reply.success ||

@@ -4,7 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type { ChangedFile, Row, TextSource, Turn } from "@crowbar/contracts";
 import { Action, Colors, Copy, Notice, styles } from "../design/theme";
 import { useAction, useMachine } from "../layout/session";
-import { interleave } from "./content";
+import { interleave, readOutput } from "./content";
 import { Markdown } from "./Markdown";
 
 function TextDetail({
@@ -21,26 +21,25 @@ function TextDetail({
   const { machine, live } = useMachine();
   const { busy, error, run } = useAction();
   const [open, setOpen] = useState(false);
-  const [full, setFull] = useState("");
-  const [offset, setOffset] = useState<number | null>(0);
+  const [output, setOutput] = useState<{
+    text: string;
+    next_offset: number | null;
+  }>({ text: "", next_offset: 0 });
+  const { text: full, next_offset: offset } = output;
   function load() {
-    if (offset === null) return;
-    const start = offset;
     void run(async () => {
-      const reply = await machine.request({
-        type: "read_text",
-        thread: turn.thread,
-        turn: turn.turn,
-        source,
-        offset: start,
+      const next = await readOutput(output, async (offset) => {
+        const reply = await machine.request({
+          type: "read_text",
+          thread: turn.thread,
+          turn: turn.turn,
+          source,
+          offset,
+        });
+        if (reply.type !== "text") throw new Error();
+        return reply;
       });
-      if (
-        reply.type !== "text" ||
-        (reply.next_offset !== null && reply.next_offset <= start)
-      )
-        throw new Error();
-      setFull((old) => old + reply.text);
-      setOffset(reply.next_offset);
+      setOutput(next);
     }, "Could not read this output. Try again when connected.");
   }
   return (
@@ -64,9 +63,15 @@ function TextDetail({
                   ? "No output."
                   : "Connect to load this output.")}
           </Copy>
-          {offset !== null && live && !busy && (
+          {live && !busy && (
             <Action
-              title={offset ? "Load more" : "Read output"}
+              title={
+                offset === null
+                  ? "Refresh output"
+                  : offset
+                    ? "Load more"
+                    : "Read output"
+              }
               onPress={load}
             />
           )}

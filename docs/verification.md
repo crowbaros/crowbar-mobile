@@ -28,6 +28,8 @@ item on the installed phone and a real CrowbarOS desktop.
 - [ ] Try a fresh grant for each QR, link and manual pairing path over
       Tailscale HTTPS. Check both schemes, a read-only session and an
       expired code. Restart the app and switch between two paired machines.
+      Change a test host’s port, confirm the new origin requires forgetting
+      the old entry, then pair again and verify the device name.
 - [ ] Check project groups, archived threads, unread and Needs you.
       Open a thread on each device and confirm Seen on the other.
 - [ ] Choose a project, harness, Model, effort and mode. Start a thread,

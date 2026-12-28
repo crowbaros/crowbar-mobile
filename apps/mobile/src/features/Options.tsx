@@ -237,6 +237,9 @@ export function Options({ navigation, route }: Screen<"Options">) {
   const [title, setTitle] = useState<string>();
   const { busy, error, run } = useAction();
   const disabled = !live || !operate || busy;
+  useEffect(() => {
+    navigation.setOptions({ gestureEnabled: !busy });
+  }, [navigation, busy]);
   if (!thread)
     return (
       <Page>

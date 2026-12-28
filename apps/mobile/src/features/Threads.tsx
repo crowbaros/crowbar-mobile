@@ -109,8 +109,16 @@ export function Threads({ navigation }: Screen<"Threads">) {
 
 export function Thread({ navigation, route }: Screen<"Thread">) {
   const { id } = route.params;
-  const { machine, snapshot, live, operate, drafts, registration, transport } =
-    useMachine();
+  const {
+    machine,
+    snapshot,
+    snapshotVersion,
+    live,
+    operate,
+    drafts,
+    registration,
+    transport,
+  } = useMachine();
   const thread = snapshot.threads.find((t) => t.id === id);
   const turns = snapshot.turns.filter((t) => t.thread === id);
   const running = turns
@@ -128,7 +136,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const [foreground, setForeground] = useState(
     AppState.currentState === "active",
   );
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState<string>();
   const [loadError, setLoadError] = useState("");
   const [seenError, setSeenError] = useState("");
   const [shouldMarkSeen] = useState(seenForOpenThread);
@@ -196,7 +204,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   );
   useEffect(() => {
     if (live) void load();
-  }, [live, load]);
+  }, [live, load, snapshotVersion]);
   function send() {
     void run(async () => {
       const reply = await machine.request({
@@ -254,7 +262,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                         ? "Try again"
                         : "Earlier turns"
                   }
-                  onPress={() => void load(more ? turns[0]?.turn : undefined)}
+                  onPress={() => void load(more)}
                 />
               )}
             </View>

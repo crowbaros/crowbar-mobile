@@ -84,6 +84,7 @@ function setup(t: TestContext) {
   let watermark = cursor(0);
   const auth = {
     pair: async () => registration,
+    forget: async () => {},
     renew: async (item: Registration) => item,
     request: async (_item: Registration, request: Request): Promise<Reply> => {
       requests.push(request);
@@ -409,4 +410,237 @@ test("a newer overlapping page wins when an older turn read finishes last", asyn
   pages[0]({ type: "turns", cursor: cursor(0), turns: [turn], more: true });
   await first;
   assert.equal(machine.getState().snapshot.turns[0].answer, "new");
+});
+
+test("an unsolicited snapshot tells an open conversation to reload history, even while live", async (t) => {
+  const { machine, start, auth } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  let reads = 0;
+  auth.request = async (_registration, request) => {
+    assert.equal(request.type, "turns");
+    reads++;
+    return {
+      type: "turns",
+      cursor: machine.getState().cursor!,
+      turns: [turn],
+      more: false,
+    };
+  };
+  let { sync, snapshotVersion } = machine.getState();
+  await machine.history(thread.id);
+  const unsubscribe = machine.subscribe(() => {
+    const next = machine.getState();
+    if (next.sync === sync && next.snapshotVersion === snapshotVersion) return;
+    ({ sync, snapshotVersion } = next);
+    if (sync === "live") void machine.history(thread.id);
+  });
+  socket.receive(delta(1, "more"));
+  assert.equal(reads, 1);
+  socket.receive({
+    type: "resync",
+    cursor: cursor(0, "d".repeat(32)),
+    snapshot: { ...snapshot, turns: [] },
+  });
+  await flush();
+  unsubscribe();
+  assert.equal(reads, 2);
+  assert.deepEqual(machine.getState().snapshot.turns, [turn]);
+});
+
+test("a same-cursor foreground probe retains paged history across a cold start and honors removals", async (t) => {
+  const { machine, auth, cache, start } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  const older = { ...turn, turn: "1", state: "done" as const };
+  auth.request = async () => ({
+    type: "turns",
+    cursor: cursor(0),
+    turns: [older],
+    more: false,
+  });
+  await machine.history(thread.id);
+  machine.resume();
+  socket.receive(initial());
+  const restored = new Client(cache, auth).machine(registration.id).getState();
+  assert.deepEqual(
+    restored.snapshot.turns.map((t) => t.turn),
+    ["1", "2"],
+  );
+  socket.receive(initial(1, { projects: [], threads: [], turns: [] }));
+  assert.deepEqual(cache.load(registration.id).snapshot.turns, []);
+});
+
+test("a newer change summary overlays a turn still arriving in a history page", async (t) => {
+  const { machine, auth, cache, start } = setup(t);
+  const socket = await start();
+  socket.receive(initial(10));
+  let resolve!: (reply: Reply) => void;
+  auth.request = () =>
+    new Promise((done) => {
+      resolve = done;
+    });
+  const page = machine.history(thread.id);
+  const summary = { files: 3, incomplete: false, with_others: 1 };
+  socket.receive({
+    type: "event",
+    cursor: cursor(11),
+    event: { type: "turn_changes", thread: thread.id, turn: "1", summary },
+  });
+  const old = { ...turn, turn: "1", state: "done" as const };
+  resolve({
+    type: "turns",
+    cursor: cursor(10),
+    turns: [old, turn],
+    more: false,
+  });
+  assert.equal(await page, undefined);
+  assert.deepEqual(cache.load(registration.id).snapshot.turns, [
+    { ...old, changes: summary },
+    turn,
+  ]);
+  assert.deepEqual(machine.getState().cursor, cursor(11));
+});
+
+test("a model lookup timeout leaves a working stream available for Stop", async (t) => {
+  const { machine, auth, start } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  auth.request = async (_, req) => {
+    if (req.type === "choices") throw new AuthError(0);
+    return { type: "ok" };
+  };
+  await assert.rejects(
+    machine.request({ type: "choices", project: null, thread: null }),
+  );
+  assert.equal(machine.getState().sync, "live");
+  assert.deepEqual(
+    await machine.request({ type: "stop", thread: thread.id, turn: turn.turn }),
+    { type: "ok" },
+  );
+});
+
+test("a heartbeat ahead by a frame does not hide a live prompt", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { start, machine, watermark } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  watermark(cursor(1));
+  t.mock.timers.tick(30000);
+  await flush();
+  assert.equal(machine.getState().sync, "live");
+  socket.receive(delta(1, "ok"));
+  t.mock.timers.tick(15001);
+  assert.equal(socket.closed, false);
+});
+
+test("stream bursts share a checkpoint and backgrounding flushes the view and cursor together", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { start, machine, cache } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  const save = t.mock.method(cache, "save");
+  for (let n = 1; n <= 20; n++) socket.receive(delta(n, "a"));
+  assert.equal(save.mock.callCount(), 0);
+  t.mock.timers.tick(500);
+  assert.equal(save.mock.callCount(), 1);
+  socket.receive(delta(21, "b"));
+  machine.flush();
+  const saved = cache.load(registration.id);
+  assert.deepEqual(saved.cursor, cursor(21));
+  assert.equal(saved.snapshot.turns[0].answer, "a".repeat(20) + "b");
+});
+
+test("offline history survives a host epoch but never fills the live view or revives removed threads", async (t) => {
+  const { start, machine, cache, auth } = setup(t);
+  const socket = await start();
+  const idle = { ...turn, state: "done" as const };
+  socket.receive(initial(0, { ...snapshot, turns: [idle] }));
+  socket.receive({
+    type: "resync",
+    cursor: cursor(0, "e".repeat(32)),
+    snapshot: { ...snapshot, turns: [] },
+  });
+  assert.deepEqual(machine.getState().snapshot.turns, []);
+  assert.deepEqual(
+    new Client(cache, auth).machine(registration.id).getState().snapshot.turns,
+    [idle],
+  );
+  socket.receive({
+    type: "event",
+    cursor: cursor(1, "e".repeat(32)),
+    event: { type: "threads", threads: [], removed: [thread.id] },
+  });
+  machine.stop();
+  assert.deepEqual(
+    new Client(cache, auth).machine(registration.id).getState().snapshot.turns,
+    [],
+  );
+});
+
+test("history returns the page boundary even if an older active turn is already in the snapshot", async (t) => {
+  const { start, machine, auth } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  auth.request = async () => ({
+    type: "turns",
+    cursor: cursor(0),
+    turns: [
+      { ...turn, turn: "137" },
+      { ...turn, turn: "138" },
+    ],
+    more: true,
+  });
+  assert.equal(await machine.history(thread.id), "137");
+});
+
+test("correcting the clock permits a fresh explicit authentication without retrying the mutation", async (t) => {
+  const { start, machine, auth, sockets } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  let sends = 0;
+  auth.request = async (_, request) => {
+    if (request.type === "projects")
+      return { type: "projects", projects: [], cursor: cursor(0) };
+    sends++;
+    throw new RevokedError();
+  };
+  await assert.rejects(machine.request({ type: "seen", thread: thread.id }));
+  assert.equal(machine.getState().transport, "revoked");
+  machine.stop();
+  machine.retryAuthentication();
+  await flush();
+  assert.equal(sockets.length, 1);
+  machine.start();
+  await flush();
+  assert.equal(sockets.length, 1);
+  machine.retryAuthentication();
+  await flush();
+  assert.equal(sockets.length, 2);
+  sockets.at(-1)!.onopen?.();
+  await flush();
+  assert.equal(machine.getState().sync, "live");
+  assert.equal(sends, 1);
+});
+
+test("evicting a refreshed turn never uncovers a stale offline copy", async (t) => {
+  const { start, machine, cache, auth } = setup(t);
+  const socket = await start();
+  const idle = { ...turn, state: "done" as const, answer: "old" };
+  socket.receive(initial(0, { ...snapshot, turns: [idle] }));
+  socket.receive(initial(1, { ...snapshot, turns: [] }));
+  auth.request = async () => ({
+    type: "turns",
+    cursor: cursor(1),
+    turns: Array.from({ length: 21 }, (_, i) => ({
+      ...idle,
+      turn: String(i + 2),
+      answer: "fresh",
+    })),
+    more: false,
+  });
+  await machine.history(thread.id);
+  const cold = new Client(cache, auth).machine(registration.id).getState();
+  assert.ok(cold.snapshot.turns.length > 0);
+  assert.ok(cold.snapshot.turns.every((row) => row.answer === "fresh"));
 });

@@ -2,6 +2,8 @@ import {
   Frame,
   requiredScope,
   type Cursor,
+  type Changes,
+  type Turn,
   type Reply,
   type Request,
   type Snapshot,
@@ -9,6 +11,7 @@ import {
 import {
   AuthError,
   RevokedError,
+  UnsupportedVersion,
   type Auth,
   type Pairing,
   type Registration,
@@ -16,16 +19,19 @@ import {
 import type { Cache } from "./cache.ts";
 import {
   apply,
+  compareTurns,
   follows,
   mergeTurns,
   ordered,
   reached,
+  turnKey,
   type View,
 } from "./view.ts";
 
 export interface MachineState extends View {
+  snapshotVersion: number;
   registration: Registration;
-  transport: "offline" | "connecting" | "online" | "revoked";
+  transport: "offline" | "connecting" | "online" | "revoked" | "unsupported";
   sync: "cached" | "syncing" | "live";
   drafts: ReadonlyMap<string, string>;
 }
@@ -39,15 +45,23 @@ export class Client {
 
   constructor(
     private readonly cache: Cache,
-    private readonly auth: Pick<Auth, "pair"> & Connection,
+    private readonly auth: Pick<Auth, "pair" | "forget"> & Connection,
   ) {}
 
   list() {
     return this.cache.list();
   }
 
-  async pair(input: Pairing) {
-    const registration = await this.auth.pair(input);
+  async forget(id: string) {
+    const machine = this.machines.get(id);
+    machine?.stop();
+    await this.auth.forget(id);
+    this.cache.forget(id);
+    this.machines.delete(id);
+  }
+
+  async pair(input: Pairing, deviceName?: string) {
+    const registration = await this.auth.pair(input, deviceName, this.list());
     this.cache.register(registration);
     this.machines.get(registration.id)?.replace(registration);
     return registration;
@@ -73,6 +87,9 @@ export class MachineClient {
   private state: MachineState;
   private listeners = new Set<Listener>();
   private active = false;
+  private offline: Turn[];
+  private visible: MachineState;
+  private checkpoint?: Timer;
   private generation = 0;
   private socket?: WebSocket;
   private retry?: Timer;
@@ -84,23 +101,41 @@ export class MachineClient {
   private revision = 0;
   private probeId = 0;
   private changed = new Map<string, string>();
-  private reads = new Map<string, Promise<boolean>>();
+  private summaries = new Map<string, { sequence: string; summary: Changes }>();
+  private reads = new Map<string, Promise<string | undefined>>();
 
   constructor(
     registration: Registration,
     private readonly cache: Cache,
     private readonly auth: Connection,
   ) {
+    const { offline, ...view } = cache.load(registration.id);
+    this.offline = offline;
     this.state = {
       registration,
       transport: "offline",
       sync: "cached",
-      ...cache.load(registration.id),
+      snapshotVersion: 0,
+      ...view,
       drafts: cache.drafts(registration.id),
+    };
+    this.visible = this.display();
+  }
+
+  private display(): MachineState {
+    if (this.state.sync === "live" || this.offline.length === 0)
+      return this.state;
+    const { snapshot } = this.state;
+    return {
+      ...this.state,
+      snapshot: mergeTurns(
+        { ...snapshot, turns: this.offline },
+        snapshot.turns,
+      ),
     };
   }
 
-  getState = () => this.state;
+  getState = () => this.visible;
   subscribe = (listener: Listener) => {
     this.listeners.add(listener);
     return () => {
@@ -110,6 +145,7 @@ export class MachineClient {
 
   private update(change: Partial<MachineState>) {
     this.state = { ...this.state, ...change };
+    this.visible = this.display();
     for (const listener of this.listeners) listener();
   }
 
@@ -128,17 +164,35 @@ export class MachineClient {
     if (restart) this.start();
   }
 
+  private terminal() {
+    return (
+      this.state.transport === "revoked" ||
+      this.state.transport === "unsupported"
+    );
+  }
+
   start() {
-    if (this.active || this.state.transport === "revoked") return;
+    if (this.active) return;
     this.active = true;
+    if (this.terminal()) return;
     this.attempts = 0;
     void this.connect();
   }
 
-  private disconnect() {
-    this.generation++;
+  retryAuthentication() {
+    if (this.active && this.state.transport === "revoked") void this.connect();
+  }
+
+  private invalidateReads() {
     this.revision++;
     this.reads.clear();
+    this.summaries.clear();
+  }
+
+  private disconnect() {
+    this.flush();
+    this.generation++;
+    this.invalidateReads();
     this.target = undefined;
     clearTimeout(this.retry);
     clearTimeout(this.deadline);
@@ -151,13 +205,16 @@ export class MachineClient {
   stop() {
     this.active = false;
     this.disconnect();
-    if (this.state.transport !== "revoked")
-      this.update({ transport: "offline", sync: "cached" });
+    if (!this.terminal()) this.update({ transport: "offline", sync: "cached" });
   }
 
   private fail(generation: number, error?: unknown) {
     if (generation !== this.generation || !this.active) return;
     this.disconnect();
+    if (error instanceof UnsupportedVersion) {
+      this.update({ transport: "unsupported", sync: "cached" });
+      return;
+    }
     if (error instanceof RevokedError) {
       this.update({ transport: "revoked", sync: "cached" });
       return;
@@ -218,7 +275,7 @@ export class MachineClient {
   }
 
   resume() {
-    if (!this.active || this.state.transport === "revoked") return;
+    if (!this.active || this.terminal()) return;
     if (this.state.transport === "online") this.resync();
     else void this.connect();
   }
@@ -227,8 +284,7 @@ export class MachineClient {
     this.probeId++;
     this.awaitingSnapshot = true;
     this.target = undefined;
-    this.revision++;
-    this.reads.clear();
+    this.invalidateReads();
     clearTimeout(this.heartbeat);
     this.timeout();
     this.update({ sync: "syncing" });
@@ -251,7 +307,6 @@ export class MachineClient {
           return this.resync();
         this.target = reply.cursor;
         if (reached(this.state.cursor, reply.cursor)) this.live();
-        else this.update({ sync: "syncing" });
       })
       .catch((error) => {
         if (probeId === this.probeId) this.fail(generation, error);
@@ -259,6 +314,7 @@ export class MachineClient {
   }
 
   private live() {
+    this.flush();
     clearTimeout(this.deadline);
     clearTimeout(this.heartbeat);
     this.attempts = 0;
@@ -268,9 +324,24 @@ export class MachineClient {
     this.update({ sync: "live" });
   }
 
-  private save(snapshot: Snapshot, cursor: Cursor) {
-    this.cache.save(this.state.registration.id, cursor, snapshot);
-    this.update({ snapshot, cursor });
+  flush() {
+    if (this.checkpoint === undefined) return;
+    clearTimeout(this.checkpoint);
+    this.checkpoint = undefined;
+    const { cursor, snapshot, registration } = this.state;
+    if (cursor)
+      this.cache.save(registration.id, cursor, snapshot, this.offline);
+  }
+
+  private save(
+    snapshot: Snapshot,
+    cursor: Cursor,
+    snapshotVersion = this.state.snapshotVersion,
+  ) {
+    clearTimeout(this.checkpoint);
+    this.checkpoint = undefined;
+    this.cache.save(this.state.registration.id, cursor, snapshot, this.offline);
+    this.update({ snapshot, cursor, snapshotVersion });
   }
 
   private receive(frame: Frame) {
@@ -281,12 +352,24 @@ export class MachineClient {
         !reached(cursor, this.state.cursor)
       )
         return this.resync();
-      this.revision++;
+      this.invalidateReads();
       this.probeId++;
       this.changed.clear();
-      this.reads.clear();
       this.awaitingSnapshot = false;
-      this.save(ordered(frame.snapshot), cursor);
+      const snapshot = ordered(frame.snapshot);
+      const ids = new Set(snapshot.threads.map((thread) => thread.id));
+      const current = new Set(snapshot.turns.map(turnKey));
+      const previous = mergeTurns(
+        { ...snapshot, turns: this.offline },
+        this.state.snapshot.turns,
+      );
+      this.offline = previous.turns.filter(
+        (turn) =>
+          turn.state !== "running" &&
+          ids.has(turn.thread) &&
+          !current.has(turnKey(turn)),
+      );
+      this.save(snapshot, cursor, this.state.snapshotVersion + 1);
       this.live();
       return;
     }
@@ -301,13 +384,37 @@ export class MachineClient {
       event.type === "turn_changes"
     ) {
       const { thread, turn } = event.type === "turn" ? event.turn : event;
-      this.changed.set(JSON.stringify([thread, turn]), cursor.sequence);
+      const key = turnKey({ thread, turn });
+      if (
+        event.type === "turn_changes" &&
+        !snapshot.turns.some(
+          (row) => row.thread === thread && row.turn === turn,
+        )
+      ) {
+        if (this.reads.size)
+          this.summaries.set(key, {
+            sequence: cursor.sequence,
+            summary: event.summary,
+          });
+      } else {
+        this.summaries.delete(key);
+        this.changed.set(key, cursor.sequence);
+      }
     }
     if (event.type === "threads" && event.removed.length) {
-      this.revision++;
-      this.reads.clear();
+      this.invalidateReads();
+      this.offline = this.offline.filter(
+        (turn) => !event.removed.includes(turn.thread),
+      );
     }
-    this.save(snapshot, cursor);
+    if (
+      event.type === "answer_delta" ||
+      event.type === "turn" ||
+      event.type === "turn_changes"
+    ) {
+      this.checkpoint ??= setTimeout(() => this.flush(), 350);
+      this.update({ snapshot, cursor });
+    } else this.save(snapshot, cursor);
     if (this.target && reached(cursor, this.target)) this.live();
   }
 
@@ -333,18 +440,23 @@ export class MachineClient {
       }
       return reply;
     } catch (error) {
-      if (error instanceof AuthError && [0, 401, 503].includes(error.status))
+      if (
+        error instanceof AuthError &&
+        (error.status === 401 ||
+          (request.type !== "choices" && [0, 503].includes(error.status)))
+      )
         this.fail(generation, error);
       throw error;
     }
   }
 
-  history(thread: string, before?: string): Promise<boolean> {
+  history(thread: string, before?: string): Promise<string | undefined> {
     const key = JSON.stringify([thread, before]);
     const active = this.reads.get(key);
     if (active) return active;
     const read = this.page(thread, before).finally(() => {
       if (this.reads.get(key) === read) this.reads.delete(key);
+      if (!this.reads.size) this.summaries.clear();
     });
     this.reads.set(key, read);
     return read;
@@ -370,19 +482,30 @@ export class MachineClient {
     if (revision !== this.revision || !cursor || this.state.sync !== "live")
       throw new Error("History changed. Try again.");
     const fresh = reply.turns.filter((turn) => {
-      const last = this.changed.get(JSON.stringify([thread, turn.turn]));
+      const last = this.changed.get(turnKey(turn));
       return (
         turn.thread === thread &&
         (!last || BigInt(last) <= BigInt(reply.cursor.sequence))
       );
     });
-    for (const turn of fresh)
-      this.changed.set(
-        JSON.stringify([thread, turn.turn]),
-        reply.cursor.sequence,
-      );
-    this.save(mergeTurns(snapshot, fresh), cursor);
-    return reply.more;
+    const merged = fresh.map((turn) => {
+      const key = turnKey(turn);
+      const update = this.summaries.get(key);
+      if (update && BigInt(update.sequence) > BigInt(reply.cursor.sequence)) {
+        this.changed.set(key, update.sequence);
+        return { ...turn, changes: update.summary };
+      }
+      this.changed.set(key, reply.cursor.sequence);
+      return turn;
+    });
+    this.save(mergeTurns(snapshot, merged), cursor);
+    if (!reply.more) return undefined;
+    const boundary = reply.turns
+      .filter((turn) => turn.thread === thread)
+      .sort(compareTurns)[0]?.turn;
+    if (!boundary || (before && BigInt(boundary) >= BigInt(before)))
+      throw new Error("Invalid history page.");
+    return boundary;
   }
 
   private waitFor(cursor: Cursor, revision: number) {

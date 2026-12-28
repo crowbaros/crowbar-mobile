@@ -82,3 +82,18 @@ export function questionResponses(
     ]),
   );
 }
+
+type Output = { text: string; next_offset: number | null };
+export async function readOutput(
+  current: Output,
+  read: (offset: number) => Promise<Output>,
+): Promise<Output> {
+  const start = current.next_offset ?? 0;
+  const reply = await read(start);
+  if (reply.next_offset !== null && reply.next_offset <= start)
+    throw new Error("Invalid output offset.");
+  return {
+    text: start ? current.text + reply.text : reply.text,
+    next_offset: reply.next_offset,
+  };
+}

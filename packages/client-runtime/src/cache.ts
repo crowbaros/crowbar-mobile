@@ -1,12 +1,6 @@
-import {
-  Cursor,
-  Machine,
-  Snapshot,
-  V1Scopes,
-  type Turn,
-} from "@crowbar/contracts";
+import { Cursor, Machine, Snapshot, V1Scopes, Turn } from "@crowbar/contracts";
 import type { Registration } from "./auth.ts";
-import { ordered, type View } from "./view.ts";
+import { ordered, turnKey, type View } from "./view.ts";
 
 export interface SQLite {
   run(sql: string, ...args: string[]): void;
@@ -56,7 +50,19 @@ export class Cache {
     }));
   }
 
-  load(id: string): View {
+  forget(id: string) {
+    this.db.run("BEGIN IMMEDIATE");
+    try {
+      this.db.run("DELETE FROM drafts WHERE machine=?", id);
+      this.db.run("DELETE FROM machines WHERE id=?", id);
+      this.db.run("COMMIT");
+    } catch (error) {
+      this.db.run("ROLLBACK");
+      throw error;
+    }
+  }
+
+  load(id: string): View & { offline: Turn[] } {
     const [row] = this.db.all("SELECT view FROM machines WHERE id=?", id) as {
       view: string | null;
     }[];
@@ -65,18 +71,29 @@ export class Cache {
         const view = JSON.parse(row.view);
         return {
           cursor: Cursor.parse(view.cursor),
+          offline: Turn.array().parse(view.offline ?? []),
           snapshot: ordered(Snapshot.parse(view.snapshot)),
         };
       } catch {
         this.db.run("UPDATE machines SET view=NULL WHERE id=?", id);
       }
     }
-    return { cursor: null, snapshot: { threads: [], projects: [], turns: [] } };
+    return {
+      cursor: null,
+      offline: [],
+      snapshot: { threads: [], projects: [], turns: [] },
+    };
   }
 
-  save(id: string, cursor: Cursor, snapshot: Snapshot) {
+  save(id: string, cursor: Cursor, snapshot: Snapshot, offline: Turn[] = []) {
+    const refreshed = offline.length
+      ? new Set(snapshot.turns.map(turnKey))
+      : undefined;
     const view = JSON.stringify({
       cursor,
+      offline: refreshed
+        ? recent(offline.filter((turn) => !refreshed.has(turnKey(turn))))
+        : [],
       snapshot: { ...snapshot, turns: recent(snapshot.turns) },
     });
     this.db.run("UPDATE machines SET view=? WHERE id=?", view, id);

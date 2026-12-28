@@ -1,55 +1,46 @@
 import { memo, useContext, type ReactNode } from "react";
-import MarkdownIt from "markdown-it";
+import { markdownBlocks } from "./markdownBlocks";
 import { Text, View } from "react-native";
 import { Colors, Copy, fonts, styles } from "../design/theme";
-
-const parser = new MarkdownIt({ html: false, linkify: false }).disable([
-  "image",
-  "link",
-  "autolink",
-  "table",
-]);
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   const c = useContext(Colors);
   const blocks: ReactNode[] = [];
-  let heading = false;
-  let bullet = false;
-  for (const token of parser.parse(text, {})) {
+  for (const { token, marker, heading, indent } of markdownBlocks(text)) {
     const key = blocks.length;
+    const marginLeft = Math.min(indent, 4) * 12;
     switch (token.type) {
-      case "heading_open":
-        heading = true;
-        break;
-      case "heading_close":
-        heading = false;
-        break;
-      case "list_item_open":
-        bullet = true;
-        break;
       case "fence":
       case "code_block":
         blocks.push(
-          <Copy
-            key={key}
-            kind="code"
-            selectable
-            style={{
-              backgroundColor: c.surface,
-              padding: 12,
-              borderRadius: 10,
-            }}
-          >
-            {token.content.replace(/\n$/, "")}
-          </Copy>,
+          <View key={key} style={{ marginLeft, flexDirection: "row" }}>
+            {marker ? <Copy>{marker}</Copy> : null}
+            <Copy
+              kind="code"
+              selectable
+              style={{
+                flex: 1,
+                backgroundColor: c.surface,
+                padding: 12,
+                borderRadius: 10,
+              }}
+            >
+              {token.content.replace(/\n$/, "")}
+            </Copy>
+          </View>,
         );
         break;
       case "inline": {
         let bold = false;
         let italic = false;
         blocks.push(
-          <Copy key={key} kind={heading ? "label" : "body"} selectable>
-            {bullet ? "•  " : ""}
+          <Copy
+            key={key}
+            kind={heading ? "label" : "body"}
+            style={{ marginLeft }}
+            selectable
+          >
+            {marker}
             {token.children?.map((part, index) => {
               switch (part.type) {
                 case "strong_open":
@@ -89,7 +80,6 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
             })}
           </Copy>,
         );
-        bullet = false;
         break;
       }
     }

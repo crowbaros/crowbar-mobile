@@ -5,14 +5,18 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { Client, MachineClient } from "@crowbar/client-runtime";
+import {
+  UnsupportedVersion,
+  type Client,
+  type MachineClient,
+} from "@crowbar/client-runtime";
 import type { Appearance } from "../design/theme";
-import { Copy } from "../design/theme";
+import { Action, Copy } from "../design/theme";
 
 type Session = {
   client: Client;
   machine?: MachineClient;
-  select: (id: string) => void;
+  select: (id: string | undefined) => void;
   incoming: string;
   clearLink: () => void;
   appearance: Appearance;
@@ -35,23 +39,30 @@ export function useMachine() {
 }
 
 export function Status() {
-  const { live, operate, registration, transport } = useMachine();
+  const { machine, live, operate, registration, transport } = useMachine();
   const status =
-    transport === "revoked"
-      ? "Access ended. Pair again to reconnect."
-      : transport === "offline"
-        ? "Machine offline or asleep. Showing saved threads."
-        : transport === "connecting"
-          ? "Connecting…"
-          : live
-            ? operate
-              ? "Live"
-              : "Read only"
-            : "Syncing…";
+    transport === "unsupported"
+      ? UnsupportedVersion.guidance
+      : transport === "revoked"
+        ? "Could not authenticate. Check the clocks on both devices and retry. If access was revoked, pair again in Settings."
+        : transport === "offline"
+          ? "Machine offline or asleep. Showing saved threads."
+          : transport === "connecting"
+            ? "Connecting…"
+            : live
+              ? operate
+                ? "Live"
+                : "Read only"
+              : "Syncing…";
   return (
-    <Copy kind="note" accessibilityLiveRegion="polite">
-      {registration.name} · {status}
-    </Copy>
+    <>
+      <Copy kind="note" accessibilityLiveRegion="polite">
+        {registration.name} · {status}
+      </Copy>
+      {transport === "revoked" && (
+        <Action title="Retry" onPress={() => machine.retryAuthentication()} />
+      )}
+    </>
   );
 }
 
@@ -69,8 +80,8 @@ export function useAction() {
     setError("");
     try {
       await action();
-    } catch {
-      setError(failure);
+    } catch (reason) {
+      setError(reason instanceof UnsupportedVersion ? reason.message : failure);
     } finally {
       lock.current = false;
       setBusy(false);
