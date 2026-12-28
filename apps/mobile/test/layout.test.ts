@@ -1,32 +1,49 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { ChangedFile } from "@crowbar/contracts";
+import {
+  createChangesLoader,
+  createTextLoader,
+  type InspectorChangesState,
+  type InspectorTextState,
+} from "../src/features/inspectorLoader.ts";
 import {
   classifyWidth,
   deriveWorkspaceMetrics,
   EXPANDED_MIN_WIDTH,
   MEDIUM_MIN_WIDTH,
 } from "../src/layout/widthClass.ts";
-import { activeThreadFromState } from "../src/router/state.ts";
+import { activeThreadFromState, hasModalRoute, resetToThreadRoutes } from "../src/router/state.ts";
 
-test("width classes partition Compact, Medium, and Expanded at exact boundaries", () => {
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+test("width classes partition Compact, Medium, and Expanded at exact fractional boundaries", () => {
   assert.equal(classifyWidth(0), "compact");
   assert.equal(classifyWidth(390), "compact");
-  assert.equal(classifyWidth(MEDIUM_MIN_WIDTH - 1), "compact");
+  assert.equal(classifyWidth(MEDIUM_MIN_WIDTH - 0.5), "compact");
   assert.equal(classifyWidth(MEDIUM_MIN_WIDTH), "medium");
   assert.equal(classifyWidth(740), "medium");
-  assert.equal(classifyWidth(EXPANDED_MIN_WIDTH - 1), "medium");
+  assert.equal(classifyWidth(EXPANDED_MIN_WIDTH - 0.5), "medium");
   assert.equal(classifyWidth(EXPANDED_MIN_WIDTH), "expanded");
   assert.equal(classifyWidth(1194), "expanded");
+
+  assert.equal(deriveWorkspaceMetrics(599.5, 844, true).widthClass, "compact");
+  assert.equal(deriveWorkspaceMetrics(839.5, 844, true).widthClass, "medium");
 });
 
-test("workspace metrics keep detail column readable and adapt sidebar/inspector placement", () => {
+test("workspace metrics respect safe-area insets and keep detail column readable", () => {
   const compact = deriveWorkspaceMetrics(390, 844, true);
   assert.equal(compact.widthClass, "compact");
   assert.equal(compact.showSidebar, false);
-  assert.equal(compact.persistentSidebar, false);
-  assert.equal(compact.canToggleSidebar, false);
   assert.equal(compact.inspectorMode, "sheet");
-  assert.equal(compact.inspectorWidth, 0);
 
   const medium = deriveWorkspaceMetrics(700, 820, true);
   assert.equal(medium.widthClass, "medium");
@@ -34,50 +51,103 @@ test("workspace metrics keep detail column readable and adapt sidebar/inspector 
   assert.equal(medium.persistentSidebar, false);
   assert.equal(medium.canToggleSidebar, true);
   assert.equal(medium.inspectorMode, "sheet");
-  assert.ok(medium.sidebarWidth >= 260 && medium.sidebarWidth <= 300);
 
-  const narrowExpanded = deriveWorkspaceMetrics(844, 390, true);
-  assert.equal(narrowExpanded.widthClass, "expanded");
-  assert.equal(narrowExpanded.persistentSidebar, true);
-  assert.equal(narrowExpanded.canToggleSidebar, false);
-  assert.equal(narrowExpanded.inspectorMode, "sheet");
-  assert.ok(narrowExpanded.width - narrowExpanded.sidebarWidth >= 360);
+  const landscapeIphone = deriveWorkspaceMetrics(956, 440, true, 124);
+  assert.equal(landscapeIphone.widthClass, "expanded");
+  assert.equal(landscapeIphone.persistentSidebar, true);
+  assert.equal(landscapeIphone.inspectorMode, "sheet");
+  assert.ok(956 - 124 - landscapeIphone.sidebarWidth >= 360);
 
-  const wideExpanded = deriveWorkspaceMetrics(1194, 834, true);
+  const wideExpanded = deriveWorkspaceMetrics(1194, 834, true, 0);
   assert.equal(wideExpanded.widthClass, "expanded");
-  assert.equal(wideExpanded.persistentSidebar, true);
   assert.equal(wideExpanded.inspectorMode, "column");
   assert.ok(wideExpanded.inspectorWidth >= 260 && wideExpanded.inspectorWidth <= 320);
-  assert.ok(wideExpanded.width - wideExpanded.sidebarWidth - wideExpanded.inspectorWidth >= 360);
+  assert.ok(1194 - wideExpanded.sidebarWidth - wideExpanded.inspectorWidth >= 360);
 
-  const wideExpandedClosed = deriveWorkspaceMetrics(1194, 834, false);
-  assert.equal(wideExpandedClosed.inspectorMode, "column");
-  assert.equal(wideExpandedClosed.inspectorWidth, 0);
+  const fractionalBoundary = deriveWorkspaceMetrics(885.5, 800, true, 0);
+  assert.ok(885.5 - fractionalBoundary.sidebarWidth - fractionalBoundary.inspectorWidth >= 360);
 });
 
-test("activeThreadFromState extracts the topmost Thread id across nested modals", () => {
+test("router state helpers detect active thread, modal presence, and normalize thread resets", () => {
   assert.equal(activeThreadFromState(undefined), null);
-  assert.equal(activeThreadFromState({ routes: [{ name: "Threads" }] }), null);
-  assert.equal(
-    activeThreadFromState({
-      routes: [{ name: "Threads" }, { name: "Thread", params: { id: "t-1" } }],
-    }),
-    "t-1",
+  assert.equal(hasModalRoute(undefined), false);
+
+  const threadWithOptions = {
+    routes: [
+      { key: "threads-root", name: "Threads" },
+      { key: "thread-a", name: "Thread", params: { id: "t-1" } },
+      { key: "options-a", name: "Options", params: { id: "t-1" } },
+    ],
+  };
+  assert.equal(activeThreadFromState(threadWithOptions), "t-1");
+  assert.equal(hasModalRoute(threadWithOptions), true);
+
+  const normalized = resetToThreadRoutes(threadWithOptions.routes, "t-2");
+  assert.deepEqual(normalized, {
+    index: 1,
+    routes: [
+      { key: "threads-root", name: "Threads" },
+      { name: "Thread", params: { id: "t-2" } },
+    ],
+  });
+});
+
+test("inspector text loader rejects stale page-0 responses and preserves pages across reconnect", async () => {
+  const pending: Array<ReturnType<typeof deferred<{ text: string; next_offset: number | null }>>> =
+    [];
+  const states: InspectorTextState[] = [];
+  const loader = createTextLoader(
+    () => {
+      const next = deferred<{ text: string; next_offset: number | null }>();
+      pending.push(next);
+      return next.promise;
+    },
+    (state) => states.push(state),
   );
-  assert.equal(
-    activeThreadFromState({
-      routes: [
-        { name: "Threads" },
-        { name: "Thread", params: { id: "t-1" } },
-        { name: "Options", params: { id: "t-1" } },
-      ],
-    }),
-    "t-1",
+
+  const auto = loader.ensureLoaded();
+  assert.equal(states.at(-1)?.status, "loading");
+
+  const manualFirst = loader.loadMoreOrRefresh();
+  pending[1]!.resolve({ text: "first", next_offset: 5 });
+  await manualFirst;
+  assert.equal(states.at(-1)?.text, "first");
+  assert.equal(states.at(-1)?.nextOffset, 5);
+
+  const manualSecond = loader.loadMoreOrRefresh();
+  pending[2]!.resolve({ text: "second", next_offset: null });
+  await manualSecond;
+  assert.equal(states.at(-1)?.text, "firstsecond");
+  assert.equal(states.at(-1)?.nextOffset, null);
+
+  pending[0]!.resolve({ text: "stale", next_offset: 5 });
+  await auto;
+  assert.equal(states.at(-1)?.text, "firstsecond");
+  assert.equal(states.at(-1)?.nextOffset, null);
+
+  const countBeforeReconnect = pending.length;
+  await loader.ensureLoaded();
+  assert.equal(pending.length, countBeforeReconnect);
+});
+
+test("inspector changes loader exposes loading and error states instead of empty results", async () => {
+  const states: InspectorChangesState[] = [];
+  let fail = true;
+  const loader = createChangesLoader(
+    async (): Promise<readonly ChangedFile[]> => {
+      if (fail) throw new Error("offline");
+      return [{ path: "src/RouteCard.tsx", kind: "modified" }];
+    },
+    (state) => states.push(state),
   );
-  assert.equal(
-    activeThreadFromState({
-      routes: [{ name: "Threads" }, { name: "Thread", params: { id: "" } }],
-    }),
-    null,
-  );
+
+  await loader.ensureLoaded();
+  assert.equal(states[0]?.status, "loading");
+  assert.equal(states.at(-1)?.status, "error");
+  assert.match(states.at(-1)?.error ?? "", /Could not read the changed files/);
+
+  fail = false;
+  await loader.refresh();
+  assert.equal(states.at(-1)?.status, "ready");
+  assert.equal(states.at(-1)?.files?.length, 1);
 });

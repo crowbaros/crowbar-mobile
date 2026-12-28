@@ -19,6 +19,7 @@ const MIN_DETAIL_WIDTH = 360;
 const MEDIUM_SIDEBAR_IDEAL = 300;
 const EXPANDED_SIDEBAR_IDEAL = 310;
 const EXPANDED_INSPECTOR_IDEAL = 320;
+const MIN_INSPECTOR_COLUMN_WIDTH = 260;
 
 export function classifyWidth(width: number): WidthClass {
   if (width >= EXPANDED_MIN_WIDTH) return "expanded";
@@ -30,15 +31,17 @@ export function deriveWorkspaceMetrics(
   width: number,
   height: number,
   inspectorOpen: boolean,
+  horizontalInset = 0,
 ): WorkspaceMetrics {
-  const safeWidth = Math.max(0, Math.round(width));
-  const safeHeight = Math.max(0, Math.round(height));
+  const safeWidth = Math.max(0, width);
+  const safeHeight = Math.max(0, height);
+  const safeInset = Math.max(0, horizontalInset);
   const widthClass = classifyWidth(safeWidth);
 
   if (widthClass === "compact") {
     return {
-      width: safeWidth,
-      height: safeHeight,
+      width: Math.floor(safeWidth),
+      height: Math.floor(safeHeight),
       widthClass,
       showSidebar: false,
       persistentSidebar: false,
@@ -52,11 +55,11 @@ export function deriveWorkspaceMetrics(
   if (widthClass === "medium") {
     const sidebarWidth = Math.min(
       MEDIUM_SIDEBAR_IDEAL,
-      Math.max(260, Math.round(safeWidth * 0.45)),
+      Math.max(260, Math.floor((safeWidth - safeInset) * 0.45)),
     );
     return {
-      width: safeWidth,
-      height: safeHeight,
+      width: Math.floor(safeWidth),
+      height: Math.floor(safeHeight),
       widthClass,
       showSidebar: true,
       persistentSidebar: false,
@@ -67,18 +70,23 @@ export function deriveWorkspaceMetrics(
     };
   }
 
-  const maxAuxTotal = Math.max(0, safeWidth - MIN_DETAIL_WIDTH);
-  const sidebarWidth = Math.min(EXPANDED_SIDEBAR_IDEAL, Math.round(safeWidth * 0.3));
+  const usableWidth = Math.max(0, Math.floor(safeWidth - safeInset));
+  const maxAuxTotal = Math.max(0, usableWidth - MIN_DETAIL_WIDTH);
+  const sidebarWidth = Math.min(
+    EXPANDED_SIDEBAR_IDEAL,
+    maxAuxTotal,
+    Math.floor(usableWidth * 0.32),
+  );
   const remainingForInspector = Math.max(0, maxAuxTotal - sidebarWidth);
-  const canDockInspector = remainingForInspector >= 260;
+  const canDockInspector = remainingForInspector >= MIN_INSPECTOR_COLUMN_WIDTH;
   const inspectorWidth =
     inspectorOpen && canDockInspector
       ? Math.min(EXPANDED_INSPECTOR_IDEAL, remainingForInspector)
       : 0;
 
   return {
-    width: safeWidth,
-    height: safeHeight,
+    width: Math.floor(safeWidth),
+    height: Math.floor(safeHeight),
     widthClass,
     showSidebar: true,
     persistentSidebar: true,

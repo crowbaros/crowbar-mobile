@@ -44,7 +44,14 @@ export function ThreadListContent({
   readonly inSidebar?: boolean;
 }) {
   const { snapshot, drafts, live, operate, transport } = useMachine();
-  const [archived, setArchived] = useState(false);
+  const {
+    threadArchivedFilter: archived,
+    setThreadArchivedFilter: setArchived,
+    getThreadListOffset,
+    setThreadListOffset,
+  } = useWorkspaceLayout();
+  const listRef = useRef<SectionList<(typeof snapshot.threads)[number]>>(null);
+  const restoredFor = useRef<boolean | null>(null);
 
   return (
     <SafeAreaView
@@ -73,9 +80,20 @@ export function ThreadListContent({
           <Action title="Archived" selected={archived} onPress={() => setArchived(true)} />
         </View>
         <SectionList
+          ref={listRef}
           sections={grouped(snapshot, archived)}
           keyExtractor={(item) => item.id}
           stickySectionHeadersEnabled={false}
+          onScroll={(event) => setThreadListOffset(archived, event.nativeEvent.contentOffset.y)}
+          scrollEventThrottle={64}
+          onContentSizeChange={() => {
+            if (restoredFor.current === archived) return;
+            restoredFor.current = archived;
+            const offset = getThreadListOffset(archived);
+            if (offset > 0) {
+              listRef.current?.getScrollResponder()?.scrollTo({ y: offset, animated: false });
+            }
+          }}
           renderSectionHeader={({ section }) => (
             <Copy
               kind="label"
@@ -189,7 +207,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     registration,
     transport,
   } = useMachine();
-  const { metrics, toggleSidebar } = useWorkspaceLayout();
+  const { metrics, toggleSidebar, closeInspectorAndRun } = useWorkspaceLayout();
   const thread = snapshot.threads.find((t) => t.id === id);
   const turns = snapshot.turns.filter((t) => t.thread === id);
   const { field, action, stopTurn } = replyControls(live ? turns.at(-1) : undefined);
@@ -215,6 +233,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     navigation.setOptions({
       title: thread?.title || "Thread",
       headerBackVisible: !metrics.showSidebar,
+      gestureEnabled: !metrics.showSidebar,
       headerLeft: metrics.canToggleSidebar
         ? () => (
             <IconButton
@@ -226,7 +245,12 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           )
         : undefined,
       headerRight: operate
-        ? () => <Action title="Options" onPress={() => openThreadOptions(navigation, id)} />
+        ? () => (
+            <Action
+              title="Options"
+              onPress={() => closeInspectorAndRun(() => openThreadOptions(navigation, id))}
+            />
+          )
         : undefined,
     });
   }, [
@@ -237,6 +261,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     metrics.showSidebar,
     metrics.canToggleSidebar,
     toggleSidebar,
+    closeInspectorAndRun,
   ]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- subscribe to OS AppState foreground changes

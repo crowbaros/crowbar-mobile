@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import type { ChangedFile } from "@crowbar/contracts";
 import {
   Button,
   CodeBlock,
@@ -11,86 +10,98 @@ import {
   Page,
   styles,
 } from "../components/ui";
-import { useAction, useMachine } from "../layout/session";
-import type { InspectorPayload } from "../layout/workspace";
-import { readOutput } from "./content";
+import { useMachine } from "../layout/session";
+import { useWorkspaceLayout, type InspectorPayload } from "../layout/workspace";
+import {
+  createChangesLoader,
+  createTextLoader,
+  initialChangesState,
+  initialTextState,
+  type InspectorChangesState,
+  type InspectorTextState,
+} from "./inspectorLoader";
 
 function TextInspector({
   payload,
+  cacheKey,
 }: {
   readonly payload: Extract<InspectorPayload, { kind: "text" }>;
+  readonly cacheKey: string;
 }) {
   const { machine, live } = useMachine();
-  const { busy, error, run } = useAction();
-  const [output, setOutput] = useState<{ text: string; next_offset: number | null }>({
-    text: "",
-    next_offset: 0,
-  });
+  const { getInspectorCache, setInspectorCache } = useWorkspaceLayout();
+  const [state, setState] = useState<InspectorTextState>(
+    () => (getInspectorCache(cacheKey) as InspectorTextState | undefined) ?? initialTextState(),
+  );
+  const loaderRef = useRef<ReturnType<typeof createTextLoader> | null>(null);
 
-  function load() {
-    void run(async () => {
-      const next = await readOutput(output, async (nextOffset) => {
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind generation-guarded text output loader to machine and payload
+  useEffect(() => {
+    const seeded =
+      (getInspectorCache(cacheKey) as InspectorTextState | undefined) ?? initialTextState();
+    const loader = createTextLoader(
+      async (offset) => {
         const reply = await machine.request({
           type: "read_text",
           thread: payload.thread,
           turn: payload.turn,
           source: payload.source,
-          offset: nextOffset,
+          offset,
         });
         if (reply.type !== "text") throw new Error();
         return reply;
-      });
-      setOutput(next);
-    }, "Could not read this output. Try again when connected.");
-  }
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- fetch initial output page from host when inspector payload opens
-  useEffect(() => {
-    if (!live) return;
-    let active = true;
-    void machine
-      .request({
-        type: "read_text",
-        thread: payload.thread,
-        turn: payload.turn,
-        source: payload.source,
-        offset: 0,
-      })
-      .then((reply) => {
-        if (active && reply.type === "text") {
-          setOutput({ text: reply.text, next_offset: reply.next_offset });
-        }
-      })
-      .catch(() => {});
+      },
+      (next) => {
+        setInspectorCache(cacheKey, next);
+        setState(next);
+      },
+      seeded,
+    );
+    loaderRef.current = loader;
     return () => {
-      active = false;
+      loader.cancel();
+      if (loaderRef.current === loader) loaderRef.current = null;
     };
-  }, [machine, live, payload]);
+  }, [machine, payload, cacheKey, getInspectorCache, setInspectorCache]);
 
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- fetch initial page once when live and not yet loaded
+  useEffect(() => {
+    if (live) void loaderRef.current?.ensureLoaded();
+  }, [live, cacheKey]);
+
+  const loading = state.status === "loading";
   const body =
-    output.text ||
+    state.text ||
     payload.preview ||
-    (busy ? "Loading…" : live ? "No output." : "Connect to load this output.");
+    (loading
+      ? "Loading…"
+      : state.status === "error"
+        ? ""
+        : live
+          ? "No output."
+          : "Connect to load this output.");
 
   return (
     <Page>
       <View style={styles.group}>
-        <CodeBlock inset>{body}</CodeBlock>
+        {body ? <CodeBlock inset>{body}</CodeBlock> : null}
+        <Notice text={state.error} />
         {live ? (
           <Button
             title={
-              output.next_offset === null
-                ? "Refresh output"
-                : output.next_offset > 0
-                  ? "Load more"
-                  : "Read output"
+              state.status === "error"
+                ? "Try again"
+                : state.nextOffset === null
+                  ? "Refresh output"
+                  : state.nextOffset > 0
+                    ? "Load more"
+                    : "Read output"
             }
             variant="secondary"
-            loading={busy}
-            onPress={load}
+            loading={loading}
+            onPress={() => void loaderRef.current?.loadMoreOrRefresh()}
           />
         ) : null}
-        <Notice text={error} />
       </View>
     </Page>
   );
@@ -98,45 +109,52 @@ function TextInspector({
 
 function ChangesInspector({
   payload,
+  cacheKey,
 }: {
   readonly payload: Extract<InspectorPayload, { kind: "changes" }>;
+  readonly cacheKey: string;
 }) {
   const { machine, live } = useMachine();
-  const { busy, error, run } = useAction();
-  const [files, setFiles] = useState<ChangedFile[] | null>(null);
+  const { getInspectorCache, setInspectorCache } = useWorkspaceLayout();
+  const [state, setState] = useState<InspectorChangesState>(
+    () =>
+      (getInspectorCache(cacheKey) as InspectorChangesState | undefined) ?? initialChangesState(),
+  );
+  const loaderRef = useRef<ReturnType<typeof createChangesLoader> | null>(null);
 
-  function refresh() {
-    void run(async () => {
-      const reply = await machine.request({
-        type: "turn_changes",
-        thread: payload.thread,
-        turn: payload.turn,
-      });
-      if (reply.type !== "turn_changes") throw new Error();
-      setFiles(reply.files);
-    }, "Could not read the changed files. Try again when connected.");
-  }
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- fetch changed files list from host when inspector opens
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind generation-guarded changed-files loader to machine and payload
   useEffect(() => {
-    if (!live) return;
-    let active = true;
-    void machine
-      .request({
-        type: "turn_changes",
-        thread: payload.thread,
-        turn: payload.turn,
-      })
-      .then((reply) => {
-        if (active && reply.type === "turn_changes") {
-          setFiles(reply.files);
-        }
-      })
-      .catch(() => {});
+    const seeded =
+      (getInspectorCache(cacheKey) as InspectorChangesState | undefined) ?? initialChangesState();
+    const loader = createChangesLoader(
+      async () => {
+        const reply = await machine.request({
+          type: "turn_changes",
+          thread: payload.thread,
+          turn: payload.turn,
+        });
+        if (reply.type !== "turn_changes") throw new Error();
+        return reply.files;
+      },
+      (next) => {
+        setInspectorCache(cacheKey, next);
+        setState(next);
+      },
+      seeded,
+    );
+    loaderRef.current = loader;
     return () => {
-      active = false;
+      loader.cancel();
+      if (loaderRef.current === loader) loaderRef.current = null;
     };
-  }, [machine, live, payload]);
+  }, [machine, payload, cacheKey, getInspectorCache, setInspectorCache]);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- fetch changed files once when live and not yet loaded
+  useEffect(() => {
+    if (live) void loaderRef.current?.ensureLoaded();
+  }, [live, cacheKey]);
+
+  const loading = state.status === "loading";
 
   return (
     <Page>
@@ -147,37 +165,48 @@ function ChangesInspector({
         {payload.withOthers > 0 ? (
           <Copy kind="note">Shared changes · {payload.withOthers}</Copy>
         ) : null}
-        {files && files.length > 0 ? (
-          <ListSection title={`${files.length} changed ${files.length === 1 ? "file" : "files"}`}>
-            {files.map((file) => (
+        {state.files && state.files.length > 0 ? (
+          <ListSection
+            title={`${state.files.length} changed ${state.files.length === 1 ? "file" : "files"}`}
+          >
+            {state.files.map((file) => (
               <ListRow key={file.path} title={file.path} detail={file.kind} />
             ))}
           </ListSection>
-        ) : (
+        ) : state.status === "error" ? null : (
           <Copy kind="note">
-            {busy
+            {loading
               ? "Loading changed files…"
               : live
-                ? "No file list returned."
+                ? state.status === "ready"
+                  ? "No file list returned."
+                  : "Loading changed files…"
                 : "Connect to view changed files."}
           </Copy>
         )}
+        <Notice text={state.error} />
         {live ? (
-          <Button title="Refresh files" variant="secondary" loading={busy} onPress={refresh} />
+          <Button
+            title={state.status === "error" ? "Try again" : "Refresh files"}
+            variant="secondary"
+            loading={loading}
+            onPress={() => void loaderRef.current?.refresh()}
+          />
         ) : null}
-        <Notice text={error} />
       </View>
     </Page>
   );
 }
 
-export function InspectorView({ payload }: { readonly payload: InspectorPayload }) {
-  const key =
-    payload.kind === "text"
-      ? `text:${payload.thread}:${payload.turn}:${JSON.stringify(payload.source)}`
-      : `changes:${payload.thread}:${payload.turn}`;
+export function InspectorView({
+  payload,
+  cacheKey,
+}: {
+  readonly payload: InspectorPayload;
+  readonly cacheKey: string;
+}) {
   if (payload.kind === "text") {
-    return <TextInspector key={key} payload={payload} />;
+    return <TextInspector key={cacheKey} payload={payload} cacheKey={cacheKey} />;
   }
-  return <ChangesInspector key={key} payload={payload} />;
+  return <ChangesInspector key={cacheKey} payload={payload} cacheKey={cacheKey} />;
 }

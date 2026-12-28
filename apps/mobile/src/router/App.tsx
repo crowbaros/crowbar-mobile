@@ -28,9 +28,9 @@ import { Pair, Settings } from "../features/Pair";
 import { ThreadListContent, Threads, Thread } from "../features/Threads";
 import { New, Options } from "../features/Options";
 import { openNewThreadFromRoot, openSettingsFromRoot, selectThreadFromRoot } from "./navigation";
-import { activeThreadFromState } from "./state";
 import { baseHeaderOptions, modalRoute, pageRoute, sheetRoute } from "./routeOptions";
 import type { Routes } from "./routes";
+import { activeThreadFromState, hasModalRoute } from "./state";
 
 const Stack = createNativeStackNavigator<Routes>();
 
@@ -48,7 +48,7 @@ function SidebarPane({
   readonly onNewThread: () => void;
   readonly onSettings: () => void;
 }) {
-  const { selectedThreadId, closeSidebar, closeInspector, metrics } = useWorkspaceLayout();
+  const { selectedThreadId, closeSidebar, closeInspectorAndRun } = useWorkspaceLayout();
   return (
     <ThreadListContent
       inSidebar
@@ -57,18 +57,33 @@ function SidebarPane({
         closeSidebar();
         onSelectThread(id);
       }}
-      onNewThread={() => {
-        closeSidebar();
-        if (metrics.inspectorMode === "sheet") closeInspector();
-        onNewThread();
-      }}
-      onSettings={() => {
-        closeSidebar();
-        if (metrics.inspectorMode === "sheet") closeInspector();
-        onSettings();
-      }}
+      onNewThread={() => closeInspectorAndRun(onNewThread)}
+      onSettings={() => closeInspectorAndRun(onSettings)}
     />
   );
+}
+
+function IncomingPairCoordinator({
+  incoming,
+  ready,
+  hasMachine,
+  openPairRoute,
+}: {
+  readonly incoming: string;
+  readonly ready: boolean;
+  readonly hasMachine: boolean;
+  readonly openPairRoute: () => void;
+}) {
+  const { closeInspectorAndRun } = useWorkspaceLayout();
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- dismiss any open inspector sheet before presenting Pair modal on incoming deep link
+  useEffect(() => {
+    if (incoming && ready && hasMachine) {
+      closeInspectorAndRun(openPairRoute);
+    }
+  }, [incoming, ready, hasMachine, closeInspectorAndRun, openPairRoute]);
+
+  return null;
 }
 
 type WorkspaceProps = {
@@ -96,9 +111,11 @@ export function Workspace({
     return saved === "Dark" || saved === "Light" || saved === "System" ? saved : "System";
   });
   const [revision, setRevision] = useState(0);
-  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(() =>
-    activeThreadFromState(initialState),
-  );
+  const [navState, setNavState] = useState(() => ({
+    threadId: activeThreadFromState(initialState),
+    hasModal: hasModalRoute(initialState),
+    scopeId: 0,
+  }));
   const machine = selected ? client.machine(selected) : undefined;
   const navigation = useNavigationContainerRef<Routes>();
   const [incoming, setIncoming] = useState("");
@@ -117,13 +134,6 @@ export function Workspace({
     return () => links.remove();
   }, [preferences]);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- push Pair modal imperatively on incoming deep link once navigation mounts
-  useEffect(() => {
-    if (incoming && ready && machine && navigation.isReady()) {
-      navigation.navigate("Pair");
-    }
-  }, [incoming, ready, machine, navigation]);
-
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind MachineClient lifecycle to mount and OS AppState transitions
   useEffect(() => {
     machine?.start();
@@ -137,13 +147,27 @@ export function Workspace({
     };
   }, [machine]);
 
+  function syncNavState(state: Parameters<typeof activeThreadFromState>[0]) {
+    const nextThread = activeThreadFromState(state);
+    const nextModal = hasModalRoute(state);
+    setNavState((prev) =>
+      prev.threadId === nextThread && prev.hasModal === nextModal
+        ? prev
+        : {
+            threadId: nextThread,
+            hasModal: nextModal,
+            scopeId: prev.threadId === nextThread ? prev.scopeId : prev.scopeId + 1,
+          },
+    );
+  }
+
   function select(id: string | undefined) {
     if (id === undefined) preferences?.removeItemSync("machine");
     else preferences?.setItemSync("machine", id);
     setIncoming("");
     setReady(false);
     setSelected(id);
-    setSelectedThreadId(null);
+    setNavState((prev) => ({ threadId: null, hasModal: false, scopeId: prev.scopeId + 1 }));
     setRevision((n) => n + 1);
   }
   function setAppearance(next: AppearancePreference) {
@@ -183,8 +207,10 @@ export function Workspace({
         >
           <StatusBar style={dark ? "light" : "dark"} />
           <WorkspaceShell
-            selectedThreadId={selectedThreadId}
-            hasMachine={Boolean(machine)}
+            machineId={selected ?? null}
+            scopeId={navState.scopeId}
+            selectedThreadId={navState.threadId}
+            hasActiveModal={navState.hasModal}
             sidebar={
               machine ? (
                 <SidebarPane
@@ -194,8 +220,18 @@ export function Workspace({
                 />
               ) : null
             }
-            renderInspector={(payload) => (machine ? <InspectorView payload={payload} /> : null)}
+            renderInspector={(payload, cacheKey) =>
+              machine ? <InspectorView payload={payload} cacheKey={cacheKey} /> : null
+            }
           >
+            <IncomingPairCoordinator
+              incoming={incoming}
+              ready={ready}
+              hasMachine={Boolean(machine)}
+              openPairRoute={() => {
+                if (navigation.isReady()) navigation.navigate("Pair");
+              }}
+            />
             <NavigationContainer
               key={revision}
               initialState={revision === 0 ? initialState : undefined}
@@ -203,9 +239,9 @@ export function Workspace({
               theme={theme}
               onReady={() => {
                 setReady(true);
-                setSelectedThreadId(activeThreadFromState(navigation.getRootState()));
+                syncNavState(navigation.getRootState());
               }}
-              onStateChange={(state) => setSelectedThreadId(activeThreadFromState(state))}
+              onStateChange={(state) => syncNavState(state)}
             >
               <Stack.Navigator screenOptions={baseHeaderOptions(tokens)}>
                 {machine && (

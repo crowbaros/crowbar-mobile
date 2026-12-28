@@ -1,10 +1,10 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
-import { Modal, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { Keyboard, Modal, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { TextSource } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
 import { Copy, IconButton } from "../components/ui";
-import { deriveWorkspaceMetrics, type WorkspaceMetrics } from "./widthClass";
+import { deriveWorkspaceMetrics, type WidthClass, type WorkspaceMetrics } from "./widthClass";
 
 export type InspectorPayload =
   | {
@@ -32,9 +32,16 @@ type WorkspaceLayoutValue = {
   readonly openSidebar: () => void;
   readonly closeSidebar: () => void;
   readonly toggleSidebar: () => void;
+  readonly threadArchivedFilter: boolean;
+  readonly setThreadArchivedFilter: (archived: boolean) => void;
+  readonly getThreadListOffset: (archived: boolean) => number;
+  readonly setThreadListOffset: (archived: boolean, offset: number) => void;
   readonly inspector: InspectorPayload | null;
   readonly openInspector: (payload: InspectorPayload) => void;
   readonly closeInspector: () => void;
+  readonly closeInspectorAndRun: (action: () => void) => void;
+  readonly getInspectorCache: (key: string) => unknown;
+  readonly setInspectorCache: (key: string, value: unknown) => void;
 };
 
 const WorkspaceLayoutContext = createContext<WorkspaceLayoutValue | null>(null);
@@ -46,56 +53,182 @@ export function useWorkspaceLayout(): WorkspaceLayoutValue {
 }
 
 export function WorkspaceShell({
+  machineId,
+  scopeId,
   selectedThreadId,
-  hasMachine,
+  hasActiveModal,
   sidebar,
   renderInspector,
   children,
 }: {
+  readonly machineId: string | null;
+  readonly scopeId: number;
   readonly selectedThreadId: string | null;
-  readonly hasMachine: boolean;
+  readonly hasActiveModal: boolean;
   readonly sidebar: ReactNode;
-  readonly renderInspector: (payload: InspectorPayload) => ReactNode;
+  readonly renderInspector: (payload: InspectorPayload, cacheKey: string) => ReactNode;
   readonly children: ReactNode;
 }) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [inspector, setInspector] = useState<InspectorPayload | null>(null);
+  const hasMachine = machineId !== null;
+
+  const [sidebarState, setSidebarState] = useState<{
+    readonly widthClass: WidthClass;
+    readonly machineId: string | null;
+  } | null>(null);
+  const [filterState, setFilterState] = useState<{
+    readonly machineId: string | null;
+    readonly archived: boolean;
+  }>({ machineId, archived: false });
+  const [inspectorEntry, setInspectorEntry] = useState<{
+    readonly scopeId: number;
+    readonly machineId: string;
+    readonly payload: InspectorPayload;
+  } | null>(null);
+  const [retainedSheet, setRetainedSheet] = useState<{
+    readonly payload: InspectorPayload;
+    readonly cacheKey: string;
+  } | null>(null);
+
+  const pendingAfterSheetDismiss = useRef<(() => void) | null>(null);
+  const inspectorCacheRef = useRef<{ machineId: string | null; data: Map<string, unknown> }>({
+    machineId: null,
+    data: new Map(),
+  });
+  const listOffsetRef = useRef<{ machineId: string | null; offsets: Map<boolean, number> }>({
+    machineId: null,
+    offsets: new Map(),
+  });
 
   const activeInspector =
-    inspector && hasMachine && (!selectedThreadId || inspector.thread === selectedThreadId)
-      ? inspector
+    inspectorEntry &&
+    machineId !== null &&
+    selectedThreadId !== null &&
+    inspectorEntry.machineId === machineId &&
+    inspectorEntry.scopeId === scopeId &&
+    inspectorEntry.payload.thread === selectedThreadId
+      ? inspectorEntry.payload
       : null;
 
-  const metrics = deriveWorkspaceMetrics(width, height, activeInspector !== null);
+  const metrics = deriveWorkspaceMetrics(
+    width,
+    height,
+    activeInspector !== null,
+    insets.left + insets.right,
+  );
   const showPersistentSidebar = hasMachine && metrics.persistentSidebar;
-  const showFloatingSidebar = hasMachine && metrics.canToggleSidebar && sidebarOpen;
+  const showFloatingSidebar =
+    hasMachine &&
+    metrics.canToggleSidebar &&
+    sidebarState !== null &&
+    sidebarState.widthClass === metrics.widthClass &&
+    sidebarState.machineId === machineId;
   const showInspectorColumn =
     hasMachine && metrics.inspectorMode === "column" && activeInspector !== null;
   const showInspectorSheet =
-    hasMachine && metrics.inspectorMode === "sheet" && activeInspector !== null;
+    hasMachine && metrics.inspectorMode === "sheet" && activeInspector !== null && !hasActiveModal;
+
+  const threadArchivedFilter = filterState.machineId === machineId ? filterState.archived : false;
+
+  const activeCacheKey = activeInspector
+    ? activeInspector.kind === "text"
+      ? `${machineId}:${scopeId}:text:${activeInspector.thread}:${activeInspector.turn}:${JSON.stringify(activeInspector.source)}`
+      : `${machineId}:${scopeId}:changes:${activeInspector.thread}:${activeInspector.turn}`
+    : "";
+
+  const sheetContent =
+    showInspectorSheet && activeInspector
+      ? { payload: activeInspector, cacheKey: activeCacheKey }
+      : retainedSheet;
 
   function openSidebar() {
-    if (metrics.canToggleSidebar) setSidebarOpen(true);
+    if (!metrics.canToggleSidebar || !hasMachine) return;
+    Keyboard.dismiss();
+    setSidebarState({ widthClass: metrics.widthClass, machineId });
   }
 
   function closeSidebar() {
-    setSidebarOpen(false);
+    setSidebarState(null);
   }
 
   function toggleSidebar() {
-    if (metrics.canToggleSidebar) setSidebarOpen((open) => !open);
+    if (showFloatingSidebar) closeSidebar();
+    else openSidebar();
+  }
+
+  function setThreadArchivedFilter(archived: boolean) {
+    setFilterState({ machineId, archived });
+  }
+
+  function getThreadListOffset(archived: boolean): number {
+    if (listOffsetRef.current.machineId !== machineId) return 0;
+    return listOffsetRef.current.offsets.get(archived) ?? 0;
+  }
+
+  function setThreadListOffset(archived: boolean, offset: number) {
+    if (listOffsetRef.current.machineId !== machineId) {
+      listOffsetRef.current = { machineId, offsets: new Map() };
+    }
+    listOffsetRef.current.offsets.set(archived, offset);
+  }
+
+  function getInspectorCache(key: string): unknown {
+    if (inspectorCacheRef.current.machineId !== machineId) return undefined;
+    return inspectorCacheRef.current.data.get(key);
+  }
+
+  function setInspectorCache(key: string, value: unknown) {
+    if (inspectorCacheRef.current.machineId !== machineId) {
+      inspectorCacheRef.current = { machineId, data: new Map() };
+    }
+    inspectorCacheRef.current.data.set(key, value);
   }
 
   function openInspector(payload: InspectorPayload) {
-    setSidebarOpen(false);
-    setInspector(payload);
+    if (machineId === null || selectedThreadId === null || payload.thread !== selectedThreadId) {
+      return;
+    }
+    setSidebarState(null);
+    pendingAfterSheetDismiss.current = null;
+    setInspectorEntry({ scopeId, machineId, payload });
   }
 
   function closeInspector() {
-    setInspector(null);
+    if (showInspectorSheet && activeInspector) {
+      setRetainedSheet({ payload: activeInspector, cacheKey: activeCacheKey });
+    }
+    setInspectorEntry(null);
   }
+
+  function closeInspectorAndRun(action: () => void) {
+    setSidebarState(null);
+    if (showInspectorSheet && activeInspector) {
+      setRetainedSheet({ payload: activeInspector, cacheKey: activeCacheKey });
+      pendingAfterSheetDismiss.current = action;
+      setInspectorEntry(null);
+      return;
+    }
+    setInspectorEntry(null);
+    action();
+  }
+
+  function handleSheetDismiss() {
+    setRetainedSheet(null);
+    const pending = pendingAfterSheetDismiss.current;
+    pendingAfterSheetDismiss.current = null;
+    pending?.();
+  }
+
+  const sidebarInsets = { ...insets, right: 0 };
+  const mainInsets = {
+    ...insets,
+    left: showPersistentSidebar ? 0 : insets.left,
+    right: showInspectorColumn ? 0 : insets.right,
+  };
+  const inspectorInsets = { ...insets, left: 0 };
+  const sheetInsets = { top: 0, bottom: insets.bottom, left: 0, right: 0 };
 
   return (
     <WorkspaceLayoutContext.Provider
@@ -106,71 +239,95 @@ export function WorkspaceShell({
         openSidebar,
         closeSidebar,
         toggleSidebar,
+        threadArchivedFilter,
+        setThreadArchivedFilter,
+        getThreadListOffset,
+        setThreadListOffset,
         inspector: activeInspector,
         openInspector,
         closeInspector,
+        closeInspectorAndRun,
+        getInspectorCache,
+        setInspectorCache,
       }}
     >
       <View style={[shellStyles.root, { backgroundColor: theme.bg.canvas }]}>
         {showPersistentSidebar ? (
-          <View
-            key="sidebar-pane"
-            style={[
-              shellStyles.sidebarPane,
-              {
-                width: metrics.sidebarWidth,
-                backgroundColor: theme.bg.canvas,
-                borderRightColor: theme.border.subtle,
-              },
-            ]}
-          >
-            {sidebar}
-          </View>
+          <SafeAreaInsetsContext.Provider key="sidebar-pane" value={sidebarInsets}>
+            <View
+              style={[
+                shellStyles.sidebarPane,
+                {
+                  width: metrics.sidebarWidth,
+                  backgroundColor: theme.bg.canvas,
+                  borderRightColor: theme.border.subtle,
+                },
+              ]}
+            >
+              {sidebar}
+            </View>
+          </SafeAreaInsetsContext.Provider>
         ) : null}
 
-        <View key="main-pane" style={shellStyles.mainPane}>
-          {children}
-          {showFloatingSidebar ? (
-            <View style={shellStyles.overlayRoot} pointerEvents="box-none">
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close sidebar"
-                onPress={closeSidebar}
-                style={[shellStyles.scrim, { backgroundColor: theme.bg.canvas }]}
-              />
-              <View
-                style={[
-                  shellStyles.floatingSidebar,
-                  {
-                    width: metrics.sidebarWidth,
-                    backgroundColor: theme.bg.canvas,
-                    borderRightColor: theme.border.subtle,
-                  },
-                ]}
-              >
-                {sidebar}
-              </View>
+        <SafeAreaInsetsContext.Provider key="main-pane" value={mainInsets}>
+          <View style={shellStyles.mainPane}>
+            <View
+              style={shellStyles.flex}
+              accessibilityElementsHidden={showFloatingSidebar}
+              importantForAccessibility={showFloatingSidebar ? "no-hide-descendants" : "auto"}
+            >
+              {children}
             </View>
-          ) : null}
-        </View>
+            {showFloatingSidebar ? (
+              <View
+                style={shellStyles.overlayRoot}
+                accessibilityViewIsModal
+                onAccessibilityEscape={closeSidebar}
+                pointerEvents="box-none"
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Close sidebar"
+                  onPress={closeSidebar}
+                  style={[shellStyles.scrim, { backgroundColor: theme.bg.canvas }]}
+                />
+                <SafeAreaInsetsContext.Provider value={sidebarInsets}>
+                  <View
+                    style={[
+                      shellStyles.floatingSidebar,
+                      {
+                        width: metrics.sidebarWidth,
+                        backgroundColor: theme.bg.canvas,
+                        borderRightColor: theme.border.subtle,
+                      },
+                    ]}
+                  >
+                    {sidebar}
+                  </View>
+                </SafeAreaInsetsContext.Provider>
+              </View>
+            ) : null}
+          </View>
+        </SafeAreaInsetsContext.Provider>
 
         {showInspectorColumn && activeInspector ? (
-          <View
-            key="inspector-pane"
-            style={[
-              shellStyles.inspectorPane,
-              {
-                width: metrics.inspectorWidth,
-                backgroundColor: theme.bg.canvas,
-                borderLeftColor: theme.border.subtle,
-              },
-            ]}
-          >
-            <SafeAreaView edges={["top", "bottom", "right"]} style={shellStyles.flex}>
+          <SafeAreaInsetsContext.Provider key="inspector-pane" value={inspectorInsets}>
+            <View
+              style={[
+                shellStyles.inspectorPane,
+                {
+                  width: metrics.inspectorWidth,
+                  backgroundColor: theme.bg.canvas,
+                  borderLeftColor: theme.border.subtle,
+                },
+              ]}
+            >
               <View
                 style={[
                   shellStyles.inspectorHeader,
                   {
+                    paddingTop: insets.top,
+                    paddingRight: Math.max(6, insets.right),
                     backgroundColor: theme.bg.surface,
                     borderBottomColor: theme.border.subtle,
                   },
@@ -186,9 +343,11 @@ export function WorkspaceShell({
                   onPress={closeInspector}
                 />
               </View>
-              <View style={shellStyles.flex}>{renderInspector(activeInspector)}</View>
-            </SafeAreaView>
-          </View>
+              <View style={shellStyles.flex}>
+                {renderInspector(activeInspector, activeCacheKey)}
+              </View>
+            </View>
+          </SafeAreaInsetsContext.Provider>
         ) : null}
       </View>
 
@@ -197,33 +356,35 @@ export function WorkspaceShell({
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={closeInspector}
+        onDismiss={handleSheetDismiss}
       >
-        {activeInspector ? (
-          <SafeAreaView
-            edges={["top", "bottom", "left", "right"]}
-            style={[shellStyles.flex, { backgroundColor: theme.bg.canvas }]}
-          >
-            <View
-              style={[
-                shellStyles.inspectorHeader,
-                {
-                  backgroundColor: theme.bg.surface,
-                  borderBottomColor: theme.border.subtle,
-                },
-              ]}
-            >
-              <Copy kind="label" numberOfLines={1} style={shellStyles.flex}>
-                {activeInspector.title}
-              </Copy>
-              <IconButton
-                icon="xmark"
-                accessibilityLabel="Close inspector"
-                variant="plain"
-                onPress={closeInspector}
-              />
+        {sheetContent ? (
+          <SafeAreaInsetsContext.Provider value={sheetInsets}>
+            <View style={[shellStyles.flex, { backgroundColor: theme.bg.canvas }]}>
+              <View
+                style={[
+                  shellStyles.inspectorHeader,
+                  {
+                    backgroundColor: theme.bg.surface,
+                    borderBottomColor: theme.border.subtle,
+                  },
+                ]}
+              >
+                <Copy kind="label" numberOfLines={1} style={shellStyles.flex}>
+                  {sheetContent.payload.title}
+                </Copy>
+                <IconButton
+                  icon="xmark"
+                  accessibilityLabel="Close inspector"
+                  variant="plain"
+                  onPress={closeInspector}
+                />
+              </View>
+              <View style={shellStyles.flex}>
+                {renderInspector(sheetContent.payload, sheetContent.cacheKey)}
+              </View>
             </View>
-            <View style={shellStyles.flex}>{renderInspector(activeInspector)}</View>
-          </SafeAreaView>
+          </SafeAreaInsetsContext.Provider>
         ) : null}
       </Modal>
     </WorkspaceLayoutContext.Provider>

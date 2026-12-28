@@ -1,6 +1,11 @@
-import { StackActions, type NavigationContainerRefWithCurrent } from "@react-navigation/native";
+import {
+  CommonActions,
+  StackActions,
+  type NavigationContainerRefWithCurrent,
+} from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { Routes } from "./routes";
+import { activeThreadFromState, resetToThreadRoutes } from "./state";
 
 type StackNav<Name extends keyof Routes> = NativeStackNavigationProp<Routes, Name>;
 type RootNav = NavigationContainerRefWithCurrent<Routes>;
@@ -21,7 +26,8 @@ export function selectThread<Name extends keyof Routes>(
 
 export function selectThreadFromRoot(navigation: RootNav, id: string): void {
   if (!navigation.isReady()) return;
-  const top = navigation.getRootState()?.routes.at(-1);
+  const state = navigation.getRootState();
+  const top = state?.routes.at(-1);
   if (top?.name === "Thread") {
     const currentId = (top.params as Routes["Thread"] | undefined)?.id;
     if (currentId === id) return;
@@ -32,15 +38,19 @@ export function selectThreadFromRoot(navigation: RootNav, id: string): void {
     navigation.dispatch(StackActions.push("Thread", { id }));
     return;
   }
-  navigation.dispatch(StackActions.popToTop());
-  navigation.dispatch(StackActions.push("Thread", { id }));
+  if (activeThreadFromState(state) === id && (state?.routes.length ?? 0) === 3) {
+    navigation.dispatch(StackActions.pop(1));
+    return;
+  }
+  navigation.dispatch(CommonActions.reset(resetToThreadRoutes(state?.routes, id)));
 }
 
 export function replaceWithThread<Name extends keyof Routes>(
   navigation: StackNav<Name>,
   id: string,
 ): void {
-  navigation.replace("Thread", { id });
+  const state = navigation.getState();
+  navigation.dispatch(CommonActions.reset(resetToThreadRoutes(state.routes, id)));
 }
 
 export function openNewThread<Name extends keyof Routes>(navigation: StackNav<Name>): void {
