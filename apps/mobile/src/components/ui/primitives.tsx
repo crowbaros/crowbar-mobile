@@ -57,6 +57,11 @@ export const styles = StyleSheet.create({
     borderRadius: radius.md,
     borderCurve: "continuous",
   },
+  codeBlockInset: {
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderCurve: "continuous",
+  },
   surface: {
     padding: spacing.md,
     borderRadius: radius.md,
@@ -131,7 +136,7 @@ export function CodeBlock({ children, inset = false }: { children: string; inset
       selectable
       style={[
         styles.code,
-        styles.codeBlock,
+        inset ? styles.codeBlockInset : styles.codeBlock,
         {
           color: theme.text.primary,
           backgroundColor,

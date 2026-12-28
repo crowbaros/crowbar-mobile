@@ -26,6 +26,7 @@ export type ThemeTokens = {
     readonly strong: string;
   };
   readonly accent: string;
+  readonly accentPressed: string;
   readonly focus: string;
   readonly agent: string;
   readonly status: {
@@ -59,6 +60,7 @@ export const palettes: Record<Appearance, ThemeTokens> = {
       strong: "#667781",
     },
     accent: "#49D7E8",
+    accentPressed: "#33B9CA",
     focus: "#79EAFA",
     agent: "#E781D2",
     status: {
@@ -90,6 +92,7 @@ export const palettes: Record<Appearance, ThemeTokens> = {
       strong: "#748695",
     },
     accent: "#086A78",
+    accentPressed: "#065460",
     focus: "#003C48",
     agent: "#981E87",
     status: {

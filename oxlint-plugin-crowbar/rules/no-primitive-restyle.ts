@@ -26,8 +26,10 @@ const OWNED_PRIMITIVES = new Set([
   "PromptCard",
   "Row",
   "SegmentedControl",
+  "StatusDot",
   "StatusPill",
   "Surface",
+  "Symbol",
 ]);
 
 const CHROME_KEYS = new Set([

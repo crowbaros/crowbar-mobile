@@ -1,4 +1,4 @@
-import { Children, Fragment, useState, type ReactNode } from "react";
+import { Children, Fragment, isValidElement, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { fonts, radius, spacing, useTheme } from "../../design/tokens";
 import { Symbol } from "./NativeControls";
@@ -45,17 +45,20 @@ export function ListSection({
           },
         ]}
       >
-        {rows.map((row, index) => (
-          <Fragment key={index}>
-            {index > 0 && (
-              <View
-                style={[listStyles.divider, { backgroundColor: theme.border.subtle }]}
-                accessibilityElementsHidden
-              />
-            )}
-            {row}
-          </Fragment>
-        ))}
+        {rows.map((row, index) => {
+          const rowKey = isValidElement(row) && row.key != null ? String(row.key) : String(index);
+          return (
+            <Fragment key={rowKey}>
+              {index > 0 && (
+                <View
+                  style={[listStyles.divider, { backgroundColor: theme.border.subtle }]}
+                  accessibilityElementsHidden
+                />
+              )}
+              {row}
+            </Fragment>
+          );
+        })}
       </View>
       {footer ? (
         <Text style={[listStyles.sectionFooter, { color: theme.text.muted }]}>{footer}</Text>
@@ -69,10 +72,12 @@ export function ListRow({
   subtitle,
   meta,
   detail,
+  statusLabel,
   leading,
   trailing,
   chevron = false,
   selected,
+  showCheckmark = true,
   tone = "default",
   disabled = false,
   onPress,
@@ -83,10 +88,12 @@ export function ListRow({
   readonly subtitle?: string;
   readonly meta?: ReactNode;
   readonly detail?: string;
+  readonly statusLabel?: string;
   readonly leading?: ReactNode;
   readonly trailing?: ReactNode;
   readonly chevron?: boolean;
   readonly selected?: boolean;
+  readonly showCheckmark?: boolean;
   readonly tone?: "default" | "destructive";
   readonly disabled?: boolean;
   readonly onPress?: () => void;
@@ -128,7 +135,9 @@ export function ListRow({
         </Text>
       ) : null}
       {trailing}
-      {selected ? <Symbol name="checkmark" size={16} weight="semibold" tone="accent" /> : null}
+      {selected && showCheckmark ? (
+        <Symbol name="checkmark" size={16} weight="semibold" tone="accent" />
+      ) : null}
       {chevron ? <Symbol name="chevron.right" size={13} weight="semibold" tone="muted" /> : null}
     </View>
   );
@@ -141,7 +150,7 @@ export function ListRow({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={
-        accessibilityLabel ?? [title, subtitle, detail].filter(Boolean).join(", ")
+        accessibilityLabel ?? [title, statusLabel, subtitle, detail].filter(Boolean).join(", ")
       }
       accessibilityHint={accessibilityHint}
       accessibilityState={{
@@ -158,6 +167,7 @@ export function ListRow({
           backgroundColor: pressed && !disabled ? theme.bg.pressed : "transparent",
           outlineColor: theme.focus,
           outlineWidth: focused ? 2 : 0,
+          outlineOffset: -2,
         },
       ]}
     >
@@ -185,7 +195,8 @@ export function ListChoiceRow({
     <ListRow
       title={title}
       subtitle={subtitle}
-      selected={multiSelect ? undefined : selected}
+      selected={selected}
+      showCheckmark={!multiSelect}
       disabled={disabled}
       onPress={onPress}
       leading={
@@ -198,7 +209,6 @@ export function ListChoiceRow({
           />
         ) : undefined
       }
-      accessibilityLabel={selected ? `${title}, selected` : title}
     />
   );
 }

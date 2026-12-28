@@ -6,6 +6,14 @@ import { StatusDot } from "./StatusBadge";
 
 type DisclosureStatus = "neutral" | "done" | "running" | "warn" | "error";
 
+const STATUS_ANNOUNCEMENTS: Record<DisclosureStatus, string | undefined> = {
+  neutral: undefined,
+  done: "Done",
+  running: "In progress",
+  warn: "Warning",
+  error: "Error",
+};
+
 export function DisclosureRow({
   title,
   summary,
@@ -25,6 +33,12 @@ export function DisclosureRow({
 }) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
+  const statusText = STATUS_ANNOUNCEMENTS[status];
+  const labelParts = [
+    title,
+    statusText && summary?.toLowerCase() !== statusText.toLowerCase() ? statusText : undefined,
+    summary,
+  ];
 
   return (
     <View
@@ -39,7 +53,7 @@ export function DisclosureRow({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={[title, summary].filter(Boolean).join(", ")}
+        accessibilityLabel={labelParts.filter(Boolean).join(", ")}
         accessibilityState={{ expanded, disabled }}
         disabled={disabled}
         onFocus={() => setFocused(true)}
@@ -51,6 +65,7 @@ export function DisclosureRow({
             backgroundColor: pressed && !disabled ? theme.bg.pressed : "transparent",
             outlineColor: theme.focus,
             outlineWidth: focused ? 2 : 0,
+            outlineOffset: -2,
             opacity: disabled ? 0.5 : 1,
           },
         ]}

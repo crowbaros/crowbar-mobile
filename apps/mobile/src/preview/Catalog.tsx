@@ -169,34 +169,41 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               footer={`Last overflow menu action: ${lastMenuAction}`}
             >
               <ListRow
+                key="unread"
                 title="Next departure on the route card"
                 subtitle="GPT-6.3 · Draft"
+                statusLabel="Unread"
                 detail="2m"
                 leading={<StatusDot tone="unread" />}
                 chevron
                 onPress={() => {}}
               />
               <ListRow
+                key="working"
                 title="Compare two walking routes"
                 subtitle="GPT-6.3"
+                statusLabel="Working"
                 leading={<StatusDot tone="working" />}
                 trailing={<StatusPill label="Working" tone="working" />}
                 chevron
                 onPress={() => {}}
               />
               <ListRow
+                key="selected"
                 title="Selected row state"
                 subtitle="Active machine or picked option"
                 selected
                 onPress={() => {}}
               />
               <ListRow
+                key="disabled"
                 title="Disabled row state"
                 subtitle="Unavailable while offline"
                 disabled
                 onPress={() => {}}
               />
               <ListRow
+                key="destructive"
                 title="Forget machine"
                 leading={<Symbol name="trash" size={16} tone="danger" />}
                 tone="destructive"
@@ -217,11 +224,13 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               <View style={styles.row}>
                 <Button title="Disabled" variant="primary" disabled onPress={() => {}} />
                 <Button
-                  title={loadingDemo ? "Saving" : "Toggle loading"}
+                  title={loadingDemo ? "Reset loading" : "Simulate loading"}
                   variant="secondary"
-                  loading={loadingDemo}
                   onPress={() => setLoadingDemo(!loadingDemo)}
                 />
+                <Button title="Saving" variant="primary" loading onPress={() => {}} />
+              </View>
+              <View style={styles.row}>
                 <IconButton
                   icon="gearshape"
                   accessibilityLabel="Settings icon"
@@ -238,12 +247,28 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   icon="arrow.up"
                   accessibilityLabel="Send icon"
                   variant="primary"
+                  loading={loadingDemo}
+                  onPress={() => {}}
+                />
+                <IconButton
+                  icon="arrow.up"
+                  accessibilityLabel="Loading send icon"
+                  variant="primary"
+                  loading
+                  onPress={() => {}}
+                />
+                <IconButton
+                  icon="arrow.up"
+                  accessibilityLabel="Disabled send icon"
+                  variant="primary"
+                  disabled
                   onPress={() => {}}
                 />
                 <IconButton
                   icon="stop.fill"
                   accessibilityLabel="Stop icon"
                   variant="danger"
+                  loading={loadingDemo}
                   onPress={() => {}}
                 />
               </View>
@@ -265,6 +290,13 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   label={activeModeLabel}
                   tone="accent"
                   menuTitle="Mode"
+                  items={modeMenu}
+                  onSelect={setSelectedMode}
+                />
+                <MenuPill
+                  label="Needs choice"
+                  tone="warn"
+                  menuTitle="Access"
                   items={modeMenu}
                   onSelect={setSelectedMode}
                 />
@@ -309,6 +341,13 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 <Copy kind="code">modified · src/RouteCard.tsx</Copy>
                 <Copy kind="code">added · test/RouteCard.test.ts</Copy>
               </DisclosureRow>
+              <DisclosureRow
+                title="Partial file count"
+                summary="Some changes could not be counted"
+                status="warn"
+                expanded={false}
+                onPress={() => {}}
+              />
               <DisclosureRow
                 title="Output truncated"
                 summary="Reconnect to load full log"
@@ -355,11 +394,14 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               >
                 <ListSection>
                   <ListChoiceRow
+                    key="street"
                     title="Street map"
+                    subtitle="Default neighborhood view"
                     selected={selectedChoice === "street"}
                     onPress={() => setSelectedChoice("street")}
                   />
                   <ListChoiceRow
+                    key="transit"
                     title="Transit lines"
                     selected={selectedChoice === "transit"}
                     onPress={() => setSelectedChoice("transit")}
@@ -367,18 +409,51 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 </ListSection>
                 <ListSection title="Multi-select options">
                   <ListChoiceRow
+                    key="offline"
                     title="Keep saved timetables offline"
                     multiSelect
                     selected={multiChoice.includes("offline")}
                     onPress={() => toggleMulti("offline")}
                   />
                   <ListChoiceRow
+                    key="walk"
                     title="Show walking times"
                     multiSelect
                     selected={multiChoice.includes("walk")}
                     onPress={() => toggleMulti("walk")}
                   />
                 </ListSection>
+              </PromptCard>
+              <PromptCard
+                kind="secret"
+                eyebrow="Private request"
+                title="Provide a sample token"
+                subtitle="Never enter your CrowbarOS login or administrator password."
+                actions={
+                  <>
+                    <Button title="Decline" variant="secondary" size="compact" onPress={() => {}} />
+                    <Button
+                      title="Send privately"
+                      variant="primary"
+                      size="compact"
+                      disabled={!secret}
+                      onPress={() => setSecret("")}
+                    />
+                  </>
+                }
+              >
+                <Field
+                  label="Sample token"
+                  secureTextEntry
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  autoComplete="off"
+                  textContentType="none"
+                  value={secret}
+                  placeholder="Dummy token only"
+                  onChangeText={setSecret}
+                />
               </PromptCard>
               <PromptCard
                 kind="desktop-wait"
@@ -423,8 +498,20 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 }
                 actionLabel={streamingComposer ? "Steer" : "Send"}
                 actionDisabled={!draft.trim()}
+                actionLoading={loadingDemo}
                 onAction={() => setStreamingComposer(!streamingComposer)}
                 onStop={streamingComposer ? () => setStreamingComposer(false) : undefined}
+              />
+              <ComposerBar
+                value="Queued draft while offline"
+                onChangeText={() => {}}
+                editable={false}
+                inputLabel="Read-only draft"
+                statusHint="Draft saved on this device"
+                error="Could not confirm this message. Try again when connected."
+                actionLabel="Send offline"
+                actionDisabled
+                onAction={() => {}}
               />
             </View>
 
@@ -455,18 +542,12 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   </Copy>
                 </Surface>
               </ImageTrigger>
-              <Field
-                label="Masked input"
-                secureTextEntry
-                value={secret}
-                placeholder="Dummy token only"
-                onChangeText={setSecret}
-              />
               <Notice text="Sample error notice explaining what happened and how to recover." />
               <Notice
                 tone="warn"
                 text="Sample warning notice for degraded connectivity or storage."
               />
+              <Notice tone="info" text="Sample info notice explaining a neutral device state." />
               <Copy kind="note">Disabled segmented control state</Copy>
               <SegmentedControl
                 options={disabledSegmentOptions}

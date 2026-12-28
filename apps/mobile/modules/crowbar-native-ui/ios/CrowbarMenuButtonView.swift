@@ -22,7 +22,6 @@ final class CrowbarMenuButtonView: ExpoView {
 
   var appearance = "light" {
     didSet {
-      guard appearance != oldValue else { return }
       overrideUserInterfaceStyle = appearance == "dark" ? .dark : .light
     }
   }
@@ -31,7 +30,7 @@ final class CrowbarMenuButtonView: ExpoView {
     didSet {
       guard disabled != oldValue else { return }
       button.isEnabled = !disabled
-      updateVisualState(highlighted: false)
+      updateHighlight(false)
     }
   }
 
@@ -44,12 +43,15 @@ final class CrowbarMenuButtonView: ExpoView {
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
+    overrideUserInterfaceStyle = .light
     button.backgroundColor = .clear
+    button.layer.cornerRadius = 10
+    button.layer.cornerCurve = .continuous
     button.showsMenuAsPrimaryAction = true
     button.isAccessibilityElement = true
     button.accessibilityTraits = .button
     button.onHighlightChange = { [weak self] highlighted in
-      self?.updateVisualState(highlighted: highlighted)
+      self?.updateHighlight(highlighted)
     }
     addSubview(button)
   }
@@ -69,8 +71,9 @@ final class CrowbarMenuButtonView: ExpoView {
     bringSubviewToFront(button)
   }
 
-  private func updateVisualState(highlighted: Bool) {
-    alpha = disabled ? 0.45 : highlighted ? 0.72 : 1.0
+  private func updateHighlight(_ highlighted: Bool) {
+    button.backgroundColor =
+      highlighted && !disabled ? UIColor.label.withAlphaComponent(0.08) : .clear
   }
 
   private func makeAction(_ item: [String: Any]) -> UIAction? {

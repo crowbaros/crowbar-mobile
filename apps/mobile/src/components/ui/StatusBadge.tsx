@@ -119,5 +119,6 @@ const statusStyles = StyleSheet.create({
     fontFamily: fonts.label,
     fontSize: 12,
     lineHeight: 16,
+    flexShrink: 1,
   },
 });

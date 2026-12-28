@@ -191,7 +191,7 @@ export function SegmentedControl<Value extends string>({
           const picked = options[nativeEvent.index];
           if (picked && picked.value !== value) onChange(picked.value);
         }}
-        style={nativeStyles.segmented}
+        style={[nativeStyles.segmented, disabled && nativeStyles.disabledHost]}
       />
     );
   }
@@ -267,13 +267,12 @@ function MenuTrigger({
         disabled={isDisabled}
         accessibilityLabelText={accessibilityLabel}
         onSelect={({ nativeEvent }) => onSelect(nativeEvent.id)}
-        style={nativeStyles.menuHost}
+        style={[nativeStyles.menuHost, isDisabled && nativeStyles.disabledHost]}
       >
         <View
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           pointerEvents="none"
-          style={isDisabled ? nativeStyles.disabledContent : undefined}
         >
           {children}
         </View>
@@ -345,7 +344,7 @@ export function MenuPill({
       items={items}
       onSelect={onSelect}
       disabled={disabled}
-      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityLabel={accessibilityLabel ?? (menuTitle ? `${menuTitle}, ${label}` : label)}
     >
       <View style={nativeStyles.pillHitArea}>
         <View
@@ -428,7 +427,7 @@ const nativeStyles = StyleSheet.create({
     minWidth: 44,
     justifyContent: "center",
   },
-  disabledContent: {
+  disabledHost: {
     opacity: 0.45,
   },
   pillHitArea: {

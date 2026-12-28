@@ -32,25 +32,27 @@ export function Button({
 
   const backgroundColor =
     variant === "primary"
-      ? isDisabled
+      ? disabled
         ? theme.bg.surface
         : theme.accent
       : variant === "destructive"
-        ? isDisabled
+        ? disabled
           ? theme.bg.surface
           : theme.bg.dangerSurface
         : variant === "secondary"
           ? theme.bg.surface
           : "transparent";
 
+  const pressedBackgroundColor = variant === "primary" ? theme.accentPressed : theme.bg.pressed;
+
   const borderColor =
     variant === "secondary"
       ? theme.border.subtle
-      : variant === "destructive" && !isDisabled
+      : variant === "destructive" && !disabled
         ? theme.status.danger
         : "transparent";
 
-  const textColor = isDisabled
+  const textColor = disabled
     ? theme.text.muted
     : variant === "primary"
       ? theme.text.onAccent
@@ -60,7 +62,7 @@ export function Button({
           ? theme.accent
           : theme.text.primary;
 
-  const iconTone: SymbolTone = isDisabled
+  const iconTone: SymbolTone = disabled
     ? "muted"
     : variant === "primary"
       ? "onAccent"
@@ -84,15 +86,14 @@ export function Button({
         size === "compact" ? buttonStyles.compact : buttonStyles.regular,
         fullWidth && buttonStyles.fullWidth,
         {
-          backgroundColor:
-            pressed && !isDisabled && variant !== "primary" ? theme.bg.pressed : backgroundColor,
+          backgroundColor: pressed && !isDisabled ? pressedBackgroundColor : backgroundColor,
           borderColor,
           borderWidth:
             variant === "secondary" || variant === "destructive" ? StyleSheet.hairlineWidth : 0,
           outlineColor: theme.focus,
           outlineWidth: focused ? 2 : 0,
           outlineOffset: 2,
-          opacity: pressed && !isDisabled ? 0.78 : isDisabled && variant === "ghost" ? 0.55 : 1,
+          opacity: disabled && variant === "ghost" ? 0.55 : 1,
         },
       ]}
     >
@@ -102,7 +103,6 @@ export function Button({
         <Symbol name={icon} size={size === "compact" ? 14 : 16} weight="semibold" tone={iconTone} />
       ) : null}
       <Text
-        numberOfLines={1}
         style={[
           size === "compact" ? buttonStyles.compactLabel : buttonStyles.label,
           { color: textColor },
@@ -137,38 +137,41 @@ export function IconButton({
     variant === "plain"
       ? "transparent"
       : variant === "primary"
-        ? isDisabled
+        ? disabled
           ? theme.bg.surface
           : theme.accent
         : variant === "danger"
-          ? isDisabled
+          ? disabled
             ? theme.bg.surface
             : theme.status.danger
           : theme.bg.surface;
 
-  const iconTone: SymbolTone =
+  const pressedCircleBg =
     variant === "primary"
-      ? isDisabled
-        ? "muted"
-        : "onAccent"
+      ? theme.accentPressed
       : variant === "danger"
-        ? isDisabled
-          ? "muted"
-          : "onDanger"
-        : variant === "plain"
-          ? isDisabled
-            ? "muted"
-            : "accent"
-          : isDisabled
-            ? "muted"
-            : "primary";
+        ? theme.status.danger
+        : theme.bg.pressed;
 
-  const spinnerColor =
-    variant === "primary"
+  const iconTone: SymbolTone = disabled
+    ? "muted"
+    : variant === "primary"
+      ? "onAccent"
+      : variant === "danger"
+        ? "onDanger"
+        : variant === "plain"
+          ? "accent"
+          : "primary";
+
+  const spinnerColor = disabled
+    ? theme.text.muted
+    : variant === "primary"
       ? theme.text.onAccent
       : variant === "danger"
         ? theme.text.onDanger
-        : theme.text.primary;
+        : variant === "plain"
+          ? theme.accent
+          : theme.text.primary;
 
   return (
     <Pressable
@@ -185,27 +188,31 @@ export function IconButton({
           outlineColor: theme.focus,
           outlineWidth: focused ? 2 : 0,
           outlineOffset: 2,
-          opacity: pressed && !isDisabled ? 0.72 : 1,
+          opacity: pressed && !isDisabled && variant === "danger" ? 0.85 : 1,
         },
       ]}
     >
-      <View
-        style={[
-          variant === "plain" ? buttonStyles.iconPlain : buttonStyles.iconCircle,
-          { backgroundColor: circleBg },
-        ]}
-      >
-        {loading ? (
-          <ActivityIndicator size="small" color={spinnerColor} />
-        ) : (
-          <Symbol
-            name={icon}
-            size={variant === "plain" ? 20 : 16}
-            weight={variant === "plain" ? "medium" : "semibold"}
-            tone={iconTone}
-          />
-        )}
-      </View>
+      {({ pressed }) => (
+        <View
+          style={[
+            variant === "plain" ? buttonStyles.iconPlain : buttonStyles.iconCircle,
+            {
+              backgroundColor: pressed && !isDisabled ? pressedCircleBg : circleBg,
+            },
+          ]}
+        >
+          {loading ? (
+            <ActivityIndicator size="small" color={spinnerColor} />
+          ) : (
+            <Symbol
+              name={icon}
+              size={variant === "plain" ? 20 : 16}
+              weight={variant === "plain" ? "medium" : "semibold"}
+              tone={iconTone}
+            />
+          )}
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -236,11 +243,15 @@ const buttonStyles = StyleSheet.create({
     fontFamily: fonts.label,
     fontSize: 15,
     lineHeight: 20,
+    flexShrink: 1,
+    textAlign: "center",
   },
   compactLabel: {
     fontFamily: fonts.label,
     fontSize: 14,
     lineHeight: 18,
+    flexShrink: 1,
+    textAlign: "center",
   },
   iconHitArea: {
     width: 44,
@@ -252,6 +263,7 @@ const buttonStyles = StyleSheet.create({
   iconPlain: {
     width: 34,
     height: 34,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -44,7 +44,6 @@ final class CrowbarSegmentedControlView: ExpoView {
 
   var appearance = "light" {
     didSet {
-      guard appearance != oldValue else { return }
       overrideUserInterfaceStyle = appearance == "dark" ? .dark : .light
     }
   }
@@ -53,12 +52,12 @@ final class CrowbarSegmentedControlView: ExpoView {
     didSet {
       guard disabled != oldValue else { return }
       control.isEnabled = !disabled
-      alpha = disabled ? 0.5 : 1.0
     }
   }
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
+    overrideUserInterfaceStyle = .light
     addSubview(control)
     control.addTarget(self, action: #selector(selectionChanged), for: .valueChanged)
     updateColors()
@@ -69,6 +68,15 @@ final class CrowbarSegmentedControlView: ExpoView {
     guard control.frame != bounds else { return }
     UIView.performWithoutAnimation {
       control.frame = bounds
+    }
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if previousTraitCollection?.preferredContentSizeCategory
+      != traitCollection.preferredContentSizeCategory
+    {
+      updateColors()
     }
   }
 
@@ -84,13 +92,16 @@ final class CrowbarSegmentedControlView: ExpoView {
   private func updateColors() {
     let font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(
       for: UIFont.systemFont(ofSize: 14, weight: .semibold),
-      maximumPointSize: 20
+      maximumPointSize: 20,
+      compatibleWith: traitCollection
     )
     control.setTitleTextAttributes([.foregroundColor: mutedColor, .font: font], for: .normal)
     control.setTitleTextAttributes([.foregroundColor: textColor, .font: font], for: .selected)
   }
 
   @objc private func selectionChanged() {
-    onSelectionChange(["index": control.selectedSegmentIndex])
+    let nextIndex = control.selectedSegmentIndex
+    updateSelection()
+    onSelectionChange(["index": nextIndex])
   }
 }
