@@ -39,7 +39,15 @@ export function useMachine() {
 }
 
 export function Status() {
-  const { machine, live, operate, registration, transport } = useMachine();
+  const {
+    machine,
+    live,
+    operate,
+    registration,
+    transport,
+    cacheFailed,
+    draftFailed,
+  } = useMachine();
   const status =
     transport === "unsupported"
       ? UnsupportedVersion.guidance
@@ -59,7 +67,17 @@ export function Status() {
       <Copy kind="note" accessibilityLiveRegion="polite">
         {registration.name} · {status}
       </Copy>
-      {transport === "revoked" && (
+      {draftFailed && (
+        <Copy kind="note" accessibilityRole="alert">
+          Could not save your drafts. Free up storage before closing Crowbar.
+        </Copy>
+      )}
+      {cacheFailed && (
+        <Copy kind="note" accessibilityRole="alert">
+          Could not save recent turns. Check available storage.
+        </Copy>
+      )}
+      {(transport === "revoked" || transport === "unsupported") && (
         <Action title="Retry" onPress={() => machine.retryAuthentication()} />
       )}
     </>

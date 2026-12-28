@@ -6,6 +6,8 @@ import {
   readOutput,
   choose,
   grouped,
+  historyPager,
+  type HistoryPage,
   interleave,
   partKey,
   subagentItems,
@@ -208,4 +210,70 @@ test("new threads prefer ask-first and never default to an elevated mode", () =>
   for (const { id } of modes) assert.equal(newThreadMode(modes, id), id);
   assert.equal(newThreadMode(modes.slice(0, 2), null), "ask");
   assert.equal(newThreadMode(modes.slice(0, 1), "missing"), undefined);
+});
+
+test("retry after a new snapshot starts with the latest turns, while failed older pages keep their own boundary", async () => {
+  const requests: (string | undefined)[] = [];
+  const pages: HistoryPage[] = [];
+  const pager = historyPager(
+    async (before) => {
+      requests.push(before);
+      if (requests.length === 2 || requests.length === 4) throw new Error();
+      return before ? "135" : "137";
+    },
+    (page) => pages.push(page),
+  );
+  await pager.load();
+  assert.equal(pages.at(-1)?.before, "137");
+  await pager.load();
+  assert.equal(pages.at(-1)?.status, "failed");
+  await pager.load(pages.at(-1)?.before);
+  await pager.load(pages.at(-1)?.before);
+  assert.equal(pages.at(-1)?.status, "failed");
+  await pager.load(pages.at(-1)?.before);
+  assert.deepEqual(requests, [undefined, undefined, undefined, "137", "137"]);
+  assert.equal(pages.at(-1)?.before, "135");
+});
+
+test("late history successes and failures cannot replace a newer page or update an unmounted thread", async () => {
+  for (const unmount of [false, true]) {
+    for (const failed of [false, true]) {
+      let finish!: () => void;
+      const pending = new Promise<string>((resolve, reject) => {
+        finish = () => (failed ? reject(new Error()) : resolve("135"));
+      });
+      const pages: HistoryPage[] = [];
+      const pager = historyPager(
+        async (before) => (before ? pending : "137"),
+        (page) => pages.push(page),
+      );
+      const earlier = pager.load("137");
+      if (unmount) pager.cancel();
+      else await pager.load();
+      const shown = [...pages];
+      finish();
+      await earlier;
+      assert.deepEqual(pages, shown);
+    }
+  }
+});
+
+test("a foreground probe preserves the earlier page boundary until the stream is replaced", async () => {
+  const requests: (string | undefined)[] = [];
+  const pages: HistoryPage[] = [];
+  const pager = historyPager(
+    async (before) => {
+      requests.push(before);
+      return before ? "7" : "11";
+    },
+    (page) => pages.push(page),
+  );
+  await pager.resume(1);
+  await pager.load("11");
+  pager.cancel();
+  await pager.resume(1);
+  assert.equal(pages.at(-1)?.before, "7");
+  await pager.resume(2);
+  assert.equal(pages.at(-1)?.before, "11");
+  assert.deepEqual(requests, [undefined, "11", undefined]);
 });

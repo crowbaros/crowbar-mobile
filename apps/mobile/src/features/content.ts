@@ -129,3 +129,43 @@ export function subagentItems(items: SubagentItem[]) {
     return { type: item.type, item, key: "message:" + index, index } as const;
   });
 }
+
+export type HistoryPage = {
+  status: "ready" | "failed" | "loading";
+  before?: string;
+};
+
+export function historyPager(
+  read: (before?: string) => Promise<string | undefined>,
+  show: (page: HistoryPage) => void,
+) {
+  let generation = 0;
+  let version: number | undefined;
+  let current: HistoryPage | undefined;
+  function publish(page: HistoryPage) {
+    current = page;
+    show(page);
+  }
+  return {
+    resume(snapshotVersion: number) {
+      if (version !== snapshotVersion) {
+        version = snapshotVersion;
+        return this.load();
+      }
+      if (current?.status === "loading") return this.load(current.before);
+    },
+    async load(before?: string) {
+      const request = ++generation;
+      publish({ status: "loading", before });
+      try {
+        const next = await read(before);
+        if (request === generation) publish({ status: "ready", before: next });
+      } catch {
+        if (request === generation) publish({ status: "failed", before });
+      }
+    },
+    cancel() {
+      generation++;
+    },
+  };
+}

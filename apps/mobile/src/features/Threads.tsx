@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AppState,
   FlatList,
@@ -20,7 +14,13 @@ import type { Turn } from "@crowbar/contracts";
 import { Action, Copy, Field, Notice, styles } from "../design/theme";
 import { Status, useAction, useMachine } from "../layout/session";
 import type { Screen } from "../router/routes";
-import { activity, grouped, seenForOpenThread } from "./content";
+import {
+  activity,
+  grouped,
+  historyPager,
+  type HistoryPage,
+  seenForOpenThread,
+} from "./content";
 import { TurnView } from "./Turn";
 import { PromptView } from "./Prompts";
 import { promptAccess } from "./promptAccess";
@@ -118,6 +118,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     live,
     operate,
     drafts,
+    draftFailed,
     registration,
     transport,
   } = useMachine();
@@ -138,11 +139,12 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const [foreground, setForeground] = useState(
     AppState.currentState === "active",
   );
-  const [more, setMore] = useState<string>();
-  const [loadError, setLoadError] = useState("");
+  const [page, setPage] = useState<HistoryPage>({ status: "ready" });
+  const loading = live && page.status === "loading";
+  const loadError =
+    live && page.status === "failed" ? "Could not load this conversation." : "";
   const [seenError, setSeenError] = useState("");
   const [shouldMarkSeen] = useState(seenForOpenThread);
-  const [loading, setLoading] = useState(false);
   useLayoutEffect(() => {
     navigation.setOptions({
       title: thread?.title || "Thread",
@@ -190,23 +192,14 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     shouldMarkSeen,
   ]);
 
-  const load = useCallback(
-    async (before?: string) => {
-      setLoading(true);
-      setLoadError("");
-      try {
-        setMore(await machine.history(id, before));
-      } catch {
-        setLoadError("Could not load this conversation.");
-      } finally {
-        setLoading(false);
-      }
-    },
+  const pager = useMemo(
+    () => historyPager((before) => machine.history(id, before), setPage),
     [machine, id],
   );
-  useEffect(() => {
-    if (live) void load();
-  }, [live, load, snapshotVersion]);
+  useLayoutEffect(() => {
+    if (live) void pager.resume(snapshotVersion);
+    return pager.cancel;
+  }, [live, pager, snapshotVersion]);
   function send() {
     void run(async () => {
       const reply = await machine.request({
@@ -254,7 +247,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           ListHeaderComponent={
             <View>
               <Notice text={loadError} />
-              {live && (more || loading || loadError !== "") && (
+              {live && (page.before || loading || loadError !== "") && (
                 <Action
                   disabled={loading}
                   title={
@@ -264,7 +257,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                         ? "Try again"
                         : "Earlier turns"
                   }
-                  onPress={() => void load(more)}
+                  onPress={() => void pager.load(page.before)}
                 />
               )}
             </View>
@@ -321,7 +314,9 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   ? thread.working
                     ? "Steer this turn"
                     : "Reply"
-                  : "Draft saved on this device"
+                  : draftFailed
+                    ? "Unsaved draft"
+                    : "Draft saved on this device"
               }
               value={text}
               multiline

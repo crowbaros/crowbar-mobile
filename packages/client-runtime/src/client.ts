@@ -30,6 +30,8 @@ import {
 
 export interface MachineState extends View {
   snapshotVersion: number;
+  cacheFailed: boolean;
+  draftFailed: boolean;
   registration: Registration;
   transport: "offline" | "connecting" | "online" | "revoked" | "unsupported";
   sync: "cached" | "syncing" | "live";
@@ -53,10 +55,16 @@ export class Client {
   }
 
   async forget(id: string) {
-    const machine = this.machines.get(id);
-    machine?.stop();
-    await this.auth.forget(id);
-    this.cache.forget(id);
+    const restore = this.machines.get(id)?.pauseForRemoval();
+    let credentialsRemoved = false;
+    try {
+      await this.auth.forget(id);
+      credentialsRemoved = true;
+      this.cache.forget(id);
+    } catch (error) {
+      restore?.(credentialsRemoved);
+      throw error;
+    }
     this.machines.delete(id);
   }
 
@@ -90,6 +98,7 @@ export class MachineClient {
   private offline: Turn[];
   private visible: MachineState;
   private checkpoint?: Timer;
+  private pendingDrafts = new Set<string>();
   private generation = 0;
   private socket?: WebSocket;
   private retry?: Timer;
@@ -98,6 +107,7 @@ export class MachineClient {
   private attempts = 0;
   private target?: Cursor;
   private awaitingSnapshot = false;
+  private foreground = false;
   private revision = 0;
   private probeId = 0;
   private changed = new Map<string, string>();
@@ -116,6 +126,8 @@ export class MachineClient {
       transport: "offline",
       sync: "cached",
       snapshotVersion: 0,
+      cacheFailed: false,
+      draftFailed: false,
       ...view,
       drafts: cache.drafts(registration.id),
     };
@@ -151,10 +163,26 @@ export class MachineClient {
 
   draft(key: string, text: string) {
     const drafts = new Map(this.state.drafts);
-    this.cache.draft(this.state.registration.id, key, text);
     if (text) drafts.set(key, text);
     else drafts.delete(key);
-    this.update({ drafts });
+    this.pendingDrafts.add(key);
+    this.update({ drafts, draftFailed: !this.writeDrafts(drafts) });
+  }
+
+  private writeDrafts(drafts: ReadonlyMap<string, string>) {
+    try {
+      for (const key of this.pendingDrafts) {
+        this.cache.draft(
+          this.state.registration.id,
+          key,
+          drafts.get(key) ?? "",
+        );
+        this.pendingDrafts.delete(key);
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   replace(registration: Registration) {
@@ -180,7 +208,19 @@ export class MachineClient {
   }
 
   retryAuthentication() {
-    if (this.active && this.state.transport === "revoked") void this.connect();
+    if (this.active && this.terminal()) void this.connect();
+  }
+
+  pauseForRemoval() {
+    const restart = this.active;
+    this.stop();
+    const generation = this.generation;
+    return (credentialsRemoved: boolean) => {
+      if (generation !== this.generation) return;
+      if (credentialsRemoved)
+        this.update({ transport: "revoked", sync: "cached" });
+      if (restart) this.start();
+    };
   }
 
   private invalidateReads() {
@@ -191,6 +231,7 @@ export class MachineClient {
 
   private disconnect() {
     this.flush();
+    this.foreground = false;
     this.generation++;
     this.invalidateReads();
     this.target = undefined;
@@ -275,14 +316,16 @@ export class MachineClient {
   }
 
   resume() {
-    if (!this.active || this.terminal()) return;
-    if (this.state.transport === "online") this.resync();
+    if (!this.active || this.terminal() || this.foreground) return;
+    if (this.state.transport === "online")
+      this.resync(this.state.sync === "live");
     else void this.connect();
   }
 
-  private resync() {
+  private resync(foreground = false) {
     this.probeId++;
-    this.awaitingSnapshot = true;
+    this.foreground = foreground;
+    this.awaitingSnapshot = !foreground;
     this.target = undefined;
     this.invalidateReads();
     clearTimeout(this.heartbeat);
@@ -325,12 +368,11 @@ export class MachineClient {
   }
 
   flush() {
-    if (this.checkpoint === undefined) return;
-    clearTimeout(this.checkpoint);
-    this.checkpoint = undefined;
-    const { cursor, snapshot, registration } = this.state;
-    if (cursor)
-      this.cache.save(registration.id, cursor, snapshot, this.offline);
+    if (this.state.draftFailed && this.writeDrafts(this.state.drafts))
+      this.update({ draftFailed: false });
+    if (this.checkpoint === undefined && !this.state.cacheFailed) return;
+    const { cursor, snapshot } = this.state;
+    if (cursor) this.save(snapshot, cursor);
   }
 
   private save(
@@ -340,8 +382,18 @@ export class MachineClient {
   ) {
     clearTimeout(this.checkpoint);
     this.checkpoint = undefined;
-    this.cache.save(this.state.registration.id, cursor, snapshot, this.offline);
-    this.update({ snapshot, cursor, snapshotVersion });
+    let cacheFailed = false;
+    try {
+      this.cache.save(
+        this.state.registration.id,
+        cursor,
+        snapshot,
+        this.offline,
+      );
+    } catch {
+      cacheFailed = true;
+    }
+    this.update({ snapshot, cursor, snapshotVersion, cacheFailed });
   }
 
   private receive(frame: Frame) {
@@ -356,8 +408,19 @@ export class MachineClient {
       this.probeId++;
       this.changed.clear();
       this.awaitingSnapshot = false;
-      const snapshot = ordered(frame.snapshot);
+      let snapshot = ordered(frame.snapshot);
       const ids = new Set(snapshot.threads.map((thread) => thread.id));
+      const unchanged =
+        this.foreground &&
+        this.state.cursor?.epoch === cursor.epoch &&
+        this.state.cursor.sequence === cursor.sequence;
+      this.foreground = false;
+      if (unchanged) {
+        const history = this.state.snapshot.turns.filter(
+          (turn) => turn.state !== "running" && ids.has(turn.thread),
+        );
+        snapshot = mergeTurns({ ...snapshot, turns: history }, snapshot.turns);
+      }
       const current = new Set(snapshot.turns.map(turnKey));
       const previous = mergeTurns(
         { ...snapshot, turns: this.offline },
@@ -369,7 +432,11 @@ export class MachineClient {
           ids.has(turn.thread) &&
           !current.has(turnKey(turn)),
       );
-      this.save(snapshot, cursor, this.state.snapshotVersion + 1);
+      this.save(
+        snapshot,
+        cursor,
+        this.state.snapshotVersion + (unchanged ? 0 : 1),
+      );
       this.live();
       return;
     }

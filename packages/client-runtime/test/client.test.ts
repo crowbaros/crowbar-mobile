@@ -648,3 +648,76 @@ test("evicting a refreshed turn never uncovers a stale offline copy", async (t) 
   assert.ok(cold.snapshot.turns.length > 0);
   assert.ok(cold.snapshot.turns.every((row) => row.answer === "fresh"));
 });
+
+test("a full SQLite database cannot crash a deferred checkpoint or advance the durable cursor alone", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { machine, cache, db, start } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  db.exec("PRAGMA max_page_count = 1");
+  const text = "x".repeat(16384);
+  socket.receive(delta(1, text));
+  t.mock.timers.tick(351);
+  assert.equal(machine.getState().cacheFailed, true);
+  assert.equal(machine.getState().sync, "live");
+  assert.deepEqual(cache.load(registration.id).cursor, cursor(0));
+  db.exec("PRAGMA max_page_count = 1024");
+  machine.flush();
+  assert.equal(machine.getState().cacheFailed, false);
+  const saved = cache.load(registration.id);
+  assert.deepEqual(saved.cursor, cursor(1));
+  assert.equal(saved.snapshot.turns[0].answer, text);
+});
+
+test("foreground checks keep all live history pages on an unchanged socket and still detect a silent socket", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { machine, auth, start } = setup(t);
+  const socket = await start();
+  const idle = { ...snapshot, turns: [] };
+  socket.receive(initial(0, idle));
+  auth.request = async (_, req) => {
+    assert.equal(req.type, "turns");
+    const end = Number(req.before ?? "13");
+    return {
+      type: "turns",
+      cursor: cursor(0),
+      more: true,
+      turns: [end - 2, end - 1].map((n) => ({
+        ...turn,
+        turn: String(n),
+        state: "done" as const,
+      })),
+    };
+  };
+  await machine.history(thread.id);
+  await machine.history(thread.id, "11");
+  await machine.history(thread.id, "9");
+  machine.resume();
+  machine.resume();
+  assert.deepEqual(socket.sent, [{}, {}]);
+  socket.receive(initial(0, idle));
+  assert.equal(machine.getState().sync, "live");
+  assert.deepEqual(
+    machine.getState().snapshot.turns.map((t) => t.turn),
+    ["7", "8", "9", "10", "11", "12"],
+  );
+  machine.resume();
+  t.mock.timers.tick(15001);
+  assert.equal(socket.closed, true);
+});
+
+test("a draft stays editable when storage fills and saves its latest value on the next flush", (t) => {
+  const { machine, cache, db } = setup(t);
+  const key = "thread:example";
+  db.exec("PRAGMA max_page_count = 1");
+  const text = "x".repeat(16384);
+  machine.draft(key, text);
+  machine.draft(key, text + "y");
+  assert.equal(machine.getState().drafts.get(key), text + "y");
+  assert.equal(machine.getState().draftFailed, true);
+  assert.equal(cache.drafts(registration.id).size, 0);
+  db.exec("PRAGMA max_page_count = 1024");
+  machine.flush();
+  assert.equal(machine.getState().draftFailed, false);
+  assert.equal(cache.drafts(registration.id).get(key), text + "y");
+});

@@ -315,6 +315,12 @@ test("a negotiated unsupported version stops retries, including on foreground", 
   assert.equal(incompatible, 1);
   assert.equal(client.getState().transport, "unsupported");
   assert.equal(calls.filter((c) => c.url.endsWith("/renew")).length, 1);
+  platform.post = request;
+  platform.socket = () => ({ close() {} }) as WebSocket;
+  client.retryAuthentication();
+  await new Promise<void>((done) => setImmediate(done));
+  assert.equal(calls.filter((c) => c.url.endsWith("/renew")).length, 2);
+  assert.equal(client.getState().transport, "connecting");
 });
 
 test("model discovery can take the full host budget", async (t) => {
@@ -378,3 +384,60 @@ test("forgetting a machine removes only its local view, keys and drafts and perm
   assert.equal((await client.pair(moved)).origin, moved.host);
   assert.equal(client.machine(first.id).getState().drafts.size, 0);
 });
+
+for (const failure of ["Keychain", "SQLite", "inactive", "switched"]) {
+  test(`failed Forget preserves the registration and its supervision after ${failure}`, async (t) => {
+    const { Cache, Client } = await import("../src/index.ts");
+    const { DatabaseSync } = await import("node:sqlite");
+    const { setImmediate: flush } = await import("node:timers/promises");
+    const db = new DatabaseSync(":memory:");
+    const cache = new Cache({
+      run: (sql, ...args) => {
+        db.prepare(sql).run(...args);
+      },
+      all: (sql, ...args) => db.prepare(sql).all(...args),
+    });
+    const { auth, platform } = server();
+    let connections = 0;
+    platform.socket = () => {
+      connections++;
+      return { close() {} } as WebSocket;
+    };
+    const client = new Client(cache, auth);
+    const { id } = await client.pair(manual);
+    const selected = client.machine(id);
+    t.after(() => {
+      selected.stop();
+      db.close();
+    });
+    selected.draft("thread", "keep");
+    if (failure !== "inactive") selected.start();
+    await flush();
+    if (failure === "SQLite") {
+      db.exec(
+        "CREATE TRIGGER refuse BEFORE DELETE ON machines BEGIN SELECT RAISE(ABORT, 'cannot forget'); END",
+      );
+    } else {
+      platform.remove = async () => {
+        throw new Error("cannot forget");
+      };
+    }
+    const forgetting = client.forget(id);
+    if (failure === "switched") selected.stop();
+    await assert.rejects(forgetting, /cannot forget/);
+    await flush();
+    assert.equal(client.machine(id), selected);
+    assert.equal(cache.drafts(id).get("thread"), "keep");
+    if (failure === "Keychain") assert.equal(connections, 2);
+    if (failure === "SQLite") {
+      assert.equal(await platform.load(id), null);
+      assert.equal(selected.getState().transport, "revoked");
+    }
+    selected.resume();
+    await flush();
+    assert.equal(
+      connections,
+      failure === "inactive" ? 0 : failure === "Keychain" ? 3 : 1,
+    );
+  });
+}
