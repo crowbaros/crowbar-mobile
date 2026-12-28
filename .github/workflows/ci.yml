@@ -55,6 +55,11 @@ jobs:
       - run: npm install --global pnpm@10.34.10
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir apps/mobile exec expo prebuild --platform ios --no-install
+      - name: Check the iOS 27 scene lifecycle
+        working-directory: apps/mobile/ios/Crowbar
+        run: |
+          test -s SceneDelegate.swift
+          plutil -extract UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication.0.UISceneDelegateClassName raw Info.plist | grep -F 'SceneDelegate'
       - run: pod install
         working-directory: apps/mobile/ios
       - name: Compile the app and Secure Enclave module without signing credentials

@@ -268,7 +268,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
               <Copy kind="note">
                 {live ? "No turns yet." : "No saved turns."}
               </Copy>
-            ) : null
+            ) : undefined
           }
           ListFooterComponent={
             <View style={{ gap: 16 }}>

@@ -63,7 +63,7 @@ export function App() {
   const [incoming, setIncoming] = useState("");
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    function handle(url: string | null) {
+    function handle(url: string | null | undefined) {
       if (url && /^crowbar(?:-dev)?:\/\/pair\?/.test(url)) setIncoming(url);
     }
     void Linking.getInitialURL()
