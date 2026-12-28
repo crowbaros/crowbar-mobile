@@ -277,6 +277,23 @@ export function Page({
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const restored = useRef(false);
   const viewportHeight = useRef(0);
+  const contentHeightRef = useRef(0);
+
+  function tryRestore() {
+    if (restored.current) return;
+    const target = initialScrollOffset ?? 0;
+    if (target <= 0) {
+      restored.current = true;
+      return;
+    }
+    if (contentHeightRef.current <= 0 || viewportHeight.current <= 0) return;
+    const maxScroll = Math.max(0, contentHeightRef.current - viewportHeight.current);
+    scrollRef.current?.scrollTo({ y: Math.min(target, maxScroll), animated: false });
+    if (maxScroll >= target) {
+      restored.current = true;
+    }
+  }
+
   return (
     <View
       style={{
@@ -294,6 +311,7 @@ export function Page({
         scrollEventThrottle={64}
         onLayout={(event) => {
           viewportHeight.current = event.nativeEvent.layout.height;
+          tryRestore();
         }}
         onScroll={
           onScrollOffset
@@ -304,21 +322,18 @@ export function Page({
               }
             : undefined
         }
+        onTouchStart={() => {
+          restored.current = true;
+        }}
         onScrollBeginDrag={() => {
           restored.current = true;
         }}
+        onScrollToTop={() => {
+          restored.current = true;
+        }}
         onContentSizeChange={(_w, contentHeight) => {
-          if (restored.current) return;
-          const target = initialScrollOffset ?? 0;
-          if (target <= 0) {
-            restored.current = true;
-            return;
-          }
-          const maxScroll = Math.max(0, contentHeight - viewportHeight.current);
-          scrollRef.current?.scrollTo({ y: Math.min(target, maxScroll), animated: false });
-          if (maxScroll >= target) {
-            restored.current = true;
-          }
+          contentHeightRef.current = contentHeight;
+          tryRestore();
         }}
       >
         {children}

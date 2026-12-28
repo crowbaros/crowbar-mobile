@@ -54,6 +54,20 @@ export function ThreadListContent({
   const listRef = useRef<SectionList<(typeof snapshot.threads)[number]>>(null);
   const pendingRestoreRef = useRef<number | null>(null);
   const viewportHeightRef = useRef(0);
+  const contentHeightRef = useRef(0);
+
+  function tryRestoreList() {
+    const target = pendingRestoreRef.current;
+    if (target === null) return;
+    if (contentHeightRef.current <= 0 || viewportHeightRef.current <= 0) return;
+    const maxScroll = Math.max(0, contentHeightRef.current - viewportHeightRef.current);
+    listRef.current
+      ?.getScrollResponder()
+      ?.scrollTo({ y: Math.min(target, maxScroll), animated: false });
+    if (maxScroll >= target) {
+      pendingRestoreRef.current = null;
+    }
+  }
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- restore saved list scroll offset when switching Current/Archived filters or mounting
   useLayoutEffect(() => {
@@ -105,8 +119,15 @@ export function ThreadListContent({
           stickySectionHeadersEnabled={false}
           onLayout={(event) => {
             viewportHeightRef.current = event.nativeEvent.layout.height;
+            tryRestoreList();
+          }}
+          onTouchStart={() => {
+            pendingRestoreRef.current = null;
           }}
           onScrollBeginDrag={() => {
+            pendingRestoreRef.current = null;
+          }}
+          onScrollToTop={() => {
             pendingRestoreRef.current = null;
           }}
           onScroll={(event) => {
@@ -116,12 +137,8 @@ export function ThreadListContent({
           }}
           scrollEventThrottle={64}
           onContentSizeChange={(_w, contentHeight) => {
-            const target = pendingRestoreRef.current;
-            if (target === null) return;
-            listRef.current?.getScrollResponder()?.scrollTo({ y: target, animated: false });
-            if (contentHeight >= target + viewportHeightRef.current) {
-              pendingRestoreRef.current = null;
-            }
+            contentHeightRef.current = contentHeight;
+            tryRestoreList();
           }}
           renderSectionHeader={({ section }) => (
             <Copy

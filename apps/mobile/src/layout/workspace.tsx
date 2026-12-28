@@ -283,6 +283,7 @@ export function WorkspaceShell({
     }
     if (isDismissingSheet) {
       pendingAfterSheetDismiss.current = action;
+      setInspectorEntry(null);
       return;
     }
     setInspectorEntry(null);
