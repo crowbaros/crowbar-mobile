@@ -5,6 +5,7 @@ import type { ChangedFile, Row, TextSource, Turn } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
 import { Action, Copy, ImageTrigger, Notice, Surface, styles } from "../components/ui";
 import { useAction, useMachine } from "../layout/session";
+import { useWorkspaceLayout } from "../layout/workspace";
 import { interleave, partKey, readOutput, subagentItems } from "./content";
 import { Markdown } from "./Markdown";
 
@@ -20,6 +21,7 @@ function TextDetail({
   preview?: string;
 }) {
   const { machine, live } = useMachine();
+  const { openInspector } = useWorkspaceLayout();
   const { busy, error, run } = useAction();
   const [open, setOpen] = useState(false);
   const [output, setOutput] = useState<{
@@ -61,10 +63,25 @@ function TextDetail({
               (busy ? "Loading…" : live ? "No output." : "Connect to load this output.")}
           </Copy>
           {live && !busy && (
-            <Action
-              title={offset === null ? "Refresh output" : offset ? "Load more" : "Read output"}
-              onPress={load}
-            />
+            <View style={styles.row}>
+              <Action
+                title={offset === null ? "Refresh output" : offset ? "Load more" : "Read output"}
+                onPress={load}
+              />
+              <Action
+                title="Inspect"
+                onPress={() =>
+                  openInspector({
+                    kind: "text",
+                    thread: turn.thread,
+                    turn: turn.turn,
+                    title: label,
+                    source,
+                    preview,
+                  })
+                }
+              />
+            </View>
           )}
           <Notice text={error} />
         </>
@@ -147,6 +164,7 @@ function Fold({ row, turn }: { row: Row; turn: Turn }) {
 
 function Changes({ turn }: { turn: Turn }) {
   const { machine, live } = useMachine();
+  const { openInspector } = useWorkspaceLayout();
   const { busy, error, run } = useAction();
   const [files, setFiles] = useState<ChangedFile[]>();
   if (!turn.changes) return null;
@@ -178,6 +196,22 @@ function Changes({ turn }: { turn: Turn }) {
           {file.kind} · {file.path}
         </Copy>
       ))}
+      {files && (
+        <Action
+          title="Inspect changes"
+          onPress={() =>
+            openInspector({
+              kind: "changes",
+              thread: turn.thread,
+              turn: turn.turn,
+              title: count + (count === 1 ? " changed file" : " changed files"),
+              count,
+              incomplete,
+              withOthers: with_others,
+            })
+          }
+        />
+      )}
       <Notice text={error} />
     </View>
   );

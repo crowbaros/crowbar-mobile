@@ -23,10 +23,10 @@ import {
   Page,
   PromptCard,
   SegmentedControl,
+  SFSymbol,
   StatusDot,
   StatusPill,
   Surface,
-  Symbol,
   styles,
   type MenuItem,
 } from "../components/ui";
@@ -210,7 +210,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               <ListRow
                 key="destructive"
                 title="Forget machine"
-                leading={<Symbol name="trash" size={16} tone="danger" />}
+                leading={<SFSymbol name="trash" size={16} tone="danger" />}
                 tone="destructive"
                 onPress={() => {}}
               />

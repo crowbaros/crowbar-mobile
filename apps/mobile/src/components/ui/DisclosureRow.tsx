@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { fonts, radius, spacing, useTheme } from "../../design/tokens";
-import { Symbol } from "./NativeControls";
+import { SFSymbol } from "./NativeControls";
 import { StatusDot } from "./StatusBadge";
 
 type DisclosureStatus = "neutral" | "done" | "running" | "warn" | "error";
@@ -74,11 +74,11 @@ export function DisclosureRow({
           {status === "running" ? (
             <ActivityIndicator size="small" color={theme.agent} />
           ) : status === "done" ? (
-            <Symbol name="checkmark.circle" size={15} weight="medium" tone="live" />
+            <SFSymbol name="checkmark.circle" size={15} weight="medium" tone="live" />
           ) : status === "warn" ? (
-            <Symbol name="exclamationmark.triangle" size={15} weight="medium" tone="warn" />
+            <SFSymbol name="exclamationmark.triangle" size={15} weight="medium" tone="warn" />
           ) : status === "error" ? (
-            <Symbol name="exclamationmark.circle" size={15} weight="medium" tone="danger" />
+            <SFSymbol name="exclamationmark.circle" size={15} weight="medium" tone="danger" />
           ) : (
             <StatusDot tone="muted" size={6} />
           )}
@@ -93,7 +93,7 @@ export function DisclosureRow({
             </Text>
           ) : null}
         </View>
-        <Symbol
+        <SFSymbol
           name={expanded ? "chevron.down" : "chevron.right"}
           size={12}
           weight="semibold"

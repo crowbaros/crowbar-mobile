@@ -6,7 +6,7 @@ export {
   HeaderMenuButton,
   MenuPill,
   SegmentedControl,
-  Symbol,
+  SFSymbol,
   type MenuItem,
 } from "./NativeControls";
 export { PromptCard } from "./PromptCard";

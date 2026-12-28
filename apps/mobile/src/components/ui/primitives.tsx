@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -12,9 +12,9 @@ import {
   type TextProps,
   type ViewStyle,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, radius, spacing, useTheme } from "../../design/tokens";
-import { Symbol } from "./NativeControls";
+import { SFSymbol } from "./NativeControls";
 
 export const styles = StyleSheet.create({
   row: {
@@ -264,17 +264,81 @@ export function Field({ label, style, ...props }: TextInputProps & { label: stri
   );
 }
 
-export function Page({ children }: { children: ReactNode }) {
+export function Page({
+  children,
+  initialScrollOffset,
+  onScrollOffset,
+}: {
+  children: ReactNode;
+  initialScrollOffset?: number;
+  onScrollOffset?: (offset: number) => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const restored = useRef(false);
+  const viewportHeight = useRef(0);
+  const contentHeightRef = useRef(0);
+
+  function tryRestore() {
+    if (restored.current) return;
+    const target = initialScrollOffset ?? 0;
+    if (target <= 0) {
+      restored.current = true;
+      return;
+    }
+    if (contentHeightRef.current <= 0 || viewportHeight.current <= 0) return;
+    const maxScroll = Math.max(0, contentHeightRef.current - viewportHeight.current);
+    scrollRef.current?.scrollTo({ y: Math.min(target, maxScroll), animated: false });
+    if (maxScroll >= target) {
+      restored.current = true;
+    }
+  }
+
   return (
-    <SafeAreaView edges={["bottom", "left", "right"]} style={{ flex: 1 }}>
+    <View
+      style={{
+        flex: 1,
+        paddingBottom: insets.bottom,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      }}
+    >
       <ScrollView
+        ref={scrollRef}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={styles.page}
+        scrollEventThrottle={64}
+        onLayout={(event) => {
+          viewportHeight.current = event.nativeEvent.layout.height;
+          tryRestore();
+        }}
+        onScroll={
+          onScrollOffset
+            ? (event) => {
+                if (restored.current || !initialScrollOffset) {
+                  onScrollOffset(event.nativeEvent.contentOffset.y);
+                }
+              }
+            : undefined
+        }
+        onTouchStart={() => {
+          restored.current = true;
+        }}
+        onScrollBeginDrag={() => {
+          restored.current = true;
+        }}
+        onScrollToTop={() => {
+          restored.current = true;
+        }}
+        onContentSizeChange={(_w, contentHeight) => {
+          contentHeightRef.current = contentHeight;
+          tryRestore();
+        }}
       >
         {children}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -285,8 +349,16 @@ export function KeyboardPage({
   headerOffset: number;
   children: ReactNode;
 }) {
+  const insets = useSafeAreaInsets();
   return (
-    <SafeAreaView edges={["bottom", "left", "right"]} style={{ flex: 1 }}>
+    <View
+      style={{
+        flex: 1,
+        paddingBottom: insets.bottom,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      }}
+    >
       <KeyboardAvoidingView
         keyboardVerticalOffset={headerOffset}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -294,7 +366,7 @@ export function KeyboardPage({
       >
         {children}
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -333,7 +405,7 @@ export function Notice({
       style={[styles.notice, { backgroundColor, borderColor }]}
     >
       <View style={{ paddingTop: 2 }}>
-        <Symbol name={icon} size={15} weight="semibold" tone={iconTone} />
+        <SFSymbol name={icon} size={15} weight="semibold" tone={iconTone} />
       </View>
       <Text style={[styles.note, { color: theme.text.primary, flex: 1 }]}>{text}</Text>
     </View>

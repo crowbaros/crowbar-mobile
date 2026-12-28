@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { fonts, radius, spacing, useTheme } from "../../design/tokens";
-import { Symbol, type SymbolTone } from "./NativeControls";
+import { SFSymbol, type SymbolTone } from "./NativeControls";
 import { CodeBlock, Notice } from "./primitives";
 
 type PromptCardKind = "permission" | "question" | "secret" | "desktop-wait";
@@ -53,7 +53,7 @@ export function PromptCard({
     >
       <View style={promptStyles.header}>
         <View style={promptStyles.iconBox}>
-          <Symbol name={meta.icon} size={18} weight="semibold" tone={meta.tone} />
+          <SFSymbol name={meta.icon} size={18} weight="semibold" tone={meta.tone} />
         </View>
         <View style={promptStyles.headerText}>
           {eyebrow ? (

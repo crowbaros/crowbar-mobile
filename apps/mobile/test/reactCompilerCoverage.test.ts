@@ -45,9 +45,9 @@ const sourceFiles = fs
   .map((file) => `src/${file.split(path.sep).join("/")}`)
   .sort();
 
-function compilerBailouts(file: string): string[] {
+function compilerCheck(file: string): { bailouts: string[]; shadowsGlobalSymbol: boolean } {
   const events: CompilerEvent[] = [];
-  babel.transformFileSync(path.join(mobileRoot, file), {
+  const transformed = babel.transformFileSync(path.join(mobileRoot, file), {
     babelrc: false,
     configFile: false,
     cwd: mobileRoot,
@@ -64,9 +64,13 @@ function compilerBailouts(file: string): string[] {
       ],
     ],
     caller: metroCaller,
-    code: false,
-  });
-  return events
+    code: true,
+  }) as { code?: string } | null;
+  const code = transformed?.code ?? "";
+  const shadowsGlobalSymbol =
+    /\b_[^.\s]+\.Symbol\.for\("react\.memo_cache_sentinel"\)/.test(code) ||
+    /\b(?:function|const|let|var|class)\s+Symbol\b/.test(code);
+  const bailouts = events
     .filter((event) => event.kind === "CompileError" || event.kind === "CompileSkip")
     .map((event) => {
       const line =
@@ -74,18 +78,24 @@ function compilerBailouts(file: string): string[] {
         "?";
       return `line ${line}: ${event.detail?.options?.category ?? event.kind} ${event.detail?.options?.reason ?? ""}`.trim();
     });
+  return { bailouts, shadowsGlobalSymbol };
 }
 
-test("Expo React Compiler compiles every mobile source file with zero bailouts", () => {
+test("Expo React Compiler compiles every mobile source file with zero bailouts and never shadows global Symbol", () => {
   assert.ok(sourceFiles.length > 0, "expected mobile source files to exist");
   const failures: string[] = [];
   for (const file of sourceFiles) {
-    const bailouts = compilerBailouts(file);
+    const { bailouts, shadowsGlobalSymbol } = compilerCheck(file);
     if (bailouts.length > 0) {
       failures.push(`${file}:\n  ${bailouts.join("\n  ")}`);
     }
+    if (shadowsGlobalSymbol) {
+      failures.push(
+        `${file}:\n  shadows global Symbol (breaks React Compiler Symbol.for("react.memo_cache_sentinel"))`,
+      );
+    }
   }
-  assert.deepEqual(failures, [], `React Compiler bailouts:\n${failures.join("\n")}`);
+  assert.deepEqual(failures, [], `React Compiler failures:\n${failures.join("\n")}`);
 });
 
 test("React Compiler emits compiler-runtime memoization when enabled and omits it when disabled", () => {

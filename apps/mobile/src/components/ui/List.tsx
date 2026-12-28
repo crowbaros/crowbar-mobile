@@ -1,7 +1,7 @@
 import { Children, Fragment, isValidElement, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { fonts, radius, spacing, useTheme } from "../../design/tokens";
-import { Symbol } from "./NativeControls";
+import { SFSymbol } from "./NativeControls";
 
 export function ListSection({
   title,
@@ -136,9 +136,9 @@ export function ListRow({
       ) : null}
       {trailing}
       {selected && showCheckmark ? (
-        <Symbol name="checkmark" size={16} weight="semibold" tone="accent" />
+        <SFSymbol name="checkmark" size={16} weight="semibold" tone="accent" />
       ) : null}
-      {chevron ? <Symbol name="chevron.right" size={13} weight="semibold" tone="muted" /> : null}
+      {chevron ? <SFSymbol name="chevron.right" size={13} weight="semibold" tone="muted" /> : null}
     </View>
   );
 
@@ -212,7 +212,7 @@ export function ListChoiceRow({
       onPress={onPress}
       leading={
         multiSelect ? (
-          <Symbol
+          <SFSymbol
             name={selected ? "checkmark.circle.fill" : "circle"}
             size={18}
             weight="semibold"
