@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { scenes as allScenes } from "../apps/mobile/src/preview/scenes.ts";
 import { renderAnnotatedImage, renderComparisonImage } from "./ios-audit/annotate.ts";
 import {
+  assertAnyPreviewMarker,
   assertPreviewSceneLoaded,
   capturePassed,
   collectOverlayBoxes,
@@ -54,16 +55,25 @@ async function captureScreen(input: {
   outDir: string;
   expectedPreview?: { readonly scene: string; readonly theme: string };
 }): Promise<AuditCapture> {
-  fs.mkdirSync(input.outDir, { recursive: true });
-  const pngPath = path.join(input.outDir, `${input.screen}.png`);
-  runAgentDevice(input.bin, ["screenshot", pngPath], input.forwarded);
   const snapshotRaw = runAgentDevice(input.bin, ["snapshot", "--json"], input.forwarded);
-  const auditRaw = runAgentDevice(input.bin, ["audit", "--json"], input.forwarded);
-
   const snapshot = parseSnapshotEnvelope(snapshotRaw);
   if (input.expectedPreview) {
     assertPreviewSceneLoaded(snapshot, input.expectedPreview.scene, input.expectedPreview.theme);
+  } else {
+    assertAnyPreviewMarker(snapshot);
   }
+
+  fs.mkdirSync(input.outDir, { recursive: true });
+  const pngPath = path.join(input.outDir, `${input.screen}.png`);
+  const jsonPath = path.join(input.outDir, `${input.screen}.json`);
+  const annotatedPath = path.join(input.outDir, `${input.screen}-annotated.png`);
+  for (const stale of [pngPath, jsonPath, annotatedPath]) {
+    if (fs.existsSync(stale)) fs.rmSync(stale, { force: true });
+  }
+
+  runAgentDevice(input.bin, ["screenshot", pngPath], input.forwarded);
+  const auditRaw = runAgentDevice(input.bin, ["audit", "--json"], input.forwarded);
+
   const checks = evaluateLayout(snapshot, APP_ID);
   const { findings, limitations } = parseAuditEnvelope(auditRaw);
   const capture: AuditCapture = {
@@ -74,14 +84,10 @@ async function captureScreen(input: {
     ...(limitations.length > 0 ? { limitations } : {}),
   };
 
-  fs.writeFileSync(
-    path.join(input.outDir, `${input.screen}.json`),
-    JSON.stringify(capture, null, 2) + "\n",
-    "utf8",
-  );
+  fs.writeFileSync(jsonPath, JSON.stringify(capture, null, 2) + "\n", "utf8");
   await renderAnnotatedImage({
     pngPath,
-    outPath: path.join(input.outDir, `${input.screen}-annotated.png`),
+    outPath: annotatedPath,
     boxes: collectOverlayBoxes(capture),
     passed: capturePassed(capture),
     title: input.screen,

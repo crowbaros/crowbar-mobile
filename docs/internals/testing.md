@@ -29,7 +29,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
 - Drives multi-step user journeys on the real iOS Simulator against the deterministic scripted desktop host (no live LLM calls, no network flakiness) and asserts concrete post-action state transitions:
   - `threads-filter`: switching between Current and Archived threads.
   - `composer-keyboard`: focusing the seeded draft, raising the software keyboard, and verifying the input and `Send` stay reachable above it.
-  - `stream-stop`: stopping a live streaming turn and confirming `Stop` clears.
+  - `stream-stop`: stopping a live streaming turn and confirming `Stop` clears and `stopped` appears.
   - `prompts-permission` & `prompts-question`: answering permission and structured question prompts and confirming they clear.
   - `offline-and-reconnecting`: browsing offline state and waiting for `reconnecting` to transition back to `Live`.
   - `catalog-themes`: toggling `Light` and `Dark` in the Component Catalog.

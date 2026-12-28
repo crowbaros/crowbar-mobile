@@ -191,3 +191,23 @@ test("scenarios refuse to press anything when preview scene marker is missing", 
   assert.throws(() => permission.run(nonPreviewDriver), /crowbar-preview:permission:dark/);
   assert.equal(pressed, 0);
 });
+
+test("scenarios refuse follow-up presses when preview marker disappears mid-flow", () => {
+  let calls = 0;
+  let pressed = 0;
+  const disappearingMarkerDriver: ScenarioDriver = {
+    openScene() {},
+    snapshot() {
+      calls++;
+      return inertSnapshot("question", "light", calls === 1);
+    },
+    press() {
+      pressed++;
+    },
+    waitForText() {},
+    waitForAbsent() {},
+  };
+  const question = scenarios.find((s) => s.id === "prompts-question")!;
+  assert.throws(() => question.run(disappearingMarkerDriver), /crowbar-preview:question:light/);
+  assert.equal(pressed, 1);
+});

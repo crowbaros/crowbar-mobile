@@ -87,6 +87,16 @@ function assertCleanLayout(snapshot: Snapshot, context: string): void {
   }
 }
 
+function snapshotInPreview(
+  driver: ScenarioDriver,
+  scene: string,
+  theme: "light" | "dark",
+): Snapshot {
+  const snap = driver.snapshot();
+  assertPreviewSceneLoaded(snap, scene, theme);
+  return snap;
+}
+
 function openAndVerifyPreview(
   driver: ScenarioDriver,
   scene: string,
@@ -94,9 +104,7 @@ function openAndVerifyPreview(
   waitText?: string,
 ): Snapshot {
   driver.openScene(scene, theme, waitText ? { waitText } : undefined);
-  const snap = driver.snapshot();
-  assertPreviewSceneLoaded(snap, scene, theme);
-  return snap;
+  return snapshotInPreview(driver, scene, theme);
 }
 
 export function createAgentDeviceDriver(bin: string, forwarded: string[]): ScenarioDriver {
@@ -141,12 +149,12 @@ export const scenarios: readonly Scenario[] = [
       assertSelected(before, /Current/, "threads-current");
 
       driver.press(findRef(before, /Archived/));
-      const archived = driver.snapshot();
+      const archived = snapshotInPreview(driver, "threads", "light");
       assertCleanLayout(archived, "threads-archived");
       assertSelected(archived, /Archived/, "threads-archived");
 
       driver.press(findRef(archived, /Current/));
-      const restored = driver.snapshot();
+      const restored = snapshotInPreview(driver, "threads", "light");
       assertCleanLayout(restored, "threads-current-again");
       assertSelected(restored, /Current/, "threads-current-again");
     },
@@ -164,7 +172,7 @@ export const scenarios: readonly Scenario[] = [
         (n) => n.editable === true || n.kind === "text-field",
       );
       driver.press(inputRef);
-      const focused = driver.snapshot();
+      const focused = snapshotInPreview(driver, "composer", "dark");
       assertCleanLayout(focused, "composer-focused");
 
       const kb = keyboardRect(focused);
@@ -201,7 +209,7 @@ export const scenarios: readonly Scenario[] = [
 
       driver.press(findRef(streaming, /^Stop$/));
       driver.waitForAbsent('label="Stop"', 10_000);
-      const stopped = driver.snapshot();
+      const stopped = snapshotInPreview(driver, "stream", "light");
       assertCleanLayout(stopped, "stream-stopped");
       assertTextAbsent(stopped, /^Stop$/, "stream-stopped");
       assertTextPresent(stopped, /^stopped$/i, "stream-stopped");
@@ -218,7 +226,7 @@ export const scenarios: readonly Scenario[] = [
 
       driver.press(findRef(initial, /^Allow once$/));
       driver.waitForAbsent('label="Allow once"', 10_000);
-      const resolved = driver.snapshot();
+      const resolved = snapshotInPreview(driver, "permission", "dark");
       assertCleanLayout(resolved, "permission-resolved");
       assertTextAbsent(resolved, /^Allow once$/, "permission-resolved");
       assertTextPresent(resolved, /Reply/i, "permission-resolved-thread");
@@ -243,7 +251,7 @@ export const scenarios: readonly Scenario[] = [
       }
       const choiceLabel = choice.label.replace(/^✓\s*/, "");
       driver.press(choice.ref);
-      const selected = driver.snapshot();
+      const selected = snapshotInPreview(driver, "question", "light");
       assertSelected(
         selected,
         new RegExp(choiceLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
@@ -252,7 +260,7 @@ export const scenarios: readonly Scenario[] = [
 
       driver.press(findRef(selected, /^Submit answer$/));
       driver.waitForAbsent('label="Submit answer"', 10_000);
-      const resolved = driver.snapshot();
+      const resolved = snapshotInPreview(driver, "question", "light");
       assertCleanLayout(resolved, "question-resolved");
       assertTextAbsent(resolved, /^Submit answer$/, "question-resolved");
       assertTextPresent(resolved, /Reply/i, "question-resolved-thread");
@@ -265,7 +273,9 @@ export const scenarios: readonly Scenario[] = [
       const offline = openAndVerifyPreview(driver, "offline", "light", "Machine offline");
       assertCleanLayout(offline, "offline");
       assertTextPresent(offline, /Machine offline/i, "offline");
+      assertTextPresent(offline, /Check the route card|useful offline/i, "offline-saved-turn");
       assertTextPresent(offline, /Draft saved on this device/i, "offline-cached-draft");
+      assertTextPresent(offline, /Keep the station names on one line/i, "offline-draft-text");
 
       const live = openAndVerifyPreview(driver, "reconnecting", "dark", "Live");
       assertCleanLayout(live, "reconnected-live");
@@ -282,7 +292,7 @@ export const scenarios: readonly Scenario[] = [
       assertSelected(light, /^(?:✓\s*)?Light$/, "catalog-light");
 
       driver.press(findRef(light, /^(?:✓\s*)?Dark$/));
-      const toggled = driver.snapshot();
+      const toggled = snapshotInPreview(driver, "catalog", "light");
       assertCleanLayout(toggled, "catalog-toggled-dark");
       assertSelected(toggled, /^(?:✓\s*)?Dark$/, "catalog-toggled-dark");
     },

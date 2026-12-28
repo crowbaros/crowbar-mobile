@@ -186,6 +186,7 @@ export function Pair({ navigation }: Screen<"Pair">) {
               disabled={busy}
               onPress={() => {
                 clearLink();
+                setScan(false);
                 setManual(!activeManual);
               }}
             />

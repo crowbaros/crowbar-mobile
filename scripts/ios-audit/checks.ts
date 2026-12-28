@@ -579,3 +579,14 @@ export function assertPreviewSceneLoaded(snapshot: Snapshot, scene: string, them
     );
   }
 }
+
+export function assertAnyPreviewMarker(snapshot: Snapshot): void {
+  const found = snapshot.nodes.some(
+    (n) => typeof n.identifier === "string" && n.identifier.startsWith("crowbar-preview:"),
+  );
+  if (!found) {
+    throw new Error(
+      'Expected a "crowbar-preview:<scene>:<theme>" marker in accessibility tree before capturing (refusing to capture non-preview app).',
+    );
+  }
+}
