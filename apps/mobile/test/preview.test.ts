@@ -1,0 +1,256 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { test, type TestContext } from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
+import { AuthError, Cache } from "@crowbar/client-runtime";
+import { directions, draft, harness, history } from "../src/preview/fixtures";
+import { sampleClient } from "../src/preview/host";
+import {
+  previewRoutes,
+  previewSpec,
+  scenes,
+  type Scene,
+} from "../src/preview/scenes";
+
+function setup(t: TestContext, scene: Scene) {
+  const db = new DatabaseSync(":memory:");
+  const cache = new Cache({
+    run: (sql, ...args) => {
+      db.prepare(sql).run(...args);
+    },
+    all: (sql, ...args) => db.prepare(sql).all(...args),
+  });
+  const client = sampleClient(cache, scene);
+  const [registration] = client.list();
+  const machine = registration && client.machine(registration.id);
+  t.after(() => {
+    machine?.stop();
+    db.close();
+  });
+  return { client, machine, cache };
+}
+
+async function tick(t: TestContext, ms = 0) {
+  await flush();
+  t.mock.timers.tick(ms);
+  await flush();
+}
+
+test("every sample route opens with only its own data, and only preview links select a scene", async (t) => {
+  for (const scene of scenes) {
+    const { client, machine } = setup(t, scene);
+    for (const appearance of ["Light", "Dark", "Paper"]) {
+      assert.deepEqual(
+        previewSpec(
+          "crowbar-dev://preview/" + scene + "/" + appearance.toLowerCase(),
+        ),
+        { scene, appearance },
+      );
+    }
+    const routes = previewRoutes(scene);
+    if (scene === "pair") {
+      assert.deepEqual(client.list(), []);
+      assert.deepEqual(routes, [{ name: "Pair" }]);
+      await assert.rejects(client.pair("unused", "Sample"), /disabled/);
+      continue;
+    }
+    const { snapshot, registration } = machine.getState();
+    assert.equal(registration.origin, "https://desktop.example.org");
+    assert.equal(snapshot.threads.length === 0, scene === "empty");
+    assert.equal(routes[0].name, "Threads");
+    for (const route of routes) {
+      if ("params" in route)
+        assert.ok(snapshot.threads.some((row) => row.id === route.params.id));
+    }
+  }
+  for (const link of [
+    "crowbar://preview/stream",
+    "crowbar-dev://pair?code=example",
+    "crowbar-dev://preview/other",
+    "crowbar-dev://preview/thread/red",
+    "crowbar-dev://preview/thread?host=example.org",
+  ]) {
+    assert.equal(previewSpec(link), undefined);
+  }
+});
+
+test("streaming preserves earlier snapshots and each observed answer is a prefix, including across a reconnect", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { machine } = setup(t, "stream");
+  const current = () =>
+    machine.getState().snapshot.turns.find((row) => row.thread === "stream")!;
+  machine.start();
+  await tick(t);
+  await machine.history("stream");
+  const initial = current();
+  const start = initial.answer;
+  const expected = start + directions;
+  let previous = start;
+  const check = () => {
+    const { answer } = current();
+    assert.equal(initial.answer, start);
+    assert.ok(
+      answer.startsWith(previous) && expected.startsWith(answer),
+      answer,
+    );
+    previous = answer;
+  };
+  await tick(t, 400);
+  check();
+  assert.ok(previous.length > start.length);
+  machine.stop();
+  const offline = current().answer;
+  await tick(t, 1500);
+  assert.equal(current().answer, offline);
+  machine.start();
+  await tick(t);
+  await machine.history("stream");
+  for (let i = 0; i < 100 && current().state === "running"; i++) {
+    await tick(t, 340);
+    check();
+  }
+  assert.equal(current().answer, expected);
+  assert.equal(current().state, "done");
+});
+
+test("drafts, paging, sends and prompt responses use the real client and reset with the sample", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { machine } = setup(t, "composer");
+  machine.start();
+  await tick(t);
+  const state = machine.getState;
+  assert.equal(state().drafts.get("thread:thread"), draft);
+  let before = await machine.history("thread");
+  assert.ok(before);
+  while (before) before = await machine.history("thread", before);
+  const rows = () =>
+    state().snapshot.turns.filter((t) => t.thread === "thread");
+  assert.deepEqual(
+    rows().map((t) => t.message),
+    history().map((t) => t.message),
+  );
+  await machine.request({
+    type: "send",
+    target: { type: "thread", thread: "thread" },
+    text: "A sample reply",
+  });
+  assert.equal(rows().at(-1)?.message, "A sample reply");
+  await machine.request({
+    type: "answer",
+    thread: "permission",
+    prompt: "tests",
+    answer: "yes",
+    responses: {},
+  });
+  assert.deepEqual(
+    state().snapshot.threads.find((t) => t.id === "permission")?.pending,
+    [],
+  );
+  const reset = setup(t, "composer").machine.getState();
+  assert.equal(
+    reset.snapshot.threads.find((t) => t.id === "permission")?.pending.length,
+    1,
+  );
+  assert.ok(!reset.snapshot.turns.some((t) => t.message === "A sample reply"));
+});
+
+test("steering preserves the running turn and stopping prevents further deltas", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { machine } = setup(t, "stream");
+  const turns = () =>
+    machine.getState().snapshot.turns.filter((row) => row.thread === "stream");
+  machine.start();
+  await tick(t);
+  await machine.history("stream");
+  await tick(t, 1040);
+  const [before] = turns();
+  await machine.request({
+    type: "send",
+    target: { type: "thread", thread: "stream" },
+    text: "Include the incline",
+  });
+  assert.equal(turns().length, 1);
+  const [steered] = turns();
+  assert.equal(steered.state, "running");
+  assert.deepEqual(steered.rows, [
+    {
+      type: "steer",
+      text: "Include the incline",
+      at: Buffer.byteLength(before.answer),
+    },
+  ]);
+  await machine.request({ type: "stop", thread: "stream", turn: before.turn });
+  await tick(t, 30000);
+  assert.deepEqual(turns(), [{ ...steered, state: "stopped" }]);
+  assert.equal(
+    machine.getState().snapshot.threads.find((row) => row.id === "stream")
+      ?.working,
+    false,
+  );
+});
+
+test("a new sample conversation can be renamed and archived without altering other samples", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { machine } = setup(t, "empty");
+  machine.start();
+  await tick(t);
+  const sent = await machine.request({
+    type: "send",
+    target: {
+      type: "new",
+      project: null,
+      instance: harness.id,
+      model: harness.models[0].id,
+      mode: harness.modes[0].id,
+      effort: null,
+    },
+    text: "Plan a walk",
+  });
+  assert.equal(sent.type, "sent");
+  const thread = sent.thread;
+  await machine.request({ type: "rename", thread, title: "Walking routes" });
+  await machine.request({ type: "archive", thread, archived: true });
+  const { snapshot } = machine.getState();
+  assert.equal(snapshot.threads.length, 1);
+  assert.equal(snapshot.threads[0].title, "Walking routes");
+  assert.equal(snapshot.threads[0].archived, true);
+  assert.equal(snapshot.turns[0].message, "Plan a walk");
+  assert.deepEqual(setup(t, "empty").machine.getState().snapshot.threads, []);
+});
+
+test("offline, reconnecting, revoked and read-only samples enforce real client restrictions", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const scene of [
+    "offline",
+    "reconnecting",
+    "error",
+    "read-only",
+  ] as const) {
+    const { machine } = setup(t, scene);
+    machine.start();
+    await tick(t);
+    const state = machine.getState;
+    const send = () =>
+      machine.request({
+        type: "send",
+        target: { type: "thread", thread: "thread" },
+        text: "Local only",
+      });
+    if (scene === "read-only") {
+      assert.equal(state().sync, "live");
+      await assert.rejects(send, AuthError);
+    } else {
+      assert.equal(
+        state().transport,
+        { offline: "offline", reconnecting: "connecting", error: "revoked" }[
+          scene
+        ],
+      );
+      await assert.rejects(send, /reconnect/);
+      if (scene === "error") machine.retryAuthentication();
+      await tick(t, 6000);
+      assert.equal(state().sync, scene === "offline" ? "cached" : "live");
+    }
+    machine.stop();
+  }
+});

@@ -10,6 +10,9 @@ const config: ExpoConfig = {
   icon: "./assets/icon.png",
   version: "0.1.0",
   scheme: dev ? "crowbar-dev" : "crowbar",
+  ...(dev && process.env.EXPO_PUBLIC_CROWBAR_PREVIEW === "1"
+    ? { extra: { crowbarPreview: true } }
+    : {}),
   userInterfaceStyle: "automatic",
   ios: {
     supportsTablet: true,

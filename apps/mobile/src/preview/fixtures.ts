@@ -1,0 +1,242 @@
+import {
+  Snapshot,
+  type Instance,
+  type Thread,
+  type Turn,
+} from "@crowbar/contracts";
+
+export const harness: Instance = {
+  id: "codex",
+  name: "Codex",
+  models: ["GPT-6.3", "GPT-6.3 Mini"].map((name) => ({
+    id: name,
+    name,
+    efforts: [
+      { id: "medium", label: "Medium" },
+      { id: "high", label: "High" },
+    ],
+  })),
+  modes: [
+    { id: "ask-first", label: "Ask first" },
+    { id: "plan", label: "Plan" },
+  ],
+};
+
+export function thread(
+  id: string,
+  title: string,
+  options: Partial<Thread> = {},
+): Thread {
+  return {
+    id,
+    title,
+    project: "app",
+    updated: "0",
+    order: null,
+    instance: harness.id,
+    model: harness.models[0].id,
+    effort: "high",
+    mode: "ask-first",
+    archived: false,
+    unread: false,
+    working: false,
+    pending: [],
+    desktop_waiting: [],
+    ...options,
+  };
+}
+
+export function turn(
+  id: string,
+  n: number,
+  message: string,
+  answer: string,
+  options: Partial<Turn> = {},
+): Turn {
+  return {
+    thread: id,
+    turn: String(n),
+    message,
+    answer,
+    state: "done",
+    rows: [],
+    queued: [],
+    cut: [],
+    error: null,
+    images: [],
+    changes: null,
+    ...options,
+  };
+}
+
+export const draft =
+  "Keep the station names on one line.\nCan you also try a version with larger departure times?";
+
+const exchanges = [
+  [
+    "What should riders see first?",
+    "The next departure, its platform and how long the walk takes. A rider should be able to read all three at a glance.",
+  ],
+  [
+    "How should we show a missed train?",
+    "Move the next train up. Keep a short explanation under it so riders know why the time changed.",
+  ],
+  [
+    "Show me an example for a transfer.",
+    "**Central Station → Lake Street**\n\n- Leave at 8:16 from track 4\n- Change at Union Square\n- Arrive at 8:42",
+  ],
+  [
+    "What happens after the last train?",
+    "Show the first train tomorrow with the day next to the time. The night bus can stay below as an alternative.",
+  ],
+  [
+    "How do we handle delays?",
+    "Keep the scheduled time visible and put the expected departure beside it. Use a text label so the delay is clear in every theme.",
+  ],
+  [
+    "Can we keep this useful offline?",
+    "I saved the last timetable with its update time. A saved trip opens even without a signal. Live departures resume when the phone reconnects.",
+  ],
+  [
+    "Check the route card at larger text sizes.",
+    "The platform now moves below the time if the two no longer fit. The destination can wrap onto a second line.",
+  ],
+  [
+    "Put the next departure above the route map.",
+    "The next train leaves **Central Station at 8:16** from track 4. The route now opens with that departure, followed by the map.\n\nI checked the short and long station names at both text sizes.",
+  ],
+];
+
+export function history() {
+  return exchanges.map(([message, answer], i) =>
+    turn("thread", i + 1, message, answer),
+  );
+}
+
+export function samples() {
+  const turns = history();
+  const last = turns.at(-1)!;
+  last.rows = [
+    {
+      type: "work",
+      at: 0,
+      work: {
+        id: "card",
+        title: "Checked the route card",
+        state: "done",
+        preview: "6 checks passed",
+      },
+    },
+  ];
+  last.changes = { files: 2, incomplete: false, with_others: 0 };
+  return Snapshot.parse({
+    projects: [
+      { id: "app", name: "Wayfinder" },
+      { id: "notes", name: "Field notes" },
+    ],
+    threads: [
+      thread("thread", "Next departure on the route card", { unread: true }),
+      thread("stream", "Compare two walking routes", { working: true }),
+      thread("permission", "Check the offline timetable", {
+        pending: [
+          {
+            type: "permission",
+            id: "tests",
+            title: "Run the timetable tests?",
+            detail: "pnpm test timetable",
+            answers: [
+              { id: "yes", label: "Allow once" },
+              { id: "no", label: "Decline" },
+            ],
+          },
+        ],
+      }),
+      thread("question", "Choose a map style", {
+        pending: [
+          {
+            type: "questions",
+            id: "style",
+            questions: [
+              {
+                id: "map",
+                prompt: "Which map should open first?",
+                multi_select: false,
+                options: [
+                  { id: "street", label: "Street map" },
+                  { id: "transit", label: "Transit lines" },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+      thread("desktop", "Review the station photos", {
+        project: "notes",
+        desktop_waiting: ["window_share"],
+      }),
+      thread("private", "Preview a private request", {
+        project: "notes",
+        pending: [
+          {
+            type: "secret",
+            id: "demo",
+            reason: "Use dummy text only. This sample discards your entry.",
+            fields: [
+              { name: "sample", label: "Sample value", optional: false },
+            ],
+          },
+        ],
+      }),
+      thread("archive", "Sort the spring trip notes", {
+        project: "notes",
+        archived: true,
+      }),
+    ].map((item, index) => ({ ...item, updated: String(100 - index) })),
+    turns: [
+      ...turns,
+      turn(
+        "stream",
+        1,
+        "Which walk to the station is easier with a suitcase?",
+        "I compared the riverside path with Market Street. ",
+        { state: "running" },
+      ),
+      turn(
+        "permission",
+        1,
+        "Check that the saved timetable works in airplane mode.",
+        "I found six offline cases. I can run them together.",
+      ),
+      turn(
+        "question",
+        1,
+        "Make the first view more useful for regular riders.",
+        "I can keep the previous zoom level with either layout.",
+      ),
+      turn(
+        "desktop",
+        1,
+        "Help me choose a photo for the station guide.",
+        "Share the photo window on your desktop when you’re ready.",
+      ),
+      turn(
+        "private",
+        1,
+        "Show me how a masked field works.",
+        "Only sample text belongs in this preview.",
+      ),
+      turn(
+        "archive",
+        1,
+        "Group the trip notes by city.",
+        "I grouped the notes by city and sorted each group by date.",
+      ),
+    ],
+  });
+}
+
+export const directions = [
+  "Take **Market Street**. It adds about three minutes, but the pavement is smooth and the station entrance has a ramp.",
+  "The riverside path is shorter. The last block includes two flights of stairs and a stretch of loose gravel near the footbridge.",
+  "From the square, follow the blue signs to the east entrance. The lift is just inside, opposite the ticket machines.",
+].join("\n\n");

@@ -13,6 +13,10 @@ owns the threads, pairing grants and device list. There is no relay or push serv
   navigation, the iOS Keychain and Secure Enclave. Pairing needs a physical
   iPhone. Expo Go cannot load the signing module.
 
+## Preview the iPhone UI
+
+Run `pnpm ios:preview` to open the development client with interactive sample threads. Use `pnpm ios:preview show composer paper` to jump to a multiline draft. The [preview guide](docs/ios-preview.md) covers first-time setup, remote Macs, T3 Code and the available scenes.
+
 ## Run the checks
 
 Use Node 24 or later and pnpm 10.34.10. From the repository root run
@@ -20,14 +24,18 @@ Use Node 24 or later and pnpm 10.34.10. From the repository root run
 ```sh
 pnpm install --frozen-lockfile
 pnpm check
-APP_VARIANT=production pnpm ios:bundle
+APP_VARIANT=production EXPO_PUBLIC_CROWBAR_PREVIEW=1 pnpm ios:bundle --source-maps external
+pnpm exec tsx scripts/check-ios-bundle.ts
 ```
 
-CI checks the three v1 fixtures against
-[CrowbarOS 993242fe40](https://github.com/crowbaros/crowbaros/tree/993242fe405ef1bc26e562c77cf6a2be14bf1d2c/libs/crowbar-protocol/fixtures/remote/v1)
-and compiles an unsigned iPhone build. For a protocol update, copy the
-three JSON files from the same revision and update the pinned checkout in
-[CI](.github/workflows/ci.yml) and this link together.
+CI runs these checks on Linux. The bundle check verifies that production
+excludes simulator samples even with the preview flag set.
+
+CI also compares the three v1 fixtures with
+[CrowbarOS 993242fe40](https://github.com/crowbaros/crowbaros/tree/993242fe405ef1bc26e562c77cf6a2be14bf1d2c/libs/crowbar-protocol/fixtures/remote/v1).
+For a protocol update, copy the three JSON files from the same revision
+and update the pinned checkout in [CI](.github/workflows/ci.yml) and
+this link together.
 
 On Linux with Bubblewrap and unprivileged user namespaces, run the shared
 client against a matching `crowbar-remote` executable. This check runs the real
@@ -111,8 +119,8 @@ CrowbarOS password on the phone.
 ## Verification
 
 [Issue 1641](https://github.com/crowbaros/crowbaros/issues/1641) tracks
-the [two acceptance checks](docs/verification.md) separately. An unsigned
-build cannot establish device signing or live network behavior.
+the [two acceptance checks](docs/verification.md) separately. Verify
+device signing and live network behavior on a physical iPhone.
 
 The app icon comes from the [CrowbarOS brand kit](https://github.com/crowbaros/crowbaros/tree/993242fe405ef1bc26e562c77cf6a2be14bf1d2c/docs/branding/crowbaros-brand-kit).
 The kit retains its artwork terms. Manrope and IBM Plex Mono retain their
