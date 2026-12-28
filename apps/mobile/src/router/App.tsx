@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Linking, useColorScheme } from "react-native";
 import {
   NavigationContainer,
@@ -75,10 +75,16 @@ function IncomingPairCoordinator({
   readonly openPairRoute: () => void;
 }) {
   const { closeInspectorAndRun } = useWorkspaceLayout();
+  const handledIncomingRef = useRef("");
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- dismiss any open inspector sheet before presenting Pair modal on incoming deep link
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- dismiss any open inspector sheet before presenting Pair modal once per incoming deep link
   useEffect(() => {
-    if (incoming && ready && hasMachine) {
+    if (!incoming) {
+      handledIncomingRef.current = "";
+      return;
+    }
+    if (ready && hasMachine && handledIncomingRef.current !== incoming) {
+      handledIncomingRef.current = incoming;
       closeInspectorAndRun(openPairRoute);
     }
   }, [incoming, ready, hasMachine, closeInspectorAndRun, openPairRoute]);

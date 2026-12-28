@@ -42,6 +42,8 @@ type WorkspaceLayoutValue = {
   readonly closeInspectorAndRun: (action: () => void) => void;
   readonly getInspectorCache: (key: string) => unknown;
   readonly setInspectorCache: (key: string, value: unknown) => void;
+  readonly getInspectorScrollOffset: (key: string) => number;
+  readonly setInspectorScrollOffset: (key: string, offset: number) => void;
 };
 
 const WorkspaceLayoutContext = createContext<WorkspaceLayoutValue | null>(null);
@@ -75,7 +77,7 @@ export function WorkspaceShell({
   const hasMachine = machineId !== null;
 
   const [sidebarState, setSidebarState] = useState<{
-    readonly widthClass: WidthClass;
+    readonly widthEpoch: number;
     readonly machineId: string | null;
   } | null>(null);
   const [filterState, setFilterState] = useState<{
@@ -93,9 +95,16 @@ export function WorkspaceShell({
   } | null>(null);
 
   const pendingAfterSheetDismiss = useRef<(() => void) | null>(null);
-  const inspectorCacheRef = useRef<{ machineId: string | null; data: Map<string, unknown> }>({
+  const inspectorCacheRef = useRef<{
+    machineId: string | null;
+    scopeId: number;
+    data: Map<string, unknown>;
+    scrollOffsets: Map<string, number>;
+  }>({
     machineId: null,
+    scopeId: -1,
     data: new Map(),
+    scrollOffsets: new Map(),
   });
   const listOffsetRef = useRef<{ machineId: string | null; offsets: Map<boolean, number> }>({
     machineId: null,
@@ -118,12 +127,27 @@ export function WorkspaceShell({
     activeInspector !== null,
     insets.left + insets.right,
   );
+  const [widthEpochState, setWidthEpochState] = useState<{
+    readonly widthClass: WidthClass;
+    readonly epoch: number;
+  }>({ widthClass: metrics.widthClass, epoch: 0 });
+  if (widthEpochState.widthClass !== metrics.widthClass) {
+    setWidthEpochState({
+      widthClass: metrics.widthClass,
+      epoch: widthEpochState.epoch + 1,
+    });
+  }
+  const currentWidthEpoch =
+    widthEpochState.widthClass === metrics.widthClass
+      ? widthEpochState.epoch
+      : widthEpochState.epoch + 1;
+
   const showPersistentSidebar = hasMachine && metrics.persistentSidebar;
   const showFloatingSidebar =
     hasMachine &&
     metrics.canToggleSidebar &&
     sidebarState !== null &&
-    sidebarState.widthClass === metrics.widthClass &&
+    sidebarState.widthEpoch === currentWidthEpoch &&
     sidebarState.machineId === machineId;
   const showInspectorColumn =
     hasMachine && metrics.inspectorMode === "column" && activeInspector !== null;
@@ -143,10 +167,27 @@ export function WorkspaceShell({
       ? { payload: activeInspector, cacheKey: activeCacheKey }
       : retainedSheet;
 
+  const isDismissingSheet = !showInspectorSheet && retainedSheet !== null;
+
+  function ensureScopedInspectorCache() {
+    if (
+      inspectorCacheRef.current.machineId !== machineId ||
+      inspectorCacheRef.current.scopeId !== scopeId
+    ) {
+      inspectorCacheRef.current = {
+        machineId,
+        scopeId,
+        data: new Map(),
+        scrollOffsets: new Map(),
+      };
+    }
+    return inspectorCacheRef.current;
+  }
+
   function openSidebar() {
     if (!metrics.canToggleSidebar || !hasMachine) return;
     Keyboard.dismiss();
-    setSidebarState({ widthClass: metrics.widthClass, machineId });
+    setSidebarState({ widthEpoch: currentWidthEpoch, machineId });
   }
 
   function closeSidebar() {
@@ -175,15 +216,31 @@ export function WorkspaceShell({
   }
 
   function getInspectorCache(key: string): unknown {
-    if (inspectorCacheRef.current.machineId !== machineId) return undefined;
+    if (
+      inspectorCacheRef.current.machineId !== machineId ||
+      inspectorCacheRef.current.scopeId !== scopeId
+    ) {
+      return undefined;
+    }
     return inspectorCacheRef.current.data.get(key);
   }
 
   function setInspectorCache(key: string, value: unknown) {
-    if (inspectorCacheRef.current.machineId !== machineId) {
-      inspectorCacheRef.current = { machineId, data: new Map() };
+    ensureScopedInspectorCache().data.set(key, value);
+  }
+
+  function getInspectorScrollOffset(key: string): number {
+    if (
+      inspectorCacheRef.current.machineId !== machineId ||
+      inspectorCacheRef.current.scopeId !== scopeId
+    ) {
+      return 0;
     }
-    inspectorCacheRef.current.data.set(key, value);
+    return inspectorCacheRef.current.scrollOffsets.get(key) ?? 0;
+  }
+
+  function setInspectorScrollOffset(key: string, offset: number) {
+    ensureScopedInspectorCache().scrollOffsets.set(key, offset);
   }
 
   function openInspector(payload: InspectorPayload) {
@@ -210,6 +267,10 @@ export function WorkspaceShell({
       setInspectorEntry(null);
       return;
     }
+    if (isDismissingSheet) {
+      pendingAfterSheetDismiss.current = action;
+      return;
+    }
     setInspectorEntry(null);
     action();
   }
@@ -228,7 +289,7 @@ export function WorkspaceShell({
     right: showInspectorColumn ? 0 : insets.right,
   };
   const inspectorInsets = { ...insets, left: 0 };
-  const sheetInsets = { top: 0, bottom: insets.bottom, left: 0, right: 0 };
+  const sheetInsets = { top: 0, bottom: insets.bottom, left: insets.left, right: insets.right };
 
   return (
     <WorkspaceLayoutContext.Provider
@@ -249,6 +310,8 @@ export function WorkspaceShell({
         closeInspectorAndRun,
         getInspectorCache,
         setInspectorCache,
+        getInspectorScrollOffset,
+        setInspectorScrollOffset,
       }}
     >
       <View style={[shellStyles.root, { backgroundColor: theme.bg.canvas }]}>
@@ -258,7 +321,7 @@ export function WorkspaceShell({
               style={[
                 shellStyles.sidebarPane,
                 {
-                  width: metrics.sidebarWidth,
+                  width: metrics.sidebarWidth + insets.left,
                   backgroundColor: theme.bg.canvas,
                   borderRightColor: theme.border.subtle,
                 },
@@ -296,7 +359,7 @@ export function WorkspaceShell({
                     style={[
                       shellStyles.floatingSidebar,
                       {
-                        width: metrics.sidebarWidth,
+                        width: metrics.sidebarWidth + insets.left,
                         backgroundColor: theme.bg.canvas,
                         borderRightColor: theme.border.subtle,
                       },
@@ -316,7 +379,7 @@ export function WorkspaceShell({
               style={[
                 shellStyles.inspectorPane,
                 {
-                  width: metrics.inspectorWidth,
+                  width: metrics.inspectorWidth + insets.right,
                   backgroundColor: theme.bg.canvas,
                   borderLeftColor: theme.border.subtle,
                 },
@@ -365,6 +428,8 @@ export function WorkspaceShell({
                 style={[
                   shellStyles.inspectorHeader,
                   {
+                    paddingLeft: Math.max(16, insets.left),
+                    paddingRight: Math.max(6, insets.right),
                     backgroundColor: theme.bg.surface,
                     borderBottomColor: theme.border.subtle,
                   },

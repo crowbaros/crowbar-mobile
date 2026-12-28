@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppState, FlatList, SectionList, View } from "react-native";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useIsFocused } from "@react-navigation/native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Turn } from "@crowbar/contracts";
 import {
   Action,
@@ -50,13 +50,30 @@ export function ThreadListContent({
     getThreadListOffset,
     setThreadListOffset,
   } = useWorkspaceLayout();
+  const insets = useSafeAreaInsets();
   const listRef = useRef<SectionList<(typeof snapshot.threads)[number]>>(null);
-  const restoredFor = useRef<boolean | null>(null);
+  const pendingRestoreRef = useRef<number | null>(null);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- restore saved list scroll offset when switching Current/Archived filters or mounting
+  useLayoutEffect(() => {
+    const target = getThreadListOffset(archived);
+    if (target <= 0) {
+      pendingRestoreRef.current = null;
+      listRef.current?.getScrollResponder()?.scrollTo({ y: 0, animated: false });
+      return;
+    }
+    pendingRestoreRef.current = target;
+  }, [archived, getThreadListOffset]);
 
   return (
-    <SafeAreaView
-      edges={inSidebar ? ["top", "bottom", "left"] : ["bottom", "left", "right"]}
-      style={{ flex: 1 }}
+    <View
+      style={{
+        flex: 1,
+        paddingTop: inSidebar ? insets.top : 0,
+        paddingBottom: insets.bottom,
+        paddingLeft: insets.left,
+        paddingRight: inSidebar ? 0 : insets.right,
+      }}
     >
       <View style={[styles.page, { gap: 12, flex: 1 }]}>
         {inSidebar && (
@@ -84,15 +101,20 @@ export function ThreadListContent({
           sections={grouped(snapshot, archived)}
           keyExtractor={(item) => item.id}
           stickySectionHeadersEnabled={false}
-          onScroll={(event) => setThreadListOffset(archived, event.nativeEvent.contentOffset.y)}
-          scrollEventThrottle={64}
-          onContentSizeChange={() => {
-            if (restoredFor.current === archived) return;
-            restoredFor.current = archived;
-            const offset = getThreadListOffset(archived);
-            if (offset > 0) {
-              listRef.current?.getScrollResponder()?.scrollTo({ y: offset, animated: false });
+          onScrollBeginDrag={() => {
+            pendingRestoreRef.current = null;
+          }}
+          onScroll={(event) => {
+            if (pendingRestoreRef.current === null) {
+              setThreadListOffset(archived, event.nativeEvent.contentOffset.y);
             }
+          }}
+          scrollEventThrottle={64}
+          onContentSizeChange={(_w, contentHeight) => {
+            const target = pendingRestoreRef.current;
+            if (target === null) return;
+            listRef.current?.getScrollResponder()?.scrollTo({ y: target, animated: false });
+            if (contentHeight >= target) pendingRestoreRef.current = null;
           }}
           renderSectionHeader={({ section }) => (
             <Copy
@@ -137,13 +159,14 @@ export function ThreadListContent({
           />
         )}
       </View>
-    </SafeAreaView>
+    </View>
   );
 }
 
 export function Threads({ navigation }: Screen<"Threads">) {
   const { drafts, operate, transport } = useMachine();
   const { metrics, toggleSidebar } = useWorkspaceLayout();
+  const insets = useSafeAreaInsets();
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync Settings or Sidebar toggle into native navigation header
   useLayoutEffect(() => {
@@ -167,7 +190,14 @@ export function Threads({ navigation }: Screen<"Threads">) {
 
   if (metrics.showSidebar) {
     return (
-      <SafeAreaView edges={["bottom", "left", "right"]} style={{ flex: 1 }}>
+      <View
+        style={{
+          flex: 1,
+          paddingBottom: insets.bottom,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        }}
+      >
         <View style={[styles.page, { flex: 1, justifyContent: "center", alignItems: "center" }]}>
           <Copy kind="title" accessibilityRole="header">
             Select a thread
@@ -181,7 +211,7 @@ export function Threads({ navigation }: Screen<"Threads">) {
             />
           )}
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 

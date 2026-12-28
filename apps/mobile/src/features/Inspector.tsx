@@ -21,6 +21,16 @@ import {
   type InspectorTextState,
 } from "./inspectorLoader";
 
+function normalizeCachedText(cached: InspectorTextState | undefined): InspectorTextState {
+  if (!cached) return initialTextState();
+  return cached.status === "loading" ? { ...cached, status: "idle" } : cached;
+}
+
+function normalizeCachedChanges(cached: InspectorChangesState | undefined): InspectorChangesState {
+  if (!cached) return initialChangesState();
+  return cached.status === "loading" ? { ...cached, status: "idle" } : cached;
+}
+
 function TextInspector({
   payload,
   cacheKey,
@@ -29,30 +39,51 @@ function TextInspector({
   readonly cacheKey: string;
 }) {
   const { machine, live } = useMachine();
-  const { getInspectorCache, setInspectorCache } = useWorkspaceLayout();
-  const [state, setState] = useState<InspectorTextState>(
-    () => (getInspectorCache(cacheKey) as InspectorTextState | undefined) ?? initialTextState(),
+  const {
+    getInspectorCache,
+    setInspectorCache,
+    getInspectorScrollOffset,
+    setInspectorScrollOffset,
+  } = useWorkspaceLayout();
+  const [state, setState] = useState<InspectorTextState>(() =>
+    normalizeCachedText(getInspectorCache(cacheKey) as InspectorTextState | undefined),
   );
   const loaderRef = useRef<ReturnType<typeof createTextLoader> | null>(null);
+  const requestTargetRef = useRef({
+    thread: payload.thread,
+    turn: payload.turn,
+    source: payload.source,
+  });
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind generation-guarded text output loader to machine and payload
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- keep latest text request target ref synchronized for loader callbacks
   useEffect(() => {
-    const seeded =
-      (getInspectorCache(cacheKey) as InspectorTextState | undefined) ?? initialTextState();
+    requestTargetRef.current = {
+      thread: payload.thread,
+      turn: payload.turn,
+      source: payload.source,
+    };
+  }, [payload.thread, payload.turn, payload.source]);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind generation-guarded text output loader to machine and cacheKey
+  useEffect(() => {
+    const seeded = normalizeCachedText(
+      getInspectorCache(cacheKey) as InspectorTextState | undefined,
+    );
     const loader = createTextLoader(
       async (offset) => {
+        const target = requestTargetRef.current;
         const reply = await machine.request({
           type: "read_text",
-          thread: payload.thread,
-          turn: payload.turn,
-          source: payload.source,
+          thread: target.thread,
+          turn: target.turn,
+          source: target.source,
           offset,
         });
         if (reply.type !== "text") throw new Error();
         return reply;
       },
       (next) => {
-        setInspectorCache(cacheKey, next);
+        if (next.status === "ready") setInspectorCache(cacheKey, next);
         setState(next);
       },
       seeded,
@@ -62,12 +93,12 @@ function TextInspector({
       loader.cancel();
       if (loaderRef.current === loader) loaderRef.current = null;
     };
-  }, [machine, payload, cacheKey, getInspectorCache, setInspectorCache]);
+  }, [machine, cacheKey, getInspectorCache, setInspectorCache]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- fetch initial page once when live and not yet loaded
   useEffect(() => {
     if (live) void loaderRef.current?.ensureLoaded();
-  }, [live, cacheKey]);
+  }, [live, cacheKey, machine]);
 
   const loading = state.status === "loading";
   const body =
@@ -82,7 +113,10 @@ function TextInspector({
           : "Connect to load this output.");
 
   return (
-    <Page>
+    <Page
+      initialScrollOffset={getInspectorScrollOffset(cacheKey)}
+      onScrollOffset={(offset) => setInspectorScrollOffset(cacheKey, offset)}
+    >
       <View style={styles.group}>
         {body ? <CodeBlock inset>{body}</CodeBlock> : null}
         <Notice text={state.error} />
@@ -115,29 +149,44 @@ function ChangesInspector({
   readonly cacheKey: string;
 }) {
   const { machine, live } = useMachine();
-  const { getInspectorCache, setInspectorCache } = useWorkspaceLayout();
-  const [state, setState] = useState<InspectorChangesState>(
-    () =>
-      (getInspectorCache(cacheKey) as InspectorChangesState | undefined) ?? initialChangesState(),
+  const {
+    getInspectorCache,
+    setInspectorCache,
+    getInspectorScrollOffset,
+    setInspectorScrollOffset,
+  } = useWorkspaceLayout();
+  const [state, setState] = useState<InspectorChangesState>(() =>
+    normalizeCachedChanges(getInspectorCache(cacheKey) as InspectorChangesState | undefined),
   );
   const loaderRef = useRef<ReturnType<typeof createChangesLoader> | null>(null);
+  const requestTargetRef = useRef({
+    thread: payload.thread,
+    turn: payload.turn,
+  });
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind generation-guarded changed-files loader to machine and payload
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- keep latest changes request target ref synchronized for loader callbacks
   useEffect(() => {
-    const seeded =
-      (getInspectorCache(cacheKey) as InspectorChangesState | undefined) ?? initialChangesState();
+    requestTargetRef.current = { thread: payload.thread, turn: payload.turn };
+  }, [payload.thread, payload.turn]);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind generation-guarded changed-files loader to machine and cacheKey
+  useEffect(() => {
+    const seeded = normalizeCachedChanges(
+      getInspectorCache(cacheKey) as InspectorChangesState | undefined,
+    );
     const loader = createChangesLoader(
       async () => {
+        const target = requestTargetRef.current;
         const reply = await machine.request({
           type: "turn_changes",
-          thread: payload.thread,
-          turn: payload.turn,
+          thread: target.thread,
+          turn: target.turn,
         });
         if (reply.type !== "turn_changes") throw new Error();
         return reply.files;
       },
       (next) => {
-        setInspectorCache(cacheKey, next);
+        if (next.status === "ready") setInspectorCache(cacheKey, next);
         setState(next);
       },
       seeded,
@@ -147,17 +196,20 @@ function ChangesInspector({
       loader.cancel();
       if (loaderRef.current === loader) loaderRef.current = null;
     };
-  }, [machine, payload, cacheKey, getInspectorCache, setInspectorCache]);
+  }, [machine, cacheKey, getInspectorCache, setInspectorCache]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- fetch changed files once when live and not yet loaded
   useEffect(() => {
     if (live) void loaderRef.current?.ensureLoaded();
-  }, [live, cacheKey]);
+  }, [live, cacheKey, machine]);
 
   const loading = state.status === "loading";
 
   return (
-    <Page>
+    <Page
+      initialScrollOffset={getInspectorScrollOffset(cacheKey)}
+      onScrollOffset={(offset) => setInspectorScrollOffset(cacheKey, offset)}
+    >
       <View style={styles.group}>
         {payload.incomplete ? (
           <Notice tone="warn" text="Some changes could not be counted." />

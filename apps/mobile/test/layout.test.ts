@@ -151,3 +151,46 @@ test("inspector changes loader exposes loading and error states instead of empty
   assert.equal(states.at(-1)?.status, "ready");
   assert.equal(states.at(-1)?.files?.length, 1);
 });
+
+test("inspector loader recovers cleanly when cancelled mid-load and reseeded after remount", async () => {
+  const pending: Array<ReturnType<typeof deferred<{ text: string; next_offset: number | null }>>> =
+    [];
+  let cached: InspectorTextState | undefined;
+  const first = createTextLoader(
+    () => {
+      const next = deferred<{ text: string; next_offset: number | null }>();
+      pending.push(next);
+      return next.promise;
+    },
+    (next) => {
+      if (next.status === "ready") cached = next;
+    },
+  );
+
+  const interrupted = first.ensureLoaded();
+  first.cancel();
+  pending[0]!.resolve({ text: "dropped", next_offset: null });
+  await interrupted;
+  assert.equal(cached, undefined);
+
+  const states: InspectorTextState[] = [];
+  const second = createTextLoader(
+    () => {
+      const next = deferred<{ text: string; next_offset: number | null }>();
+      pending.push(next);
+      return next.promise;
+    },
+    (next) => {
+      if (next.status === "ready") cached = next;
+      states.push(next);
+    },
+    cached,
+  );
+
+  const resumed = second.ensureLoaded();
+  assert.equal(pending.length, 2);
+  pending[1]!.resolve({ text: "recovered", next_offset: null });
+  await resumed;
+  assert.equal(states.at(-1)?.status, "ready");
+  assert.equal(states.at(-1)?.text, "recovered");
+});
