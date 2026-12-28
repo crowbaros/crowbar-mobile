@@ -1,0 +1,88 @@
+import {
+  compareThreads,
+  type Cursor,
+  type Event,
+  type Snapshot,
+  type Turn,
+} from "@crowbar/contracts";
+
+export interface View {
+  snapshot: Snapshot;
+  cursor: Cursor | null;
+}
+
+export function compareTurns(a: Turn, b: Turn) {
+  if (a.thread !== b.thread) return a.thread < b.thread ? -1 : 1;
+  if (a.turn === b.turn) return 0;
+  return BigInt(a.turn) < BigInt(b.turn) ? -1 : 1;
+}
+
+export function ordered(snapshot: Snapshot): Snapshot {
+  return {
+    projects: snapshot.projects,
+    threads: [...snapshot.threads].sort(compareThreads),
+    turns: [...snapshot.turns].sort(compareTurns),
+  };
+}
+
+export function turnKey({ thread, turn }: Pick<Turn, "thread" | "turn">) {
+  return JSON.stringify([thread, turn]);
+}
+
+export function mergeTurns(snapshot: Snapshot, incoming: Turn[]): Snapshot {
+  const turns = new Map(snapshot.turns.map((turn) => [turnKey(turn), turn]));
+  for (const turn of incoming) turns.set(turnKey(turn), turn);
+  return { ...snapshot, turns: Array.from(turns.values()).sort(compareTurns) };
+}
+
+export function apply(snapshot: Snapshot, event: Event): Snapshot | undefined {
+  switch (event.type) {
+    case "projects":
+      return { ...snapshot, projects: event.projects };
+    case "threads": {
+      const removed = new Set(event.removed);
+      const records = new Map(
+        snapshot.threads.map((thread) => [thread.id, thread]),
+      );
+      for (const id of removed) records.delete(id);
+      for (const thread of event.threads) records.set(thread.id, thread);
+      return {
+        ...snapshot,
+        threads: Array.from(records.values()).sort(compareThreads),
+        turns: snapshot.turns.filter((turn) => !removed.has(turn.thread)),
+      };
+    }
+    case "turn":
+      return mergeTurns(snapshot, [event.turn]);
+    case "answer_delta":
+    case "turn_changes": {
+      const turns = [...snapshot.turns];
+      const i = turns.findIndex(
+        (turn) => turn.thread === event.thread && turn.turn === event.turn,
+      );
+      if (i < 0) return event.type === "answer_delta" ? undefined : snapshot;
+      const old = turns[i];
+      turns[i] =
+        event.type === "answer_delta"
+          ? { ...old, answer: old.answer + event.text }
+          : { ...old, changes: event.summary };
+      return { ...snapshot, turns };
+    }
+  }
+}
+
+export function follows(previous: Cursor | null, next: Cursor) {
+  return (
+    previous !== null &&
+    previous.epoch === next.epoch &&
+    BigInt(previous.sequence) + 1n === BigInt(next.sequence)
+  );
+}
+
+export function reached(current: Cursor | null, target: Cursor) {
+  return (
+    current !== null &&
+    current.epoch === target.epoch &&
+    BigInt(current.sequence) >= BigInt(target.sequence)
+  );
+}

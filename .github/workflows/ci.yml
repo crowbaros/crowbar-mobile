@@ -1,0 +1,78 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  client:
+    name: Runtime and iOS bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: crowbaros/crowbaros
+          ref: 993242fe405ef1bc26e562c77cf6a2be14bf1d2c
+          persist-credentials: false
+          path: host
+          sparse-checkout: libs/crowbar-protocol/fixtures/remote/v1
+      - name: Match host v1 fixtures
+        run: |
+          for file in auth lever protocol; do
+            cmp "host/libs/crowbar-protocol/fixtures/remote/v1/$file.json" "packages/contracts/fixtures/v1/$file.json"
+          done
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@10.34.10
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: APP_VARIANT=production pnpm ios:bundle
+
+  native:
+    name: Unsigned iPhone build
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      APP_VARIANT: production
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@10.34.10
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir apps/mobile exec expo prebuild --platform ios --no-install
+      - name: Check the iOS 27 scene lifecycle
+        working-directory: apps/mobile/ios/Crowbar
+        run: |
+          test -s SceneDelegate.swift
+          plutil -extract UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication.0.UISceneDelegateClassName raw Info.plist | grep -F 'SceneDelegate'
+      - run: pod install
+        working-directory: apps/mobile/ios
+      - name: Compile the app and Secure Enclave module without signing credentials
+        working-directory: apps/mobile/ios
+        run: |
+          xcodebuild -quiet -workspace Crowbar.xcworkspace -scheme Crowbar \
+            -configuration Release -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO build
+
+  passed:
+    name: CI passed
+    needs: [client, native]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.client.result }}" = success && test "${{ needs.native.result }}" = success

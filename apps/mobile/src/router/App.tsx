@@ -1,0 +1,181 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  AppState,
+  Linking,
+  useColorScheme,
+} from "react-native";
+import {
+  NavigationContainer,
+  useNavigationContainerRef,
+  DefaultTheme,
+  DarkTheme,
+} from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { useFonts } from "expo-font";
+import { Manrope_400Regular } from "@expo-google-fonts/manrope/400Regular";
+import { Manrope_600SemiBold } from "@expo-google-fonts/manrope/600SemiBold";
+import { Manrope_700Bold } from "@expo-google-fonts/manrope/700Bold";
+import { IBMPlexMono_400Regular } from "@expo-google-fonts/ibm-plex-mono/400Regular";
+import { StatusBar } from "expo-status-bar";
+import storage from "expo-sqlite/kv-store";
+import { Client } from "@crowbar/client-runtime";
+import { createAuth } from "../native/auth";
+import { createCache } from "../native/cache";
+import { Colors, fonts, palettes, type Appearance } from "../design/theme";
+import { SessionContext } from "../layout/session";
+import { Pair, Settings } from "../features/Pair";
+import { Threads, Thread } from "../features/Threads";
+import { New, Options } from "../features/Options";
+import type { Routes } from "./routes";
+
+const Stack = createNativeStackNavigator<Routes>();
+
+export function App() {
+  const [loaded, error] = useFonts({
+    Manrope_400Regular,
+    Manrope_600SemiBold,
+    Manrope_700Bold,
+    IBMPlexMono_400Regular,
+  });
+  const [client] = useState(() => new Client(createCache(), createAuth()));
+  const [selected, setSelected] = useState<string | undefined>(() => {
+    const previous = storage.getItemSync("machine");
+    const machines = client.list();
+    return machines.find((m) => m.id === previous)?.id ?? machines[0]?.id;
+  });
+  const scheme = useColorScheme();
+  const [appearance, change] = useState<Appearance>(() => {
+    const saved = storage.getItemSync("appearance");
+    return saved === "Dark" || saved === "Light" || saved === "Paper"
+      ? saved
+      : scheme === "light"
+        ? "Light"
+        : "Dark";
+  });
+  const [revision, setRevision] = useState(0);
+  const machine = useMemo(
+    () => (selected ? client.machine(selected) : undefined),
+    [client, selected],
+  );
+  const navigation = useNavigationContainerRef<Routes>();
+  const [incoming, setIncoming] = useState("");
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    function handle(url: string | null | undefined) {
+      if (url && /^crowbar(?:-dev)?:\/\/pair\?/.test(url)) setIncoming(url);
+    }
+    void Linking.getInitialURL()
+      .then(handle)
+      .catch(() => {});
+    const links = Linking.addEventListener("url", (event) => handle(event.url));
+    return () => links.remove();
+  }, []);
+  useEffect(() => {
+    if (incoming && ready && machine && navigation.isReady())
+      navigation.navigate("Pair");
+  }, [incoming, ready, machine, navigation]);
+  useEffect(() => {
+    machine?.start();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") machine?.resume();
+      else machine?.flush();
+    });
+    return () => {
+      subscription.remove();
+      machine?.stop();
+    };
+  }, [machine]);
+
+  function select(id: string | undefined) {
+    if (id === undefined) storage.removeItemSync("machine");
+    else storage.setItemSync("machine", id);
+    setIncoming("");
+    setReady(false);
+    setSelected(id);
+    setRevision((n) => n + 1);
+  }
+  function setAppearance(next: Appearance) {
+    storage.setItemSync("appearance", next);
+    change(next);
+  }
+  const dark = appearance === "Dark";
+  const c = palettes[appearance];
+  const base = dark ? DarkTheme : DefaultTheme;
+  const theme = {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: c.accent,
+      background: c.canvas,
+      card: c.surface,
+      text: c.text,
+      border: c.surface,
+    },
+  };
+  if (!loaded && !error) return <ActivityIndicator />;
+  return (
+    <SafeAreaProvider>
+      <Colors.Provider value={c}>
+        <SessionContext.Provider
+          value={{
+            client,
+            machine,
+            incoming,
+            clearLink: () => setIncoming(""),
+            select,
+            appearance,
+            setAppearance,
+          }}
+        >
+          <StatusBar style={dark ? "light" : "dark"} />
+          <NavigationContainer
+            key={revision}
+            ref={navigation}
+            theme={theme}
+            onReady={() => setReady(true)}
+          >
+            <Stack.Navigator
+              screenOptions={{
+                headerTitleStyle: { fontFamily: fonts.bold, color: c.text },
+                headerTintColor: c.accent,
+                headerShadowVisible: false,
+                headerBackButtonDisplayMode: "minimal",
+                headerStyle: { backgroundColor: c.surface },
+              }}
+            >
+              {machine && (
+                <Stack.Group>
+                  <Stack.Screen name="Threads" component={Threads} />
+                  <Stack.Screen name="Thread" component={Thread} />
+                  <Stack.Group screenOptions={{ presentation: "modal" }}>
+                    <Stack.Screen
+                      name="New"
+                      component={New}
+                      options={{ title: "New thread" }}
+                    />
+                    <Stack.Screen
+                      name="Options"
+                      component={Options}
+                      options={{ title: "Thread settings" }}
+                    />
+                    <Stack.Screen name="Settings" component={Settings} />
+                  </Stack.Group>
+                </Stack.Group>
+              )}
+              <Stack.Screen
+                name="Pair"
+                component={Pair}
+                options={{
+                  title: "Pair a machine",
+                  presentation: machine ? "modal" : "card",
+                }}
+              />
+            </Stack.Navigator>
+          </NavigationContainer>
+        </SessionContext.Provider>
+      </Colors.Provider>
+    </SafeAreaProvider>
+  );
+}

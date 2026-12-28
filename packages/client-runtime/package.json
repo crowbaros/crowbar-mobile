@@ -1,0 +1,14 @@
+{
+  "name": "@crowbar/client-runtime",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@crowbar/contracts": "workspace:*",
+    "@scure/base": "^2.0.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.1",
+    "ws": "^8.19.0"
+  }
+}

@@ -1,0 +1,615 @@
+import {
+  Frame,
+  requiredScope,
+  type Cursor,
+  type Changes,
+  type Turn,
+  type Reply,
+  type Request,
+  type Snapshot,
+} from "@crowbar/contracts";
+import {
+  AuthError,
+  RevokedError,
+  UnsupportedVersion,
+  type Auth,
+  type Pairing,
+  type Registration,
+} from "./auth.ts";
+import type { Cache } from "./cache.ts";
+import {
+  apply,
+  compareTurns,
+  follows,
+  mergeTurns,
+  ordered,
+  reached,
+  turnKey,
+  type View,
+} from "./view.ts";
+
+export interface MachineState extends View {
+  snapshotVersion: number;
+  cacheFailed: boolean;
+  draftFailed: boolean;
+  registration: Registration;
+  transport: "offline" | "connecting" | "online" | "revoked" | "unsupported";
+  sync: "cached" | "syncing" | "live";
+  drafts: ReadonlyMap<string, string>;
+}
+
+type Connection = Pick<Auth, "request" | "renew" | "socket">;
+type Listener = () => void;
+type Timer = ReturnType<typeof setTimeout>;
+
+export class Client {
+  private machines = new Map<string, MachineClient>();
+
+  constructor(
+    private readonly cache: Cache,
+    private readonly auth: Pick<Auth, "pair" | "forget"> & Connection,
+  ) {}
+
+  list() {
+    return this.cache.list();
+  }
+
+  async forget(id: string) {
+    const restore = this.machines.get(id)?.pauseForRemoval();
+    let credentialsRemoved = false;
+    try {
+      await this.auth.forget(id);
+      credentialsRemoved = true;
+      this.cache.forget(id);
+    } catch (error) {
+      restore?.(credentialsRemoved);
+      throw error;
+    }
+    this.machines.get(id)?.discard();
+    this.machines.delete(id);
+  }
+
+  async pair(input: Pairing, deviceName?: string) {
+    const registration = await this.auth.pair(input, deviceName, this.list());
+    this.cache.register(registration);
+    this.machines.get(registration.id)?.replace(registration);
+    return registration;
+  }
+
+  machine(id: string) {
+    const current = this.machines.get(id);
+    if (current) return current;
+    const registration = this.list().find((item) => item.id === id);
+    if (!registration) throw new Error("Pair this machine first.");
+    const machine = new MachineClient(registration, this.cache, this.auth);
+    this.machines.set(id, machine);
+    return machine;
+  }
+}
+
+export function backoff(attempt: number, random = Math.random()) {
+  const cap = Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5));
+  return Math.floor(cap * (0.5 + random / 2));
+}
+
+export class MachineClient {
+  private state: MachineState;
+  private listeners = new Set<Listener>();
+  private active = false;
+  private removed = false;
+  private offline: Turn[];
+  private visible: MachineState;
+  private checkpoint?: Timer;
+  private pendingDrafts = new Set<string>();
+  private generation = 0;
+  private socket?: WebSocket;
+  private retry?: Timer;
+  private deadline?: Timer;
+  private heartbeat?: Timer;
+  private attempts = 0;
+  private target?: Cursor;
+  private awaitingSnapshot = false;
+  private foreground = false;
+  private revision = 0;
+  private probeId = 0;
+  private changed = new Map<string, string>();
+  private summaries = new Map<string, { sequence: string; summary: Changes }>();
+  private reads = new Map<string, Promise<string | undefined>>();
+
+  constructor(
+    registration: Registration,
+    private readonly cache: Cache,
+    private readonly auth: Connection,
+  ) {
+    const { offline, ...view } = cache.load(registration.id);
+    this.offline = offline;
+    this.state = {
+      registration,
+      transport: "offline",
+      sync: "cached",
+      snapshotVersion: 0,
+      cacheFailed: false,
+      draftFailed: false,
+      ...view,
+      drafts: cache.drafts(registration.id),
+    };
+    this.visible = this.display();
+  }
+
+  private display(): MachineState {
+    if (this.state.sync === "live" || this.offline.length === 0)
+      return this.state;
+    const { snapshot } = this.state;
+    return {
+      ...this.state,
+      snapshot: mergeTurns(
+        { ...snapshot, turns: this.offline },
+        snapshot.turns,
+      ),
+    };
+  }
+
+  getState = () => this.visible;
+  subscribe = (listener: Listener) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  private update(change: Partial<MachineState>) {
+    this.state = { ...this.state, ...change };
+    this.visible = this.display();
+    for (const listener of this.listeners) listener();
+  }
+
+  draft(key: string, text: string) {
+    if (this.removed) return;
+    const drafts = new Map(this.state.drafts);
+    if (text) drafts.set(key, text);
+    else drafts.delete(key);
+    this.pendingDrafts.add(key);
+    this.update({ drafts, draftFailed: !this.writeDrafts(drafts) });
+  }
+
+  draftUnsaved(key: string) {
+    return this.pendingDrafts.has(key);
+  }
+
+  private writeDrafts(drafts: ReadonlyMap<string, string>) {
+    for (const key of this.pendingDrafts) {
+      try {
+        this.cache.draft(
+          this.state.registration.id,
+          key,
+          drafts.get(key) ?? "",
+        );
+      } catch {
+        continue;
+      }
+      this.pendingDrafts.delete(key);
+    }
+    return this.pendingDrafts.size === 0;
+  }
+
+  replace(registration: Registration) {
+    const restart = this.active;
+    this.stop();
+    this.update({ registration, transport: "offline" });
+    if (restart) this.start();
+  }
+
+  private terminal() {
+    return (
+      this.state.transport === "revoked" ||
+      this.state.transport === "unsupported"
+    );
+  }
+
+  start() {
+    if (this.active || this.removed) return;
+    this.active = true;
+    if (this.terminal()) return;
+    this.attempts = 0;
+    void this.connect();
+  }
+
+  retryAuthentication() {
+    if (this.active && this.terminal()) void this.connect();
+  }
+
+  discard() {
+    this.removed = true;
+    this.stop();
+    this.pendingDrafts.clear();
+    this.update({ drafts: new Map(), draftFailed: false, cacheFailed: false });
+  }
+
+  pauseForRemoval() {
+    const restart = this.active;
+    this.stop();
+    const generation = this.generation;
+    return (credentialsRemoved: boolean) => {
+      if (generation !== this.generation) return;
+      if (credentialsRemoved)
+        this.update({ transport: "revoked", sync: "cached" });
+      if (restart) this.start();
+    };
+  }
+
+  private invalidateReads() {
+    this.revision++;
+    this.reads.clear();
+    this.summaries.clear();
+  }
+
+  private disconnect() {
+    this.flush();
+    this.foreground = false;
+    this.generation++;
+    this.invalidateReads();
+    this.target = undefined;
+    clearTimeout(this.retry);
+    clearTimeout(this.deadline);
+    clearTimeout(this.heartbeat);
+    const socket = this.socket;
+    this.socket = undefined;
+    socket?.close();
+  }
+
+  stop() {
+    this.active = false;
+    this.disconnect();
+    if (!this.terminal()) this.update({ transport: "offline", sync: "cached" });
+  }
+
+  private fail(generation: number, error?: unknown) {
+    if (generation !== this.generation || !this.active) return;
+    this.disconnect();
+    if (error instanceof UnsupportedVersion) {
+      this.update({ transport: "unsupported", sync: "cached" });
+      return;
+    }
+    if (error instanceof RevokedError) {
+      this.update({ transport: "revoked", sync: "cached" });
+      return;
+    }
+    this.retry = setTimeout(
+      () => void this.connect(),
+      backoff(this.attempts++),
+    );
+    this.update({ transport: "offline", sync: "cached" });
+  }
+
+  private timeout() {
+    clearTimeout(this.deadline);
+    const generation = this.generation;
+    this.deadline = setTimeout(() => this.fail(generation), 15_000);
+  }
+
+  private async connect() {
+    this.disconnect();
+    const generation = this.generation;
+    this.update({ transport: "connecting", sync: "cached" });
+    this.timeout();
+    try {
+      const registration = await this.auth.renew(this.state.registration);
+      if (generation !== this.generation) return;
+      this.cache.register(registration);
+      this.update({ registration });
+      const socket = await this.auth.socket(registration);
+      socket.onerror = socket.onclose = () => this.fail(generation);
+      if (generation !== this.generation) {
+        socket.close();
+        return;
+      }
+      this.socket = socket;
+      socket.onopen = () => {
+        if (generation !== this.generation) return;
+        this.update({ transport: "online", sync: "syncing" });
+        if (!this.state.cursor) return this.resync();
+        this.awaitingSnapshot = false;
+        try {
+          socket.send(JSON.stringify({ after: this.state.cursor }));
+          this.probe(generation);
+        } catch {
+          this.fail(generation);
+        }
+      };
+      socket.onmessage = (message) => {
+        if (generation !== this.generation) return;
+        try {
+          this.receive(Frame.parse(JSON.parse(message.data)));
+        } catch {
+          this.fail(generation);
+        }
+      };
+    } catch (error) {
+      this.fail(generation, error);
+    }
+  }
+
+  resume() {
+    if (!this.active || this.terminal() || this.foreground) return;
+    if (this.state.transport === "online")
+      this.resync(this.state.sync === "live");
+    else void this.connect();
+  }
+
+  private resync(foreground = false) {
+    this.probeId++;
+    this.foreground = foreground;
+    this.awaitingSnapshot = !foreground;
+    this.target = undefined;
+    this.invalidateReads();
+    clearTimeout(this.heartbeat);
+    this.timeout();
+    this.update({ sync: "syncing" });
+    try {
+      this.socket?.send("{}");
+    } catch {
+      this.fail(this.generation);
+    }
+  }
+
+  private probe(generation: number) {
+    this.timeout();
+    const probeId = ++this.probeId;
+    void this.auth
+      .request(this.state.registration, { type: "projects" })
+      .then((reply) => {
+        if (generation !== this.generation || probeId !== this.probeId) return;
+        if (reply.type !== "projects") return this.fail(generation);
+        if (this.state.cursor?.epoch !== reply.cursor.epoch)
+          return this.resync();
+        this.target = reply.cursor;
+        if (reached(this.state.cursor, reply.cursor)) this.live();
+      })
+      .catch((error) => {
+        if (probeId === this.probeId) this.fail(generation, error);
+      });
+  }
+
+  private live() {
+    this.flush();
+    clearTimeout(this.deadline);
+    clearTimeout(this.heartbeat);
+    this.attempts = 0;
+    this.target = undefined;
+    const generation = this.generation;
+    this.heartbeat = setTimeout(() => this.probe(generation), 30_000);
+    this.update({ sync: "live" });
+  }
+
+  flush() {
+    if (this.removed) return;
+    if (this.state.draftFailed && this.writeDrafts(this.state.drafts))
+      this.update({ draftFailed: false });
+    if (this.checkpoint === undefined && !this.state.cacheFailed) return;
+    const { cursor, snapshot } = this.state;
+    if (cursor) this.save(snapshot, cursor);
+  }
+
+  private save(
+    snapshot: Snapshot,
+    cursor: Cursor,
+    snapshotVersion = this.state.snapshotVersion,
+  ) {
+    clearTimeout(this.checkpoint);
+    this.checkpoint = undefined;
+    let cacheFailed = false;
+    try {
+      this.cache.save(
+        this.state.registration.id,
+        cursor,
+        snapshot,
+        this.offline,
+      );
+    } catch {
+      cacheFailed = true;
+    }
+    this.update({ snapshot, cursor, snapshotVersion, cacheFailed });
+  }
+
+  private receive(frame: Frame) {
+    const { cursor } = frame;
+    if (frame.type === "resync") {
+      if (
+        this.state.cursor?.epoch === cursor.epoch &&
+        !reached(cursor, this.state.cursor)
+      )
+        return this.resync();
+      this.invalidateReads();
+      this.probeId++;
+      this.changed.clear();
+      this.awaitingSnapshot = false;
+      let snapshot = ordered(frame.snapshot);
+      const ids = new Set(snapshot.threads.map((thread) => thread.id));
+      const unchanged =
+        this.foreground &&
+        this.state.cursor?.epoch === cursor.epoch &&
+        this.state.cursor.sequence === cursor.sequence;
+      this.foreground = false;
+      if (unchanged) {
+        const history = this.state.snapshot.turns.filter(
+          (turn) => turn.state !== "running" && ids.has(turn.thread),
+        );
+        snapshot = mergeTurns({ ...snapshot, turns: history }, snapshot.turns);
+      }
+      const current = new Set(snapshot.turns.map(turnKey));
+      const previous = mergeTurns(
+        { ...snapshot, turns: this.offline },
+        this.state.snapshot.turns,
+      );
+      this.offline = previous.turns.filter(
+        (turn) =>
+          turn.state !== "running" &&
+          ids.has(turn.thread) &&
+          !current.has(turnKey(turn)),
+      );
+      this.save(
+        snapshot,
+        cursor,
+        this.state.snapshotVersion + (unchanged ? 0 : 1),
+      );
+      this.live();
+      return;
+    }
+    if (this.awaitingSnapshot) return;
+    if (!follows(this.state.cursor, cursor)) return this.resync();
+    const { event } = frame;
+    const snapshot = apply(this.state.snapshot, event);
+    if (!snapshot) return this.resync();
+    if (
+      event.type === "turn" ||
+      event.type === "answer_delta" ||
+      event.type === "turn_changes"
+    ) {
+      const { thread, turn } = event.type === "turn" ? event.turn : event;
+      const key = turnKey({ thread, turn });
+      if (
+        event.type === "turn_changes" &&
+        !snapshot.turns.some(
+          (row) => row.thread === thread && row.turn === turn,
+        )
+      ) {
+        if (this.reads.size)
+          this.summaries.set(key, {
+            sequence: cursor.sequence,
+            summary: event.summary,
+          });
+      } else {
+        this.summaries.delete(key);
+        this.changed.set(key, cursor.sequence);
+      }
+    }
+    if (event.type === "threads" && event.removed.length) {
+      this.invalidateReads();
+      this.offline = this.offline.filter(
+        (turn) => !event.removed.includes(turn.thread),
+      );
+    }
+    if (
+      event.type === "answer_delta" ||
+      event.type === "turn" ||
+      event.type === "turn_changes"
+    ) {
+      this.checkpoint ??= setTimeout(() => this.flush(), 350);
+      this.update({ snapshot, cursor });
+    } else this.save(snapshot, cursor);
+    if (this.target && reached(cursor, this.target)) this.live();
+  }
+
+  async request(request: Request): Promise<Reply> {
+    const { sync, registration } = this.state;
+    if (sync !== "live") throw new Error("Wait for this machine to reconnect.");
+    if (!registration.scopes.includes(requiredScope(request)))
+      throw new AuthError(403);
+    const generation = this.generation;
+    const revision = this.revision;
+    const staleHistory = () =>
+      request.type === "turns" && revision !== this.revision;
+    try {
+      const reply = await this.auth.request(registration, request);
+      if (staleHistory()) throw new Error("History changed. Try again.");
+      if (generation !== this.generation)
+        throw new Error(
+          "The connection changed. Check the thread before trying again.",
+        );
+      if (reply.type === "error") throw new Error(reply.message);
+      if (
+        "cursor" in reply &&
+        reply.cursor.epoch !== this.state.cursor?.epoch
+      ) {
+        this.resync();
+        throw new Error("The machine restarted. Try again once connected.");
+      }
+      return reply;
+    } catch (error) {
+      if (
+        error instanceof AuthError &&
+        (error.status === 401 ||
+          (!staleHistory() &&
+            request.type !== "choices" &&
+            [0, 503].includes(error.status)))
+      )
+        this.fail(generation, error);
+      throw error;
+    }
+  }
+
+  history(thread: string, before?: string): Promise<string | undefined> {
+    const key = JSON.stringify([thread, before]);
+    const active = this.reads.get(key);
+    if (active) return active;
+    const read = this.page(thread, before).finally(() => {
+      if (this.reads.get(key) === read) this.reads.delete(key);
+      if (!this.reads.size) this.summaries.clear();
+    });
+    this.reads.set(key, read);
+    return read;
+  }
+
+  private async page(thread: string, before?: string) {
+    const revision = this.revision;
+    const start = this.state.cursor;
+    const reply = await this.request({
+      type: "turns",
+      thread,
+      before: before ?? null,
+    });
+    if (reply.type !== "turns" || !start || !reached(reply.cursor, start))
+      throw new Error("History is out of date.");
+    if (
+      !reached(this.state.cursor, reply.cursor) &&
+      this.revision === revision
+    ) {
+      await this.waitFor(reply.cursor, revision);
+    }
+    const { cursor, snapshot } = this.state;
+    if (revision !== this.revision || !cursor || this.state.sync !== "live")
+      throw new Error("History changed. Try again.");
+    const fresh = reply.turns.filter((turn) => {
+      const last = this.changed.get(turnKey(turn));
+      return (
+        turn.thread === thread &&
+        (!last || BigInt(last) <= BigInt(reply.cursor.sequence))
+      );
+    });
+    const merged = fresh.map((turn) => {
+      const key = turnKey(turn);
+      const update = this.summaries.get(key);
+      if (update && BigInt(update.sequence) > BigInt(reply.cursor.sequence)) {
+        this.changed.set(key, update.sequence);
+        return { ...turn, changes: update.summary };
+      }
+      this.changed.set(key, reply.cursor.sequence);
+      return turn;
+    });
+    this.save(mergeTurns(snapshot, merged), cursor);
+    if (!reply.more) return undefined;
+    const boundary = reply.turns
+      .filter((turn) => turn.thread === thread)
+      .sort(compareTurns)[0]?.turn;
+    if (!boundary || (before && BigInt(boundary) >= BigInt(before)))
+      throw new Error("Invalid history page.");
+    return boundary;
+  }
+
+  private waitFor(cursor: Cursor, revision: number) {
+    return new Promise<void>((resolve, reject) => {
+      const unsubscribe = this.subscribe(() => {
+        if (revision !== this.revision || reached(this.state.cursor, cursor)) {
+          clearTimeout(timer);
+          unsubscribe();
+          resolve();
+        }
+      });
+      const timer = setTimeout(() => {
+        unsubscribe();
+        if (revision === this.revision) this.resync();
+        reject(new Error("History took too long to arrive."));
+      }, 15_000);
+    });
+  }
+}
