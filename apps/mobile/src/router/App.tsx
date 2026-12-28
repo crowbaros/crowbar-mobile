@@ -10,6 +10,7 @@ import {
   useNavigationContainerRef,
   DefaultTheme,
   DarkTheme,
+  type InitialState,
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -33,21 +34,37 @@ import type { Routes } from "./routes";
 const Stack = createNativeStackNavigator<Routes>();
 
 export function App() {
+  const [client] = useState(() => new Client(createCache(), createAuth()));
+  return <Workspace client={client} preferences={storage} />;
+}
+
+type WorkspaceProps = {
+  client: Client;
+  preferences?: typeof storage;
+  initialAppearance?: Appearance;
+  initialState?: InitialState;
+};
+
+export function Workspace({
+  client,
+  preferences,
+  initialAppearance,
+  initialState,
+}: WorkspaceProps) {
   const [loaded, error] = useFonts({
     Manrope_400Regular,
     Manrope_600SemiBold,
     Manrope_700Bold,
     IBMPlexMono_400Regular,
   });
-  const [client] = useState(() => new Client(createCache(), createAuth()));
   const [selected, setSelected] = useState<string | undefined>(() => {
-    const previous = storage.getItemSync("machine");
+    const previous = preferences?.getItemSync("machine");
     const machines = client.list();
     return machines.find((m) => m.id === previous)?.id ?? machines[0]?.id;
   });
   const scheme = useColorScheme();
   const [appearance, change] = useState<Appearance>(() => {
-    const saved = storage.getItemSync("appearance");
+    const saved = initialAppearance ?? preferences?.getItemSync("appearance");
     return saved === "Dark" || saved === "Light" || saved === "Paper"
       ? saved
       : scheme === "light"
@@ -63,6 +80,7 @@ export function App() {
   const [incoming, setIncoming] = useState("");
   const [ready, setReady] = useState(false);
   useEffect(() => {
+    if (!preferences) return;
     function handle(url: string | null | undefined) {
       if (url && /^crowbar(?:-dev)?:\/\/pair\?/.test(url)) setIncoming(url);
     }
@@ -71,7 +89,7 @@ export function App() {
       .catch(() => {});
     const links = Linking.addEventListener("url", (event) => handle(event.url));
     return () => links.remove();
-  }, []);
+  }, [preferences]);
   useEffect(() => {
     if (incoming && ready && machine && navigation.isReady())
       navigation.navigate("Pair");
@@ -89,15 +107,15 @@ export function App() {
   }, [machine]);
 
   function select(id: string | undefined) {
-    if (id === undefined) storage.removeItemSync("machine");
-    else storage.setItemSync("machine", id);
+    if (id === undefined) preferences?.removeItemSync("machine");
+    else preferences?.setItemSync("machine", id);
     setIncoming("");
     setReady(false);
     setSelected(id);
     setRevision((n) => n + 1);
   }
   function setAppearance(next: Appearance) {
-    storage.setItemSync("appearance", next);
+    preferences?.setItemSync("appearance", next);
     change(next);
   }
   const dark = appearance === "Dark";
@@ -132,6 +150,7 @@ export function App() {
           <StatusBar style={dark ? "light" : "dark"} />
           <NavigationContainer
             key={revision}
+            initialState={revision === 0 ? initialState : undefined}
             ref={navigation}
             theme={theme}
             onReady={() => setReady(true)}

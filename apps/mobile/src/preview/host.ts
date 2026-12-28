@@ -1,0 +1,282 @@
+import {
+  Client,
+  RevokedError,
+  type Cache,
+  type Registration,
+} from "@crowbar/client-runtime";
+import {
+  type Event,
+  type Frame,
+  Reply,
+  type Request,
+  type Thread,
+  type Turn,
+} from "@crowbar/contracts";
+import { directions, draft, harness, samples, thread, turn } from "./fixtures";
+import type { Scene } from "./scenes";
+
+const machineId = "a".repeat(32);
+const pageSize = 3;
+const ok: Reply = { type: "ok" };
+
+export function sampleClient(cache: Cache, scene: Scene) {
+  const host = new SampleHost(scene);
+  const client = new Client(cache, host);
+  if (scene !== "pair") {
+    cache.register({
+      id: machineId,
+      name: "Sample desktop",
+      origin: "https://desktop.example.org",
+      scopes:
+        scene === "read-only"
+          ? ["lever:read"]
+          : ["lever:read", "lever:operate", "lever:secrets"],
+    });
+    cache.save(machineId, host.cursor(), host.snapshot());
+    if (scene === "composer" || scene === "offline")
+      cache.draft(machineId, "thread:thread", draft);
+  }
+  return client;
+}
+
+class SampleHost {
+  private data = samples();
+  private sequence = 0;
+  private emit?: (frame: Frame) => void;
+  private stream?: ReturnType<typeof setInterval>;
+  private remaining = directions.match(/\S+\s*/g) ?? [];
+  private first = true;
+
+  constructor(private scene: Scene) {
+    if (scene === "empty") this.data = { projects: [], threads: [], turns: [] };
+  }
+
+  cursor() {
+    return { epoch: machineId, sequence: String(this.sequence) };
+  }
+
+  snapshot() {
+    const { projects, threads, turns } = this.data;
+    return {
+      projects,
+      threads,
+      turns: threads.flatMap((t) =>
+        turns.filter((row) => row.thread === t.id).slice(-pageSize),
+      ),
+    };
+  }
+
+  async pair(): Promise<never> {
+    throw new Error("Pairing is disabled during preview.");
+  }
+
+  async forget() {}
+
+  async renew(item: Registration) {
+    if (this.scene === "offline") throw new Error("Offline preview");
+    if (this.scene === "error" && this.first) {
+      this.first = false;
+      throw new RevokedError();
+    }
+    return item;
+  }
+
+  async socket() {
+    const receive = (frame: Frame) =>
+      socket.onmessage?.({ data: JSON.stringify(frame) });
+    const socket = {
+      onopen: undefined as (() => void) | undefined,
+      onmessage: undefined as ((message: { data: string }) => void) | undefined,
+      send: () =>
+        receive({
+          type: "resync",
+          cursor: this.cursor(),
+          snapshot: this.snapshot(),
+        }),
+      close: () => {
+        clearTimeout(open);
+        if (this.emit === receive) {
+          clearInterval(this.stream);
+          this.stream = undefined;
+          this.emit = undefined;
+        }
+      },
+    };
+    const open = setTimeout(
+      () => {
+        this.emit = receive;
+        socket.onopen?.();
+      },
+      this.scene === "reconnecting" && this.first ? 5500 : 0,
+    );
+    this.first = false;
+    return socket as unknown as WebSocket;
+  }
+
+  private publish(event: Event) {
+    this.sequence++;
+    this.emit?.({ type: "event", cursor: this.cursor(), event });
+  }
+
+  private update(item: Thread, change: Partial<Thread>) {
+    Object.assign(item, change);
+    this.publish({ type: "threads", threads: [item], removed: [] });
+  }
+
+  private streamAnswer(item: Thread, row: Turn) {
+    if (this.stream || row.state !== "running") return;
+    this.stream = setInterval(() => {
+      const text = this.remaining.shift();
+      if (text) {
+        row.answer += text;
+        this.publish({
+          type: "answer_delta",
+          thread: item.id,
+          turn: row.turn,
+          text,
+        });
+      } else {
+        this.finish(item, row, "done");
+      }
+    }, 340);
+  }
+
+  private finish(item: Thread, row: Turn, state: "stopped" | "done") {
+    clearInterval(this.stream);
+    this.stream = undefined;
+    row.state = state;
+    this.publish({ type: "turn", turn: row });
+    this.update(item, { working: false });
+  }
+
+  private send({ target, text }: Extract<Request, { type: "send" }>): Reply {
+    const item =
+      target.type === "new"
+        ? thread("new-" + this.sequence, text.slice(0, 48), {
+            project: target.project,
+            instance: target.instance,
+            model: target.model,
+            mode: target.mode,
+            effort: target.effort,
+          })
+        : this.data.threads.find((t) => t.id === target.thread);
+    if (!item || item.archived) throw new Error("Unavailable sample thread");
+    if (target.type === "new") this.data.threads.push(item);
+    const turns = this.data.turns.filter((t) => t.thread === item.id);
+    const latest = turns.at(-1);
+    if (latest?.state === "running") {
+      latest.rows.push({
+        type: "steer",
+        text,
+        at: new TextEncoder().encode(latest.answer).length,
+      });
+      this.publish({ type: "turn", turn: latest });
+    } else {
+      this.update(item, { updated: String(101 + this.sequence) });
+      const row = turn(
+        item.id,
+        turns.length + 1,
+        text,
+        "This reply stays in the preview. Open the sample again to reset the conversation.",
+      );
+      this.data.turns.push(row);
+      this.publish({ type: "turn", turn: row });
+    }
+    return { type: "sent", thread: item.id };
+  }
+
+  async request(_registration: Registration, request: Request): Promise<Reply> {
+    return Reply.parse(this.reply(request));
+  }
+
+  private reply(request: Request): Reply {
+    const cursor = this.cursor();
+    switch (request.type) {
+      case "projects":
+        return { type: "projects", cursor, projects: this.data.projects };
+      case "choices":
+        return { type: "choices", cursor, instances: [harness] };
+      case "threads":
+        return {
+          type: "threads",
+          cursor,
+          threads: this.data.threads.filter(
+            (t) => t.archived === request.archived,
+          ),
+        };
+      case "send":
+        return this.send(request);
+    }
+    const item = this.data.threads.find((t) => t.id === request.thread);
+    if (!item) throw new Error("Unknown sample thread");
+    const turns = this.data.turns.filter((t) => t.thread === item.id);
+    switch (request.type) {
+      case "turns": {
+        const { before } = request;
+        const page = turns.filter(
+          (t) => !before || BigInt(t.turn) < BigInt(before),
+        );
+        const current = page.at(-1);
+        if (current?.state === "running") this.streamAnswer(item, current);
+        return {
+          type: "turns",
+          cursor,
+          turns: page.slice(-pageSize),
+          more: page.length > pageSize,
+        };
+      }
+      case "read_text":
+        return {
+          type: "text",
+          cursor,
+          text: "6 checks passed\nShort and long names fit at both sizes.\nNo overlap at the platform label.",
+          next_offset: null,
+        };
+      case "turn_changes":
+        return {
+          type: "turn_changes",
+          cursor,
+          summary: { files: 2, incomplete: false, with_others: 0 },
+          files: [
+            { path: "src/RouteCard.tsx", kind: "modified" },
+            { path: "test/RouteCard.test.ts", kind: "added" },
+          ],
+        };
+      case "read_image":
+        throw new Error("No sample image");
+      case "answer":
+      case "answer_secret":
+        this.update(item, {
+          pending: item.pending.filter((p) => p.id !== request.prompt),
+        });
+        break;
+      case "stop": {
+        const current = turns.find(
+          (t) => t.turn === request.turn && t.state === "running",
+        );
+        if (current) this.finish(item, current, "stopped");
+        break;
+      }
+      case "seen":
+      case "mark_unread":
+        this.update(item, { unread: request.type === "mark_unread" });
+        break;
+      case "archive":
+        this.update(item, { archived: request.archived });
+        break;
+      case "rename":
+        this.update(item, { title: request.title });
+        break;
+      case "set_effort":
+        this.update(item, { effort: request.effort });
+        break;
+      case "set_mode":
+        this.update(item, { mode: request.mode });
+        break;
+      case "set_model":
+        this.update(item, { instance: request.instance, model: request.model });
+        break;
+    }
+    return ok;
+  }
+}

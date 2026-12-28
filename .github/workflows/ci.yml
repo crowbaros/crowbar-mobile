@@ -36,7 +36,10 @@ jobs:
       - run: npm install --global pnpm@10.34.10
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-      - run: APP_VARIANT=production pnpm ios:bundle
+      - name: Keep simulator samples out of the production app
+        run: |
+          APP_VARIANT=production EXPO_PUBLIC_CROWBAR_PREVIEW=1 pnpm ios:bundle --source-maps external
+          pnpm exec tsx scripts/check-ios-bundle.ts
 
   native:
     name: Unsigned iPhone build
