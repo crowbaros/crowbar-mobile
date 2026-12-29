@@ -53,11 +53,12 @@ final class CrowbarKeyboardPageView: ExpoView {
     let floor = bounds.height - safeAreaInsets.bottom
     let height = max(0, floor - keyboardLayoutGuide.layoutFrame.minY)
     // A keyboard that rises for a sheet or an alert is not this page's, but one that leaves is.
-    if height < keyboard || (height > keyboard && isEditing) { keyboard = height }
+    if height < keyboard || (height > keyboard && ownsKeyboard) { keyboard = height }
     let bottom = keyboard > 0 ? floor - keyboard : floor - Self.restingGap
     var top = floor
     if let dock, dock.bounds.height > 0 {
       dock.place(bottom: bottom, in: self)
+      dock.fadeEdge(of: content?.scrollView)
       top = bottom - dock.bounds.height
     }
     // A drag starts to move the keyboard as it reaches the dock, not the keys below it.
@@ -77,8 +78,9 @@ final class CrowbarKeyboardPageView: ExpoView {
     onDockChange(["bottom": bottom, "room": room])
   }
 
-  private var isEditing: Bool {
-    FirstResponder.current()?.isDescendant(of: self) == true
+  private var ownsKeyboard: Bool {
+    guard let field = FirstResponder.current(), field.window === window else { return false }
+    return field.presenter === presenter
   }
 }
 
@@ -86,6 +88,8 @@ final class CrowbarKeyboardPageView: ExpoView {
 /// covers the distance to where it belongs now.
 final class CrowbarDockView: ExpoView {
   private weak var page: CrowbarKeyboardPageView?
+
+  private let edgeEffect = UIScrollEdgeElementContainerInteraction()
 
   /// React moves the view without laying it out.
   override var center: CGPoint {
@@ -103,6 +107,14 @@ final class CrowbarDockView: ExpoView {
   override func layoutSubviews() {
     super.layoutSubviews()
     page?.place()
+  }
+
+  /// Text that scrolls out below the dock softens there, as it does below a system bar.
+  fileprivate func fadeEdge(of scrollView: UIScrollView?) {
+    guard edgeEffect.scrollView !== scrollView else { return }
+    edgeEffect.edge = .bottom
+    edgeEffect.scrollView = scrollView
+    if edgeEffect.view == nil { addInteraction(edgeEffect) }
   }
 
   fileprivate func place(bottom: CGFloat, in page: UIView) {
@@ -125,7 +137,7 @@ final class CrowbarUnderDockView: ExpoView {
   let onCoveredChange = EventDispatcher()
 
   private weak var page: CrowbarKeyboardPageView?
-  private weak var scrollView: UIScrollView?
+  fileprivate private(set) weak var scrollView: UIScrollView?
   private var watches: [NSKeyValueObservation] = []
   private var covered: CGFloat = 0
   private var reported: CGFloat?
@@ -143,7 +155,7 @@ final class CrowbarUnderDockView: ExpoView {
   var rest = UnderDockRest.start { didSet { if rest != oldValue { setNeedsLayout() } } }
 
   /// The finger has the scroll offset, and the keyboard with it.
-  var isDragged: Bool { scrollView?.isTracking == true }
+  var isDragged: Bool { scrollView?.isDragging == true }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
@@ -156,7 +168,7 @@ final class CrowbarUnderDockView: ExpoView {
   override func layoutSubviews() {
     super.layoutSubviews()
     if scrollView?.isDescendant(of: self) != true { attach() }
-    fit()
+    page?.place()
   }
 
   private func attach() {
@@ -175,7 +187,7 @@ final class CrowbarUnderDockView: ExpoView {
 
   @objc private func dragged(_ pan: UIPanGestureRecognizer) {
     guard pan.state == .ended || pan.state == .cancelled else { return }
-    // The pan ends just before the scroll view stops tracking.
+    // The pan ends just before the scroll view stops dragging.
     DispatchQueue.main.async { [weak self] in self?.page?.setNeedsLayout() }
   }
 
@@ -224,7 +236,7 @@ final class CrowbarUnderDockView: ExpoView {
     let shrank = now.content < fitted?.content ?? 0
     fitted = now
     // The finger, or the bounce after it, already moves toward these insets.
-    if !scrollView.isTracking, moved || !scrollView.isDecelerating {
+    if !isDragged, moved || !scrollView.isDecelerating {
       let last = max(-top, end)
       let stays = rest == .end && wasAtEnd && (moved || shrank)
       let offset = stays ? last : min(max(before, -top), last)
@@ -244,6 +256,16 @@ private func firstScrollView(in view: UIView) -> UIScrollView? {
 }
 
 extension UIView {
+  /// What the screen or the alert that this view is on was presented by.
+  fileprivate var presenter: UIViewController? {
+    var responder: UIResponder? = self
+    while let current = responder {
+      if let controller = current as? UIViewController { return controller.presentingViewController }
+      responder = current.next
+    }
+    return nil
+  }
+
   fileprivate var enclosingPage: CrowbarKeyboardPageView? {
     var view = superview
     while let current = view {

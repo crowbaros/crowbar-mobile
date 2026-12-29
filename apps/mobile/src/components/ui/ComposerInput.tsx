@@ -4,8 +4,13 @@ import { requireNativeView } from "expo";
 import { useTheme } from "../../design/tokens";
 import { useDockRoom } from "./ComposerDock";
 
+type NativeEditorHandle = {
+  readonly focusEditor: () => Promise<void>;
+  readonly blurEditor: () => Promise<void>;
+};
+
 type NativeEditorProps = ViewProps & {
-  ref?: Ref<{ focusEditor: () => Promise<void>; blurEditor: () => Promise<void> }>;
+  ref?: Ref<NativeEditorHandle>;
   text: string;
   editCount: number;
   label: string;
@@ -62,9 +67,7 @@ export function ComposerInput({
 }) {
   const theme = useTheme();
   const returnSubmits = useContext(ReturnSendsContext);
-  const editor = useRef<{ focusEditor: () => Promise<void>; blurEditor: () => Promise<void> }>(
-    null,
-  );
+  const editor = useRef<NativeEditorHandle>(null);
   const room = useDockRoom();
   const [editCount, setEditCount] = useState(0);
 
