@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { View } from "react-native";
 import type { TextSource, Turn } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
@@ -11,7 +12,7 @@ import { queuedStates } from "./stateLabels";
 import { TextDetail } from "./TextDetail";
 import { CopyTextButton, useTextCopy } from "./TurnCopy";
 import { TurnImages } from "./TurnImages";
-import { QueuedMessage, TurnStatus } from "./TurnStatus";
+import { AnswerCopy, QueuedMessage, statusPill, TurnStatus } from "./TurnStatus";
 import { UserMessage } from "./UserMessage";
 
 function textOf(turn: Turn, source: TextSource) {
@@ -34,6 +35,10 @@ export function TurnView({
   const running = turn.state === "running";
   // While it is being written there is no whole answer to copy.
   const canCopy = !running && Boolean(turn.answer);
+  const copyControl = canCopy ? <CopyTextButton copy={copyAnswer} place="below" /> : null;
+  const besidePill = Boolean(statusPill(turn));
+  const passages = parts.filter((part) => typeof part === "string" && part.trim());
+  const lastPassage = parts.lastIndexOf(passages.at(-1) ?? "");
   const queued = turn.queued.filter((item) => queuedStates[item.state]);
   const hasAgentContent =
     parts.length > 0 ||
@@ -66,19 +71,20 @@ export function TurnView({
             const last = running && i === parts.length - 1;
             if (typeof part === "string")
               return (
-                <SelectionMenu
-                  key={key}
-                  title={canCopy ? copyAnswer.title : ""}
-                  onSelect={copyAnswer.run}
-                >
-                  <Markdown
-                    text={part}
-                    streaming={last}
-                    turn={turn}
-                    rowKey={key}
-                    onResize={onExpandDisclosure}
-                  />
-                </SelectionMenu>
+                <Fragment key={key}>
+                  <SelectionMenu title={canCopy ? copyAnswer.title : ""} onSelect={copyAnswer.run}>
+                    <Markdown
+                      text={part}
+                      streaming={last}
+                      turn={turn}
+                      rowKey={key}
+                      onResize={onExpandDisclosure}
+                    />
+                  </SelectionMenu>
+                  {i === lastPassage && copyControl && !besidePill ? (
+                    <AnswerCopy>{copyControl}</AnswerCopy>
+                  ) : null}
+                </Fragment>
               );
             if (part.type === "steer")
               return (
@@ -108,9 +114,7 @@ export function TurnView({
           )}
           <TurnImages turn={turn} />
           <Changes turn={turn} onInspect={onInspect} onExpand={onExpandDisclosure} />
-          <TurnStatus turn={turn}>
-            {canCopy ? <CopyTextButton copy={copyAnswer} place="below" /> : null}
-          </TurnStatus>
+          <TurnStatus turn={turn}>{copyControl}</TurnStatus>
           {queued.map((item) => (
             <QueuedMessage key={item.id} turn={turn} item={item} onExpand={onExpandDisclosure} />
           ))}

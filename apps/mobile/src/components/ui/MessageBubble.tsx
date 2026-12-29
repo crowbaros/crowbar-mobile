@@ -33,9 +33,13 @@ export function MessageBubble({
     expanded === false
       ? collapsedLines * styles.body.lineHeight * fontScale + bubbleStyles.text.paddingTop
       : undefined;
+  // As tall as a bubble with one line, so the icon stays level with the first line at every text size.
+  const firstLine = styles.body.lineHeight * fontScale + 2 * bubbleStyles.text.paddingTop;
   return (
     <View style={[bubbleStyles.row, { paddingLeft: action ? spacing.xs : GUTTER }]}>
-      {action}
+      {action ? (
+        <View style={{ height: Math.max(44, firstLine), justifyContent: "center" }}>{action}</View>
+      ) : null}
       <View style={[bubbleStyles.bubble, { backgroundColor: theme.bg.surface }]}>
         <View style={{ maxHeight, overflow: "hidden" }}>
           <SelectableText

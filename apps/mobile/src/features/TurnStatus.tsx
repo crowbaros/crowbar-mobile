@@ -7,7 +7,21 @@ import type { TurnRef } from "./disclosures";
 import { queuedStates, turnStanding } from "./stateLabels";
 import { UserMessage } from "./UserMessage";
 
-/** How the turn stands, and its copy control. Both share one line, so a turn does not move as it ends. */
+/**
+ * Under the answer's last passage and nearer to it than to what follows, so it cannot seem to copy a
+ * notice or the changed files. As tall as the Working pill's line, so a turn does not move as it ends.
+ */
+export function AnswerCopy({ children }: { readonly children: ReactNode }) {
+  return <View style={{ flexDirection: "row", minHeight: 44, marginTop: -10 }}>{children}</View>;
+}
+
+export function statusPill(turn: Pick<Turn, "state" | "error">) {
+  const standing = turnStanding(turn);
+  if (!standing || !("label" in standing)) return null;
+  return standing.tone === "working" || !standing.text ? standing : null;
+}
+
+/** How the turn stands. A pill shares its line with the copy control, which then needs none of its own. */
 export function TurnStatus({
   turn,
   children,
@@ -17,15 +31,14 @@ export function TurnStatus({
 }) {
   const standing = turnStanding(turn);
   const working = standing?.tone === "working";
-  const pill = standing && "label" in standing && (working || !standing.text) ? standing : null;
-  const error = standing && !pill ? standing : null;
-  const line = pill || children;
+  const pill = statusPill(turn);
+  const error = pill ? null : standing;
   return (
     <>
       {error?.text ? (
         <Notice text={error.text} tone={error.tone === "warn" ? "warn" : "error"} />
       ) : null}
-      {line ? (
+      {pill ? (
         <View
           style={{
             flexDirection: "row",
@@ -35,16 +48,14 @@ export function TurnStatus({
             gap: spacing.md,
           }}
         >
-          {pill ? (
-            <View>
-              <StatusPill
-                label={pill.label}
-                tone={working ? "working" : "neutral"}
-                dot={working ? "working" : undefined}
-                icon={pill.icon}
-              />
-            </View>
-          ) : null}
+          <View>
+            <StatusPill
+              label={pill.label}
+              tone={working ? "working" : "neutral"}
+              dot={working ? "working" : undefined}
+              icon={pill.icon}
+            />
+          </View>
           {children}
         </View>
       ) : null}

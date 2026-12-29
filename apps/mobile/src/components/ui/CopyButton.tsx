@@ -66,7 +66,8 @@ export function CopyControl({
   const confirmation = copied ? (
     <Text
       numberOfLines={1}
-      maxFontSizeMultiplier={narrow ? 1.2 : maxControlScale}
+      // The word only just fits beside a message, so there it does not grow. The checkmark does.
+      maxFontSizeMultiplier={narrow ? 1 : maxControlScale}
       style={[
         copyStyles.confirmation,
         narrow && copyStyles.narrowConfirmation,
