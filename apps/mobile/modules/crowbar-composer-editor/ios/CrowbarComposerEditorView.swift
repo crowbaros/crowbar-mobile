@@ -1,7 +1,7 @@
 import ExpoModulesCore
 import UIKit
 
-/// The composer's text. It sizes itself to the text, from one line up to `maxHeight`, and then scrolls.
+/// The composer's text. It sizes itself to the text, from one line up to `heightLimit`, and then scrolls.
 ///
 /// The text here is always ahead of the app's copy, so every edit is counted and a value from the app
 /// counts only once it has seen the latest edit. An echo of the text is never written back: that would
@@ -22,7 +22,8 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
 
   var text = ""
   var editCount = 0
-  var maxHeight: CGFloat = .infinity { didSet { if maxHeight != oldValue { setNeedsLayout() } } }
+  /// Not `maxHeight`, which React Native would also apply to the view itself, even below one line.
+  var heightLimit: CGFloat = .infinity { didSet { if heightLimit != oldValue { setNeedsLayout() } } }
   var placeholder = "" { didSet { showPlaceholder() } }
   var label = "" { didSet { textView.accessibilityLabel = label } }
   var placeholderColor: UIColor = .placeholderText {
@@ -118,7 +119,7 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
   private func fit() {
     guard bounds.width > 0 else { return }
     if textView.frame.width != bounds.width { textView.frame.size.width = bounds.width }
-    let room = max(maxHeight, Self.minHeight, oneLine)
+    let room = max(heightLimit, Self.minHeight, oneLine)
     let natural = max(Self.minHeight, textHeight(upTo: room))
     let next = min(natural, room)
     // Ahead of the layout that `setStyleSize` asks for, or the text would scroll up until it comes.

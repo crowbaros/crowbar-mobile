@@ -15,7 +15,7 @@ type NativeEditorProps = ViewProps & {
   placeholderColor: string;
   caretColor: string;
   editable: boolean;
-  maxHeight: number;
+  heightLimit: number;
   returnSubmits: boolean;
   onEdit: (event: NativeSyntheticEvent<{ text: string; count: number }>) => void;
   onEditorFocus?: (event: NativeSyntheticEvent<unknown>) => void;
@@ -95,7 +95,7 @@ export function ComposerInput({
       caretColor={theme.accent}
       editable={editable}
       // A few lines, and less where the keyboard leaves little room, but never less than one.
-      maxHeight={Math.min(MAX_HEIGHT, room / 2)}
+      heightLimit={Math.min(MAX_HEIGHT, room / 2)}
       returnSubmits={returnSubmits}
       onEdit={({ nativeEvent: { text, count } }) => {
         // The value goes first, because the count says that the value has caught up with the edit.

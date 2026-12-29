@@ -24,8 +24,8 @@ public final class CrowbarComposerEditorModule: Module {
         view.caretColor = value
       }
       Prop("editable") { (view: CrowbarComposerEditorView, value: Bool) in view.editable = value }
-      Prop("maxHeight") { (view: CrowbarComposerEditorView, value: Double) in
-        view.maxHeight = CGFloat(value)
+      Prop("heightLimit") { (view: CrowbarComposerEditorView, value: Double) in
+        view.heightLimit = CGFloat(value)
       }
       Prop("returnSubmits") { (view: CrowbarComposerEditorView, value: Bool) in
         view.returnSubmits = value
