@@ -99,6 +99,8 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
   private var panStart: CGFloat = 0
   private var touchDownX: CGFloat = 0
   private var armed = false
+  /// The row width and actions width the open position was measured against.
+  private var laidOut: (width: CGFloat, actions: CGFloat) = (0, 0)
   private var menuVisible = false
 
   var actions: [SwipeRowAction] = [] {
@@ -184,6 +186,12 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    let geometry = (width: bounds.width, actions: actionsWidth)
+    if geometry != laidOut {
+      // A row left open at its old distance could rest at or past the new full swipe.
+      if laidOut.width > 0 { close(animated: false) }
+      laidOut = geometry
+    }
     if animator == nil { applyRevealed() }
   }
 
