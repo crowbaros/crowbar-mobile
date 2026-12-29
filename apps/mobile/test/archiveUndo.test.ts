@@ -72,9 +72,13 @@ test("a change that was reversed, superseded or left behind can never be undone 
 });
 
 test("a confirmed change stands unless the machine reversed it before replying", async () => {
-  async function stands(archived: boolean, ...states: ReturnType<typeof state>[]) {
+  async function stands(
+    archived: boolean,
+    states: ReturnType<typeof state>[] = [],
+    start = state(!archived),
+  ) {
     const listeners = new Set<() => void>();
-    let current = state(!archived);
+    let current = start;
     const machine = {
       getState: () => current,
       subscribe(listener: () => void) {
@@ -92,12 +96,16 @@ test("a confirmed change stands unless the machine reversed it before replying",
   }
   for (const to of [true, false]) {
     assert.equal(await stands(to), true, "the event trails the reply");
-    assert.equal(await stands(to, state(to)), true);
-    assert.equal(await stands(to, state(to), state(!to)), false, "reversed elsewhere");
-    assert.equal(await stands(to, state(to), state(!to), state(to)), true, "and changed back");
-    assert.equal(await stands(to, state(to), state(undefined)), false, "deleted");
-    assert.equal(await stands(to, state(to, { snapshotVersion: 2 })), true);
-    assert.equal(await stands(to, state(!to, { snapshotVersion: 2 })), false);
+    assert.equal(await stands(to, [state(to)]), true);
+    assert.equal(await stands(to, [state(to), state(!to)]), false, "reversed elsewhere");
+    assert.equal(await stands(to, [state(to), state(!to), state(to)]), true, "and changed back");
+    assert.equal(await stands(to, [state(to), state(undefined)]), false, "deleted");
+    assert.equal(await stands(to, [state(undefined)]), false, "deleted before it took effect");
+    const trailing = [state(to), state(!to)];
+    assert.equal(await stands(to, trailing, state(to)), true, "an earlier change trails this one");
+    assert.equal(await stands(to, [...trailing, state(to), state(!to)], state(to)), false);
+    assert.equal(await stands(to, [state(to, { snapshotVersion: 2 })]), true);
+    assert.equal(await stands(to, [state(!to, { snapshotVersion: 2 })]), false);
   }
 });
 

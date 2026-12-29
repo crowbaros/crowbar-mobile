@@ -60,24 +60,30 @@ export async function sendArchived(
   archived: boolean,
 ): Promise<boolean> {
   const { snapshotVersion } = machine.getState();
-  let seen = false;
+  const current = () =>
+    machine.getState().snapshot.threads.find((item) => item.id === thread)?.archived;
+  let last = current();
+  let changed = false;
   let reversed = false;
-  const holds = () =>
-    machine
-      .getState()
-      .snapshot.threads.some((item) => item.id === thread && item.archived === archived);
+  // Count only a switch: an earlier change may still be on its way, so the thread can already look
+  // archived, or restored, before this request has done anything.
   const unsubscribe = machine.subscribe(() => {
-    const now = holds();
-    reversed ||= seen && !now;
-    seen ||= now;
+    const now = current();
+    if (now === last) return;
+    if (now === archived) changed = true;
+    else if (changed) reversed = true;
+    last = now;
   });
   try {
     await machine.request({ type: "archive", thread, archived });
   } finally {
     unsubscribe();
   }
+  if (current() === undefined) return false;
   // The event can trail the reply. A new snapshot replaces it, so then the records decide.
-  return holds() || (!reversed && machine.getState().snapshotVersion === snapshotVersion);
+  return (
+    current() === archived || (!reversed && machine.getState().snapshotVersion === snapshotVersion)
+  );
 }
 
 /** The machine confirmed the change. */
