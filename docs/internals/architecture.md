@@ -31,6 +31,8 @@ apps/mobile/src/
 ## State and React Compiler
 
 - Runtime state lives in `MachineClient` and enters React through `useSyncExternalStore` in `layout/session.tsx`. Derive view data during render rather than copying it into component state.
+- Text and file lists read from the host live in one in-memory store per machine (`features/outputStore.ts`), shared by transcript rows and the Inspector. Go through it, never `machine.request` in a component, so no page is requested twice. A copy is only trusted while its turn record and the host's epoch are the ones it was read under, and the store is dropped when the machine is switched, forgotten, or revoked. Transcript rows unmount when scrolled away, so whether they are open lives beside it, not in the row.
+- The host sends each text of a turn whole unless the turn's `cut` names it. Read only cut texts, and measure them natively (`TextPane`): one page can be a megabyte, which a React Native `Text` lays out in full.
 - Expo enables the React Compiler via `experiments.reactCompiler: true` in `apps/mobile/app.config.ts`. Release builds bail out silently unless checked, so `apps/mobile/test/reactCompilerCoverage.test.ts` compiles every file in `apps/mobile/src/` with Metro's release Babel pipeline and fails on any compile error or skip.
 - Do not write manual `useMemo`, `useCallback`, or `React.memo` (`crowbar/no-manual-memo`), and do not add `"use no memo"` directives to hide a bailout—fix the underlying code.
 - Effects (`useEffect`, `useLayoutEffect`) exist only to synchronize with external systems (AppState, Linking, navigation headers, native module lifecycles, preview DB teardown). Every effect must carry a reasoned suppression (`crowbar/no-unreasoned-state-sync` + `crowbar/require-suppression-reason`).

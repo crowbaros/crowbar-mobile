@@ -30,7 +30,7 @@ final class CrowbarShimmerView: ExpoView {
     let center = NotificationCenter.default
     for name in [
       UIAccessibility.reduceMotionStatusDidChangeNotification,
-      UIApplication.willEnterForegroundNotification,
+      UIApplication.didBecomeActiveNotification,
       UIApplication.didEnterBackgroundNotification,
     ] {
       center.addObserver(self, selector: #selector(environmentChanged), name: name, object: nil)

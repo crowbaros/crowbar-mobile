@@ -73,6 +73,7 @@ export function DisclosureRow({
   const { fontScale } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
   const large = fontScale >= 1.3;
+  const firstLine = { height: 20 * fontScale, justifyContent: "center" } as const;
   const alertColor = status === "warn" ? theme.status.warn : theme.status.danger;
   const label = [title, STATUS_ANNOUNCEMENTS[status], alert, summary].filter(Boolean).join(", ");
 
@@ -101,7 +102,7 @@ export function DisclosureRow({
                 },
               ]}
             >
-              <View style={disclosureStyles.leading}>
+              <View style={[disclosureStyles.leading, firstLine]}>
                 {status === "error" ? (
                   <SFSymbol name="exclamationmark.circle" size={14} tone="danger" />
                 ) : status === "warn" ? (
@@ -142,13 +143,15 @@ export function DisclosureRow({
                   </Text>
                 ) : null}
               </View>
-              <SFSymbol
-                name={opensElsewhere ? "arrow.up.right" : "chevron.right"}
-                size={10}
-                weight="semibold"
-                tone="muted"
-                rotation={expanded ? 90 : 0}
-              />
+              <View style={firstLine}>
+                <SFSymbol
+                  name={opensElsewhere ? "arrow.up.right" : "chevron.right"}
+                  size={10}
+                  weight="semibold"
+                  tone="muted"
+                  rotation={expanded ? 90 : 0}
+                />
+              </View>
             </View>
           )}
         </Pressable>
@@ -190,13 +193,12 @@ const disclosureStyles = StyleSheet.create({
     borderRadius: radius.sm,
     borderCurve: "continuous",
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: spacing.sm,
   },
   leading: {
     width: ICON_SLOT,
     alignItems: "center",
-    justifyContent: "center",
     flexShrink: 0,
   },
   labels: {
