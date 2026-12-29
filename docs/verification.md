@@ -93,9 +93,12 @@ an item that you could not try as not tried.
       field stays masked and populated. Check the phone database and
       its journal, transcript and logs locally for that value. Report only
       whether it was absent.
-- [ ] Turn on airplane mode just before you send a private value. The app
-      says that it was not confirmed and the field stays masked. Reconnect
-      and send again: it arrives once. Decline another private request.
+- [ ] Type a private value, then turn on airplane mode. The field stays
+      masked and filled, and nothing can be sent until the app is live
+      again. Cut the connection as you send, for example by sleeping the
+      machine: the app says that it could not confirm it and keeps the
+      entry. Reconnect. If the request is still there, send it again.
+      Decline another private request.
 - [ ] Cause a root ask and a window share. Both show **Waiting on desktop**
       with no approval button, and go once answered on the desktop.
 
@@ -106,8 +109,9 @@ an item that you could not try as not tried.
       a new request is announced once, and focus is never lost.
 - [ ] Use the largest accessibility text size with the keyboard up. Send
       and the buttons of a request stay whole and in reach.
-- [ ] Turn on Reduce Motion, then Reduce Transparency. The composer, capsule
-      and requests stop sliding, and stay readable over text.
+- [ ] Turn on Reduce Motion: the composer and the capsule change without
+      morphing or shimmering. Turn on Reduce Transparency: the composer, the
+      capsule and requests get a solid background.
 - [ ] Repeat a turn and a request in Light and in Dark.
 - [ ] Rotate with a draft and the keyboard up. The draft, the caret and your
       place in the transcript stay.
