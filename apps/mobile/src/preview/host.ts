@@ -34,7 +34,7 @@ const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offli
 /** Below the time that `ios:audit` waits for a screen to settle. */
 const choicesDelay = 300;
 /** Long enough to leave the sheet and try to send while a change is on its way. */
-const slowChange = 4000;
+const slowChange = 15_000;
 const imageDelay = (image: string) => (image === "slow" ? 8000 : 400);
 const ok: Reply = { type: "ok" };
 const refused = (message: string): Reply => ({ type: "error", message });
