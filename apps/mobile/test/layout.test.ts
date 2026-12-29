@@ -293,7 +293,7 @@ function inspectorHarness() {
 
 test("inspector store holds other presentations until UIKit has dismissed the sheet", () => {
   const { store, log, open, run } = inspectorHarness();
-  store.allowSheet(true);
+  store.setHost("sheet");
   open("a");
   store.sheetWillAppear();
   store.closeAndRun(run("present"));
@@ -313,7 +313,7 @@ test("inspector store holds other presentations until UIKit has dismissed the sh
   assert.equal(store.isSheetGone(), true);
   assert.equal(log.at(-1), "close b", "a native swipe reaches the screen that owns the pane");
 
-  store.allowSheet(false);
+  store.setHost("column");
   open("c");
   store.closeAndRun(run("beside column"));
   assert.deepEqual(log.slice(-2), ["close c", "beside column"]);
@@ -321,12 +321,12 @@ test("inspector store holds other presentations until UIKit has dismissed the sh
 
 test("inspector sheet reopens only after its outstanding dismissal, so one event settles it", () => {
   const { store, log, open, run } = inspectorHarness();
-  store.allowSheet(true);
+  store.setHost("sheet");
   open("a");
   store.sheetWillAppear();
-  store.allowSheet(false);
+  store.setHost("column");
   assert.equal(store.isSheetOpen(), false);
-  store.allowSheet(true);
+  store.setHost("sheet");
   assert.equal(store.isSheetOpen(), false, "UIKit is still dismissing the first sheet");
   store.closeAndRun(run("pair"));
   assert.deepEqual(log, ["close a"]);
@@ -347,22 +347,22 @@ test("inspector sheet reopens only after its outstanding dismissal, so one event
 
 test("inspector content has one host while rotation moves it between sheet and column", () => {
   const { store, open } = inspectorHarness();
-  store.allowSheet(true);
+  store.setHost("sheet");
   open("a");
   store.sheetWillAppear();
-  store.allowSheet(false);
+  store.setHost("column");
   assert.equal(store.isOpen(), true);
   assert.equal(store.isSheetGone(), false, "the closing sheet still owns the content");
   store.sheetDismissed();
   assert.equal(store.isSheetGone(), true, "now the column may mount it");
   assert.equal(store.getShown()?.owner, "a");
-  store.allowSheet(true);
+  store.setHost("sheet");
   assert.equal(store.isSheetGone(), false, "the sheet takes it back in the same step");
 });
 
 test("a sheet UIKit never presented blocks nothing, and a late one still counts as on screen", () => {
   const { store, log, open, run } = inspectorHarness();
-  store.allowSheet(true);
+  store.setHost("sheet");
   open("a");
   store.closeAndRun(run("pair"));
   assert.deepEqual(log, ["close a", "pair"]);
@@ -382,7 +382,7 @@ test("one waiting action runs: the newest, except that nothing replaces a pairin
     store.sheetWillAppear();
     store.closeAndRun(run("settings"));
   };
-  store.allowSheet(true);
+  store.setHost("sheet");
   closing("a");
   store.closeAndRun(run("rename"));
   store.sheetDismissed();
@@ -402,7 +402,7 @@ test("one waiting action runs: the newest, except that nothing replaces a pairin
 test("a swipe that lands on a closing sheet closes the pane once, then runs the action", () => {
   const store = createInspectorStore<string>();
   const log: string[] = [];
-  store.allowSheet(true);
+  store.setHost("sheet");
   store.publish({ owner: "a", title: "a", content: "a", onClose: () => log.push("close") });
   store.sheetWillAppear();
   store.closeAndRun(() => log.push("pair"));
@@ -419,7 +419,7 @@ test("a screen that renders again before its close commits does not reopen the i
     content,
     onClose: () => log.push("close"),
   });
-  store.allowSheet(true);
+  store.setHost("sheet");
   store.publish(pane("one"));
   store.closeAndRun(() => log.push("pair"));
   store.publish(pane("two"));
@@ -429,6 +429,56 @@ test("a screen that renders again before its close commits does not reopen the i
 
   store.publish(pane("three"));
   assert.equal(store.isSheetOpen(), true, "opening it again later still works");
+});
+
+test("the column reopens only after its hide is reported, however late, so B survives A's hide", () => {
+  const { store, log, open } = inspectorHarness();
+  store.setHost("column");
+  open("a");
+  assert.equal(store.isColumnOpen(), true);
+  store.columnWillAppear();
+  store.close();
+  assert.equal(store.getShown()?.owner, "a", "content stays mounted while the column slides out");
+  open("b");
+  assert.equal(store.isColumnOpen(), false, "UIKit is still hiding A, so it cannot merge the two");
+  assert.equal(store.columnHidden(), false, "A's hide is the app's");
+  assert.equal(store.isColumnOpen(), true);
+  assert.equal(store.getShown()?.owner, "b");
+  assert.deepEqual(log, ["close a"]);
+
+  store.columnWillAppear();
+  assert.equal(store.columnHidden(), true, "nothing is left over to swallow the user's next hide");
+  store.columnClosedByUser();
+  assert.deepEqual(log, ["close a", "close b"]);
+  assert.equal(store.getShown(), null, "a hidden column keeps no content");
+});
+
+test("a column closed before it appears blocks nothing, and a late appearance still waits", () => {
+  const { store, open } = inspectorHarness();
+  store.setHost("column");
+  open("a");
+  store.close();
+  assert.equal(store.getShown(), null);
+  open("b");
+  assert.equal(store.isColumnOpen(), true);
+  store.close();
+  store.columnWillAppear();
+  open("c");
+  assert.equal(store.isColumnOpen(), false);
+  assert.equal(store.columnHidden(), false);
+  assert.equal(store.isColumnOpen(), true);
+});
+
+test("a column UIKit hides while a window narrows hands its pane to the sheet", () => {
+  const { store, log, open } = inspectorHarness();
+  store.setHost("column");
+  open("a");
+  store.columnWillAppear();
+  assert.equal(store.columnHidden(), true);
+  store.setHost("sheet");
+  assert.equal(store.isSheetOpen(), true);
+  assert.equal(store.getShown()?.owner, "a");
+  assert.deepEqual(log, []);
 });
 
 test("a column change counts only when the user finished it", () => {
@@ -446,7 +496,7 @@ test("a column change counts only when the user finished it", () => {
 
   swipe.willChange(false, false);
   swipe.willChange(true, true);
-  assert.equal(swipe.didChange(false), false, "a late hide of A cannot close the B opened since");
+  assert.equal(swipe.didChange(false), false, "a late hide cannot close a column reopened since");
 
   swipe.willChange(true, true);
   assert.equal(swipe.didChange(true), false, "a late appearance cannot reopen what the app closed");

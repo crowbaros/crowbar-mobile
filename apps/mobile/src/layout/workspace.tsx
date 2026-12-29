@@ -13,6 +13,7 @@ import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-cont
 import { IconButton } from "../components/ui";
 import { useTheme } from "../design/tokens";
 import { createInspectorStore } from "./inspectorStore";
+import { useSession } from "./session";
 import {
   InspectorSheet,
   PaneStack,
@@ -68,6 +69,18 @@ function useInspectorStore(): InspectorStore {
   return store;
 }
 
+/** A closing host keeps its content, which must not outlive or change the machine it reads. */
+function MachineContent({
+  machine,
+  children,
+}: {
+  readonly machine: ReturnType<typeof useSession>["machine"];
+  readonly children: ReactNode;
+}) {
+  const current = useSession().machine;
+  return current !== undefined && current === machine ? children : null;
+}
+
 /**
  * Declares a screen's inspector pane. Render it once per screen and drive it with `open`. The shell
  * shows it in the trailing column or a form sheet, and calls `onClose` however it is dismissed.
@@ -85,13 +98,16 @@ export function Inspector({
   readonly children: ReactNode;
 }) {
   const store = useInspectorStore();
+  const { machine } = useSession();
   const owner = useId();
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- hand the declared pane to the native column or sheet that UIKit presents
   useLayoutEffect(() => {
-    if (open) store.publish({ owner, title, content: children, onClose });
-    else store.retract(owner);
-  }, [store, owner, open, title, children, onClose]);
+    if (open) {
+      const content = <MachineContent machine={machine}>{children}</MachineContent>;
+      store.publish({ owner, title, content, onClose });
+    } else store.retract(owner);
+  }, [store, owner, open, title, machine, children, onClose]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- dismiss the native pane when its screen unmounts
   useLayoutEffect(() => () => store.retract(owner), [store, owner]);
@@ -151,7 +167,7 @@ export function WorkspaceShell({
   const { width, height } = useSafeAreaFrame();
   const hasMachine = machineId !== null;
   const [inspectorStore] = useState(() => createInspectorStore<ReactNode>());
-  const inspectorOpen = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isOpen);
+  const columnOpen = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isColumnOpen);
   const sheetOpen = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isSheetOpen);
   const sheetGone = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isSheetGone);
 
@@ -204,13 +220,13 @@ export function WorkspaceShell({
     sidebarState.widthEpoch === currentWidthEpoch &&
     sidebarState.machineId === machineId;
   const inspectorInColumn = metrics.inspectorMode === "column" && supportsInspectorColumn;
-  const showInspectorColumn = inspectorOpen && inspectorInColumn;
-  const sheetAllowed = !inspectorInColumn && !hasActiveModal;
+  const showInspectorColumn = columnOpen && inspectorInColumn;
+  const inspectorHost = inspectorInColumn ? "column" : hasActiveModal ? null : "sheet";
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tell the store that tracks UIKit's sheet whether this layout may present one
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tell the store that tracks UIKit's sheet and column which one this layout may use
   useLayoutEffect(() => {
-    inspectorStore.allowSheet(sheetAllowed);
-  }, [inspectorStore, sheetAllowed]);
+    inspectorStore.setHost(inspectorHost);
+  }, [inspectorStore, inspectorHost]);
 
   const [inspectorHide, setInspectorHide] = useState<{ readonly width: number } | null>(null);
   const handledHideRef = useRef(inspectorHide);
@@ -218,7 +234,8 @@ export function WorkspaceShell({
   useLayoutEffect(() => {
     if (inspectorHide === null || handledHideRef.current === inspectorHide) return;
     handledHideRef.current = inspectorHide;
-    if (showInspectorColumn && inspectorHide.width === metrics.width) inspectorStore.close();
+    if (showInspectorColumn && inspectorHide.width === metrics.width)
+      inspectorStore.columnClosedByUser();
   }, [inspectorStore, inspectorHide, showInspectorColumn, metrics.width]);
 
   const threadArchivedFilter = filterState.machineId === machineId ? filterState.archived : false;
@@ -337,9 +354,9 @@ export function WorkspaceShell({
             sidebarSwipeEnabled={hasMachine && metrics.canToggleSidebar}
             inspectorVisible={showInspectorColumn}
             onSidebarVisibleChange={onSidebarVisibleChange}
-            onInspectorHide={(byUser) => {
-              if (byUser) setInspectorHide({ width: metrics.width });
-              else inspectorStore.columnHidden();
+            onInspectorWillAppear={inspectorStore.columnWillAppear}
+            onInspectorHide={() => {
+              if (inspectorStore.columnHidden()) setInspectorHide({ width: metrics.width });
             }}
             sidebar={
               metrics.showSidebar ? (

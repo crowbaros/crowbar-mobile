@@ -8,13 +8,16 @@ type InspectorPane<Content> = {
 /**
  * Nothing may be presented until UIKit has dismissed the sheet, and reopening waits for that too.
  * A sheet closed before it appears settles at once, because UIKit never reports its dismissal.
+ * The column also reopens only after its hide is reported, so UIKit can neither merge the two nor
+ * report the old hide against the new pane.
  */
 export function createInspectorStore<Content>() {
   let pane: InspectorPane<Content> | null = null;
   let paneClosing = false;
   let shown: InspectorPane<Content> | null = null;
   let sheet: "gone" | "requested" | "presented" | "closing" = "gone";
-  let sheetAllowed = false;
+  let column: "gone" | "presented" | "closing" = "gone";
+  let host: "sheet" | "column" | null = null;
   let afterDismiss: { readonly run: () => void; readonly keep: boolean } | null = null;
   const listeners = new Set<() => void>();
 
@@ -31,7 +34,9 @@ export function createInspectorStore<Content>() {
   }
 
   function reconcile() {
-    const wanted = isOpen() && sheetAllowed;
+    if (column === "presented" && !(isOpen() && host === "column")) column = "closing";
+    if (!isOpen() && sheet === "gone" && column === "gone") shown = null;
+    const wanted = isOpen() && host === "sheet";
     if (wanted && sheet === "gone") sheet = "requested";
     else if (!wanted && sheet === "presented") sheet = "closing";
     else if (!wanted && sheet === "requested") return settle();
@@ -40,7 +45,6 @@ export function createInspectorStore<Content>() {
 
   function settle() {
     sheet = "gone";
-    if (!isOpen()) shown = null;
     const action = afterDismiss;
     afterDismiss = null;
     reconcile();
@@ -55,6 +59,7 @@ export function createInspectorStore<Content>() {
       };
     },
     isOpen,
+    isColumnOpen: () => isOpen() && host === "column" && column !== "closing",
     isSheetOpen: () => sheet === "requested" || sheet === "presented",
     /** The sheet owns the pane's content until it has gone, so the column must not mount it. */
     isSheetGone: () => sheet === "gone",
@@ -86,9 +91,10 @@ export function createInspectorStore<Content>() {
       paneClosing = false;
       reconcile();
     },
-    allowSheet(allowed: boolean) {
-      if (sheetAllowed === allowed) return;
-      sheetAllowed = allowed;
+    /** Where this layout may show the pane now, if anywhere. */
+    setHost(next: "sheet" | "column" | null) {
+      if (host === next) return;
+      host = next;
       reconcile();
     },
     sheetWillAppear() {
@@ -108,10 +114,21 @@ export function createInspectorStore<Content>() {
       closePane();
       settle();
     },
-    columnHidden() {
-      if (isOpen() || sheet !== "gone") return;
-      shown = null;
-      notify();
+    columnWillAppear() {
+      if (column !== "gone") return;
+      column = "presented";
+      reconcile();
+    },
+    /** Returns whether UIKit hid the column without the app asking. */
+    columnHidden(): boolean {
+      const unasked = column === "presented";
+      column = "gone";
+      reconcile();
+      return unasked;
+    },
+    columnClosedByUser() {
+      closePane();
+      reconcile();
     },
     close() {
       pane?.onClose();
@@ -123,7 +140,7 @@ export function createInspectorStore<Content>() {
     closeAndRun(run: () => void, { keep = false }: { readonly keep?: boolean } = {}) {
       if (sheet === "gone") {
         closePane();
-        notify();
+        reconcile();
         run();
         return;
       }

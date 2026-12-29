@@ -94,6 +94,7 @@ export function WorkspaceSplit({
   sidebarSwipeEnabled,
   inspectorVisible,
   onSidebarVisibleChange,
+  onInspectorWillAppear,
   onInspectorHide,
   sidebar,
   detail,
@@ -105,14 +106,14 @@ export function WorkspaceSplit({
   readonly inspectorVisible: boolean;
   /** Called when the user shows or hides the sidebar natively, once UIKit has finished. */
   readonly onSidebarVisibleChange: (visible: boolean) => void;
-  readonly onInspectorHide: (byUser: boolean) => void;
+  readonly onInspectorWillAppear: () => void;
+  readonly onInspectorHide: () => void;
   readonly sidebar: ReactNode;
   readonly detail: ReactNode;
   readonly inspector: ReactNode;
 }) {
   const theme = useTheme();
   const [sidebarChange] = useState(createColumnChange);
-  const [inspectorChange] = useState(createColumnChange);
   const tiled = metrics.persistentSidebar;
   const divider = { borderColor: theme.border.subtle };
   const host = (
@@ -135,7 +136,7 @@ export function WorkspaceSplit({
         maximumInspectorColumnWidth: metrics.inspectorWidth,
         preferredInspectorColumnWidthOrFraction: metrics.inspectorWidth,
       }}
-      onInspectorHide={() => onInspectorHide(inspectorChange.didChange(false))}
+      onInspectorHide={onInspectorHide}
     >
       <Split.Column
         onWillAppear={() => sidebarChange.willChange(true, sidebarVisible)}
@@ -154,10 +155,7 @@ export function WorkspaceSplit({
       <Split.Column>
         <PaneInsets>{detail}</PaneInsets>
       </Split.Column>
-      <Split.Inspector
-        onWillAppear={() => inspectorChange.willChange(true, inspectorVisible)}
-        onWillDisappear={() => inspectorChange.willChange(false, inspectorVisible)}
-      >
+      <Split.Inspector onWillAppear={onInspectorWillAppear}>
         <PaneInsets>
           <View style={[paneStyles.inspector, divider]}>{inspector}</View>
         </PaneInsets>
