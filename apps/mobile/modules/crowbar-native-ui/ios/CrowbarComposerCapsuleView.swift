@@ -7,8 +7,13 @@ import UIKit
 final class CrowbarComposerCapsuleView: ExpoView {
   /// The part that stays put while the text passes it. It steps back until the text is past.
   var crossedPart = 0
-  var form = "" {
-    didSet { formChanged = formChanged || (oldValue != "" && form != oldValue) }
+  /// Names how the parts are laid out, or is empty until React has measured what that depends on.
+  var arrangement = "" {
+    didSet {
+      guard arrangement != oldValue else { return }
+      if oldValue.isEmpty { arriving = true } else { rearranged = true }
+      setNeedsLayout()
+    }
   }
 
   var outlineColor: UIColor = .clear {
@@ -18,7 +23,8 @@ final class CrowbarComposerCapsuleView: ExpoView {
 
   private static let duration: TimeInterval = 0.26
 
-  private var formChanged = false
+  private var arriving = false
+  private var rearranged = false
   private var laidOut = CGSize.zero
   /// Drawn here because the border of a React Native view does not follow its frame as that moves.
   private let outline = UIView()
@@ -36,10 +42,13 @@ final class CrowbarComposerCapsuleView: ExpoView {
     outline.frame = bounds
     let before = laidOut
     laidOut = bounds.size
-    let crossing = formChanged
-    formChanged = false
+    let resized = before.height != bounds.height
+    let crossing = rearranged && resized
+    let moving = !arrangement.isEmpty && !arriving && (rearranged || resized)
+    arriving = false
+    rearranged = false
     // A new width is a rotation or another window size, which UIKit already animates.
-    guard before.width == bounds.width, before.height != bounds.height, window != nil,
+    guard moving, before.width == bounds.width, window != nil,
       !UIAccessibility.isReduceMotionEnabled
     else { return }
 

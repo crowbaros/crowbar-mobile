@@ -25,7 +25,7 @@ export function HarnessRail({
     <ScrollView
       style={[
         railStyles.rail,
-        { width: 84 * Math.min(Math.max(1, fontScale), 1.5), borderColor: theme.border.subtle },
+        { width: 84 * Math.min(Math.max(1, fontScale), 1.7), borderColor: theme.border.subtle },
       ]}
       contentContainerStyle={railStyles.content}
       showsVerticalScrollIndicator={false}

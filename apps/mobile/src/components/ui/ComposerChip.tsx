@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { radius, spacing, typography, useTheme } from "../../design/tokens";
+import { spacing, typography, useTheme } from "../../design/tokens";
 import { SFSymbol } from "./NativeControls";
 
 export type ComposerChipState = {
@@ -45,7 +45,7 @@ export function ComposerChip({
           ]}
         >
           <View style={chipStyles.lines}>
-            <Text numberOfLines={1} style={[chipStyles.model, { color: theme.text.primary }]}>
+            <Text numberOfLines={2} style={[chipStyles.model, { color: theme.text.primary }]}>
               {model}
               {effort ? <Text style={chipStyles.effort}>{` · ${effort}`}</Text> : null}
             </Text>
@@ -72,7 +72,6 @@ const chipStyles = StyleSheet.create({
     minHeight: 44,
     minWidth: 44,
     justifyContent: "center",
-    flexShrink: 1,
   },
   disabled: { opacity: 0.55 },
   pill: {
@@ -80,7 +79,7 @@ const chipStyles = StyleSheet.create({
     paddingLeft: spacing.md,
     paddingRight: spacing.sm,
     paddingVertical: 2,
-    borderRadius: radius.pill,
+    borderRadius: 22,
     borderCurve: "continuous",
     flexDirection: "row",
     alignItems: "center",

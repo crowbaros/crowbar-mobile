@@ -4,7 +4,7 @@ import { useAccess, useMachineValue, type useAction, type useLatestTurn } from "
 import { useChoices } from "./choices";
 import { composerAction, tapped } from "./composerAction";
 import { replyControls } from "./content";
-import { chipState } from "./modelChoice";
+import { CHOOSE_ACCESS, chipState } from "./modelChoice";
 
 /** Writes to a thread and shows how the Agent works on it. */
 export function ThreadComposer({
@@ -59,6 +59,7 @@ export function ThreadComposer({
     );
   }
 
+  const blocked = thread.mode === CHOOSE_ACCESS;
   const saved = unsaved ? "Unsaved draft — free up storage" : "Draft saved on this device";
   return (
     <ComposerBar
@@ -70,7 +71,7 @@ export function ThreadComposer({
       onFocus={onEngage}
       inputLabel={live ? field : unsaved ? "Unsaved draft" : saved}
       placeholder={stopTurn ? "Steer…" : "Reply…"}
-      statusHint={live ? undefined : saved}
+      statusHint={!live ? saved : blocked ? "Choose access before sending." : undefined}
       error={error || undefined}
       chip={{
         ...chipState(names, thread, gone ? "Not available" : undefined),
@@ -80,7 +81,7 @@ export function ThreadComposer({
           onChoose();
         },
       }}
-      action={composerAction({ draft: text, stopTurn, live, pending, busy })}
+      action={composerAction({ draft: text, stopTurn, live, pending, busy, blocked })}
       onAction={(tap) => {
         const meant = tapped(tap, { draft: text, stopTurn });
         if (meant === "send") send();

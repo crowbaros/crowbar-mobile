@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { firstMessageChoices, newThreadChoices } from "../src/features/firstMessage";
-import { choiceRequest, choiceSelection, type Choice } from "../src/features/modelChoice";
+import {
+  chipState,
+  choiceRequest,
+  choiceSelection,
+  type Choice,
+} from "../src/features/modelChoice";
 
 const harness = {
   id: "h",
@@ -100,4 +105,18 @@ test("a choice for a thread sends its one request, and nothing when it is alread
   assert.equal(sent({ type: "model", instance: "h", model: "m" }), null);
   assert.equal(sent({ type: "effort", effort: "high" }), null);
   assert.equal(sent({ type: "mode", mode: "full-access" }), null);
+});
+
+test("full access and a missing choice of access are pointed out, whatever the harness calls them", () => {
+  const warning = (mode: string) => {
+    const inUse = { instance: "h", model: "m", effort: null, mode };
+    return chipState([], inUse).warning;
+  };
+  assert.equal(warning("full-access"), "Full access");
+  assert.equal(warning("unrestricted"), "Full access");
+  assert.ok(warning("unrestricted+on-request"));
+  assert.equal(warning("choose-access"), "Choose access");
+  for (const mode of ["ask-first", "plan", "read-only", "workspace-write+network"]) {
+    assert.equal(warning(mode), undefined);
+  }
 });

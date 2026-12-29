@@ -750,7 +750,7 @@ export const scenarios: readonly Scenario[] = [
       driver.press(findRef(driver.snapshot(), /^Medium$/));
       driver.waitForSelector('label="Effort, Medium"', 10_000);
 
-      driver.press(findRef(driver.snapshot(), /^Mode, Ask first$/));
+      driver.press(findRef(driver.snapshot(), /^Mode, Workspace write$/));
       driver.waitForSelector('label="Full access"', 10_000);
       driver.press(findRef(driver.snapshot(), /^Full access$/));
       driver.waitForSelector('label="Mode, Full access"', 10_000);

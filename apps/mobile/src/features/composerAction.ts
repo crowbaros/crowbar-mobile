@@ -11,6 +11,7 @@ export function composerAction({
   live,
   pending,
   busy,
+  blocked = false,
 }: {
   readonly draft: string;
   /** The turn that is running, if one is. */
@@ -18,6 +19,8 @@ export function composerAction({
   readonly live: boolean;
   readonly pending: string | null;
   readonly busy: boolean;
+  /** The host would refuse the next turn until something else is chosen. */
+  readonly blocked?: boolean;
 }): ComposerActionState {
   const hasDraft = draft.trim() !== "";
   const loading = pending === "send" || pending === "stop";
@@ -27,7 +30,7 @@ export function composerAction({
       icon: "arrow.up",
       label: loading ? "Sending…" : "Send",
       tone: "accent",
-      disabled: !live || !hasDraft || busy,
+      disabled: !live || !hasDraft || busy || blocked,
       loading,
     };
   }

@@ -28,7 +28,7 @@ const CAPSULE_PADDING = spacing.xs;
 const CAPSULE_RADIUS = ACTION_SIZE / 2 + CAPSULE_PADDING;
 
 type NativeCapsuleProps = ViewProps & {
-  form: ComposerForm;
+  arrangement: string;
   crossedPart: number;
   outlineColor: string;
   outlineRadius: number;
@@ -38,14 +38,15 @@ const NativeCapsule = hasNativeUI
   ? requireNativeView<NativeCapsuleProps>("CrowbarNativeUI", "ComposerCapsule")
   : null;
 
-/** Glides its direct children to their new places when the composer grows, shrinks or changes form. */
+/** Glides its direct children to their new places when it grows or shrinks or `arrangement` changes. */
 function Capsule({
-  form,
+  arrangement,
   focused,
   onWidth,
   children,
 }: {
-  readonly form: ComposerForm;
+  /** Empty until everything it depends on is measured, because what moves before that must not show. */
+  readonly arrangement: string;
   readonly focused: boolean;
   readonly onWidth: (width: number) => void;
   readonly children: ReactNode;
@@ -58,7 +59,7 @@ function Capsule({
   if (!NativeCapsule) return <View {...layout}>{children}</View>;
   return (
     <NativeCapsule
-      form={form}
+      arrangement={arrangement}
       crossedPart={CHIP_PART}
       outlineColor={focused ? theme.focus : theme.border.subtle}
       outlineRadius={CAPSULE_RADIUS}
@@ -123,6 +124,8 @@ export function ComposerBar({
       })
     : form;
   if (wanted !== form) setForm(wanted);
+  const [settled, setSettled] = useState(measured);
+  if (measured && !settled) setSettled(true);
 
   const line = Math.ceil(TEXT_LINE * fontScale) + TEXT_PADDING;
   const toolbar = Math.max(ACTION_SIZE, chipSize.height, line);
@@ -155,7 +158,7 @@ export function ComposerBar({
         ) : null}
       </View>
       <Capsule
-        form={form}
+        arrangement={settled ? `${wanted}:${chipSize.width}` : ""}
         focused={focused}
         onWidth={(width) => setRow(width - 2 * CAPSULE_PADDING)}
       >
@@ -252,7 +255,7 @@ const composerStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
-  chip: { flexShrink: 1 },
+  chip: { maxWidth: "100%" },
   trailing: {
     position: "absolute",
     right: CAPSULE_PADDING,

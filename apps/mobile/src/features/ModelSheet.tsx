@@ -24,7 +24,7 @@ import {
   applyChoice,
   choiceRequest,
   choiceSelection,
-  FULL_ACCESS,
+  isWarnedMode,
   nameChoices,
   searchModels,
   type Choice,
@@ -171,7 +171,7 @@ function Choices({
           ) : null}
         </View>
       ) : null}
-      <View style={{ flex: 1, flexDirection: "row" }}>
+      <View style={{ flex: 1, flexDirection: "row", overflow: "hidden" }}>
         {instances.length > 1 ? (
           <HarnessRail
             items={instances.map((i) => ({
@@ -266,7 +266,7 @@ function Choices({
               <ListMenuRow
                 title="Mode"
                 value={names.mode ?? "Choose access"}
-                warn={!inUse.mode || inUse.mode === FULL_ACCESS}
+                warn={isWarnedMode(inUse.mode)}
                 loading={changing?.type === "mode"}
                 disabled={off}
                 items={modes.map(({ id, label }) => ({

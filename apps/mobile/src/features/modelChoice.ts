@@ -3,8 +3,21 @@ import type { Instance, Request } from "@crowbar/contracts";
 import { pickModel } from "./firstMessage";
 import { idLabel } from "./stateLabels";
 
-/** Lever's own ID for the mode in which the Agent asks for nothing. Every harness uses it. */
-export const FULL_ACCESS = "full-access";
+/** Lever gives a thread this when it moves to a harness that has no mode like the one it had. */
+export const CHOOSE_ACCESS = "choose-access";
+
+/**
+ * Whether the Agent may write anywhere, by the desktop's own rule. A harness whose access Lever
+ * describes by its parts, such as Codex, says `unrestricted`, and may add limits after a `+`.
+ */
+function writesAnywhere(mode: string) {
+  return mode === "full-access" || mode.split("+")[0] === "unrestricted";
+}
+
+/** Whether the person should keep this mode in mind, or has yet to choose one. */
+export function isWarnedMode(mode: string | null) {
+  return mode === null || mode === CHOOSE_ACCESS || writesAnywhere(mode);
+}
 
 /** What a thread uses, or a new one would. */
 export type InUse = {
@@ -74,13 +87,19 @@ export function nameChoices(instances: readonly Instance[], inUse: InUse) {
     harness: instance?.name || (inUse.instance ? idLabel(inUse.instance) : undefined),
     model: model?.name || inUse.model || undefined,
     effort: effort?.label ?? (inUse.effort ? idLabel(inUse.effort) : undefined),
-    mode: mode?.label ?? (inUse.mode ? idLabel(inUse.mode) : undefined),
+    mode:
+      mode?.label ??
+      (inUse.mode === "unrestricted"
+        ? "Full access"
+        : inUse.mode
+          ? idLabel(inUse.mode)
+          : undefined),
   };
 }
 
 export function chipState(instances: readonly Instance[], inUse: InUse, missing?: string) {
   const { harness, model = "Choose model", effort, mode } = nameChoices(instances, inUse);
-  const warning = missing ?? (inUse.mode === FULL_ACCESS ? mode : undefined);
+  const warning = missing ?? (inUse.mode && isWarnedMode(inUse.mode) ? mode : undefined);
   return {
     model,
     effort,

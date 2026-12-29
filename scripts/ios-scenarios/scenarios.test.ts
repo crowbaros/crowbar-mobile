@@ -194,7 +194,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         parentIndex: 0,
         ref: "e18",
         kind: "button",
-        label: "Model and access, Codex, GPT-6.3, High, Ask first",
+        label: "Model and access, Codex, GPT-6.3, High, Workspace write",
         hittable: true,
         rect: { x: 16, y: 540, width: 120, height: 44 },
       },
