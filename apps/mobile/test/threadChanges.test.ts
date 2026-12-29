@@ -227,11 +227,13 @@ test("undoing a change that failed is settled by a fresh thread, not by what it 
 
 test("a change that failed can be asked for again, undone, or turn out to have worked", async () => {
   for (const next of ["read-only", "unrestricted"]) {
-    const { machine, asked } = desk();
+    const { machine, asked, fresh } = desk();
     const changes = createThreadChanges(machine);
     void changes.choose("t", mode("read-only"));
-    asked[0]!.refuse();
+    asked[0]!.lose();
     await flush();
+    fresh({});
+    assert.equal(changes.get("t")?.status, "failed");
     void changes.choose("t", mode(next));
     assert.deepEqual(asked[1]?.request, { type: "set_mode", thread: "t", mode: next });
   }
@@ -242,6 +244,30 @@ test("a change that failed can be asked for again, undone, or turn out to have w
   await flush();
   show({ mode: "read-only" });
   assert.equal(changes.get("t"), undefined);
+});
+
+test("a refusal says nothing about a change before it whose outcome is unknown", async () => {
+  const { machine, asked, fresh } = desk();
+  const changes = createThreadChanges(machine);
+  void changes.choose("t", mode("read-only"));
+  asked[0]!.lose();
+  await flush();
+  fresh({});
+  void changes.choose("t", mode("workspace-write"));
+  asked[1]!.refuse();
+  await flush();
+  void changes.choose("t", mode("unrestricted"));
+  assert.equal(asked.length, 3);
+});
+
+test("after a refusal the choice in use needs no request, and takes the failure away", async () => {
+  const { machine, asked, reopened } = desk();
+  const changes = createThreadChanges(machine);
+  void changes.choose("t", mode("read-only"));
+  asked[0]!.refuse();
+  await flush();
+  void changes.choose("t", mode("unrestricted"));
+  assert.deepEqual([asked.length, reopened(), changes.get("t")], [1, 0, undefined]);
 });
 
 test("a choice from a menu that stayed open is checked as it arrives", () => {
