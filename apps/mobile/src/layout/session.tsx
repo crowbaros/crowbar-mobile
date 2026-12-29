@@ -21,6 +21,8 @@ type Session = {
   setAppearance: (appearance: AppearancePreference) => void;
   streamHaptics: boolean;
   setStreamHaptics: (on: boolean) => void;
+  returnSends: boolean;
+  setReturnSends: (on: boolean) => void;
 };
 
 export const SessionContext = createContext<Session | null>(null);

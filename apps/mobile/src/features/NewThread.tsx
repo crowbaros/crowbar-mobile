@@ -1,16 +1,16 @@
 import { useEffect, useLayoutEffect } from "react";
 import { ScrollView, View } from "react-native";
-import { useHeaderHeight } from "@react-navigation/elements";
-import { useIsFocused } from "@react-navigation/native";
 import { readSelection } from "@crowbar/client-runtime";
 import {
   Button,
   ComposerBar,
+  ComposerDock,
   Copy,
   KeyboardPage,
   MenuPill,
   Notice,
   styles,
+  UnderDock,
   type MenuItem,
 } from "../components/ui";
 import { announcePoliteHint } from "../layout/platform";
@@ -49,8 +49,6 @@ export function New({ navigation }: Screen<"New">) {
     level,
     hint,
   } = newThreadChoices(projects, instances, selection);
-  const header = useHeaderHeight();
-  const focused = useIsFocused();
   const busy = newThread === "sending";
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- announce first-message access hint to VoiceOver
@@ -169,133 +167,133 @@ export function New({ navigation }: Screen<"New">) {
   const activeModeLabel = modes.find((m) => m.id === activeMode)?.label;
 
   return (
-    <KeyboardPage headerOffset={header} active={focused}>
+    <KeyboardPage>
       <StorageNotice />
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          flexGrow: 1,
-          justifyContent: "center",
-          gap: 12,
-          paddingVertical: 16,
-        }}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.group}>
-          <Copy kind="title" accessibilityRole="header">
-            Start a thread
-          </Copy>
-          <Copy kind="note">
-            Choose a project, model, and access level below, then send your first message.
-          </Copy>
-          {choicesLoading && <Copy kind="note">Loading Models…</Copy>}
-          {choicesFailed && (
-            <Notice
-              tone="warn"
-              text="No Models available. Check Lever Settings on your machine."
-              action={
-                <Button title="Try again" variant="secondary" size="compact" onPress={retry} />
-              }
-            />
-          )}
-          {live && operate && hint ? (
-            <View accessibilityLiveRegion="polite">
-              <Notice tone="info" text={hint} />
-            </View>
-          ) : null}
-        </View>
-      </ScrollView>
-      <ComposerBar
-        value={text}
-        onChangeText={(value) => machine.draft("new", value)}
-        inputLabel="Message"
-        placeholder="Ask Lever…"
-        editable={!busy}
-        error={
-          newThread === "unconfirmed"
-            ? "Could not confirm the new thread. Check the thread list before trying again."
-            : undefined
-        }
-        actionLabel={busy ? "Sending…" : "Send"}
-        actionDisabled={!canSend}
-        actionLoading={busy}
-        onAction={send}
-        toolbar={
-          <>
-            {instances.length > 1 || harnessGone ? (
-              <MenuPill
-                label={instance ? instance.name || instance.id : "Choose harness"}
-                menuTitle="Harness"
-                tone={instance ? "default" : "warn"}
-                disabled={busy || !live}
-                items={harnessItems}
-                onSelect={(selected) =>
-                  machine.chooseNewThread(pickHarness(selected, instance?.id))
+      <UnderDock rest="center">
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingVertical: 16 }}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.group}>
+            <Copy kind="title" accessibilityRole="header">
+              Start a thread
+            </Copy>
+            <Copy kind="note">
+              Choose a project, model, and access level below, then send your first message.
+            </Copy>
+            {choicesLoading && <Copy kind="note">Loading Models…</Copy>}
+            {choicesFailed && (
+              <Notice
+                tone="warn"
+                text="No Models available. Check Lever Settings on your machine."
+                action={
+                  <Button title="Try again" variant="secondary" size="compact" onPress={retry} />
                 }
               />
+            )}
+            {live && operate && hint ? (
+              <View accessibilityLiveRegion="polite">
+                <Notice tone="info" text={hint} />
+              </View>
             ) : null}
-            {instance && models.length > 0 ? (
+          </View>
+        </ScrollView>
+      </UnderDock>
+      <ComposerDock>
+        <ComposerBar
+          value={text}
+          onChangeText={(value) => machine.draft("new", value)}
+          inputLabel="Message"
+          placeholder="Ask Lever…"
+          editable={!busy}
+          error={
+            newThread === "unconfirmed"
+              ? "Could not confirm the new thread. Check the thread list before trying again."
+              : undefined
+          }
+          actionLabel={busy ? "Sending…" : "Send"}
+          actionDisabled={!canSend}
+          actionLoading={busy}
+          onAction={send}
+          toolbar={
+            <>
+              {instances.length > 1 || harnessGone ? (
+                <MenuPill
+                  label={instance ? instance.name || instance.id : "Choose harness"}
+                  menuTitle="Harness"
+                  tone={instance ? "default" : "warn"}
+                  disabled={busy || !live}
+                  items={harnessItems}
+                  onSelect={(selected) =>
+                    machine.chooseNewThread(pickHarness(selected, instance?.id))
+                  }
+                />
+              ) : null}
+              {instance && models.length > 0 ? (
+                <MenuPill
+                  label={model?.name || model?.id || "Choose model"}
+                  icon="sparkles"
+                  menuTitle="Model"
+                  tone={model ? "default" : "warn"}
+                  disabled={busy || !live}
+                  items={modelItems}
+                  onSelect={(selected) =>
+                    machine.chooseNewThread(pickModel(instance.id, selected, model?.id))
+                  }
+                />
+              ) : null}
+              {instance && modes.length > 0 ? (
+                <MenuPill
+                  label={activeModeLabel ?? "Choose access"}
+                  menuTitle="Mode"
+                  tone={activeMode ? "accent" : "warn"}
+                  disabled={busy || !live}
+                  items={modeItems}
+                  onSelect={(selected) =>
+                    machine.chooseNewThread({ harness: instance.id, mode: selected })
+                  }
+                />
+              ) : null}
               <MenuPill
-                label={model?.name || model?.id || "Choose model"}
-                icon="sparkles"
-                menuTitle="Model"
-                tone={model ? "default" : "warn"}
-                disabled={busy || !live}
-                items={modelItems}
-                onSelect={(selected) =>
-                  machine.chooseNewThread(pickModel(instance.id, selected, model?.id))
-                }
-              />
-            ) : null}
-            {instance && modes.length > 0 ? (
-              <MenuPill
-                label={activeModeLabel ?? "Choose access"}
-                menuTitle="Mode"
-                tone={activeMode ? "accent" : "warn"}
-                disabled={busy || !live}
-                items={modeItems}
-                onSelect={(selected) =>
-                  machine.chooseNewThread({ harness: instance.id, mode: selected })
-                }
-              />
-            ) : null}
-            <MenuPill
-              label={activeProjectLabel}
-              icon="folder"
-              menuTitle="Project"
-              tone={projectGone ? "warn" : "default"}
-              disabled={busy}
-              items={projectItems}
-              onSelect={(selected) => {
-                const nextProject = decodeOptionId(selected);
-                if (nextProject === selection.project) return;
-                machine.chooseNewThread({
-                  project: nextProject,
-                  harness: null,
-                  model: null,
-                  effort: null,
-                  mode: null,
-                });
-              }}
-            />
-            {instance && model && model.efforts.length > 0 ? (
-              <MenuPill
-                label={activeEffortLabel}
-                menuTitle="Effort"
-                disabled={busy || !live}
-                items={effortItems}
-                onSelect={(selected) =>
+                label={activeProjectLabel}
+                icon="folder"
+                menuTitle="Project"
+                tone={projectGone ? "warn" : "default"}
+                disabled={busy}
+                items={projectItems}
+                onSelect={(selected) => {
+                  const nextProject = decodeOptionId(selected);
+                  if (nextProject === selection.project) return;
                   machine.chooseNewThread({
-                    harness: instance.id,
-                    model: model.id,
-                    effort: decodeOptionId(selected),
-                  })
-                }
+                    project: nextProject,
+                    harness: null,
+                    model: null,
+                    effort: null,
+                    mode: null,
+                  });
+                }}
               />
-            ) : null}
-          </>
-        }
-      />
+              {instance && model && model.efforts.length > 0 ? (
+                <MenuPill
+                  label={activeEffortLabel}
+                  menuTitle="Effort"
+                  disabled={busy || !live}
+                  items={effortItems}
+                  onSelect={(selected) =>
+                    machine.chooseNewThread({
+                      harness: instance.id,
+                      model: model.id,
+                      effort: decodeOptionId(selected),
+                    })
+                  }
+                />
+              ) : null}
+            </>
+          }
+        />
+      </ComposerDock>
     </KeyboardPage>
   );
 }
