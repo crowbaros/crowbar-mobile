@@ -10,7 +10,8 @@ import { UserMessage } from "./UserMessage";
 
 /**
  * Under the answer's last passage and nearer to it than to what follows, so it cannot seem to copy a
- * notice or the changed files. As tall as the Working pill's line, so a turn does not move as it ends.
+ * notice or the changed files. With the gap above it, it is as tall as the run capsule, which goes as
+ * it comes, so the text stays where it is when a turn ends.
  */
 export function AnswerCopy({ children }: { readonly children: ReactNode }) {
   return <View style={{ flexDirection: "row", minHeight: 44, marginTop: -10 }}>{children}</View>;
@@ -19,7 +20,7 @@ export function AnswerCopy({ children }: { readonly children: ReactNode }) {
 export function statusPill(turn: Pick<Turn, "state" | "error">) {
   const standing = turnStanding(turn);
   if (!standing || !("label" in standing)) return null;
-  return standing.tone === "working" || !standing.text ? standing : null;
+  return standing.text ? null : standing;
 }
 
 /** How the turn stands. A pill shares its line with the copy control, which then needs none of its own. */
@@ -31,7 +32,6 @@ export function TurnStatus({
   readonly children?: ReactNode;
 }) {
   const standing = turnStanding(turn);
-  const working = standing?.tone === "working";
   const pill = statusPill(turn);
   const error = pill ? null : standing;
   return (
@@ -50,17 +50,11 @@ export function TurnStatus({
           }}
         >
           <View>
-            <StatusPill
-              label={pill.label}
-              tone={working ? "working" : "neutral"}
-              dot={working ? "working" : undefined}
-              icon={pill.icon}
-            />
+            <StatusPill label={pill.label} icon={pill.icon} />
           </View>
           {children}
         </View>
       ) : null}
-      {working && turn.error ? <Notice text={turn.error} /> : null}
     </>
   );
 }

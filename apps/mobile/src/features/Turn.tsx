@@ -68,7 +68,14 @@ export function TurnView({
         )}
       </UserMessage>
       {hasAgentContent && (
-        <View style={{ gap: spacing.sm + 2, paddingBottom: spacing.xs + 1 }}>
+        <View
+          style={{
+            gap: spacing.sm + 2,
+            paddingBottom: spacing.xs + 1,
+            // With `AnswerCopy`, what the run capsule gives up at the end, so the text stays put.
+            marginBottom: running ? -spacing.sm : 0,
+          }}
+        >
           <Copy kind="note" tone="agent">
             Agent
           </Copy>

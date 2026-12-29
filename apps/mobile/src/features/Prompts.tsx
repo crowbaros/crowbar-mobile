@@ -80,12 +80,15 @@ export function Prompts({
   thread,
   watching,
   onEngage,
+  status,
   children,
 }: {
   readonly thread: Pick<Thread, "id" | "pending" | "desktop_waiting">;
   /** The screen is focused and the app is in the foreground. */
   readonly watching: boolean;
   readonly onEngage: () => void;
+  /** What the thread is doing, right above the composer. */
+  readonly status?: ReactNode;
   readonly children?: ReactNode;
 }) {
   const { live, transport } = useAccess();
@@ -113,7 +116,7 @@ export function Prompts({
     drafts.open(items);
   }
 
-  if (!current) return <PromptDock>{children}</PromptDock>;
+  if (!current) return <PromptDock status={status}>{children}</PromptDock>;
 
   // All of them stay mounted: a private value lives only in its card, and so does an answer that
   // is on its way.
@@ -162,6 +165,7 @@ export function Prompts({
     <PromptDock
       card={cards}
       collapsed={collapsed}
+      status={status}
       onUse={onEngage}
       chip={({ compact, open }) => (
         <PromptChip

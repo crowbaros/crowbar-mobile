@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useEffectEvent,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -11,7 +12,7 @@ import {
 } from "react";
 import { View } from "react-native";
 import * as Haptics from "expo-haptics";
-import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
+import { LegendList, useSyncLayout, type LegendListRef } from "@legendapp/list/react-native";
 import { Button, Copy, Notice, UnderDock } from "../components/ui";
 import { useHost, useMachineValue, useSession, useTurn, useTurnIds } from "../layout/session";
 import { historyPager, type HistoryPage } from "./content";
@@ -19,7 +20,8 @@ import type { InspectorPayload } from "./Inspector";
 import { followStream } from "./streamHaptics";
 import { TurnView } from "./Turn";
 
-const PILL_DISTANCE = 64;
+/** Closer to the end than this, there is nothing worth going back to. */
+const AWAY_DISTANCE = 64;
 const PADDING = 12;
 const TURN_GAP = 24;
 
@@ -47,6 +49,8 @@ interface Hold {
 export interface TranscriptHandle {
   /** Call the result once the message is sent. It goes to the end unless the reader has scrolled. */
   readonly followSend: () => () => void;
+  /** Scrolls to the end and follows what comes in from there. */
+  readonly goToEnd: () => void;
 }
 
 function TurnRow({
@@ -63,6 +67,12 @@ function TurnRow({
   readonly onShortenMessage: (turn: string) => void;
 }) {
   const turn = useTurn(thread, id);
+  const measure = useSyncLayout();
+  const state = turn?.state;
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- have the list measure a turn that starts or ends right away, so that it lands together with the change to the dock
+  useLayoutEffect(measure, [measure, state]);
+
   if (!turn) return null;
   return (
     <View style={{ paddingTop: TURN_GAP }}>
@@ -113,6 +123,7 @@ export function Transcript({
   watching,
   onTouch,
   onInspect,
+  onReadingBack,
 }: {
   readonly ref: Ref<TranscriptHandle>;
   readonly thread: string;
@@ -120,6 +131,8 @@ export function Transcript({
   readonly watching: boolean;
   readonly onTouch: () => void;
   readonly onInspect: (payload: InspectorPayload) => void;
+  /** Whether the reader has gone away from the end. Reported with every scroll. */
+  readonly onReadingBack: (away: boolean) => void;
 }) {
   const { machine, live } = useHost();
   const { streamHaptics } = useSession();
@@ -130,8 +143,6 @@ export function Transcript({
   const header = useRef(0);
   /** What the dock and the keyboard cover at the bottom of the list, exactly as the list was told. */
   const covered = useRef(0);
-  const [pillBottom, setPillBottom] = useState(0);
-  const [readingBack, setReadingBack] = useState(false);
   const [followsEnd, setFollowsEnd] = useState(true);
   const held = useRef<Hold | null>(null);
   const width = useRef(0);
@@ -215,7 +226,7 @@ export function Transcript({
       if (!state) return;
       // The list counts what is covered as part of its content.
       const below = state.contentLength - Math.max(0, state.scroll) - state.scrollLength;
-      setReadingBack(!state.isFollowingEnd && below > PILL_DISTANCE);
+      onReadingBack(!state.isFollowingEnd && below > AWAY_DISTANCE);
       setFollowsEnd(state.isFollowingEnd);
     });
   }
@@ -223,7 +234,6 @@ export function Transcript({
   /** UIKit has already moved the turns, so this only brings the list's own arithmetic along. */
   function cover(height: number) {
     covered.current = height;
-    setPillBottom(height);
     list.current?.reportContentInset({ top: 0, bottom: height });
     showPosition();
   }
@@ -299,6 +309,7 @@ export function Transcript({
   }
 
   useImperativeHandle(ref, () => ({
+    goToEnd,
     followSend() {
       const before = scrolls.current;
       return () => {
@@ -309,12 +320,14 @@ export function Transcript({
     },
   }));
 
+  const positionChanged = useEffectEvent(showPosition);
+
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- follow the list's own scroll position, which also changes as text streams in
   useLayoutEffect(() => {
     const state = list.current?.getState();
     const stops = [
-      state?.listen("isFollowingEnd", showPosition),
-      state?.listen("totalSize", showPosition),
+      state?.listen("isFollowingEnd", positionChanged),
+      state?.listen("totalSize", positionChanged),
     ];
     return () => stops.forEach((stop) => stop?.());
   }, []);
@@ -426,26 +439,6 @@ export function Transcript({
           }
         />
       </TopContext.Provider>
-      {readingBack && (
-        <View
-          pointerEvents="box-none"
-          style={{
-            position: "absolute",
-            bottom: pillBottom + 8,
-            left: 0,
-            right: 0,
-            alignItems: "center",
-          }}
-        >
-          <Button
-            title="Latest turn"
-            icon="arrow.down"
-            variant="secondary"
-            size="compact"
-            onPress={goToEnd}
-          />
-        </View>
-      )}
     </UnderDock>
   );
 }

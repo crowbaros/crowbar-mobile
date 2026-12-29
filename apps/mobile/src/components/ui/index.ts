@@ -8,6 +8,7 @@ export { ReturnSendsContext } from "./ComposerInput";
 export { ConnectionIndicator } from "./ConnectionIndicator";
 export { CopyControl, useCopy } from "./CopyButton";
 export { DisclosureList, DisclosureRow, DisclosureStack } from "./DisclosureRow";
+export { FloatingCapsule } from "./FloatingCapsule";
 export { FencedCode } from "./FencedCode";
 export { HarnessRail } from "./HarnessRail";
 export { ImageThumbnail } from "./ImageThumbnail";

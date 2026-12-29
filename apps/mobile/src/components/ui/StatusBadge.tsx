@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View, type TextProps } from "react-native";
 import { radius, spacing, typography, useTheme, type ThemeTokens } from "../../design/tokens";
 import { SFSymbol, type SymbolTone } from "./NativeControls";
 
@@ -55,8 +55,31 @@ function elapsed(since: number, now: number) {
     : `${minutes}:${two(seconds % 60)}`;
 }
 
+function spokenElapsed(since: number, now: number) {
+  const seconds = Math.max(0, Math.floor((now - since) / 1000));
+  const units = [
+    [Math.floor(seconds / 3600), "hour"],
+    [Math.floor(seconds / 60) % 60, "minute"],
+    [seconds % 60, "second"],
+  ] as const;
+  const [first, second] = units.slice(units.findIndex(([count]) => count > 0));
+  const words = [first, second]
+    .flatMap((unit) => (unit?.[0] ? [`${unit[0]} ${unit[1]}${unit[0] === 1 ? "" : "s"}`] : []))
+    .join(" ");
+  return words || "0 seconds";
+}
+
 /** Keeps its own clock so a ticking second re-renders this text and nothing around it. */
-function ElapsedText({ since, color }: { readonly since: number; readonly color: string }) {
+export function ElapsedText({
+  since,
+  spoken = false,
+  style,
+  ...props
+}: Pick<TextProps, "style" | "maxFontSizeMultiplier"> & {
+  readonly since: number;
+  /** VoiceOver reads the time as part of what it is in. It reads it anew only when asked. */
+  readonly spoken?: boolean;
+}) {
   const [now, setNow] = useState(() => Date.now());
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- subscribe this one label to the wall clock
   useEffect(() => {
@@ -65,9 +88,11 @@ function ElapsedText({ since, color }: { readonly since: number; readonly color:
   }, []);
   return (
     <Text
-      accessibilityElementsHidden
+      {...props}
+      accessibilityElementsHidden={!spoken}
+      accessibilityLabel={spoken ? spokenElapsed(since, now) : undefined}
       numberOfLines={1}
-      style={[statusStyles.label, statusStyles.elapsed, { color }]}
+      style={[style, statusStyles.elapsed]}
     >
       {elapsed(since, now)}
     </Text>
@@ -131,7 +156,9 @@ export function StatusPill({
       <Text numberOfLines={1} style={[statusStyles.label, { color: textColor }]}>
         {label}
       </Text>
-      {since === undefined ? null : <ElapsedText since={since} color={textColor} />}
+      {since === undefined ? null : (
+        <ElapsedText since={since} style={[statusStyles.label, { color: textColor }]} />
+      )}
     </View>
   );
 }
