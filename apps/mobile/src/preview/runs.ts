@@ -176,6 +176,7 @@ function privateRetryThread() {
     thread: thread("private-retry", "Connect the sample timetable service", {
       project: "notes",
       updated: ago({ minutes: 12 }),
+      working: true,
       pending: [
         {
           type: "secret",
@@ -193,7 +194,8 @@ function privateRetryThread() {
         "private-retry",
         1,
         "Show me what happens when a private answer does not arrive.",
-        "Only sample text belongs in this preview.",
+        "I need a sample key first. Only dummy text belongs in this preview.",
+        { state: "running" },
       ),
     ],
   };
@@ -343,6 +345,7 @@ export const runAnswers: Record<string, string> = {
   busy: guideText,
   approval:
     "\n\nI compared the two copies trip by trip. Spring has 37 more, all of them at weekends.",
+  "private-retry": "\n\nYour second try went through, so I can go on.",
   prompts: "That is all I needed from you. The station guide now opens with the spring timetable.",
   questions:
     "\n\nHere is the plan:\n\n1. Open with the platform\n2. Show the walk and the lift together\n3. Keep changes for regular riders at the top",

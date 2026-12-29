@@ -21,7 +21,7 @@ import {
   thread,
   turn,
 } from "./fixtures";
-import { afterMove, harnesses } from "./harnesses";
+import { afterMove, chooseAccess, harnesses } from "./harnesses";
 import { sampleImages } from "./images";
 import { markdownSample, streamedMarkdown } from "./markdown";
 import { runAnswers, runThreads } from "./runs";
@@ -31,10 +31,12 @@ const machineId = "a".repeat(32);
 const pageSize = 3;
 const textPageSize = 16_000;
 const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offline: 1500 };
-const choicesDelay = 900;
+/** Below the time that `ios:audit` waits for a screen to settle. */
+const choicesDelay = 300;
 const imageDelay = (image: string) => (image === "slow" ? 8000 : 400);
 const ok: Reply = { type: "ok" };
 const refused = (message: string): Reply => ({ type: "error", message });
+const chooseFirst = "Choose access in the drawer or pass --mode before continuing this thread.";
 const working = refused("This thread is already working on a turn.");
 const wordsPerTick = 3;
 const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] }>> = {
@@ -54,7 +56,17 @@ function settle(row: Row, state: State) {
   }
 }
 
-function accepts(prompt: Prompt, { answer, responses }: Extract<Request, { type: "answer" }>) {
+type Answer = Extract<Request, { type: "answer" | "answer_secret" }>;
+
+function accepts(prompt: Prompt, request: Answer) {
+  if (request.type === "answer_secret") {
+    if (prompt.type !== "secret") return false;
+    const { answer } = request;
+    return (
+      answer.type === "decline" || prompt.fields.every((f) => f.optional || answer.values[f.name])
+    );
+  }
+  const { answer, responses } = request;
   if (prompt.type === "permission") return prompt.answers.some((offered) => offered.id === answer);
   if (prompt.type === "secret") return false;
   const asked = prompt.questions.map((q) => q.id).sort();
@@ -282,6 +294,7 @@ class SampleHost {
           })
         : this.data.threads.find((t) => t.id === target.thread);
     if (!item || item.archived) throw new Error("Unavailable sample thread");
+    if (item.mode === chooseAccess) return refused(chooseFirst);
     if (target.type === "new") this.data.threads.push(item);
     const latest = this.data.turns.filter((t) => t.thread === item.id).at(-1);
     if (latest?.state === "running") {
@@ -379,8 +392,7 @@ class SampleHost {
       case "answer_secret": {
         const prompt = item.pending.find((p) => p.id === request.prompt);
         if (!prompt) return refused("This request is unavailable.");
-        if (request.type === "answer" && !accepts(prompt, request))
-          return refused("This request does not offer that answer.");
+        if (!accepts(prompt, request)) return refused("This request does not offer that answer.");
         if (item.id === "private-retry" && prompt.type === "secret" && !this.refusedSecret) {
           this.refusedSecret = true;
           throw new Error("Sample answer failure");
