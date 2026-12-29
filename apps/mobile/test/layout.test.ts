@@ -16,6 +16,7 @@ import {
 import {
   activeThreadFromState,
   hasModalRoute,
+  isTopThread,
   resetToThreadRoutes,
   resetToThreadsRoot,
 } from "../src/router/state.ts";
@@ -101,6 +102,45 @@ test("router state helpers detect active thread, modal presence, and normalize t
     index: 0,
     routes: [{ key: "threads-root", name: "Threads" }],
   });
+
+  assert.equal(isTopThread(threadWithOptions, "t-1"), false);
+  assert.equal(
+    isTopThread(
+      {
+        routes: [
+          { key: "threads-root", name: "Threads" },
+          { key: "thread-a", name: "Thread", params: { id: "t-1" } },
+          { key: "new-a", name: "New" },
+        ],
+      },
+      "t-1",
+    ),
+    false,
+  );
+  assert.equal(
+    isTopThread(
+      {
+        routes: [
+          { key: "threads-root", name: "Threads" },
+          { key: "thread-a", name: "Thread", params: { id: "t-1" } },
+        ],
+      },
+      "t-1",
+    ),
+    true,
+  );
+  assert.equal(
+    isTopThread(
+      {
+        routes: [
+          { key: "threads-root", name: "Threads" },
+          { key: "thread-b", name: "Thread", params: { id: "t-2" } },
+        ],
+      },
+      "t-1",
+    ),
+    false,
+  );
 });
 
 test("inspector text loader rejects stale page-0 responses and preserves pages across reconnect", async () => {

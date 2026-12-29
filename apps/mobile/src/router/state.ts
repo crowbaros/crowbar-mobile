@@ -45,6 +45,12 @@ export function resetToThreadRoutes(
   };
 }
 
+export function isTopThread(state: RouteState, id: string): boolean {
+  const top = state?.routes?.at(-1);
+  if (top?.name !== "Thread") return false;
+  return (top.params as { readonly id?: unknown } | undefined)?.id === id;
+}
+
 export function resetToThreadsRoot(routes: readonly RouteEntry[] | undefined): {
   index: number;
   routes: ResetRoute[];

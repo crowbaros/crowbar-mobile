@@ -176,11 +176,17 @@ export function ListRow({
   const stackDetail = fontScale >= 1.4;
   const titleColor = tone === "destructive" ? theme.status.danger : theme.text.primary;
   const showSelectedCheck = Boolean(selected) && showCheckmark && selectionStyle === "checkmark";
-  const selectedBg =
-    Boolean(selected) && selectionStyle === "highlight" ? theme.bg.accentSurface : "transparent";
+  const showSelectedHighlight = Boolean(selected) && selectionStyle === "highlight";
+  const selectedBg = showSelectedHighlight ? theme.bg.accentSurface : "transparent";
 
   const content = (
     <View style={[listStyles.rowContent, disabled && listStyles.disabled]}>
+      {showSelectedHighlight ? (
+        <View
+          accessibilityElementsHidden
+          style={[listStyles.selectedBar, { backgroundColor: theme.accent }]}
+        />
+      ) : null}
       {leading ? <View style={listStyles.leading}>{leading}</View> : null}
       <View style={listStyles.textColumn}>
         <Text style={[listStyles.rowTitle, { color: titleColor }]} numberOfLines={2}>
@@ -355,6 +361,14 @@ const listStyles = StyleSheet.create({
     gap: spacing.md,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
+  },
+  selectedBar: {
+    position: "absolute",
+    left: 0,
+    top: spacing.xs,
+    bottom: spacing.xs,
+    width: 3,
+    borderRadius: radius.pill,
   },
   disabled: {
     opacity: 0.45,
