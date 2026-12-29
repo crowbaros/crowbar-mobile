@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ChangedFile } from "@crowbar/contracts";
+import type { ChangedFile, Snapshot, Thread } from "@crowbar/contracts";
 import {
   createChangesLoader,
   createTextLoader,
   type InspectorChangesState,
   type InspectorTextState,
 } from "../src/features/inspectorLoader.ts";
+import { rootSelection, threadExit } from "../src/features/threadOrder.ts";
 import { createColumnChange } from "../src/layout/columnChange.ts";
 import { connectionCopy, SettledConnection } from "../src/layout/connection.ts";
 import { createInspectorStore } from "../src/layout/inspectorStore.ts";
@@ -21,10 +22,11 @@ import {
 import {
   activeThreadFromState,
   hasModalRoute,
-  isTopThread,
+  resetAfterThread,
+  resetNewToThread,
   resetToThreadRoutes,
-  resetToThreadsRoot,
 } from "../src/router/state.ts";
+import { thread } from "../src/preview/fixtures.ts";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -301,64 +303,70 @@ test("router state helpers detect active thread, modal presence, and normalize t
     ],
   });
 
-  const leftThread = resetToThreadsRoot(threadWithSettings.routes);
-  assert.deepEqual(leftThread, {
-    index: 0,
-    routes: [{ key: "threads-root", name: "Threads" }],
-  });
+  const root = { key: "threads-root", name: "Threads" };
+  const threadA = { key: "thread-a", name: "Thread", params: { id: "t-1" } };
+  const draft = { key: "new-a", name: "New" };
+  assert.equal(activeThreadFromState({ routes: [root, threadA, draft] }), null);
+  assert.equal(hasModalRoute({ routes: [root, threadA, draft] }), false);
 
-  assert.equal(isTopThread(threadWithSettings, "t-1"), false);
-  assert.equal(
-    isTopThread(
-      {
-        routes: [
-          { key: "threads-root", name: "Threads" },
-          { key: "thread-a", name: "Thread", params: { id: "t-1" } },
-          { key: "new-a", name: "New" },
-        ],
-      },
-      "t-1",
-    ),
-    false,
+  assert.deepEqual(resetAfterThread([root, threadA], "t-1", { next: "t-2" })?.routes, [
+    root,
+    { name: "Thread", params: { id: "t-2", auto: true } },
+  ]);
+  assert.deepEqual(
+    resetAfterThread([root, threadA], "t-1", { next: null, archiving: "t-1" })?.routes,
+    [{ ...root, params: { archiving: "t-1" } }],
   );
-  assert.equal(
-    isTopThread(
-      {
-        routes: [
-          { key: "threads-root", name: "Threads" },
-          { key: "thread-a", name: "Thread", params: { id: "t-1" } },
-        ],
-      },
-      "t-1",
-      "thread-a",
-    ),
-    true,
+  assert.deepEqual(
+    resetAfterThread([root, threadA, draft], "t-1", { next: "t-2" })?.routes,
+    [root, draft],
+    "leaving a thread under an open draft keeps the draft",
   );
+  assert.equal(resetAfterThread([root, threadA], "t-2", { next: "t-3" }), null);
   assert.equal(
-    isTopThread(
-      {
-        routes: [
-          { key: "threads-root", name: "Threads" },
-          { key: "thread-reopened", name: "Thread", params: { id: "t-1" } },
-        ],
-      },
-      "t-1",
-      "thread-a",
-    ),
-    false,
+    resetAfterThread([root, threadA], "t-1", { next: "t-2" }, "older-visit"),
+    null,
+    "a late reply never moves a reopened thread",
   );
+
+  const sent = { name: "Thread", params: { id: "t-9" } };
+  const pair = { key: "pair-a", name: "Pair" };
+  assert.deepEqual(resetNewToThread([root, threadA, draft], "new-a", "t-9")?.routes, [root, sent]);
+  assert.deepEqual(resetNewToThread([root, draft, pair], "new-a", "t-9")?.routes, [
+    root,
+    sent,
+    pair,
+  ]);
+  assert.equal(resetNewToThread([root, threadA], "new-a", "t-9"), null);
+});
+
+test("wide layouts fill the detail pane in the order the list shows", () => {
+  const row = (id: string, project: string | null, updated: number, archived = false) =>
+    thread(id, id, { project, updated: String(updated), archived });
+  const snapshot = (...threads: Thread[]): Snapshot => ({ projects: [], threads, turns: [] });
+  const list = [row("a1", "a", 9), row("b1", "b", 8), row("a2", "a", 7), row("old", "a", 10, true)];
+
+  assert.equal(rootSelection(snapshot(...list), undefined).open, "a1");
+  assert.equal(threadExit(snapshot(...list), "a1", "archive", true).next, "a2");
+  assert.equal(threadExit(snapshot(...list), "a2", "unread", true).next, "b1");
+  assert.equal(threadExit(snapshot(...list), "b1", "archive", true).next, "a2");
+  assert.equal(threadExit(snapshot(...list), "a1", "archive", false).next, null);
+
+  const confirmed = list.map((t) => (t.id === "a1" ? { ...t, archived: true } : t));
   assert.equal(
-    isTopThread(
-      {
-        routes: [
-          { key: "threads-root", name: "Threads" },
-          { key: "thread-b", name: "Thread", params: { id: "t-2" } },
-        ],
-      },
-      "t-1",
-    ),
-    false,
+    threadExit(snapshot(...confirmed), "a1", "archive", true).next,
+    "a2",
+    "the archive event may arrive before the reply",
   );
+
+  const only = snapshot(row("a1", "a", 9));
+  assert.equal(threadExit(only, "a1", "unread", true).next, "a1");
+  assert.equal(threadExit(only, "a1", "archive", true).next, null);
+  assert.deepEqual(rootSelection(only, "a1"), { open: null, archived: false });
+  assert.deepEqual(rootSelection(snapshot(row("a1", "a", 9, true)), "a1"), {
+    open: null,
+    archived: true,
+  });
 });
 
 test("inspector text loader rejects stale page-0 responses and preserves pages across reconnect", async () => {

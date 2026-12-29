@@ -1,8 +1,8 @@
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 export type Routes = {
-  Threads: undefined;
-  Thread: { id: string };
+  Threads: { archiving?: string } | undefined;
+  Thread: { id: string; auto?: true };
   Settings: undefined;
   Pair: undefined;
   New: undefined;
