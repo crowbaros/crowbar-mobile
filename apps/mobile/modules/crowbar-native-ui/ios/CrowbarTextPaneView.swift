@@ -58,15 +58,29 @@ final class CrowbarTextPaneView: ExpoView, UITextViewDelegate {
 
   func scrollToEnd(animated: Bool) {
     following = true
-    let length = textView.textStorage.length
-    guard length > 0 else { return }
-    // TextKit estimates the height of text it has not laid out, so reach the end by range first.
-    textView.scrollRangeToVisible(NSRange(location: length - 1, length: 1))
-    textView.layoutIfNeeded()
-    let end = maxOffset
-    if abs(textView.contentOffset.y - end) > 0.5 {
-      textView.setContentOffset(CGPoint(x: 0, y: end), animated: animated)
+    guard animated, !UIAccessibility.isReduceMotionEnabled else { return settleAtEnd() }
+    UIView.transition(
+      with: textView, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]
+    ) { self.settleAtEnd() }
+  }
+
+  /// TextKit only estimates the height of text it has not laid out, and corrects the estimate as the
+  /// end comes into view, so approach it until it holds still.
+  private func settleAtEnd() {
+    guard let manager = textView.textLayoutManager else { return }
+    UIView.performWithoutAnimation {
+      for _ in 0..<8 {
+        manager.enumerateTextLayoutFragments(
+          from: manager.documentRange.endLocation, options: [.reverse, .ensuresLayout]
+        ) { _ in false }
+        let end = maxOffset
+        textView.setContentOffset(CGPoint(x: 0, y: end), animated: false)
+        textView.layoutIfNeeded()
+        manager.textViewportLayoutController.layoutViewport()
+        if abs(maxOffset - end) < 1 { break }
+      }
     }
+    report()
   }
 
   private var maxOffset: CGFloat {

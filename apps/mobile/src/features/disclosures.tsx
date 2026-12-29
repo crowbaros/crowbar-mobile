@@ -90,8 +90,8 @@ function useOutput(item: OutputItem, revision: OutputRevision, wanted: boolean) 
  * text is read, and until it arrives the start of it stands in.
  */
 export function useTurnText({ thread, turn }: TurnRef, source: TextSource, record: TurnText) {
-  const { text, state, cut } = record;
-  const output = useOutput({ thread, turn, source }, [state, text], cut);
+  const { text, state, cut, turnState, rows } = record;
+  const output = useOutput({ thread, turn, source }, [state, text, turnState, rows], cut);
   if (!cut) return { ...output, status: "ready" as const, text, more: false, full: false };
   return { ...output, text: output.text || text, more: output.next !== null };
 }

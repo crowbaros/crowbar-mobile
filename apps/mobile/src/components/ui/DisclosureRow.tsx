@@ -19,7 +19,10 @@ const STATUS_ANNOUNCEMENTS: Record<DisclosureStatus, string | undefined> = {
 const TARGET = 44;
 const ICON_SLOT = 18;
 
-/** Rows that follow each other share one stack, so their targets touch but never overlap. */
+/**
+ * Rows that follow each other share one stack. Its margins take back half of a turn's 10pt gap on
+ * each side, so a lone row sits close to prose and two stacks in a row still never overlap.
+ */
 export function DisclosureStack({ children }: { readonly children: ReactNode }) {
   return <View style={disclosureStyles.stack}>{children}</View>;
 }
@@ -160,7 +163,7 @@ export function DisclosureRow({
 
 const disclosureStyles = StyleSheet.create({
   stack: {
-    marginVertical: -spacing.sm,
+    marginVertical: -5,
   },
   header: {
     flexDirection: "row",

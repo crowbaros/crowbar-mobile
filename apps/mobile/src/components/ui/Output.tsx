@@ -9,6 +9,7 @@ import {
   type ViewProps,
 } from "react-native";
 import { requireNativeView } from "expo";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { IconButton } from "./Button";
 import { hasNativeUI } from "./NativeControls";
@@ -121,13 +122,16 @@ export function OutputText({ children }: { readonly children: string }) {
   );
 }
 
-/** A whole screen of selectable text of any length, with a way to its end. */
+/**
+ * A whole screen of selectable text of any length. The bar below it says where the text stands and
+ * jumps to its end. It appears once there is something to say or to scroll to, and then stays.
+ */
 export function TextPane({
   text,
   mono = true,
   startAtEnd = false,
   initialOffset = 0,
-  bottomInset = 0,
+  status,
   onOffset,
   onNearEnd,
 }: {
@@ -135,13 +139,16 @@ export function TextPane({
   readonly mono?: boolean;
   readonly startAtEnd?: boolean;
   readonly initialOffset?: number;
-  readonly bottomInset?: number;
+  readonly status?: string;
   readonly onOffset?: (offset: number) => void;
   readonly onNearEnd?: () => void;
 }) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const pane = useRef<{ scrollToEnd: () => Promise<void> }>(null);
   const [atEnd, setAtEnd] = useState(true);
+  const [scrolls, setScrolls] = useState(startAtEnd || initialOffset > 0);
+  const bar = scrolls || status !== undefined;
 
   if (!NativeTextPane) {
     return (
@@ -160,27 +167,33 @@ export function TextPane({
         fontSize={mono ? 13 : 16}
         startAtEnd={startAtEnd}
         initialOffset={initialOffset}
-        bottomInset={bottomInset}
+        bottomInset={bar ? 0 : insets.bottom}
         onPosition={({ nativeEvent }) => {
           setAtEnd(nativeEvent.atEnd);
+          if (!nativeEvent.atEnd) setScrolls(true);
           onOffset?.(nativeEvent.offset);
           if (nativeEvent.nearEnd) onNearEnd?.();
         }}
         style={outputStyles.pane}
       />
-      {atEnd ? null : (
+      {bar ? (
         <View
-          pointerEvents="box-none"
-          style={[outputStyles.jump, { bottom: spacing.sm + bottomInset }]}
+          style={[
+            outputStyles.bar,
+            { borderTopColor: theme.border.subtle, paddingBottom: insets.bottom },
+          ]}
         >
+          <Text style={[outputStyles.status, { color: theme.text.muted }]}>
+            {status ?? "End of output"}
+          </Text>
           <IconButton
-            icon="arrow.down"
+            icon="arrow.down.to.line"
             accessibilityLabel="Jump to bottom"
-            variant="tonal"
+            disabled={atEnd}
             onPress={() => void pane.current?.scrollToEnd()}
           />
         </View>
-      )}
+      ) : null}
     </View>
   );
 }
@@ -210,8 +223,19 @@ const outputStyles = StyleSheet.create({
     lineHeight: 19,
   },
   pane: { flex: 1 },
-  jump: {
-    position: "absolute",
-    right: spacing.md,
+  bar: {
+    minHeight: 44,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  status: {
+    ...typography.body,
+    fontSize: 14,
+    lineHeight: 20,
+    flex: 1,
   },
 });

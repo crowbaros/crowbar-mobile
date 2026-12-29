@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { TextSource } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
 import {
@@ -134,62 +133,60 @@ function TextInspector({
   readonly payload: TextPayload;
   readonly offsetKey: string;
 }) {
-  const insets = useSafeAreaInsets();
   const { getInspectorScrollOffset, setInspectorScrollOffset } = useWorkspaceLayout();
   const { record, output } = useInspectedText(payload);
   const [startAtEnd] = useState(record.state === "running");
   const [initialOffset] = useState(() => getInspectorScrollOffset(offsetKey));
   const { text, status, more, full, live, readMore } = output;
-  const note =
-    status === "loading"
-      ? text
-        ? "Loading more…"
-        : "Loading…"
-      : !text
-        ? record.cut && !live
-          ? "Connect to load this output."
-          : record.state === "running"
-            ? "No output yet."
-            : "No output."
-        : !more
-          ? undefined
-          : full
-            ? "Read the rest on your desktop."
-            : live
-              ? "Keep scrolling to load more."
-              : "Connect to load the rest.";
-  const footer = status === "failed" || note !== undefined;
+  const loading = status === "loading";
 
+  if (!text) {
+    return (
+      <Page>
+        {status === "failed" ? (
+          <ReadFailure onRetry={readMore} />
+        ) : (
+          <Copy kind="note">
+            {loading
+              ? "Loading…"
+              : record.cut
+                ? "Connect to load this output."
+                : record.state === "running"
+                  ? "No output yet."
+                  : "No output."}
+          </Copy>
+        )}
+      </Page>
+    );
+  }
   return (
     <View style={{ flex: 1 }}>
-      {text ? (
-        <TextPane
-          text={text}
-          mono={payload.source.type === "work" || payload.source.type === "subagent_work"}
-          startAtEnd={startAtEnd}
-          initialOffset={initialOffset}
-          bottomInset={footer ? 0 : insets.bottom}
-          onOffset={(offset) => setInspectorScrollOffset(offsetKey, offset)}
-          onNearEnd={() => {
-            if (more && !full && live && status === "ready") readMore();
-          }}
-        />
-      ) : null}
-      {footer ? (
-        <View
-          style={{
-            paddingHorizontal: spacing.lg,
-            paddingTop: spacing.sm,
-            paddingBottom: spacing.sm + insets.bottom,
-          }}
-        >
-          {status === "failed" ? (
-            <ReadFailure onRetry={readMore} />
-          ) : (
-            <Copy kind="note">{note}</Copy>
-          )}
+      {status === "failed" ? (
+        <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.sm }}>
+          <ReadFailure onRetry={readMore} />
         </View>
       ) : null}
+      <TextPane
+        text={text}
+        mono={payload.source.type === "work" || payload.source.type === "subagent_work"}
+        startAtEnd={startAtEnd}
+        initialOffset={initialOffset}
+        status={
+          loading
+            ? "Loading more…"
+            : !more
+              ? undefined
+              : full
+                ? "Read the rest on your desktop"
+                : live
+                  ? "Scroll for more"
+                  : "Connect to load the rest"
+        }
+        onOffset={(offset) => setInspectorScrollOffset(offsetKey, offset)}
+        onNearEnd={() => {
+          if (more && !full && live && status === "ready") readMore();
+        }}
+      />
     </View>
   );
 }

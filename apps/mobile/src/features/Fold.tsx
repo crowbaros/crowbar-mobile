@@ -80,19 +80,23 @@ function Burst({
   const running = lastStep(steps, (step) => step.state === "running");
   const current = running ?? (live ? steps.at(-1) : undefined);
   const count = countSteps(steps.length);
+  const failures = countFailures(steps);
+  // Next to "1 failed", the name of the last step would read as the one that did.
+  const last = expanded || failures ? undefined : lastStep(steps, (step) => step.kind === "work");
   const earlier = showAll ? 0 : Math.max(0, steps.length - SHOWN_AT_ONCE);
   const shown = steps.slice(earlier);
 
   return (
     <DisclosureRow
       title={current ? (current.kind === "thought" ? "Thinking" : current.title) : count}
-      summary={current ? count : lastStep(steps, (step) => step.kind === "work")?.title}
-      alert={failureLabel(countFailures(steps))}
+      summary={current ? count : last?.title}
+      alert={failureLabel(failures)}
       status={current ? "running" : "neutral"}
       icon="list.bullet"
       expanded={expanded}
       onPress={() => {
         if (!expanded) onExpand?.();
+        else setShowAll(false);
         setExpanded(!expanded);
       }}
     >
@@ -185,6 +189,7 @@ function Subagent({
       expanded={expanded}
       onPress={() => {
         if (!expanded) onExpand?.();
+        else setShowAll(false);
         setExpanded(!expanded);
       }}
     >

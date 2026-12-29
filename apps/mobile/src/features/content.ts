@@ -180,6 +180,9 @@ export type TurnText = {
   readonly state: State | null;
   /** The host sent only the start of this text. The rest has to be read. */
   readonly cut: boolean;
+  /** Changes with the turn around the text, so a read made before then is not trusted after. */
+  readonly turnState: State;
+  readonly rows: number;
 };
 
 /** A text as the turn record carries it. The host sends it whole unless the turn's `cut` names it. */
@@ -187,10 +190,15 @@ export function turnText(turn: Turn, source: TextSource): TurnText | undefined {
   const found = findText(turn, source);
   if (!found) return undefined;
   const key = sourceKey(source);
-  return { ...found, cut: turn.cut.some((cut) => sourceKey(cut) === key) };
+  return {
+    ...found,
+    cut: turn.cut.some((cut) => sourceKey(cut) === key),
+    turnState: turn.state,
+    rows: turn.rows.length,
+  };
 }
 
-function findText(turn: Turn, source: TextSource): Omit<TurnText, "cut"> | undefined {
+function findText(turn: Turn, source: TextSource): Pick<TurnText, "text" | "state"> | undefined {
   if (source.type === "message") return { text: turn.message, state: null };
   if (source.type === "answer") return { text: turn.answer, state: null };
   for (const row of turn.rows) {
@@ -335,12 +343,13 @@ export function textWindow(text: string, limit: number, fromEnd: boolean) {
   return { pieces, hidden };
 }
 
-export function firstLine(preview: string): string | undefined {
-  const line = preview
-    .split("\n", 20)
-    .map((part) => part.trim())
-    .find(Boolean);
-  return line?.slice(0, 200);
+/** The line that says most in one row: the first, or for a failure the last, where tools report it. */
+export function telling(preview: string, failed: boolean): string | undefined {
+  const nearby = failed ? preview.slice(-2000).split("\n").reverse() : preview.split("\n", 20);
+  return nearby
+    .map((line) => line.trim())
+    .find(Boolean)
+    ?.slice(0, 200);
 }
 
 export function lastStep(steps: readonly Step[], matches: (step: Step) => boolean) {

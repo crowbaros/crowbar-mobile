@@ -20,6 +20,7 @@ export type ScenarioDriver = {
   readonly press: (ref: string) => void;
   readonly fill: (ref: string, text: string) => void;
   readonly scroll: (direction: "up" | "down" | "top" | "bottom", amount?: number) => void;
+  readonly scrollTo: (selector: string) => void;
   readonly swipe: (x1: number, y1: number, x2: number, y2: number) => void;
   readonly waitForText: (pattern: string, timeoutMs?: number) => void;
   readonly waitForSelector: (selector: string, timeoutMs?: number) => void;
@@ -204,6 +205,9 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
     scroll(direction, amount) {
       run(["scroll", direction, ...(amount !== undefined ? [String(amount)] : []), "--settle"]);
     },
+    scrollTo(selector) {
+      run(["scroll", "down", "0.5", "--until", selector, "--max-passes", "12"]);
+    },
     swipe(x1, y1, x2, y2) {
       run([
         "swipe",
@@ -224,6 +228,36 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
       run(["wait", "absent", selector, String(timeoutMs)], timeoutMs + 5000);
     },
   };
+}
+
+/**
+ * The sample numbers every read from the start, so a repeated request would show "Sample read 2".
+ * An inspector sheet hides the preview marker behind it, so snapshots of one don't look for it.
+ */
+function readInlineThenInspect(driver: ScenarioDriver, theme: "light" | "dark"): void {
+  const initial = openAndVerifyPreview(driver, "thread", theme, "Checked the route card");
+  assertCleanLayout(initial, "disclosure-initial");
+
+  driver.press(findRef(initial, /Checked the route card/));
+  driver.waitForText("Sample read 1", 10_000);
+  const expanded = snapshotInPreview(driver, "thread", theme);
+  assertCleanLayout(expanded, "disclosure-expanded");
+
+  driver.press(findRef(expanded, /^Open in inspector$/));
+  driver.waitForSelector('label="Close inspector"', 10_000);
+  const inspected = driver.snapshot();
+  assertCleanLayout(inspected, "disclosure-inspected");
+  assertTextPresent(inspected, /^Sample read 1$/, "disclosure-inspector-shares-loaded-text");
+  assertTextAbsent(inspected, /Sample read 2/, "disclosure-inspector-asks-again");
+  assertTextPresent(inspected, /^Copy$/, "disclosure-inspector-copy");
+
+  driver.press(findRef(inspected, /^Close inspector$/));
+  driver.waitForAbsent('label="Close inspector"', 10_000);
+  const closed = snapshotInPreview(driver, "thread", theme);
+  driver.press(findRef(closed, /Checked the route card/));
+  driver.waitForAbsent('label="Open in inspector"', 10_000);
+  const collapsed = snapshotInPreview(driver, "thread", theme);
+  assertTextAbsent(collapsed, /Sample read/, "disclosure-collapsed");
 }
 
 export const scenarios: readonly Scenario[] = [
@@ -542,21 +576,9 @@ export const scenarios: readonly Scenario[] = [
   {
     id: "thread-paging-and-disclosure",
     summary:
-      "Expand a work disclosure row, page Earlier turns without jumping, and return to Latest",
+      "Open a work row's loaded text in the Inspector without a new request, page Earlier turns without jumping, and return to Latest",
     run(driver) {
-      const initial = openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
-      assertCleanLayout(initial, "paging-initial");
-
-      driver.press(findRef(initial, /Checked the route card/));
-      driver.waitForText("Inspect", 10_000);
-      const expanded = snapshotInPreview(driver, "thread", "light");
-      assertCleanLayout(expanded, "paging-disclosure-expanded");
-      assertTextPresent(expanded, /^Inspect$/, "paging-disclosure-inspect");
-
-      driver.press(findRef(expanded, /Checked the route card/));
-      driver.waitForAbsent('label="Inspect"', 10_000);
-      const collapsed = snapshotInPreview(driver, "thread", "light");
-      assertTextAbsent(collapsed, /^Inspect$/, "paging-disclosure-collapsed");
+      for (const theme of ["dark", "light"] as const) readInlineThenInspect(driver, theme);
 
       driver.scroll("top");
       driver.waitForSelector('label="Earlier turns"', 10_000);
@@ -590,6 +612,50 @@ export const scenarios: readonly Scenario[] = [
       assertCleanLayout(backAtBottom, "paging-returned-latest");
       assertTextAbsent(backAtBottom, /^Latest turn$/, "paging-latest-pill-cleared");
       assertTextPresent(backAtBottom, /Central Station at 8:16/i, "paging-returned-latest");
+    },
+  },
+  {
+    id: "work-burst-and-paged-output",
+    summary:
+      "Open a folded burst to its failure, then page long output in the Inspector with a retry",
+    run(driver) {
+      for (const theme of ["light", "dark"] as const) {
+        const folded = openAndVerifyPreview(driver, "work", theme, "26 steps");
+        assertCleanLayout(folded, "burst-folded");
+        assertTextPresent(folded, /^26 steps, 1 failed$/, "burst-failure-outside");
+        assertTextPresent(folded, /^Replaying New Year’s Eve, In progress/, "burst-current-step");
+        assertTextAbsent(folded, /Exported the platform list/, "burst-folded");
+
+        driver.press(findRef(folded, /^26 steps/));
+        driver.waitForText("Exported the platform list", 10_000);
+        const opened = snapshotInPreview(driver, "work", theme);
+        assertCleanLayout(opened, "burst-open");
+        driver.press(findRef(opened, /^Show 18 earlier steps, 1 failed$/));
+        driver.waitForAbsent('label="Show 18 earlier steps, 1 failed"', 10_000);
+        assertCleanLayout(snapshotInPreview(driver, "work", theme), "burst-all");
+
+        driver.scrollTo('label="Exported the platform list, Done, Exporting platforms"');
+        driver.scroll("down", 0.2);
+        const listed = snapshotInPreview(driver, "work", theme);
+        driver.press(findRef(listed, /^Exported the platform list/));
+        driver.waitForText("Open in inspector", 10_000);
+        const inline = snapshotInPreview(driver, "work", theme);
+        driver.press(findRef(inline, /^Open in inspector$/));
+        driver.waitForSelector('label="Jump to bottom"', 10_000);
+        const first = driver.snapshot();
+        assertCleanLayout(first, "paged-first");
+
+        driver.press(findRef(first, /^Jump to bottom$/));
+        driver.waitForText("Could not load this output.", 10_000);
+        const refused = driver.snapshot();
+        assertCleanLayout(refused, "paged-refused");
+        driver.press(findRef(refused, /^Try again$/));
+        driver.waitForAbsent('label="Try again"', 10_000);
+        const more = driver.snapshot();
+        driver.press(findRef(more, /^Jump to bottom$/));
+        driver.waitForText("Sample read 1", 10_000);
+        assertCleanLayout(driver.snapshot(), "paged-end");
+      }
     },
   },
   {

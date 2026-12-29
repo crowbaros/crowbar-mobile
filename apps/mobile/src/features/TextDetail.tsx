@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import type { TextSource, Turn } from "@crowbar/contracts";
 import { Button, Copy, DisclosureRow, Notice, OutputText, OutputWell } from "../components/ui";
-import { firstLine, textWindow, turnText, type Step } from "./content";
+import { textWindow, telling, turnText, type Step } from "./content";
 import { useExpanded, useTurnText } from "./disclosures";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
@@ -60,6 +60,8 @@ function StepOutput({
     text: step.preview,
     state: step.state,
     cut: false,
+    turnState: turn.state,
+    rows: turn.rows.length,
   };
   const output = useTurnText(turn, step.source, record);
   const [fromEnd] = useState(live);
@@ -94,6 +96,14 @@ function StepOutput({
   return (
     <>
       <OutputWell plain={prose} followEnd={fromEnd} onNearEnd={advance}>
+        {hidden && fromEnd ? (
+          <Button
+            title="Earlier output in inspector"
+            variant="ghost"
+            size="compact"
+            onPress={onInspect}
+          />
+        ) : null}
         {prose ? (
           <Markdown text={pieces.join("\n")} />
         ) : (
@@ -104,9 +114,9 @@ function StepOutput({
           </View>
         )}
         {hidden ? (
-          fromEnd || limit >= INLINE_LIMIT ? (
+          !fromEnd && limit >= INLINE_LIMIT ? (
             <Button
-              title={fromEnd ? "Read from the start" : "Keep reading in inspector"}
+              title="Keep reading in inspector"
               variant="ghost"
               size="compact"
               onPress={onInspect}
@@ -166,6 +176,8 @@ export function StepRow({
   const { status, label } = stepState(step.state);
   const thought = step.kind === "thought";
   const running = thought ? live : status === "running";
+  const line = telling(step.preview, status === "error");
+  const summary = thought ? line?.replace(/[*#`]+/g, "") : line;
 
   function inspect() {
     const payload = inspectText(turn, step.source, step.title);
@@ -175,9 +187,7 @@ export function StepRow({
   return (
     <DisclosureRow
       title={thought && live ? "Thinking" : step.title}
-      summary={
-        expanded ? undefined : firstLine(step.preview)?.replace(thought ? /[*#`]+/g : "", "")
-      }
+      summary={expanded ? undefined : summary}
       alert={label}
       status={running ? "running" : status}
       icon={thought ? "brain" : undefined}
