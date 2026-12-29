@@ -69,13 +69,14 @@ function createFieldKeeper() {
   let editing = false;
   let offset = 0;
   let viewport = 0;
+  let content = 0;
   let failed = false;
 
   function reveal() {
     const input = TextInput.State.currentlyFocusedInput();
-    const content = scroller?.getInnerViewRef();
-    if (!editing || !input || !content) return;
-    input.measureLayout(content, (_x, y, _width, height) => {
+    const inner = scroller?.getInnerViewRef();
+    if (!editing || !input || !inner) return;
+    input.measureLayout(inner, (_x, y, _width, height) => {
       const bottom = y + height + spacing.md;
       if (y >= offset && bottom <= offset + viewport) return;
       scroller?.scrollTo({ y: Math.max(0, Math.min(y, bottom - viewport)) });
@@ -90,8 +91,9 @@ function createFieldKeeper() {
     attachError(view: unknown) {
       failed = view !== null;
     },
-    grew() {
-      if (failed) scroller?.scrollToEnd();
+    grew(height: number) {
+      content = height;
+      if (failed) scroller?.scrollToEnd({ animated: false });
       else reveal();
       failed = false;
     },
@@ -107,6 +109,9 @@ function createFieldKeeper() {
     },
     resized(height: number) {
       viewport = height;
+      // UIKit leaves the text where it was, which can be past its end once the keyboard goes.
+      const end = Math.max(0, content - viewport);
+      if (offset > end) scroller?.scrollTo({ y: end, animated: false });
       reveal();
     },
   };
@@ -262,7 +267,7 @@ export function PromptCard({
         }}
         onContentSizeChange={(_width, height) => {
           setContent(height);
-          fields.grew();
+          fields.grew(height);
         }}
       >
         {title || subtitle ? (
