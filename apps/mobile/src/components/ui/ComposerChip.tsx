@@ -29,7 +29,7 @@ export function ComposerChip({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={chipStyles.hitArea}
+      style={[chipStyles.hitArea, disabled && chipStyles.disabled]}
     >
       {({ pressed }) => (
         <View
@@ -74,6 +74,7 @@ const chipStyles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 1,
   },
+  disabled: { opacity: 0.55 },
   pill: {
     minHeight: 36,
     paddingLeft: spacing.md,

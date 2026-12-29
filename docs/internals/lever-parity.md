@@ -28,8 +28,8 @@ This describes where Wave 1 ends up, not what is built today.
 - Inline thumbnails for generated/attached turn images (`read_image`) opening a zoomable full-screen viewer.
 - **Docked inline composer** anchored above the keyboard (like desktop Lever and T3 Code), as a native Liquid Glass capsule that morphs between its resting and editing forms without losing the draft, selection, or focus:
   - Auto-growing multiline input with iOS dictation support and preserved per-thread drafts across navigation, rotation, and reconnects.
-  - One compact **Model · Effort trigger** opening a native sheet for **Harness, Model, Effort, and Mode** (calling `set_model`, `set_effort`, `set_mode` in place, without leaving the thread). `Full access` stays visible on the composer whenever it is active.
-  - Clear single primary icon action on the trailing edge: **Send** when idle, **Steer** when a turn is running and the composer has text, plus a crisp **Stop** control while running.
+  - One compact **Model · Effort trigger** opening a native sheet for **Harness, Model, Effort, and Mode** (calling `set_model`, `set_effort`, `set_mode` in place, without leaving the thread). `Full access` (Lever's mode `full-access`, for every harness) stays visible on the composer whenever it is active. Tapping a harness only shows its models: `set_model` needs both, and the person picks the model. Lever refuses these changes while a turn runs, so the sheet says so instead of letting them fail.
+  - One button on the trailing edge: **Send** when idle, **Steer** when a turn is running and the composer has text, **Stop** when it is running and the composer is empty. A tap keeps the meaning it had when the finger went down, whatever the turn does meanwhile.
 - Loading **Earlier turns** (`turns` pagination) preserves the visible turn's reading position; scrolling up while streaming disengages auto-follow and shows a quiet jump-to-latest pill.
 
 ### New thread flow
@@ -59,3 +59,4 @@ These gaps are what Wave 2 waits on, not a ceiling on the app. The pinned `v1` p
 6. **Server-side thread search and pinned threads:** Searching across full thread history on the host or pinning threads.
 7. **What a turn's images are:** `images` is a list of ids. It doesn't say which were generated, viewed, or attached, or give names and sizes, so mobile sizes them by count alone (one large preview, or a strip) and reserves fixed space.
 8. **Failed state of idle threads:** `v1` threads carry no failed state, and a restarted host sends no turns for idle threads, so **Failed** disappears after a host restart until the thread's turns are read again. Never fill it in from saved offline turns, which can predate a later success.
+9. **Steer or queue:** `send` carries only the text, and Lever decides whether it steers the running turn or waits behind it. The Send button's long-press menu therefore has no **Queue**.

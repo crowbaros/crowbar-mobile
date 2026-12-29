@@ -179,6 +179,20 @@ public final class CrowbarNativeUIModule: Module {
       OnViewDidUpdateProps { (view: CrowbarImageViewerView) in view.sync() }
     }
 
+    View(CrowbarComposerCapsuleView.self) {
+      ViewName("ComposerCapsule")
+      Prop("form") { (view: CrowbarComposerCapsuleView, value: String) in view.form = value }
+      Prop("crossedPart") { (view: CrowbarComposerCapsuleView, value: Int) in
+        view.crossedPart = value
+      }
+      Prop("outlineColor") { (view: CrowbarComposerCapsuleView, value: UIColor) in
+        view.outlineColor = value
+      }
+      Prop("outlineRadius") { (view: CrowbarComposerCapsuleView, value: Double) in
+        view.outlineRadius = CGFloat(value)
+      }
+    }
+
     View(CrowbarComposerActionView.self) {
       ViewName("ComposerAction")
       Events("onAct", "onMenuSelect")

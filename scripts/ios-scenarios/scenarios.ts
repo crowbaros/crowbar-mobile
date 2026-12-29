@@ -426,7 +426,7 @@ export const scenarios: readonly Scenario[] = [
           n.hittable === true &&
           n.kind === "button" &&
           n.label &&
-          !/^(.*, Sample desktop, .*|Options|Thread actions|Submit answer|Send|Back|Copy message.*|Copy answer.*|Earlier turns|Latest turn|Model,.*|Effort,.*|Mode,.*|Harness,.*)$/i.test(
+          !/^(.*, Sample desktop, .*|Options|Thread actions|Submit answer|Send|Back|Copy message.*|Copy answer.*|Earlier turns|Latest turn|Model and access,.*)$/i.test(
             n.label,
           ),
       );
@@ -734,20 +734,47 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "thread-composer-menu",
-    summary: "Change thread Effort in place from the docked inline native UIMenu pill",
+    summary: "Change Effort, Mode and Model from the composer's sheet while it stays open",
     run(driver) {
-      const initial = openAndVerifyPreview(driver, "thread", "dark", "Effort, High");
+      const chip = /^Model and access, /;
+      const initial = openAndVerifyPreview(driver, "thread", "dark", "Model and access");
       assertCleanLayout(initial, "composer-menu-initial");
 
-      driver.press(findRef(initial, /^Effort, High$/));
-      driver.waitForText("Medium", 10_000);
-      const menuOpen = snapshotInPreview(driver, "thread", "dark");
-      driver.press(findRef(menuOpen, /^Medium$/));
-      driver.waitForText("Effort, Medium", 10_000);
+      driver.press(findRef(initial, chip));
+      driver.waitForSelector('label="Effort, High"', 10_000);
+      const sheet = driver.snapshot();
+      assertCleanLayout(sheet, "composer-menu-sheet");
 
+      driver.press(findRef(sheet, /^Effort, High$/));
+      driver.waitForSelector('label="Medium"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^Medium$/));
+      driver.waitForSelector('label="Effort, Medium"', 10_000);
+
+      driver.press(findRef(driver.snapshot(), /^Mode, Ask first$/));
+      driver.waitForSelector('label="Full access"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^Full access$/));
+      driver.waitForSelector('label="Mode, Full access"', 10_000);
+
+      driver.press(findRef(driver.snapshot(), /^Claude Code$/));
+      driver.waitForText("Choose a model to move this thread to Claude Code", 10_000);
+      const browsed = driver.snapshot();
+      assertCleanLayout(browsed, "composer-menu-browsed");
+      assertTextPresent(browsed, /^Codex, in use$/, "composer-menu-browsing-changes-nothing");
+      driver.press(findRef(browsed, /^Codex, in use$/));
+      driver.waitForSelector('label="GPT-6.3 Mini"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^GPT-6.3 Mini$/));
+      const chosen = driver.snapshot();
+      assertSelected(chosen, /^GPT-6.3 Mini$/, "composer-menu-model");
+
+      driver.press(findRef(chosen, /^Done$/));
+      driver.waitForAbsent('label="Done"', 10_000);
       const updated = snapshotInPreview(driver, "thread", "dark");
       assertCleanLayout(updated, "composer-menu-updated");
-      assertTextPresent(updated, /^Effort, Medium$/, "composer-menu-effort-updated");
+      assertTextPresent(
+        updated,
+        /^Model and access, Codex, GPT-6.3 Mini, Medium, Full access$/,
+        "composer-menu-updated",
+      );
     },
   },
   {
@@ -766,7 +793,7 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForSelector('label="Share"', 10_000);
       const opened = driver.snapshot();
       assertTextPresent(opened, /^2 of 5$/, "images-viewer-counter");
-      assertTextAbsent(opened, /Reply to Lever/, "images-viewer-covers-thread");
+      assertTextAbsent(opened, /^Model and access/, "images-viewer-covers-thread");
 
       const page = findNode(opened, /^Image 2 of 5$/);
       if (!page.rect) throw new Error("Expected a rect for the open image");

@@ -4,10 +4,10 @@ export type ComposerForm = "row" | "stacked";
 export const ACTION_SIZE = 44;
 /** Less room than this for the text is no better than cutting it off. */
 const NARROWEST_SLOT = 88;
-/** The form changes just before the text would wrap, so no line ever breaks and joins again. */
-const BEFORE_WRAP = 6;
+/** Room for one more wide letter, so the form changes before the text wraps and not after. */
+const BEFORE_WRAP = 16;
 /** Going back takes this much more room, so typing at the edge does not swing between the forms. */
-const TO_RETURN = 28;
+const TO_RETURN = 40;
 
 /**
  * `text` is as wide as the draft, or the placeholder without one, would be on a single line. It and
