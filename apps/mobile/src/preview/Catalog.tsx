@@ -16,6 +16,7 @@ import {
   ComposerBar,
   ConnectionIndicator,
   Copy,
+  CopyControl,
   DisclosureList,
   DisclosureRow,
   DisclosureStack,
@@ -730,6 +731,27 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 onExpandedChange={setMessageOpen}
               />
               <Markdown text={catalogMarkdown} />
+              <Copy kind="note">Copy control: ready, loading and copied</Copy>
+              <View style={styles.row}>
+                {(["below", "beside", "header"] as const).map((place) => (
+                  <View key={place} style={styles.row}>
+                    <CopyControl
+                      label={`Copy, ${place}`}
+                      copied={false}
+                      place={place}
+                      onPress={() => {}}
+                    />
+                    <CopyControl
+                      label={`Loading, ${place}`}
+                      copied={false}
+                      loading
+                      place={place}
+                      onPress={() => {}}
+                    />
+                    <CopyControl label="Copied" copied place={place} onPress={() => {}} />
+                  </View>
+                ))}
+              </View>
             </View>
 
             <View style={styles.group}>
