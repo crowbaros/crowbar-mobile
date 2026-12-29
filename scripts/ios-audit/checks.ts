@@ -104,7 +104,10 @@ const ERROR_TEXT =
 
 const MIN_TOUCH_PT = 44;
 const SCROLL_CLIP_TOLERANCE = 2;
+/** Where a request pins its buttons. It is a scroll area, but one that must never cut them. */
+const PINNED_FOOTER = "prompt-footer";
 const IOS_STATUS_BAR_GUARD_PT = 40;
+const NOT_CAPTURED = "not-captured";
 const RED = "#ef4444";
 const AMBER = "#d97706";
 
@@ -112,11 +115,19 @@ function area(rect: Rect): number {
   return Math.max(0, rect.width) * Math.max(0, rect.height);
 }
 
+function overlap(a: Rect, b: Rect): Rect {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  return {
+    x,
+    y,
+    width: Math.min(a.x + a.width, b.x + b.width) - x,
+    height: Math.min(a.y + a.height, b.y + b.height) - y,
+  };
+}
+
 function intersection(a: Rect, b: Rect): number {
-  return (
-    Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
-    Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
-  );
+  return area(overlap(a, b));
 }
 
 function describeRect(rect: Rect | undefined): string {
@@ -168,14 +179,17 @@ function isControl(node: SnapshotNode, snapshot: Snapshot): boolean {
   return node.hittable === true && isInteractiveCandidate(node, snapshot);
 }
 
+function scrollAreaAround(node: SnapshotNode, snapshot: Snapshot): Rect | undefined {
+  const parents = ancestors(node, snapshot);
+  if (parents.some((p) => p.identifier === PINNED_FOOTER)) return undefined;
+  return parents.find((p) => (p.kind === "scroll-area" || p.type === "ScrollView") && p.rect)?.rect;
+}
+
 function isUndersizedDueToScrollClip(node: SnapshotNode, snapshot: Snapshot): boolean {
   const rect = node.rect;
   if (!rect) return false;
-  const scrollParent = ancestors(node, snapshot).find(
-    (p) => (p.kind === "scroll-area" || p.type === "ScrollView") && p.rect,
-  );
-  if (!scrollParent?.rect) return false;
-  const s = scrollParent.rect;
+  const s = scrollAreaAround(node, snapshot);
+  if (!s) return false;
   const heightShort = rect.height < MIN_TOUCH_PT - 0.5;
   const widthShort = rect.width < MIN_TOUCH_PT - 0.5;
 
@@ -191,33 +205,32 @@ function isUndersizedDueToScrollClip(node: SnapshotNode, snapshot: Snapshot): bo
   return heightShort || widthShort;
 }
 
-function isInside(inner: Rect, outer: Rect): boolean {
-  return (
-    inner.x >= outer.x - 1 &&
-    inner.y >= outer.y - 1 &&
-    inner.x + inner.width <= outer.x + outer.width + 1 &&
-    inner.y + inner.height <= outer.y + outer.height + 1
-  );
+function sameRect(a: Rect, b: Rect): boolean {
+  return (["x", "y", "width", "height"] as const).every((k) => Math.abs(a[k] - b[k]) <= 1);
+}
+
+function shortSide(rect: Rect): number {
+  return Math.min(rect.width, rect.height);
 }
 
 /**
  * Sets apart the controls that are large enough but partly scrolled out of sight. The audit
- * measures what shows of a control. A raw snapshot has its whole frame, so a control that is small
- * itself still counts, at whatever edge it is, and so does everything outside a scroll area.
+ * measures what shows of a control, and a raw snapshot has its whole frame. Only if the edge of the
+ * scroll area accounts for exactly that difference is it scrolling. Anything else still counts.
  */
 export function withoutScrollClipped(findings: readonly AuditFinding[], raw: Snapshot) {
   const clipped = findings.filter(({ kind, role, label, rect }) => {
     // Without a name, the frame could be that of a row around the control.
     if (kind !== "small-target" || !rect || !label) return false;
-    return raw.nodes.some(
-      (node) =>
-        node.label === label &&
-        (node.kind === role || (role === "text-field" && node.editable === true)) &&
-        node.rect !== undefined &&
-        Math.min(node.rect.width, node.rect.height) >= MIN_TOUCH_PT - 0.5 &&
-        isInside(rect, node.rect) &&
-        ancestors(node, raw).some((parent) => parent.kind === "scroll-area"),
-    );
+    return raw.nodes.some((node) => {
+      if (node.label !== label || !node.rect) return false;
+      if (node.kind !== role && !(role === "text-field" && node.editable === true)) return false;
+      const scrollArea = scrollAreaAround(node, raw);
+      if (!scrollArea) return false;
+      const shown = overlap(node.rect, scrollArea);
+      const whole = shortSide(node.rect);
+      return whole >= MIN_TOUCH_PT - 0.5 && shortSide(shown) < whole - 0.5 && sameRect(shown, rect);
+    });
   });
   return { findings: findings.filter((f) => !clipped.includes(f)), clippedByScrolling: clipped };
 }
@@ -425,6 +438,16 @@ function multisetCounts(items: readonly string[]): Map<string, number> {
 
 export function diffCaptures(before: AuditCapture, after: AuditCapture): ScreenDiff {
   const beforeKeys = captureFailureKeys(before);
+  if (!wasCaptured(after)) {
+    return {
+      screen: after.screen,
+      beforeFailures: beforeKeys.length,
+      afterFailures: 1,
+      regressions: [`layout:${NOT_CAPTURED}`],
+      fixed: [],
+      unchanged: [],
+    };
+  }
   const afterKeys = captureFailureKeys(after);
   const beforeCounts = multisetCounts(beforeKeys);
   const afterCounts = multisetCounts(afterKeys);
@@ -451,6 +474,11 @@ export function diffCaptures(before: AuditCapture, after: AuditCapture): ScreenD
     fixed,
     unchanged,
   };
+}
+
+/** Without this, there is nothing to draw or to compare. */
+export function wasCaptured(capture: AuditCapture): boolean {
+  return !capture.checks.some((c) => c.keys?.includes(NOT_CAPTURED));
 }
 
 export function capturePassed(capture: AuditCapture): boolean {
@@ -622,7 +650,7 @@ export function failedCapture(screen: string, reason: string): AuditCapture {
         name: "scene captured",
         pass: false,
         detail: reason.trim().replace(/\s+/g, " ").slice(0, 400) || "unknown error",
-        keys: ["not-captured"],
+        keys: [NOT_CAPTURED],
         boxes: [],
       },
     ],
@@ -650,10 +678,28 @@ export function assertPreviewSceneLoaded(
   }
 }
 
-export function assertPreviewSheetLoaded(snapshot: Snapshot, scene: string, title: string): void {
+/** `control` is one that the sheet shows only once it has loaded. */
+export type Sheet = { readonly title: string; readonly control: string };
+
+export function assertPreviewSheetLoaded(snapshot: Snapshot, sheet: Sheet): void {
   // UIKit names a navigation bar after the screen it shows.
-  const found = snapshot.nodes.some((n) => n.kind === "navigation-bar" && n.identifier === title);
-  if (!found) throw new Error(`Expected the "${title}" sheet of the ${scene} scene to be open`);
+  const open = snapshot.nodes.some(
+    (n) => n.kind === "navigation-bar" && n.identifier === sheet.title,
+  );
+  if (!open) throw new Error(`Expected the "${sheet.title}" sheet to be open`);
+  const loaded = snapshot.nodes.some((n) => n.kind === "button" && n.label === sheet.control);
+  if (!loaded) throw new Error(`Expected "${sheet.control}" in the "${sheet.title}" sheet`);
+}
+
+export function assertOrientation(snapshot: Snapshot, orientation: string): void {
+  const { width, height } = snapshot.viewport;
+  if (orientationOf(snapshot) !== orientation) {
+    throw new Error(`Expected a ${orientation} screen, but it is ${width}×${height}`);
+  }
+}
+
+export function orientationOf({ viewport }: Snapshot): "landscape" | "portrait" {
+  return viewport.width > viewport.height ? "landscape" : "portrait";
 }
 
 export function assertAnyPreviewMarker(snapshot: Snapshot, validScenes?: readonly string[]): void {

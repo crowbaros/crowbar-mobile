@@ -279,86 +279,89 @@ test("parseSnapshotEnvelope and parseAuditEnvelope fail closed on empty, truncat
   assert.deepEqual(audit, { findings: [], limitations: ["simulator contrast unavailable"] });
 });
 
-test("only a control that is large enough where its scroll area hides part of it is excused from the 44pt minimum", () => {
-  const seen = (label: string, y: number, height: number): AuditFinding => ({
+test("a small target is excused only where the edge of its scroll area hides the rest of it", () => {
+  const page = { x: 0, y: 124, width: 402, height: 750 };
+  const row = { x: 16, y: 400, width: 370, height: 20 };
+  const footer = { x: 16, y: 600, width: 370, height: 28 };
+  // [label, what the audit measures, the whole frame, parent]
+  const cases = [
+    ["Under the header", [124, 15], [95, 44], 1],
+    ["Below the edge", [864, 10], [864, 44], 1],
+    ["Small, and under the header", [124, 15], [111, 28], 1],
+    ["Barely small, and all of it in sight", [300, 43.6], [300, 43.6], 1],
+    ["Cut in the middle of the page", [300, 20], [300, 44], 1],
+    ["Cut by a fixed row", [400, 20], [400, 44], 2],
+    ["Cut in a pinned footer", [608, 20], [608, 50], 4],
+    ["Outside the scroll area", [124, 15], [95, 44], 0],
+  ] as const;
+  const findings = cases.map(([label, [y, height]]): AuditFinding => ({
     kind: "small-target",
     role: "button",
     label,
     rect: { x: 16, y, width: 44, height },
-  });
-  const findings = [
-    seen("Half under the header", 124, 15),
-    seen("Half below the edge", 770, 10),
-    seen("Small, and half under the header", 124, 15),
-    seen("Small", 300, 28),
-    seen("Half off a fixed bar", 780, 20),
-    { ...seen("Half under the header", 124, 15), kind: "missing-name" },
-    seen("Not in the snapshot", 124, 15),
-    seen("Icon in a row of the same name", 400, 20),
+  }));
+  const others: AuditFinding[] = [
+    { ...findings[0]!, kind: "missing-name" },
+    { ...findings[0]!, label: "Not in the snapshot" },
   ];
-  const whole = [
-    [95, 44],
-    [770, 44],
-    [111, 28],
-    [300, 28],
-    [780, 44],
-  ] as const;
   const { findings: counted, clippedByScrolling } = withoutScrollClipped(
-    findings,
+    [...findings, ...others],
     baseSnapshot([
       { index: 0, kind: "application", rect: { x: 0, y: 0, width: 402, height: 874 } },
-      {
-        index: 1,
-        parentIndex: 0,
-        kind: "scroll-area",
-        rect: { x: 0, y: 0, width: 402, height: 874 },
-      },
-      ...whole.map(([y, height], i) => ({
-        index: i + 2,
-        parentIndex: findings[i]!.label === "Half off a fixed bar" ? 0 : 1,
+      { index: 1, parentIndex: 0, kind: "scroll-area", rect: page },
+      { index: 2, parentIndex: 1, kind: "other", rect: row },
+      { index: 3, parentIndex: 0, kind: "other", identifier: "prompt-footer", rect: footer },
+      { index: 4, parentIndex: 3, kind: "scroll-area", rect: footer },
+      ...cases.map(([label, , [y, height], parentIndex], i) => ({
+        index: i + 5,
+        parentIndex,
         kind: "button",
-        label: findings[i]!.label,
+        label,
         rect: { x: 16, y, width: 44, height },
       })),
-      {
-        index: 9,
-        parentIndex: 1,
-        kind: "other",
-        label: "Icon in a row of the same name",
-        rect: { x: 0, y: 390, width: 402, height: 48 },
-      },
     ]),
   );
   assert.deepEqual(clippedByScrolling, findings.slice(0, 2));
-  assert.deepEqual(counted, findings.slice(2));
+  assert.deepEqual(counted, [...findings.slice(2), ...others]);
 
   const capture = { screen: "stream", viewport: { width: 402, height: 874 }, checks: [] };
   const report = renderMarkdownReport([{ ...capture, findings: [], clippedByScrolling }]);
   assert.match(report, /\| 0 \| PASS \|/);
-  assert.match(report, /clipped by scrolling \(Half under the header\)/);
+  assert.match(report, /clipped by scrolling \(Under the header\)/);
 });
 
-test("a scene that could not be captured fails the report and a comparison", () => {
+test("a scene that could not be captured fails the report and every comparison", () => {
   const good = { ...failedCapture("busy-light", ""), checks: [] };
   const failed = failedCapture("busy-light", "Command failed:\n  wait stable");
+  const finding = { kind: "small-target", label: "Send" };
   assert.match(
     renderMarkdownReport([failed]),
     /FAIL\*\* scene captured: Command failed: wait stable/,
   );
-  assert.deepEqual(diffCaptures(good, failed).regressions, ["layout:not-captured"]);
+  for (const before of [good, failed, { ...good, findings: [finding] }]) {
+    const { regressions, fixed } = diffCaptures(before, failed);
+    assert.deepEqual({ regressions, fixed }, { regressions: ["layout:not-captured"], fixed: [] });
+  }
+  assert.deepEqual(diffCaptures(failed, good).fixed, ["layout:not-captured"]);
 });
 
-test("a sheet scene needs the sheet itself, not a control that shares its title", () => {
-  const screen = (identifier: string) =>
+test("a sheet scene needs the sheet itself, with a control that only a loaded one has", () => {
+  const sheet = { title: "Settings", control: "Sample desktop" };
+  const screen = (identifier: string, label: string) =>
     baseSnapshot([
       { index: 0, kind: "application", label: "Crowbar Dev" },
       { index: 1, parentIndex: 0, kind: "navigation-bar", identifier },
       { index: 2, parentIndex: 1, kind: "button", label: "Settings", identifier: "Settings" },
+      { index: 3, parentIndex: 0, kind: "button", label },
     ]);
-  assert.doesNotThrow(() => assertPreviewSheetLoaded(screen("Settings"), "settings", "Settings"));
+  assert.doesNotThrow(() => assertPreviewSheetLoaded(screen("Settings", "Sample desktop"), sheet));
   assert.throws(
-    () => assertPreviewSheetLoaded(screen("Threads"), "settings", "Settings"),
+    () => assertPreviewSheetLoaded(screen("Threads", "Sample desktop"), sheet),
     /"Settings" sheet/,
+  );
+  assert.throws(
+    () => assertPreviewSheetLoaded(screen("Settings", "Done"), sheet),
+    /"Sample desktop"/,
   );
 });
 

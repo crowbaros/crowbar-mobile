@@ -303,6 +303,7 @@ export function PromptCard({
       </ScrollView>
       {pinned && footer ? (
         <ScrollView
+          testID="prompt-footer"
           keyboardShouldPersistTaps="handled"
           alwaysBounceVertical={false}
           style={[

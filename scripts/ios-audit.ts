@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { setImmediate } from "node:timers/promises";
+import { setImmediate, setTimeout } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { scenes as allScenes } from "../apps/mobile/src/preview/scenes.ts";
 import { renderAnnotatedImage, renderComparisonImage } from "./ios-audit/annotate.ts";
 import {
   assertAnyPreviewMarker,
+  assertOrientation,
   assertPreviewSceneLoaded,
   assertPreviewSheetLoaded,
   assertSafeScreenName,
@@ -15,21 +16,27 @@ import {
   diffCaptures,
   evaluateLayout,
   failedCapture,
+  orientationOf,
   parseAuditEnvelope,
   parseSnapshotEnvelope,
   parseTextSize,
   renderDiffReport,
   renderMarkdownReport,
+  wasCaptured,
   withoutScrollClipped,
   type AuditCapture,
   type ScreenDiff,
+  type Sheet,
   type Snapshot,
 } from "./ios-audit/checks.ts";
 
 const APP_ID = "org.crowbaros.crowbar.dev";
 const VALID_THEMES = new Set(["light", "dark"]);
-/** A sheet hides the app behind it, and the preview's marker with it. Its title says that it is up. */
-const SHEET_TITLES: Record<string, string> = { settings: "Settings", model: "Model and access" };
+/** A sheet hides the app behind it, and the preview's marker with it. */
+const SHEETS: Record<string, Sheet> = {
+  settings: { title: "Settings", control: "Sample desktop, https://desktop.example.org" },
+  model: { title: "Model and access", control: "Codex, in use" },
+};
 const ORIENTATIONS: Record<string, string> = { portrait: "portrait", landscape: "landscape-left" };
 
 const usage = `pnpm ios:audit <capture|sweep|compare|report> [options] [-- <agent-device target args...>]
@@ -63,6 +70,21 @@ function takeSnapshot(bin: string, forwarded: string[], ...flags: string[]): Sna
   return parseSnapshotEnvelope(runAgentDevice(bin, ["snapshot", "--json", ...flags], forwarded));
 }
 
+/** So that what fails now can't pass for an earlier success. */
+function removeCapture(outDir: string, screen: string) {
+  assertSafeScreenName(screen);
+  for (const suffix of [".png", ".json", "-annotated.png"]) {
+    fs.rmSync(path.join(outDir, screen + suffix), { force: true });
+  }
+}
+
+function startReport(outDir: string): string {
+  const reportPath = path.join(outDir, "report.md");
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.rmSync(reportPath, { force: true });
+  return reportPath;
+}
+
 async function captureScreen(input: {
   bin: string;
   forwarded: string[];
@@ -71,11 +93,10 @@ async function captureScreen(input: {
   /** Throws unless the snapshot shows what this capture is for. */
   expect: (snapshot: Snapshot) => void;
 }): Promise<AuditCapture> {
-  assertSafeScreenName(input.screen);
+  removeCapture(input.outDir, input.screen);
   const snapshot = takeSnapshot(input.bin, input.forwarded);
   input.expect(snapshot);
 
-  fs.mkdirSync(input.outDir, { recursive: true });
   const pngPath = path.join(input.outDir, `${input.screen}.png`);
   const jsonPath = path.join(input.outDir, `${input.screen}.json`);
   const annotatedPath = path.join(input.outDir, `${input.screen}-annotated.png`);
@@ -97,7 +118,6 @@ async function captureScreen(input: {
     ...(limitations.length > 0 ? { limitations } : {}),
   };
 
-  fs.writeFileSync(jsonPath, JSON.stringify(capture, null, 2) + "\n", "utf8");
   await renderAnnotatedImage({
     pngPath,
     outPath: annotatedPath,
@@ -106,6 +126,7 @@ async function captureScreen(input: {
     title: input.screen,
     viewport: capture.viewport,
   });
+  fs.writeFileSync(jsonPath, JSON.stringify(capture, null, 2) + "\n", "utf8");
   return capture;
 }
 
@@ -117,39 +138,39 @@ async function captureScene(input: {
   theme: string;
   screen: string;
   outDir: string;
+  orientation?: string;
 }): Promise<AuditCapture> {
-  const { bin, forwarded, scene, theme, screen, outDir } = input;
-  const sheetTitle = SHEET_TITLES[scene];
+  const { bin, forwarded, scene, theme, screen, outDir, orientation } = input;
+  const sheet = SHEETS[scene];
   function show(name: string) {
     // Held, because a turn that keeps writing never settles.
     const url = `crowbar-dev://preview/${name}/${theme}/held`;
     runAgentDevice(bin, ["open", APP_ID, url], forwarded);
     runAgentDevice(bin, ["wait", "stable", "400", "10000"], forwarded);
   }
-  assertSafeScreenName(screen);
-  for (const suffix of [".png", ".json", "-annotated.png"]) {
-    fs.rmSync(path.join(outDir, screen + suffix), { force: true });
-  }
+  removeCapture(outDir, screen);
   try {
-    if (sheetTitle) {
+    if (sheet) {
       // Proves that no earlier sheet is up, so the one that follows came from this link.
       show("threads");
       assertPreviewSceneLoaded(takeSnapshot(bin, forwarded), "threads", theme, true);
     }
     show(scene);
+    if (sheet) runAgentDevice(bin, ["wait", "text", sheet.control, "10000"], forwarded);
     return await captureScreen({
       bin,
       forwarded,
       screen,
       outDir,
-      expect: (snapshot) =>
-        sheetTitle
-          ? assertPreviewSheetLoaded(snapshot, scene, sheetTitle)
-          : assertPreviewSceneLoaded(snapshot, scene, theme, true),
+      expect(snapshot) {
+        if (sheet) assertPreviewSheetLoaded(snapshot, sheet);
+        else assertPreviewSceneLoaded(snapshot, scene, theme, true);
+        if (orientation) assertOrientation(snapshot, orientation);
+      },
     });
   } catch (error) {
+    await stopIfInterrupted();
     const capture = failedCapture(screen, error instanceof Error ? error.message : String(error));
-    fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(
       path.join(outDir, `${screen}.json`),
       JSON.stringify(capture, null, 2) + "\n",
@@ -160,6 +181,14 @@ async function captureScene(input: {
   }
 }
 
+let interrupted = false;
+
+/** Ctrl+C ends the command under way too, and this script hears of it only once it waits. */
+async function stopIfInterrupted() {
+  await setImmediate();
+  if (interrupted) throw new Error("The sweep was interrupted.");
+}
+
 /** Sets the simulator up for a sweep, and puts back what it found, whatever happens in between. */
 async function withDeviceSettings(
   input: { bin: string; forwarded: string[]; textSize?: string; orientation?: string },
@@ -167,37 +196,50 @@ async function withDeviceSettings(
 ) {
   const { bin, forwarded, textSize, orientation } = input;
   const undo: string[][] = [];
-  function set(args: string[], previous: string[]) {
+  const readTextSize = () =>
+    parseTextSize(runAgentDevice(bin, ["settings", "text-size", "--json"], forwarded));
+  async function set(args: string[], previous: string[]) {
+    await stopIfInterrupted();
     undo.push(previous);
     runAgentDevice(bin, args, forwarded);
   }
-  // Ctrl+C reaches agent-device too, which ends the command under way. The sweep then stops itself.
-  let interrupted = false;
-  process.on("SIGINT", () => (interrupted = true));
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    process.on(signal, () => (interrupted = true));
+  }
   try {
     if (textSize) {
-      const raw = runAgentDevice(bin, ["settings", "text-size", "--json"], forwarded);
-      set(["settings", "text-size", textSize], ["settings", "text-size", parseTextSize(raw)]);
+      await set(["settings", "text-size", textSize], ["settings", "text-size", readTextSize()]);
+      const now = readTextSize();
+      if (now !== textSize) throw new Error(`Asked for text size ${textSize}, but it is ${now}.`);
     }
     if (orientation) {
-      const { width, height } = takeSnapshot(bin, forwarded).viewport;
-      const before = width > height ? "landscape" : "portrait";
-      set(["orientation", ORIENTATIONS[orientation]!], ["orientation", ORIENTATIONS[before]!]);
+      const before = orientationOf(takeSnapshot(bin, forwarded));
+      await set(
+        ["orientation", ORIENTATIONS[orientation]!],
+        ["orientation", ORIENTATIONS[before]!],
+      );
     }
     for (const scene of scenes) {
+      await stopIfInterrupted();
       await scene();
-      await setImmediate();
-      if (interrupted) throw new Error("The sweep was interrupted.");
     }
+    await stopIfInterrupted();
   } finally {
-    for (const args of undo.reverse()) {
-      try {
-        runAgentDevice(bin, args, forwarded);
-      } catch (error) {
-        process.exitCode = 1;
-        console.error(`Could not restore "${args.join(" ")}": ${String(error)}`);
-      }
+    for (const args of undo.reverse()) await restore(bin, args, forwarded);
+  }
+}
+
+/** Another Ctrl+C ends this command as well, and the simulator may still be busy with the last one. */
+async function restore(bin: string, args: string[], forwarded: string[], tries = 5) {
+  try {
+    runAgentDevice(bin, args, forwarded);
+  } catch (error) {
+    if (tries > 1) {
+      await setTimeout(1000);
+      return restore(bin, args, forwarded, tries - 1);
     }
+    process.exitCode = 1;
+    console.error(`Could not restore "${args.join(" ")}": ${String(error)}`);
   }
 }
 
@@ -249,14 +291,15 @@ async function main() {
 
   if (command === "capture") {
     if (!values.screen || !values.out) throw new Error("capture requires --screen and --out.");
+    const outDir = path.resolve(values.out);
+    const reportPath = startReport(outDir);
     const capture = await captureScreen({
       bin,
       forwarded,
       screen: values.screen,
-      outDir: path.resolve(values.out),
+      outDir,
       expect: (snapshot) => assertAnyPreviewMarker(snapshot, allScenes),
     });
-    const reportPath = path.join(path.resolve(values.out), "report.md");
     fs.writeFileSync(reportPath, renderMarkdownReport([capture]), "utf8");
     const failures = capture.checks.filter((c) => !c.pass).length + capture.findings.length;
     console.log(`Captured ${capture.screen}: ${failures} issue(s). Report: ${reportPath}`);
@@ -298,18 +341,20 @@ async function main() {
     }
     const textSize = values["text-size"];
     const captures: AuditCapture[] = [];
+    const reportPath = startReport(outDir);
 
     await withDeviceSettings(
       { bin, forwarded, textSize, orientation },
       chosenScenes.flatMap((scene) =>
         themes.map((theme) => async () => {
           const screen = [scene, theme, textSize, orientation].filter(Boolean).join("-");
-          captures.push(await captureScene({ bin, forwarded, scene, theme, screen, outDir }));
+          captures.push(
+            await captureScene({ bin, forwarded, scene, theme, screen, outDir, orientation }),
+          );
         }),
       ),
     );
 
-    const reportPath = path.join(outDir, "report.md");
     fs.writeFileSync(reportPath, renderMarkdownReport(captures), "utf8");
     const totalFailures = captures.reduce(
       (sum, c) => sum + c.checks.filter((item) => !item.pass).length + c.findings.length,
@@ -337,20 +382,7 @@ async function main() {
     const allScreens = [...new Set([...beforeMap.keys(), ...afterMap.keys()])].sort();
     for (const screen of allScreens) {
       const before = beforeMap.get(screen);
-      const after = afterMap.get(screen);
-      if (!after) {
-        diffs.push({
-          screen,
-          beforeFailures: before
-            ? before.checks.filter((c) => !c.pass).length + before.findings.length
-            : 0,
-          afterFailures: 1,
-          regressions: [`missing capture in after: ${screen}`],
-          fixed: [],
-          unchanged: [],
-        });
-        continue;
-      }
+      const after = afterMap.get(screen) ?? failedCapture(screen, "missing in --after");
       const baseline: AuditCapture = before ?? {
         screen,
         viewport: after.viewport,
@@ -358,6 +390,7 @@ async function main() {
         findings: [],
       };
       diffs.push(diffCaptures(baseline, after));
+      if (!wasCaptured(baseline) || !wasCaptured(after)) continue;
       const beforePng = path.join(beforeDir, `${screen}.png`);
       const afterPng = path.join(afterDir, `${screen}.png`);
       if (fs.existsSync(beforePng) && fs.existsSync(afterPng)) {
@@ -393,7 +426,7 @@ async function main() {
     fs.mkdirSync(outDir, { recursive: true });
     for (const capture of captures) {
       const pngPath = path.join(dir, `${capture.screen}.png`);
-      if (fs.existsSync(pngPath)) {
+      if (wasCaptured(capture) && fs.existsSync(pngPath)) {
         await renderAnnotatedImage({
           pngPath,
           outPath: path.join(outDir, `${capture.screen}-annotated.png`),

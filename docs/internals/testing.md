@@ -16,7 +16,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
 
 - Runs against PR #3's in-memory sample desktop (`pnpm ios:preview`) and `agent-device`.
 - Sweeps affected scenes (or the full matrix with `--scenes all`) across **`Light` + `Dark`** and **Compact (iPhone) + Wide (iPhone Duo / iPad)** viewports, and with `--text-size` and `--orientation` at other text sizes and sideways.
-- Running turns are held still by the sample instead of waited for. A sheet hides the preview's marker, so a sheet scene counts as open only when its title is up and the plain list was seen just before it.
+- Running turns are held still by the sample instead of waited for. A sheet hides the preview's marker, so a sheet scene counts only when its title and a control that waits for its data are up, and the plain list was seen just before it.
 - Asserts deterministic invariants from the native accessibility tree:
   - Foreground app has no JS/RedBox/syntax error screen.
   - Zero clipped fixed-chrome controls at viewport edges.

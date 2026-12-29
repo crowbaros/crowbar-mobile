@@ -11,7 +11,7 @@
     "check": "pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm knip && pnpm test",
     "ios:bundle": "pnpm --dir apps/mobile exec expo export --platform ios",
     "ios:preview": "tsx scripts/ios-preview.ts",
-    "ios:audit": "tsx scripts/ios-audit.ts",
+    "ios:audit": "node --import tsx scripts/ios-audit.ts",
     "ios:scenarios": "tsx scripts/ios-scenarios.ts",
     "ios:simulator": "bash scripts/ios-simulator.sh"
   },
