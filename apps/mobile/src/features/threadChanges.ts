@@ -12,7 +12,8 @@ export type ThreadChange =
       readonly step: "asked" | "agreed" | "checking";
       readonly choice: Choice;
     }
-  | { readonly status: "failed"; readonly choice: Choice }
+  /** Only when `certain` is the thread sure to be what it shows. */
+  | { readonly status: "failed"; readonly choice: Choice; readonly certain: boolean }
   | { readonly status: "sending" };
 
 /**
@@ -60,7 +61,7 @@ export function createThreadChanges(
         if (inUseAlready(thread, change.choice)) set(id, null);
       } else if (sync === "live") {
         const { choice } = change;
-        set(id, inUseAlready(thread, choice) ? null : { status: "failed", choice });
+        set(id, inUseAlready(thread, choice) ? null : { status: "failed", choice, certain: false });
       }
     }
   }
@@ -103,9 +104,13 @@ export function createThreadChanges(
       const { live, stopTurn, busy, changing } = this.moment(id);
       if (!live || busy || changing || stopTurn !== undefined) return;
       if (!thread || thread.archived || thread.working) return;
-      // After a change that failed, nobody knows that the thread still is what it shows.
-      if (!changes.has(id) && inUseAlready(thread, choice)) return;
-      // To undo a change that failed, what the thread shows already proves nothing.
+      const last = changes.get(id);
+      const certain = last?.status !== "failed" || last.certain;
+      if (certain && inUseAlready(thread, choice)) {
+        if (last) set(id, null);
+        return;
+      }
+      // To undo a change that may have been made, what the thread shows already proves nothing.
       const undoes = inUseAlready(thread, choice);
       const asked: ThreadChange = { status: "changing", step: "asked", choice };
       set(id, asked);
@@ -117,7 +122,7 @@ export function createThreadChanges(
       if (undoes) return check(id, choice);
       if (shows(id, choice)) return set(id, null);
       if (answer === "lost") return check(id, choice);
-      if (answer === "refused") return set(id, { status: "failed", choice });
+      if (answer === "refused") return set(id, { status: "failed", choice, certain });
       set(id, { status: "changing", step: "agreed", choice });
       timers.set(
         id,
