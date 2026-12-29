@@ -272,7 +272,10 @@ test("memory stays bounded: originals go first, then rows that are gone, and mou
   pass();
   cache.trim();
   await answer("f");
-  assert.ok(!held().some((image) => image.startsWith("f")), "nor does what nobody waits for arrive");
+  assert.ok(
+    !held().some((image) => image.startsWith("f")),
+    "nor does what nobody waits for arrive",
+  );
 });
 
 test("an original that cannot be loaded again leaves the thumbnail and says so until it is retried", async () => {
