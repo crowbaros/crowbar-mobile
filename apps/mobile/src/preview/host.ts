@@ -39,6 +39,8 @@ const refused = (message: string): Reply => ({ type: "error", message });
 const chooseFirst = "Choose access in the drawer or pass --mode before continuing this thread.";
 const working = refused("This thread is already working on a turn.");
 const wordsPerTick = 3;
+const sampleReply =
+  "This reply stays in the preview. Open the sample again to reset the conversation.";
 const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] }>> = {
   ...sceneThreads,
   ...runThreads,
@@ -54,6 +56,13 @@ function settle(row: Row, state: State) {
   for (const item of row.items) {
     if (item.type === "work" && item.work.state === "running") item.work.state = state;
   }
+}
+
+function ticks(text: string) {
+  const words = text.match(/\s*\S+/g) ?? [];
+  return Array.from({ length: Math.ceil(words.length / wordsPerTick) }, (_, i) =>
+    words.slice(i * wordsPerTick, (i + 1) * wordsPerTick).join(""),
+  );
 }
 
 type Answer = Extract<Request, { type: "answer" | "answer_secret" }>;
@@ -127,13 +136,7 @@ class SampleHost {
       this.data.threads.push(sample.thread);
       this.data.turns.push(...sample.turns);
     }
-    for (const [id, text] of Object.entries(runAnswers)) {
-      const words = text.match(/\s*\S+/g) ?? [];
-      const ticks = Array.from({ length: Math.ceil(words.length / wordsPerTick) }, (_, i) =>
-        words.slice(i * wordsPerTick, (i + 1) * wordsPerTick).join(""),
-      );
-      this.remaining.set(id, ticks);
-    }
+    for (const [id, text] of Object.entries(runAnswers)) this.remaining.set(id, ticks(text));
   }
 
   wake() {
@@ -252,16 +255,40 @@ class SampleHost {
     this.streams.set(item.id, timer);
   }
 
-  /** Settles what the turn left open, as the host does. Queued messages follow a finished turn. */
+  /** Settles what the turn left open, as the host does. Stopping drops all that waits in the thread. */
   private finish(item: Thread, row: Turn, state: "stopped" | "done") {
     this.stopStream(item.id);
-    const waiting = row.queued.filter((queued) => !settled.has(queued.state));
-    for (const queued of waiting) queued.state = state === "done" ? "sent" : "dropped";
+    for (const queued of row.queued) {
+      if (!settled.has(queued.state)) queued.state = "queued";
+    }
     for (const open of row.rows) settle(open, state);
     row.state = state;
+    const waiting = this.data.turns.filter(
+      (behind) =>
+        behind.thread === item.id && behind.queued.some((queued) => queued.state === "queued"),
+    );
+    if (state === "stopped") {
+      for (const behind of waiting) {
+        for (const queued of behind.queued) {
+          if (queued.state === "queued") queued.state = "dropped";
+        }
+        if (behind !== row) this.publish({ type: "turn", turn: behind });
+      }
+    }
     this.publish({ type: "turn", turn: row });
     this.update(item, { working: false, pending: [] });
-    if (state === "done") for (const { text } of waiting) this.respond(item, text);
+    if (state === "done" && waiting[0]) this.sendNext(item, waiting[0]);
+  }
+
+  /** The oldest waiting message goes out alone. The others stay with the turn they were left with. */
+  private sendNext(item: Thread, behind: Turn) {
+    const next = behind.queued.find((queued) => queued.state === "queued");
+    if (!next) return;
+    next.state = "sent";
+    this.publish({ type: "turn", turn: behind });
+    this.remaining.set(item.id, ticks(sampleReply));
+    this.update(item, { working: true });
+    this.streamAnswer(item, this.respond(item, next.text, { answer: "", state: "running" }));
   }
 
   private touch(item: Thread) {
@@ -269,17 +296,13 @@ class SampleHost {
     this.update(item, { updated, order: String(this.sequence) });
   }
 
-  private respond(item: Thread, message: string) {
+  private respond(item: Thread, message: string, change?: Partial<Turn>) {
     this.touch(item);
     const count = this.data.turns.filter((t) => t.thread === item.id).length;
-    const row = turn(
-      item.id,
-      count + 1,
-      message,
-      "This reply stays in the preview. Open the sample again to reset the conversation.",
-    );
+    const row = turn(item.id, count + 1, message, sampleReply, change);
     this.data.turns.push(row);
     this.publish({ type: "turn", turn: row });
+    return row;
   }
 
   private send({ target, text }: Extract<Request, { type: "send" }>): Reply {

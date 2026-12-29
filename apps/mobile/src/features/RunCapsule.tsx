@@ -26,7 +26,7 @@ export function RunCapsule({
     return start && start.turn === turn ? start.at : undefined;
   });
   const waiting = useSyncExternalStore(machine.subscribe, () =>
-    turn ? waitingCount(machine.threadTurns(thread).byId.get(turn)?.queued) : 0,
+    turn ? waitingCount(machine.threadTurns(thread).byId.values()) : 0,
   );
   const { busy, pending } = action;
   return (

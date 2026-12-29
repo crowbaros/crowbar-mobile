@@ -98,9 +98,14 @@ export function isLeftOver({ state }: Queued) {
   return queuedStates[state] !== null;
 }
 
-/** Messages that go out once the turn is over. The Agent already has the others, or never will. */
-export function waitingCount(queued: readonly Queued[] = []) {
-  return queued.filter(({ state }) => state === "queued").length;
+/**
+ * Messages that go out later, one at a time and each as its own turn. One stays with the turn it was
+ * left with, which can be over by now. The Agent already has the others, or never will.
+ */
+export function waitingCount(turns: Iterable<Pick<Turn, "queued">>) {
+  let count = 0;
+  for (const { queued } of turns) count += queued.filter(({ state }) => state === "queued").length;
+  return count;
 }
 
 /**
