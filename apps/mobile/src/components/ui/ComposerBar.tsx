@@ -135,9 +135,6 @@ export function ComposerBar({
   return (
     <View style={composerStyles.wrapper}>
       {error ? <Notice text={error} tone="error" /> : null}
-      {statusHint ? (
-        <Text style={[composerStyles.statusHint, { color: theme.text.muted }]}>{statusHint}</Text>
-      ) : null}
       <View accessibilityElementsHidden pointerEvents="none" style={composerStyles.ruler}>
         <Text
           style={composerStyles.measure}
@@ -175,6 +172,9 @@ export function ComposerBar({
             <ComposerChip {...chip} />
           </View>
         </View>
+        {statusHint ? (
+          <Text style={[composerStyles.statusHint, { color: theme.text.muted }]}>{statusHint}</Text>
+        ) : null}
         {/* The text stays the same view, so focus, selection and dictation go on. In the row it
               always has one line, whatever height the input still reports for the last text. Never
               collapsable, because React Native drops a view that draws nothing, and the input would
@@ -224,6 +224,7 @@ const composerStyles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     paddingHorizontal: spacing.sm,
+    paddingTop: spacing.xs,
   },
   ruler: {
     position: "absolute",
