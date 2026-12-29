@@ -786,6 +786,33 @@ test("stream bursts share a checkpoint and backgrounding flushes the view and cu
   assert.equal(saved.snapshot.turns[0].answer, "a".repeat(20) + "b");
 });
 
+test("streamed text changes only its own turn, so nothing else on screen has to render again", async (t) => {
+  const { start, machine } = setup(t);
+  const settled: Turn = { ...turn, turn: String(BigInt(turn.turn) - 1n), state: "failed" };
+  const other: Turn = { ...turn, thread: "other", state: "failed" };
+  const socket = await start();
+  socket.receive(initial(0, { ...snapshot, turns: [settled, turn, other] }));
+  const before = machine.threadTurns(turn.thread);
+  const { failedThreads, snapshot: old } = machine.getState();
+  assert.deepEqual(before.ids, [settled.turn, turn.turn]);
+
+  socket.receive(delta(1, "more"));
+  machine.flush();
+  const after = machine.threadTurns(turn.thread);
+  assert.equal(after.byId.get(turn.turn)?.answer, turn.answer + "more");
+  assert.equal(after.ids, before.ids);
+  assert.equal(after.byId.get(settled.turn), before.byId.get(settled.turn));
+  assert.equal(machine.getState().snapshot.threads, old.threads);
+  assert.equal(machine.getState().failedThreads, failedThreads);
+
+  socket.receive({
+    type: "event",
+    cursor: cursor(2),
+    event: { type: "turn", turn: { ...turn, turn: String(BigInt(turn.turn) + 1n) } },
+  });
+  assert.equal(machine.threadTurns(turn.thread).ids.length, 3);
+});
+
 test("offline history survives a host epoch but never fills the live view or revives removed threads", async (t) => {
   const { start, machine, cache, auth } = setup(t);
   const socket = await start();

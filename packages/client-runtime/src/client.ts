@@ -35,6 +35,8 @@ import {
   reached,
   runningStarts,
   turnKey,
+  turnsByThread,
+  type ThreadTurns,
   type View,
 } from "./view.ts";
 
@@ -62,6 +64,7 @@ export interface RunStart {
 
 type Connection = Pick<Auth, "request" | "renew" | "socket">;
 type Listener = () => void;
+const noTurns: ThreadTurns = { ids: [], byId: new Map() };
 type Timer = ReturnType<typeof setTimeout>;
 
 export class Client {
@@ -121,6 +124,10 @@ export class MachineClient {
   private removed = false;
   private offline: Turn[];
   private visible: MachineState;
+  private indexed?: {
+    readonly turns: readonly Turn[];
+    readonly threads: ReadonlyMap<string, ThreadTurns>;
+  };
   private checkpoint?: Timer;
   private pendingDrafts = new Set<string>();
   private sentDrafts = new Set<string>();
@@ -182,11 +189,22 @@ export class MachineClient {
     };
   };
 
+  /** Lets a transcript row follow its own turn instead of every machine state. */
+  threadTurns(thread: string): ThreadTurns {
+    const { turns } = this.visible.snapshot;
+    if (this.indexed?.turns !== turns)
+      this.indexed = { turns, threads: turnsByThread(turns, this.indexed?.threads) };
+    return this.indexed.threads.get(thread) ?? noTurns;
+  }
+
   private update(change: Partial<MachineState>) {
-    const { snapshot } = this.state;
+    const { snapshot, failedThreads: failed } = this.state;
     this.state = { ...this.state, ...change };
-    if (this.state.snapshot !== snapshot)
-      this.state.failedThreads = failedThreads(this.state.snapshot);
+    if (this.state.snapshot !== snapshot) {
+      const next = failedThreads(this.state.snapshot);
+      const same = next.size === failed.size && Array.from(next).every((id) => failed.has(id));
+      this.state.failedThreads = same ? failed : next;
+    }
     this.visible = this.display();
     for (const listener of this.listeners) listener();
   }
