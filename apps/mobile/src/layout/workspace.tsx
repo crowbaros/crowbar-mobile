@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -12,6 +13,8 @@ import { Keyboard, StyleSheet, View } from "react-native";
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import { IconButton } from "../components/ui";
 import { useTheme } from "../design/tokens";
+import { ImageViewerHost, imagesOf, MachineImages } from "./images";
+import { createImageViewer, type Gallery } from "./imageViewer";
 import { createInspectorStore } from "./inspectorStore";
 import { useSession } from "./session";
 import {
@@ -52,6 +55,7 @@ type WorkspaceLayoutValue = {
     action: () => void,
     options?: { readonly keep?: boolean },
   ) => void;
+  readonly openImages: (gallery: Gallery) => void;
   readonly getInspectorCache: (key: string) => unknown;
   readonly setInspectorCache: (key: string, value: unknown) => void;
   readonly getInspectorScrollOffset: (key: string) => number;
@@ -170,6 +174,9 @@ export function WorkspaceShell({
   const insets = useSafeAreaInsets();
   const { width, height } = useSafeAreaFrame();
   const hasMachine = machineId !== null;
+  const { machine } = useSession();
+  const [imageViewer] = useState(createImageViewer);
+  const viewingImages = useSyncExternalStore(imageViewer.subscribe, imageViewer.isPresented);
   const [inspectorStore] = useState(() => createInspectorStore<ReactNode>());
   const columnOpen = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isColumnOpen);
   const sheetOpen = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isSheetOpen);
@@ -234,12 +241,16 @@ export function WorkspaceShell({
     sidebarState.machineId === machineId;
   const inspectorInColumn = metrics.inspectorMode === "column" && supportsInspectorColumn;
   const showInspectorColumn = columnOpen && inspectorInColumn;
-  const inspectorHost = inspectorInColumn ? "column" : hasActiveModal ? null : "sheet";
+  const sheetBlocked = hasActiveModal || viewingImages;
+  const inspectorHost = inspectorInColumn ? "column" : sheetBlocked ? null : "sheet";
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tell the store that tracks UIKit's sheet and column which one this layout may use
   useLayoutEffect(() => {
     inspectorStore.setHost(inspectorHost);
   }, [inspectorStore, inspectorHost]);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- take the native image viewer down when the thread it shows is left, however that happens
+  useEffect(() => imageViewer.close, [imageViewer, scopeId]);
 
   const [inspectorHide, setInspectorHide] = useState<{ readonly width: number } | null>(null);
   const handledHideRef = useRef(inspectorHide);
@@ -338,7 +349,16 @@ export function WorkspaceShell({
 
   function closeInspectorAndRun(action: () => void, options?: { readonly keep?: boolean }) {
     setSidebarState(null);
-    inspectorStore.closeAndRun(action, options);
+    imageViewer.closeAndRun(() => inspectorStore.closeAndRun(action, options));
+  }
+
+  function openImages(gallery: Gallery) {
+    if (!machine) return;
+    Keyboard.dismiss();
+    setSidebarState(null);
+    inspectorStore.closeAndRun(() => imageViewer.open(imagesOf(machine), gallery), {
+      beside: true,
+    });
   }
 
   function onSidebarVisibleChange(visible: boolean) {
@@ -365,6 +385,7 @@ export function WorkspaceShell({
         getThreadListOffset,
         setThreadListOffset,
         closeInspectorAndRun,
+        openImages,
         getInspectorCache,
         setInspectorCache,
         getInspectorScrollOffset,
@@ -405,6 +426,8 @@ export function WorkspaceShell({
           >
             {sheetGone ? null : <InspectorPaneHost id="inspector-sheet" ownsContent />}
           </InspectorSheet>
+          {machine && <MachineImages key={machineId} machine={machine} viewer={imageViewer} />}
+          <ImageViewerHost viewer={imageViewer} />
         </View>
       </InspectorStoreContext.Provider>
     </WorkspaceLayoutContext.Provider>

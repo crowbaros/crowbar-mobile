@@ -2,7 +2,6 @@ import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -147,22 +146,6 @@ export function Surface({ children, style }: { children: ReactNode; style?: View
   const theme = useTheme();
   return (
     <View style={[styles.surface, { backgroundColor: theme.bg.surface }, style]}>{children}</View>
-  );
-}
-
-export function ImageTrigger({
-  label,
-  onPress,
-  children,
-}: {
-  label: string;
-  onPress: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}>
-      {children}
-    </Pressable>
   );
 }
 
