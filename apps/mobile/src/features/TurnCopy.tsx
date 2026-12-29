@@ -23,7 +23,7 @@ export function useTextCopy(turn: TurnRef, source: CopySource, noun: "message" |
   );
 
   async function run() {
-    if (!source.source) return copy(source.text);
+    if (!source.source || !source.cut) return copy(source.text);
     const started = clipboard.begin();
     const wanted = () => clipboard.awaits(started);
     setPending(started);

@@ -5,7 +5,7 @@ type NativeClipboard = {
 };
 
 /** A copy whose text is still on its way, and how often the clipboard had changed when it was asked for. */
-export type PendingCopy = { readonly changes: number | undefined };
+export type PendingCopy = { changes: number | undefined };
 
 /**
  * The one way onto the system clipboard. The newest copy wins: whatever is copied while a text is
@@ -46,7 +46,10 @@ export function createClipboard(native: NativeClipboard | null) {
       hold(null);
       if (!native?.copyText) return "failed";
       try {
-        return (await native.copyText(text, after?.changes ?? null)) ? "copied" : "outdated";
+        if (!(await native.copyText(text, after?.changes ?? null))) return "outdated";
+        // Begun while this was on its way, so this change is not a newer copy to give way to.
+        if (pending) pending.changes = native.clipboardChanges?.();
+        return "copied";
       } catch {
         return "failed";
       }

@@ -658,6 +658,7 @@ test("a slow copy never replaces a newer one, or lands after it was dropped", as
   const clipboard = createClipboard({
     clipboardChanges: () => changes,
     copyText: async (text, expected) => {
+      await flush();
       if (refuse) throw new Error("refused");
       if (expected !== null && expected !== changes) return false;
       changes++;
@@ -678,13 +679,18 @@ test("a slow copy never replaces a newer one, or lands after it was dropped", as
   assert.equal(await clipboard.write("late", clipboard.begin()), "copied");
   assert.equal(await clipboard.write("too late", besideSystemCopy), "outdated");
 
+  const writing = clipboard.write("first");
+  const begunMeanwhile = clipboard.begin();
+  await writing;
+  assert.equal(clipboard.awaits(begunMeanwhile), true);
+
   const left = clipboard.begin();
   clipboard.drop();
   assert.deepEqual([clipboard.awaits(left), clipboard.holds(left)], [false, false]);
 
   refuse = true;
   assert.equal(await clipboard.write("lost"), "failed");
-  assert.deepEqual(written, ["newer", "late"]);
+  assert.deepEqual(written, ["newer", "late", "first"]);
 });
 
 test("stored output stays within its limits, keeps what is on screen, and is dropped on request", async () => {
