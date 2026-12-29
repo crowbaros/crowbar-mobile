@@ -1,280 +1,273 @@
-import { useEffect, useRef, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import type { TextSource } from "@crowbar/contracts";
+import type { TextSource, Turn } from "@crowbar/contracts";
+import { spacing } from "../design/tokens";
 import {
-  Button,
-  CodeBlock,
+  copyText,
   Copy,
+  HeaderMenuButton,
+  IconButton,
   ListRow,
   ListSection,
   Notice,
+  OutputHeading,
   Page,
+  SFSymbol,
+  TextPane,
   styles,
 } from "../components/ui";
+import { announcePoliteHint } from "../layout/platform";
 import { useHost } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
+import { ChangesStanding } from "./Changes";
+import { turnText } from "./content";
+import { useChangedFiles, useTurnText } from "./disclosures";
+import { outputKey } from "./outputStore";
 import {
-  createChangesLoader,
-  createTextLoader,
-  initialChangesState,
-  initialTextState,
-  type InspectorChangesState,
-  type InspectorTextState,
-} from "./inspectorLoader";
+  changeKinds,
+  changesLabel,
+  emptyLabel,
+  missingLabel,
+  unfinishedLabel,
+} from "./stateLabels";
+import { ReadFailure } from "./TextDetail";
 
-export type InspectorPayload =
-  | {
-      readonly kind: "text";
-      readonly thread: string;
-      readonly turn: string;
-      readonly title: string;
-      readonly source: TextSource;
-      readonly preview?: string;
-    }
-  | {
-      readonly kind: "changes";
-      readonly thread: string;
-      readonly turn: string;
-      readonly title: string;
-      readonly count: number;
-      readonly incomplete: boolean;
-      readonly withOthers: number;
-    };
+type TextPayload = {
+  readonly kind: "text";
+  readonly turn: Turn;
+  readonly title: string;
+  /** What produced the text. The bar has no room for a long one, so it heads the pane. */
+  readonly command?: string;
+  readonly source: TextSource;
+};
 
-function normalizeCachedText(cached: InspectorTextState | undefined): InspectorTextState {
-  if (!cached) return initialTextState();
-  return cached.status === "loading" ? { ...cached, status: "idle" } : cached;
+type ChangesPayload = {
+  readonly kind: "changes";
+  readonly turn: Turn;
+};
+
+export type InspectorPayload = TextPayload | ChangesPayload;
+
+/**
+ * What the Inspector shows, with its turn as it is now, or as it was last seen once it has left the
+ * snapshot. The screen holds this, since the pane is mounted anew between column and sheet.
+ */
+export function useInspected() {
+  const { machine } = useHost();
+  const [inspected, setInspected] = useState<InspectorPayload | null>(null);
+  const turn = useSyncExternalStore(machine.subscribe, () => {
+    const shown = inspected?.turn;
+    if (!shown) return undefined;
+    const { turns } = machine.getState().snapshot;
+    return turns.find((row) => row.thread === shown.thread && row.turn === shown.turn);
+  });
+  if (inspected && turn && turn !== inspected.turn && contentIn(inspected, turn))
+    setInspected({ ...inspected, turn });
+  return [inspected, setInspected] as const;
 }
 
-function normalizeCachedChanges(cached: InspectorChangesState | undefined): InspectorChangesState {
-  if (!cached) return initialChangesState();
-  return cached.status === "loading" ? { ...cached, status: "idle" } : cached;
+function contentIn(payload: InspectorPayload, turn: Turn) {
+  return payload.kind === "text" ? turnText(turn, payload.source) : turn.changes;
+}
+
+export function inspectorTitle(payload: InspectorPayload) {
+  return payload.kind === "text" ? payload.title : changesLabel(payload.turn.changes!).title;
+}
+
+/** Kept in place of an offset, so running output that was followed opens at its end again. */
+const AT_END = Infinity;
+
+const OUTDATED = "Your desktop has a newer version";
+
+function useInspectedText({ turn, source }: TextPayload) {
+  const record = turnText(turn, source)!;
+  return { record, output: useTurnText(turn, source, record) };
+}
+
+function CopyButton({
+  text,
+  partial,
+}: {
+  readonly text: string;
+  /** Why the text is not all of it. */
+  readonly partial?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      await copyText(text);
+    } catch {
+      announcePoliteHint("Could not copy.");
+      return;
+    }
+    announcePoliteHint(partial ? "Copied the loaded part" : "Copied");
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+
+  if (copied || !partial || !text) {
+    return (
+      <IconButton
+        icon={copied ? "checkmark" : "doc.on.doc"}
+        accessibilityLabel={copied ? "Copied" : "Copy"}
+        disabled={!text}
+        onPress={() => void copy()}
+      />
+    );
+  }
+  return (
+    <HeaderMenuButton
+      icon="doc.on.doc"
+      accessibilityLabel="Copy"
+      items={[
+        {
+          id: "loaded",
+          title: "Copy loaded text",
+          subtitle: partial,
+          icon: "doc.on.doc",
+        },
+      ]}
+      onSelect={() => void copy()}
+    />
+  );
+}
+
+function CopyTextAction({ payload }: { readonly payload: TextPayload }) {
+  const { output } = useInspectedText(payload);
+  const { text, outdated, more } = output;
+  const partial = outdated ? OUTDATED : more ? "More remains on your desktop" : undefined;
+  return <CopyButton text={text} partial={partial} />;
+}
+
+function CopyPathsAction({ payload }: { readonly payload: ChangesPayload }) {
+  const { files, outdated } = useChangedFiles(payload.turn);
+  const paths = (files ?? []).map((file) => file.path).join("\n");
+  return <CopyButton text={paths} partial={outdated ? OUTDATED : undefined} />;
+}
+
+/** Sits in the pane's navigation bar. */
+export function InspectorActions({ payload }: { readonly payload: InspectorPayload }) {
+  return payload.kind === "text" ? (
+    <CopyTextAction key={payloadKey(payload)} payload={payload} />
+  ) : (
+    <CopyPathsAction key={payloadKey(payload)} payload={payload} />
+  );
+}
+
+function payloadKey(payload: InspectorPayload) {
+  const { thread, turn } = payload.turn;
+  return outputKey({ thread, turn, source: payload.kind === "text" ? payload.source : "changes" });
 }
 
 function TextInspector({
   payload,
-  cacheKey,
+  offsetKey,
 }: {
-  readonly payload: Extract<InspectorPayload, { kind: "text" }>;
-  readonly cacheKey: string;
+  readonly payload: TextPayload;
+  readonly offsetKey: string;
 }) {
-  const { machine, live } = useHost();
-  const {
-    getInspectorCache,
-    setInspectorCache,
-    getInspectorScrollOffset,
-    setInspectorScrollOffset,
-  } = useWorkspaceLayout();
-  const [state, setState] = useState<InspectorTextState>(() =>
-    normalizeCachedText(getInspectorCache(cacheKey) as InspectorTextState | undefined),
-  );
-  const loaderRef = useRef<ReturnType<typeof createTextLoader> | null>(null);
-  const requestTargetRef = useRef({
-    thread: payload.thread,
-    turn: payload.turn,
-    source: payload.source,
-  });
+  const { getInspectorScrollOffset, setInspectorScrollOffset } = useWorkspaceLayout();
+  const { record, output } = useInspectedText(payload);
+  const running = record.state === "running";
+  const [start] = useState(() => getInspectorScrollOffset(offsetKey) ?? (running ? AT_END : 0));
+  const { text, failed, readMore } = output;
+  const heading = payload.command ? <OutputHeading>{payload.command}</OutputHeading> : null;
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- keep latest text request target ref synchronized for loader callbacks
-  useEffect(() => {
-    requestTargetRef.current = {
-      thread: payload.thread,
-      turn: payload.turn,
-      source: payload.source,
-    };
-  }, [payload.thread, payload.turn, payload.source]);
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind generation-guarded text output loader to machine and cacheKey
-  useEffect(() => {
-    const seeded = normalizeCachedText(
-      getInspectorCache(cacheKey) as InspectorTextState | undefined,
-    );
-    const loader = createTextLoader(
-      async (offset) => {
-        const target = requestTargetRef.current;
-        const reply = await machine.request({
-          type: "read_text",
-          thread: target.thread,
-          turn: target.turn,
-          source: target.source,
-          offset,
-        });
-        if (reply.type !== "text") throw new Error();
-        return reply;
-      },
-      (next) => {
-        if (next.status === "ready") setInspectorCache(cacheKey, next);
-        setState(next);
-      },
-      seeded,
-    );
-    loaderRef.current = loader;
-    return () => {
-      loader.cancel();
-      if (loaderRef.current === loader) loaderRef.current = null;
-    };
-  }, [machine, cacheKey, getInspectorCache, setInspectorCache]);
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- fetch initial page once when live and not yet loaded
-  useEffect(() => {
-    if (live) void loaderRef.current?.ensureLoaded();
-  }, [live, cacheKey, machine]);
-
-  const loading = state.status === "loading";
-  const body =
-    state.text ||
-    payload.preview ||
-    (loading
-      ? "Loading…"
-      : state.status === "error"
-        ? ""
-        : live
-          ? "No output."
-          : "Connect to load this output.");
-
-  return (
-    <Page
-      initialScrollOffset={getInspectorScrollOffset(cacheKey)}
-      onScrollOffset={(offset) => setInspectorScrollOffset(cacheKey, offset)}
-    >
-      <View style={styles.group}>
-        {body ? <CodeBlock inset>{body}</CodeBlock> : null}
-        <Notice text={state.error} />
-        {live ? (
-          <Button
-            title={
-              state.status === "error"
-                ? "Try again"
-                : state.nextOffset === null
-                  ? "Refresh output"
-                  : state.nextOffset > 0
-                    ? "Load more"
-                    : "Read output"
-            }
-            variant="secondary"
-            loading={loading}
-            onPress={() => void loaderRef.current?.loadMoreOrRefresh()}
-          />
-        ) : null}
+  if (!text) {
+    return (
+      <View style={{ flex: 1 }}>
+        {heading}
+        <Page>
+          {failed ? (
+            <ReadFailure onRetry={readMore} />
+          ) : (
+            <Copy kind="note">{emptyLabel(output, record.state)}</Copy>
+          )}
+        </Page>
       </View>
-    </Page>
+    );
+  }
+  return (
+    <View style={{ flex: 1 }}>
+      {heading}
+      {failed ? (
+        <View style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.sm }}>
+          <ReadFailure onRetry={readMore} />
+        </View>
+      ) : null}
+      <TextPane
+        text={text}
+        mono={payload.source.type === "work" || payload.source.type === "subagent_work"}
+        live={running}
+        startAtEnd={start === AT_END}
+        initialOffset={start === AT_END ? 0 : start}
+        status={missingLabel(output) ?? unfinishedLabel(record.state)}
+        onPosition={(offset, atEnd) =>
+          setInspectorScrollOffset(offsetKey, running && atEnd ? AT_END : offset)
+        }
+        onNearEnd={() => {
+          const { live, loading, outdated, more, full } = output;
+          if (live && more && !(full || outdated || loading || failed)) readMore();
+        }}
+      />
+    </View>
   );
 }
 
 function ChangesInspector({
   payload,
-  cacheKey,
+  offsetKey,
 }: {
-  readonly payload: Extract<InspectorPayload, { kind: "changes" }>;
-  readonly cacheKey: string;
+  readonly payload: ChangesPayload;
+  readonly offsetKey: string;
 }) {
-  const { machine, live } = useHost();
-  const {
-    getInspectorCache,
-    setInspectorCache,
-    getInspectorScrollOffset,
-    setInspectorScrollOffset,
-  } = useWorkspaceLayout();
-  const [state, setState] = useState<InspectorChangesState>(() =>
-    normalizeCachedChanges(getInspectorCache(cacheKey) as InspectorChangesState | undefined),
-  );
-  const loaderRef = useRef<ReturnType<typeof createChangesLoader> | null>(null);
-  const requestTargetRef = useRef({
-    thread: payload.thread,
-    turn: payload.turn,
-  });
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- keep latest changes request target ref synchronized for loader callbacks
-  useEffect(() => {
-    requestTargetRef.current = { thread: payload.thread, turn: payload.turn };
-  }, [payload.thread, payload.turn]);
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind generation-guarded changed-files loader to machine and cacheKey
-  useEffect(() => {
-    const seeded = normalizeCachedChanges(
-      getInspectorCache(cacheKey) as InspectorChangesState | undefined,
-    );
-    const loader = createChangesLoader(
-      async () => {
-        const target = requestTargetRef.current;
-        const reply = await machine.request({
-          type: "turn_changes",
-          thread: target.thread,
-          turn: target.turn,
-        });
-        if (reply.type !== "turn_changes") throw new Error();
-        return reply.files;
-      },
-      (next) => {
-        if (next.status === "ready") setInspectorCache(cacheKey, next);
-        setState(next);
-      },
-      seeded,
-    );
-    loaderRef.current = loader;
-    return () => {
-      loader.cancel();
-      if (loaderRef.current === loader) loaderRef.current = null;
-    };
-  }, [machine, cacheKey, getInspectorCache, setInspectorCache]);
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- fetch changed files once when live and not yet loaded
-  useEffect(() => {
-    if (live) void loaderRef.current?.ensureLoaded();
-  }, [live, cacheKey, machine]);
-
-  const loading = state.status === "loading";
+  const { getInspectorScrollOffset, setInspectorScrollOffset } = useWorkspaceLayout();
+  const { files, live, failed, loading, outdated, readMore } = useChangedFiles(payload.turn);
+  const label = changesLabel(payload.turn.changes!);
 
   return (
     <Page
-      initialScrollOffset={getInspectorScrollOffset(cacheKey)}
-      onScrollOffset={(offset) => setInspectorScrollOffset(cacheKey, offset)}
+      jumpToEnd
+      initialScrollOffset={getInspectorScrollOffset(offsetKey)}
+      onScrollOffset={(offset) => setInspectorScrollOffset(offsetKey, offset)}
     >
       <View style={styles.group}>
-        {payload.incomplete ? (
-          <Notice tone="warn" text="Some changes could not be counted." />
-        ) : null}
-        {payload.withOthers > 0 ? (
-          <Copy kind="note">Shared changes · {payload.withOthers}</Copy>
-        ) : null}
-        {state.files && state.files.length > 0 ? (
-          <ListSection
-            title={`${state.files.length} changed ${state.files.length === 1 ? "file" : "files"}`}
-          >
-            {state.files.map((file) => (
-              <ListRow key={file.path} title={file.path} detail={file.kind} />
-            ))}
+        {label.partial ? <Notice tone="warn" text="Some changes could not be counted." /> : null}
+        {files?.length ? (
+          <ListSection title={label.shared}>
+            {files.map(({ path, kind }) => {
+              const { icon, label, tone } = changeKinds[kind];
+              return (
+                <ListRow
+                  key={path}
+                  title={path}
+                  detail={label}
+                  leading={<SFSymbol name={icon} size={12} weight="semibold" tone={tone} />}
+                />
+              );
+            })}
           </ListSection>
-        ) : state.status === "error" ? null : (
+        ) : failed ? null : (
           <Copy kind="note">
-            {loading
-              ? "Loading changed files…"
+            {files
+              ? "No file list returned."
               : live
-                ? state.status === "ready"
-                  ? "No file list returned."
-                  : "Loading changed files…"
-                : "Connect to view changed files."}
+                ? "Loading changed files…"
+                : "Connect to load changed files."}
           </Copy>
         )}
-        <Notice text={state.error} />
-        {live ? (
-          <Button
-            title={state.status === "error" ? "Try again" : "Refresh files"}
-            variant="secondary"
-            loading={loading}
-            onPress={() => void loaderRef.current?.refresh()}
-          />
-        ) : null}
+        <ChangesStanding failed={failed} loading={loading} outdated={outdated} onRetry={readMore} />
       </View>
     </Page>
   );
 }
 
 export function InspectorView({ payload }: { readonly payload: InspectorPayload }) {
-  if (payload.kind === "text") {
-    const cacheKey = `text:${payload.thread}:${payload.turn}:${JSON.stringify(payload.source)}`;
-    return <TextInspector key={cacheKey} payload={payload} cacheKey={cacheKey} />;
-  }
-  const cacheKey = `changes:${payload.thread}:${payload.turn}`;
-  return <ChangesInspector key={cacheKey} payload={payload} cacheKey={cacheKey} />;
+  const key = payloadKey(payload);
+  return payload.kind === "text" ? (
+    <TextInspector key={key} payload={payload} offsetKey={key} />
+  ) : (
+    <ChangesInspector key={key} payload={payload} offsetKey={key} />
+  );
 }

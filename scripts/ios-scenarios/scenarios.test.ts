@@ -221,6 +221,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     press() {},
     fill() {},
     scroll() {},
+    scrollTo() {},
     swipe() {},
     waitForText() {},
     waitForSelector() {},
@@ -238,6 +239,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "draft-persistence",
     "prompts-private",
     "thread-paging-and-disclosure",
+    "work-burst-and-paged-output",
     "thread-composer-menu",
     "threads-swipe-archive",
   ]) {
@@ -266,6 +268,7 @@ test("stream-stop fails if Stop disappears naturally without a stopped state", (
     press() {},
     fill() {},
     scroll() {},
+    scrollTo() {},
     swipe() {},
     waitForText() {},
     waitForSelector() {},
@@ -285,6 +288,7 @@ test("scenarios refuse to press anything when preview scene marker is missing", 
     },
     fill() {},
     scroll() {},
+    scrollTo() {},
     swipe() {},
     waitForText() {},
     waitForSelector() {},
@@ -309,6 +313,7 @@ test("scenarios refuse follow-up presses when preview marker disappears mid-flow
     },
     fill() {},
     scroll() {},
+    scrollTo() {},
     swipe() {},
     waitForText() {},
     waitForSelector() {},
@@ -424,6 +429,7 @@ test("offline-and-reconnecting reconnects from the status menu and keeps the dra
       },
       fill() {},
       scroll() {},
+      scrollTo() {},
       swipe() {},
       waitForText(pattern) {
         if (scene === "reconnecting" && pattern.endsWith("Live")) settled = true;
@@ -462,6 +468,7 @@ function scriptedDriver(snapshots: Snapshot[]): ScenarioDriver {
     press() {},
     fill() {},
     scroll() {},
+    scrollTo() {},
     swipe() {},
     waitForText() {},
     waitForSelector() {},
@@ -683,39 +690,37 @@ test("prompts-private fails open on missing enabled state, unmasked input, or su
   );
 });
 
-test("thread-paging-and-disclosure rejects anchor jump and no-op Latest turn", () => {
+test("thread-paging-and-disclosure rejects a repeated read, an anchor jump and no-op Latest turn", () => {
   const paging = scenarios.find((s) => s.id === "thread-paging-and-disclosure")!;
-  const initial = makeSnapshot("thread", "light", [
-    {
-      index: 1,
-      parentIndex: 0,
-      ref: "e1",
-      kind: "button",
-      label: "Checked the route card",
-      hittable: true,
-      rect: { x: 16, y: 500, width: 320, height: 44 },
-    },
-  ]);
-  const expanded = makeSnapshot("thread", "light", [
-    {
-      index: 1,
-      parentIndex: 0,
-      ref: "e1",
-      kind: "button",
-      label: "Checked the route card",
-      hittable: true,
-      rect: { x: 16, y: 500, width: 320, height: 44 },
-    },
-    {
-      index: 2,
-      parentIndex: 0,
-      ref: "e2",
-      kind: "button",
-      label: "Inspect",
-      hittable: true,
-      rect: { x: 16, y: 560, width: 120, height: 44 },
-    },
-  ]);
+  const disclosure = (theme: "light" | "dark", read = "Sample read 1") => {
+    const screen = (...labels: string[]) =>
+      makeSnapshot(
+        "thread",
+        theme,
+        labels.map((label, i) => ({
+          index: i + 1,
+          parentIndex: 0,
+          ref: `e${i + 1}`,
+          kind: "button",
+          label,
+          hittable: true,
+          rect: { x: 16, y: 120 + i * 60, width: 320, height: 44 },
+        })),
+      );
+    const row = "Checked the route card";
+    return [
+      screen(row),
+      screen(row, "Open in inspector", "Sample read 1"),
+      screen("Close inspector", "Copy", read),
+      screen(row, "Open in inspector", "Sample read 1"),
+      screen(row),
+    ];
+  };
+  const shared = [...disclosure("dark"), ...disclosure("light")];
+  assert.throws(
+    () => paging.run(scriptedDriver(disclosure("dark", "Sample read 2"))),
+    /disclosure-inspector-shares-loaded-text/,
+  );
   const atTop = makeSnapshot("thread", "light", [
     {
       index: 1,
@@ -753,7 +758,7 @@ test("thread-paging-and-disclosure rejects anchor jump and no-op Latest turn", (
     },
   ]);
   assert.throws(
-    () => paging.run(scriptedDriver([initial, expanded, initial, atTop, jumpedAnchor])),
+    () => paging.run(scriptedDriver([...shared, atTop, jumpedAnchor])),
     /stay at y=180.*paging-first-page/,
   );
 
@@ -813,9 +818,7 @@ test("thread-paging-and-disclosure rejects anchor jump and no-op Latest turn", (
     () =>
       paging.run(
         scriptedDriver([
-          initial,
-          expanded,
-          initial,
+          ...shared,
           atTop,
           stableAnchor,
           stableAnchor,

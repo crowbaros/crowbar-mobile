@@ -5,6 +5,8 @@ import {
   type SubagentItem,
   type Row,
   type Snapshot,
+  type State,
+  type TextSource,
   type Thread,
   type Turn,
 } from "@crowbar/contracts";
@@ -159,25 +161,246 @@ export function newThreadMode(modes: Instance["modes"], mode: string | null) {
   );
 }
 
-export function partKey(part: Row | string, position: number) {
+/** Names one text of a turn, whatever order the source's fields came in. */
+export function sourceKey(source: TextSource) {
+  switch (source.type) {
+    case "message":
+    case "answer":
+      return source.type;
+    case "work":
+    case "thought":
+      return JSON.stringify([source.type, source.id]);
+    case "subagent_message":
+      return JSON.stringify([source.type, source.subagent, source.index]);
+    case "subagent_work":
+      return JSON.stringify([source.type, source.subagent, source.id]);
+  }
+}
+
+export type TurnText = {
+  readonly text: string;
+  /** Prose has no state of its own. It is running for as long as the Agent can still add to it. */
+  readonly state: State | null;
+  /** The host sent only the start of this text. The rest has to be read. */
+  readonly cut: boolean;
+};
+
+/** A text as the turn record carries it. The host sends it whole unless the turn's `cut` names it. */
+export function turnText(turn: Turn, source: TextSource): TurnText | undefined {
+  const found = findText(turn, source);
+  if (!found) return undefined;
+  const key = sourceKey(source);
+  return { ...found, cut: turn.cut.some((cut) => sourceKey(cut) === key) };
+}
+
+function findText(turn: Turn, source: TextSource): Omit<TurnText, "cut"> | undefined {
+  const prose = (text: string, growing: boolean) =>
+    ({ text, state: growing ? "running" : null }) as const;
+  if (source.type === "message") return prose(turn.message, false);
+  if (source.type === "answer") return prose(turn.answer, turn.state === "running");
+  for (const row of turn.rows) {
+    if (source.type === "work" && row.type === "work" && row.work.id === source.id)
+      return { text: row.work.preview, state: row.work.state };
+    if (source.type === "thought" && row.type === "thought" && row.id === source.id)
+      return prose(row.preview, turn.state === "running" && interleave(turn).at(-1) === row);
+    if (row.type !== "subagent" || !("subagent" in source) || row.id !== source.subagent) continue;
+    for (const { item, index } of subagentItems(row.items)) {
+      if (item.type === "message") {
+        if (source.type === "subagent_message" && index === source.index)
+          return prose(item.text, row.state === "running" && row.items.at(-1) === item);
+      } else if (source.type === "subagent_work" && item.work.id === source.id)
+        return { text: item.work.preview, state: item.work.state };
+    }
+  }
+  return undefined;
+}
+
+export type Step = {
+  readonly key: string;
+  readonly kind: "work" | "thought";
+  readonly title: string;
+  readonly source: TextSource;
+  readonly state: State | null;
+  readonly preview: string;
+};
+
+type SubagentRow = Extract<Row, { type: "subagent" }>;
+
+export type Activity =
+  | { readonly type: "steps"; readonly key: string; readonly steps: readonly Step[] }
+  | { readonly type: "subagent"; readonly key: string; readonly row: SubagentRow };
+
+export type TurnPart =
+  | string
+  | Extract<Row, { type: "steer" }>
+  | { readonly type: "activity"; readonly key: string; readonly items: readonly Activity[] };
+
+function workStep(
+  work: { id: string; title: string; state: State; preview: string },
+  source: TextSource,
+): Step {
+  const { title, state, preview } = work;
+  return { key: sourceKey(source), kind: "work", title, source, state, preview };
+}
+
+function rowStep(row: Extract<Row, { type: "work" | "thought" }>): Step {
+  if (row.type === "work") return workStep(row.work, { type: "work", id: row.work.id });
+  const source = { type: "thought", id: row.id } as const;
+  return {
+    key: sourceKey(source),
+    kind: "thought",
+    title: "Reasoning",
+    source,
+    state: null,
+    preview: row.preview,
+  };
+}
+
+/** The turn in reading order, with everything the Agent did between two passages kept together. */
+export function turnParts(turn: Pick<Turn, "answer" | "rows">): TurnPart[] {
+  const parts: TurnPart[] = [];
+  for (const part of interleave(turn)) {
+    if (typeof part === "string" || part.type === "steer") {
+      parts.push(part);
+      continue;
+    }
+    const last = parts.at(-1);
+    const open = typeof last === "object" && last.type === "activity" ? last : undefined;
+    const items = open ? [...open.items] : [];
+    if (part.type === "subagent") {
+      items.push({ type: "subagent", key: "subagent:" + part.id, row: part });
+    } else {
+      const step = rowStep(part);
+      const burst = items.at(-1);
+      if (burst?.type === "steps")
+        items[items.length - 1] = { ...burst, steps: [...burst.steps, step] };
+      else items.push({ type: "steps", key: "steps:" + step.key, steps: [step] });
+    }
+    const activity = { type: "activity", key: "activity:" + items[0]!.key, items } as const;
+    if (open) parts[parts.length - 1] = activity;
+    else parts.push(activity);
+  }
+  return parts;
+}
+
+export function partKey(part: TurnPart, position: number) {
   if (typeof part === "string") return "text:" + position;
-  if (part.type === "steer") return "steer:" + position;
-  if (part.type === "work") return "work:" + part.work.id;
-  return part.type + ":" + part.id;
+  return part.type === "steer" ? "steer:" + position : part.key;
+}
+
+type SubagentPart =
+  | { readonly type: "steps"; readonly key: string; readonly steps: readonly Step[] }
+  | {
+      readonly type: "message";
+      readonly key: string;
+      readonly role: string;
+      readonly text: string;
+      readonly source: TextSource;
+    };
+
+export function subagentParts({ id, items }: SubagentRow): SubagentPart[] {
+  const parts: SubagentPart[] = [];
+  for (const { item, key, index } of subagentItems(items)) {
+    if (item.type === "message") {
+      const source = { type: "subagent_message", subagent: id, index: index! } as const;
+      parts.push({ type: "message", key, role: item.role, text: item.text, source });
+      continue;
+    }
+    const step = workStep(item.work, { type: "subagent_work", subagent: id, id: item.work.id });
+    const burst = parts.at(-1);
+    if (burst?.type === "steps")
+      parts[parts.length - 1] = { ...burst, steps: [...burst.steps, step] };
+    else parts.push({ type: "steps", key: "steps:" + step.key, steps: [step] });
+  }
+  return parts;
+}
+
+const CHUNK = 4000;
+
+/** The nearest place at or before `at` that is not inside a surrogate pair. */
+function beforePair(text: string, at: number) {
+  return (text.codePointAt(at - 1) ?? 0) > 0xffff ? at - 1 : at;
+}
+
+/** Where a piece that has no line break to end at ends: after a word if there is one. */
+function pieceEnd(text: string, at: number) {
+  const space = text.lastIndexOf(" ", at + CHUNK - 1);
+  return space > at ? space + 1 : beforePair(text, at + CHUNK);
+}
+
+/**
+ * The start or end of a text, whole and in pieces that each fit one Text. Pieces break after a
+ * line, and earlier pieces stay the same as the text or the limit grows, so they are not laid out
+ * again.
+ */
+export function textWindow(text: string, limit: number, fromEnd: boolean) {
+  const hidden = text.length > limit;
+  let shown = text;
+  if (hidden && fromEnd) {
+    const cut = beforePair(text, text.length - limit);
+    const line = text.indexOf("\n", cut);
+    shown = text.slice(line >= 0 && line < cut + CHUNK ? line + 1 : cut);
+  } else if (hidden) shown = text.slice(0, beforePair(text, limit));
+  const pieces: string[] = [];
+  for (let at = 0; at < shown.length;) {
+    const line = shown.lastIndexOf("\n", at + CHUNK);
+    const last = shown.length - at <= CHUNK;
+    const end = last ? shown.length : line > at ? line : pieceEnd(shown, at);
+    pieces.push(shown.slice(at, end));
+    at = !last && line > at ? end + 1 : end;
+  }
+  return { shown, pieces, hidden };
+}
+
+/** One line for a closed row. Tools report progress and failures last, and everything else first. */
+export function telling(preview: string, fromEnd: boolean): string | undefined {
+  const nearby = fromEnd
+    ? preview
+        .slice(beforePair(preview, Math.max(0, preview.length - 2000)))
+        .split("\n")
+        .reverse()
+    : preview.split("\n", 20);
+  const line = nearby.map((text) => text.trim()).find(Boolean);
+  return line?.slice(0, beforePair(line, 200));
+}
+
+/** An opened group starts at its newest items, so it never pushes the conversation far away. */
+const SHOWN_ON_OPENING = 8;
+
+type Keyed = { readonly key: string };
+
+/** What to remember when a group opens: the first item shown, or `true` when that is all of them. */
+export function openedFrom(items: readonly Keyed[]) {
+  return items.length > SHOWN_ON_OPENING ? items[items.length - SHOWN_ON_OPENING]!.key : true;
+}
+
+export function firstShown(items: readonly Keyed[], opened: boolean | string) {
+  if (typeof opened === "boolean") return 0;
+  const at = items.findIndex(({ key }) => key === opened);
+  return at >= 0 ? at : Math.max(0, items.length - SHOWN_ON_OPENING);
+}
+
+/** What the Agent is on now. Work says so itself, a thought only while nothing follows it. */
+export function currentStep(steps: readonly Step[], live: boolean) {
+  const last = steps.at(-1);
+  const thinking = live && last?.kind === "thought" ? last : undefined;
+  return lastStep(steps, ({ state }) => state === "running") ?? thinking;
+}
+
+export function lastStep(steps: readonly Step[], matches: (step: Step) => boolean) {
+  return steps.filter(matches).at(-1);
+}
+
+export function countFailures(steps: readonly { readonly state: State | null }[]) {
+  return steps.filter(({ state }) => state === "failed").length;
 }
 
 export function subagentItems(items: SubagentItem[]) {
   let message = 0;
   return items.map((item) => {
-    if (item.type === "work")
-      return {
-        type: item.type,
-        item,
-        key: "work:" + item.work.id,
-        index: undefined,
-      } as const;
-    const index = message++;
-    return { type: item.type, item, key: "message:" + index, index } as const;
+    const work = item.type === "work";
+    const index = work ? undefined : message++;
+    return { item, key: work ? "work:" + item.work.id : "message:" + index, index };
   });
 }
 

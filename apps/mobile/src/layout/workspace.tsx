@@ -30,7 +30,8 @@ import {
   type WorkspaceMetrics,
 } from "./widthClass";
 
-type InspectorStore = ReturnType<typeof createInspectorStore<ReactNode>>;
+type InspectorContent = { readonly body: ReactNode; readonly actions: ReactNode };
+type InspectorStore = ReturnType<typeof createInspectorStore<InspectorContent>>;
 
 type WorkspaceLayoutValue = {
   readonly metrics: WorkspaceMetrics;
@@ -55,9 +56,7 @@ type WorkspaceLayoutValue = {
     options?: { readonly keep?: boolean },
   ) => void;
   readonly openImages: (gallery: Gallery) => void;
-  readonly getInspectorCache: (key: string) => unknown;
-  readonly setInspectorCache: (key: string, value: unknown) => void;
-  readonly getInspectorScrollOffset: (key: string) => number;
+  readonly getInspectorScrollOffset: (key: string) => number | undefined;
   readonly setInspectorScrollOffset: (key: string, offset: number) => void;
 };
 
@@ -92,16 +91,19 @@ function MachineContent({
  * Declares a screen's inspector pane. Render it once per screen and drive it with `open`. The shell
  * shows it in the trailing column or a form sheet, and calls `onClose` however it is dismissed.
  * `children` mount in the shell, so they can use session and workspace context but not navigation.
+ * `actions` sit in the pane's navigation bar beside its close button.
  */
 export function Inspector({
   open,
   title,
   onClose,
+  actions,
   children,
 }: {
   readonly open: boolean;
   readonly title: string;
   readonly onClose: () => void;
+  readonly actions?: ReactNode;
   readonly children: ReactNode;
 }) {
   const store = useInspectorStore();
@@ -111,10 +113,13 @@ export function Inspector({
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- hand the declared pane to the native column or sheet that UIKit presents
   useLayoutEffect(() => {
     if (open) {
-      const content = <MachineContent machine={machine}>{children}</MachineContent>;
+      const content = {
+        body: <MachineContent machine={machine}>{children}</MachineContent>,
+        actions: actions ? <MachineContent machine={machine}>{actions}</MachineContent> : null,
+      };
       store.publish({ owner, title, content, onClose });
     } else store.retract(owner);
-  }, [store, owner, open, title, machine, children, onClose]);
+  }, [store, owner, open, title, machine, actions, children, onClose]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- dismiss the native pane when its screen unmounts
   useLayoutEffect(() => () => store.retract(owner), [store, owner]);
@@ -138,16 +143,19 @@ function InspectorPaneHost({
       header={{
         title: pane?.title ?? "",
         trailing: (
-          <IconButton
-            icon="xmark"
-            accessibilityLabel="Close inspector"
-            variant="plain"
-            onPress={store.close}
-          />
+          <View style={shellStyles.actions}>
+            {ownsContent ? pane?.content.actions : null}
+            <IconButton
+              icon="xmark"
+              accessibilityLabel="Close inspector"
+              variant="plain"
+              onPress={store.close}
+            />
+          </View>
         ),
       }}
     >
-      {ownsContent ? pane?.content : null}
+      {ownsContent ? pane?.content.body : null}
     </PaneStack>
   );
 }
@@ -176,7 +184,7 @@ export function WorkspaceShell({
   const { machine } = useSession();
   const [imageViewer] = useState(createImageViewer);
   const viewingImages = useSyncExternalStore(imageViewer.subscribe, imageViewer.isPresented);
-  const [inspectorStore] = useState(() => createInspectorStore<ReactNode>());
+  const [inspectorStore] = useState(() => createInspectorStore<InspectorContent>());
   const columnOpen = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isColumnOpen);
   const sheetOpen = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isSheetOpen);
   const sheetGone = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isSheetGone);
@@ -194,15 +202,13 @@ export function WorkspaceShell({
     readonly query: string;
   }>({ machineId, query: "" });
 
-  const inspectorCacheRef = useRef<{
+  const inspectorScrollRef = useRef<{
     machineId: string | null;
     scopeId: number;
-    data: Map<string, unknown>;
     scrollOffsets: Map<string, number>;
   }>({
     machineId: null,
     scopeId: -1,
-    data: new Map(),
     scrollOffsets: new Map(),
   });
   const listOffsetRef = useRef<{ machineId: string | null; offsets: Map<boolean, number> }>({
@@ -264,19 +270,18 @@ export function WorkspaceShell({
   const threadArchivedFilter = filterState.machineId === machineId ? filterState.archived : false;
   const threadQuery = queryState.machineId === machineId ? queryState.query : "";
 
-  function ensureScopedInspectorCache() {
+  function ensureInspectorScroll() {
     if (
-      inspectorCacheRef.current.machineId !== machineId ||
-      inspectorCacheRef.current.scopeId !== scopeId
+      inspectorScrollRef.current.machineId !== machineId ||
+      inspectorScrollRef.current.scopeId !== scopeId
     ) {
-      inspectorCacheRef.current = {
+      inspectorScrollRef.current = {
         machineId,
         scopeId,
-        data: new Map(),
         scrollOffsets: new Map(),
       };
     }
-    return inspectorCacheRef.current;
+    return inspectorScrollRef.current;
   }
 
   function showsSidebarNow() {
@@ -318,32 +323,18 @@ export function WorkspaceShell({
     listOffsetRef.current.offsets.set(archived, offset);
   }
 
-  function getInspectorCache(key: string): unknown {
+  function getInspectorScrollOffset(key: string): number | undefined {
     if (
-      inspectorCacheRef.current.machineId !== machineId ||
-      inspectorCacheRef.current.scopeId !== scopeId
+      inspectorScrollRef.current.machineId !== machineId ||
+      inspectorScrollRef.current.scopeId !== scopeId
     ) {
       return undefined;
     }
-    return inspectorCacheRef.current.data.get(key);
-  }
-
-  function setInspectorCache(key: string, value: unknown) {
-    ensureScopedInspectorCache().data.set(key, value);
-  }
-
-  function getInspectorScrollOffset(key: string): number {
-    if (
-      inspectorCacheRef.current.machineId !== machineId ||
-      inspectorCacheRef.current.scopeId !== scopeId
-    ) {
-      return 0;
-    }
-    return inspectorCacheRef.current.scrollOffsets.get(key) ?? 0;
+    return inspectorScrollRef.current.scrollOffsets.get(key);
   }
 
   function setInspectorScrollOffset(key: string, offset: number) {
-    ensureScopedInspectorCache().scrollOffsets.set(key, offset);
+    ensureInspectorScroll().scrollOffsets.set(key, offset);
   }
 
   function closeInspectorAndRun(action: () => void, options?: { readonly keep?: boolean }) {
@@ -383,8 +374,6 @@ export function WorkspaceShell({
         setThreadListOffset,
         closeInspectorAndRun,
         openImages,
-        getInspectorCache,
-        setInspectorCache,
         getInspectorScrollOffset,
         setInspectorScrollOffset,
       }}
@@ -433,4 +422,5 @@ export function WorkspaceShell({
 
 const shellStyles = StyleSheet.create({
   root: { flex: 1 },
+  actions: { flexDirection: "row" },
 });

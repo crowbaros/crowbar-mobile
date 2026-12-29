@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { type Row, type Thread } from "@crowbar/contracts";
+import type { Row, State, TextSource, Thread } from "@crowbar/contracts";
 import {
   decodeOptionId,
   encodeOptionId,
@@ -15,11 +15,20 @@ import {
   interleave,
   partKey,
   subagentItems,
+  firstShown,
+  openedFrom,
+  currentStep,
+  sourceKey,
+  telling,
+  textWindow,
+  turnParts,
+  turnText,
   newThreadMode,
   questionResponses,
   seenForOpenThread,
   threadStatuses,
 } from "../src/features/content";
+import { turn as sampleTurn } from "../src/preview/fixtures";
 
 function thread(id: string, project: string | null, updated: string): Thread {
   return {
@@ -225,28 +234,160 @@ test("the next output read appends a page or refreshes a completed command from 
   await assert.rejects(readOutput(first, async () => ({ text: "", next_offset: 2 })));
 });
 
-test("expanded output stays with its own fold as text and other work arrive", () => {
-  const work = {
-    id: "same",
-    title: "Test",
-    preview: "",
-    state: "running" as const,
-  };
-  const row: Row = { type: "work", work, at: 1 };
-  const thought: Row = { type: "thought", id: work.id, preview: "", at: 0 };
-  const agent: Row = {
-    type: "subagent",
-    id: work.id,
-    title: "Helper",
-    state: "running",
-    items: [],
-    at: 0,
-  };
-  const keys = interleave({ answer: "A", rows: [agent, thought, row] }).map(partKey);
-  assert.equal(keys[3], partKey(row, 0));
-  assert.equal(new Set(keys).size, 4);
-  assert.notEqual(partKey(row, 0), partKey({ ...row, work: { ...work, id: "other" } }, 0));
+const work = (id: string) => ({ id, title: id, preview: "", state: "running" as const });
+const running = (id: string, at = 0): Row => ({ type: "work", at, work: work(id) });
+
+test("open rows keep their identity as text and other work arrive around them", () => {
+  const thought: Row = { type: "thought", id: "same", preview: "", at: 0 };
+  const agent: Row = { ...thought, type: "subagent", title: "Helper", state: "running", items: [] };
+  const names = (rows: Row[], answer: string) =>
+    turnParts({ answer, rows }).flatMap((part, i) =>
+      typeof part === "object" && part.type === "activity"
+        ? [
+            partKey(part, i),
+            ...part.items.flatMap((item) => [
+              item.key,
+              ...(item.type === "steps" ? item.steps.map((step) => step.key) : []),
+            ]),
+          ]
+        : [partKey(part, i)],
+    );
+  const early = names([thought, running("same")], "");
+  const later = names([thought, running("same"), running("next"), agent, running("last", 1)], "AB");
+  assert.deepEqual(
+    early.filter((name) => !later.includes(name)),
+    [],
+  );
+  assert.equal(new Set(later).size, later.length);
 });
+
+test("consecutive work gathers into one burst that prose, a steer or a subagent ends", () => {
+  const agent: Row = { type: "subagent", at: 1, id: "s", title: "s", state: "done", items: [] };
+  const steer: Row = { type: "steer", at: 1, text: "go" };
+  const rows = [running("a"), running("b"), running("c", 1), agent, running("d", 1), steer];
+  const shape = turnParts({ answer: "xy", rows: [...rows, running("e", 1)] }).map((part) =>
+    typeof part === "string"
+      ? part
+      : part.type === "steer"
+        ? part.text
+        : part.items.map((item) =>
+            item.type === "steps" ? item.steps.map((step) => step.title).join("") : item.row.id,
+          ),
+  );
+  assert.deepEqual(shape, [["ab"], "x", ["c", "s", "d"], "go", ["e"], "y"]);
+});
+
+test("a turn text is whole unless the host names it as cut, for every kind of source", () => {
+  const work = { id: "w", title: "Tests", preview: "part", state: "failed" as const };
+  const items = [
+    { type: "message" as const, role: "a", text: "first" },
+    { type: "work" as const, work: { ...work, preview: "child" } },
+    { type: "message" as const, role: "a", text: "second" },
+  ];
+  const turn = sampleTurn("t", 1, "ask", "reply", {
+    rows: [
+      { type: "work", at: 0, work },
+      { type: "thought", at: 0, id: "w", preview: "why" },
+      { type: "subagent", at: 0, id: "s", title: "s", state: "done", items },
+    ],
+    cut: [
+      { type: "subagent_message", subagent: "s", index: 1 },
+      { type: "work", id: "w" },
+    ],
+  });
+  const read = (source: TextSource) => {
+    const { text, cut } = turnText(turn, source) ?? {};
+    return [text, cut];
+  };
+  assert.deepEqual(read({ type: "message" }), ["ask", false]);
+  assert.deepEqual(read({ type: "answer" }), ["reply", false]);
+  assert.deepEqual(read({ type: "work", id: "w" }), ["part", true]);
+  assert.deepEqual(read({ type: "thought", id: "w" }), ["why", false]);
+  assert.deepEqual(read({ type: "subagent_message", subagent: "s", index: 1 }), ["second", true]);
+  assert.deepEqual(read({ type: "subagent_work", subagent: "s", id: "w" }), ["child", false]);
+  assert.equal(turnText(turn, { type: "work", id: "gone" }), undefined);
+});
+
+test("only text the Agent can still add to counts as running, whatever else the turn does", () => {
+  const items = ["first", "second"].map((text) => ({ type: "message" as const, role: "a", text }));
+  const rows: Row[] = [
+    { type: "work", at: 0, work: { id: "w", title: "w", preview: "", state: "done" } },
+    { type: "subagent", at: 0, id: "s", title: "s", state: "running", items },
+    { type: "thought", at: 0, id: "t", preview: "why" },
+  ];
+  const states = (answer: string, more: Row[] = [], state: State = "running") => {
+    const turn = sampleTurn("t", 1, "ask", answer, { state, rows: [...rows, ...more] });
+    const sources: TextSource[] = [
+      { type: "message" },
+      { type: "answer" },
+      { type: "work", id: "w" },
+      { type: "thought", id: "t" },
+      { type: "subagent_message", subagent: "s", index: 0 },
+      { type: "subagent_message", subagent: "s", index: 1 },
+    ];
+    return sources.map((source) => turnText(turn, source)?.state);
+  };
+  assert.deepEqual(states(""), [null, "running", "done", "running", null, "running"]);
+  const passed = [null, "running", "done", null, null, "running"];
+  assert.deepEqual(states("", [running("next")]), passed);
+  assert.deepEqual(states("so"), passed);
+  assert.deepEqual(states("so", [], "done"), [null, null, "done", null, null, "running"]);
+});
+
+test("a burst is on its running step, or on a thought that nothing follows yet", () => {
+  const thought: Row = { type: "thought", at: 0, id: "t", preview: "" };
+  const failed: Row = { type: "work", at: 0, work: { ...work("f"), state: "failed" } };
+  const current = (rows: Row[], live = true) => {
+    const [part] = turnParts({ answer: "", rows });
+    const item = typeof part === "object" && part.type === "activity" ? part.items[0] : undefined;
+    return item?.type === "steps" ? currentStep(item.steps, live)?.key : undefined;
+  };
+  assert.equal(current([thought, failed]), undefined);
+  assert.equal(current([failed, thought]), sourceKey({ type: "thought", id: "t" }));
+  assert.equal(current([failed, thought], false), undefined);
+  assert.equal(current([running("w"), failed]), sourceKey({ type: "work", id: "w" }));
+});
+
+test("a closed row's line never ends or starts inside a character", () => {
+  const emoji = "\u{1f600}";
+  for (const text of [emoji.repeat(1500), "x" + emoji.repeat(1500)])
+    for (const fromEnd of [true, false])
+      assert.doesNotMatch(telling(text, fromEnd) ?? "", /\p{Surrogate}/u);
+});
+
+test("inline output keeps every character, and earlier pieces hold still as more arrives", () => {
+  const lines = Array.from({ length: 900 }, (_, i) => `${i} ${"x".repeat(i % 60)}`).join("\n");
+  const emoji = "\u{1f600}";
+  const long = [
+    "y".repeat(9001),
+    emoji.repeat(9000),
+    "x" + emoji.repeat(9000),
+    "word ".repeat(3000),
+  ];
+  for (const text of ["", "one line", lines, ...long, `${"z".repeat(5000)}\n\nend\n`]) {
+    const all = textWindow(text, Infinity, false).pieces;
+    assert.equal(all.join("").replaceAll("\n", ""), text.replaceAll("\n", ""));
+    const early = textWindow(text, 8000, false);
+    assert.equal(early.hidden, text.length > 8000);
+    const settled = early.pieces.slice(0, -1);
+    assert.deepEqual(all.slice(0, settled.length), settled);
+    const { shown: end, pieces } = textWindow(text, 8000, true);
+    assert.ok(text.endsWith(end) && end.length <= 8000 + 1);
+    for (const piece of [...all, ...early.pieces, ...pieces])
+      assert.ok(!/\p{Surrogate}|\bwor?$/u.test(piece));
+  }
+});
+
+test("an opened group opens at its newest items, then keeps every one it has shown", () => {
+  const items = (count: number) => Array.from({ length: count }, (_, i) => ({ key: "k" + i }));
+  for (const count of [0, 3, 8, 9, 26]) {
+    const opened = openedFrom(items(count));
+    const from = Math.max(0, count - 8);
+    for (const more of [0, 1, 40]) assert.equal(firstShown(items(count + more), opened), from);
+  }
+  assert.equal(firstShown(items(20), "gone after a resync"), 12);
+});
+
 test("subagent work uses its id while message positions count messages only", () => {
   const message = { type: "message" as const, role: "answer", text: "hi" };
   const work = {

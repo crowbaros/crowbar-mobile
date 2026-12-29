@@ -13,11 +13,12 @@ import {
 import {
   ActionToast,
   Button,
-  CodeBlock,
   ComposerBar,
   ConnectionIndicator,
   Copy,
+  DisclosureList,
   DisclosureRow,
+  DisclosureStack,
   Field,
   HeaderMenuButton,
   IconButton,
@@ -29,6 +30,8 @@ import {
   MenuPill,
   MessageBubble,
   Notice,
+  OutputText,
+  OutputWell,
   Page,
   PromptCard,
   SegmentedControl,
@@ -83,6 +86,11 @@ const modeItems: readonly MenuItem[] = [
   { id: "ask-first", title: "Ask first", icon: "hand.raised" },
   { id: "plan", title: "Plan", icon: "list.bullet.rectangle" },
 ];
+
+const sampleLog = Array.from(
+  { length: 24 },
+  (_, i) => `check ${i + 1}: short and long names fit`,
+).join("\n");
 
 function Swatches({
   colors,
@@ -466,48 +474,64 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               <Copy kind="label" accessibilityRole="header">
                 Disclosure rows
               </Copy>
-              <DisclosureRow
-                title="Checked the route card"
-                summary="6 checks passed"
-                status="done"
-                expanded={workOpen}
-                onPress={() => setWorkOpen(!workOpen)}
-              >
-                <CodeBlock inset>
-                  {"6 checks passed\nShort and long names fit at both sizes."}
-                </CodeBlock>
-              </DisclosureRow>
-              <DisclosureRow
-                title="Running timetable suite"
-                summary="In progress"
-                status="running"
-                expanded={false}
-                onPress={() => {}}
-              />
-              <DisclosureRow
-                title="2 changed files"
-                summary="RouteCard.tsx, RouteCard.test.ts"
-                status="neutral"
-                expanded={changesOpen}
-                onPress={() => setChangesOpen(!changesOpen)}
-              >
-                <Copy kind="code">modified · src/RouteCard.tsx</Copy>
-                <Copy kind="code">added · test/RouteCard.test.ts</Copy>
-              </DisclosureRow>
-              <DisclosureRow
-                title="Partial file count"
-                summary="Some changes could not be counted"
-                status="warn"
-                expanded={false}
-                onPress={() => {}}
-              />
-              <DisclosureRow
-                title="Output truncated"
-                summary="Reconnect to load full log"
-                status="error"
-                disabled
-                onPress={() => {}}
-              />
+              <DisclosureStack>
+                <DisclosureRow
+                  title="Checked the route card"
+                  summary="6 checks passed"
+                  status="done"
+                  expanded={workOpen}
+                  onPress={() => setWorkOpen(!workOpen)}
+                  onInspect={() => {}}
+                >
+                  <OutputWell>
+                    <OutputText>{sampleLog}</OutputText>
+                  </OutputWell>
+                </DisclosureRow>
+                <DisclosureRow
+                  title="Running timetable suite"
+                  summary="12 steps"
+                  alert="1 failed"
+                  icon="list.bullet"
+                  status="running"
+                  onPress={() => {}}
+                />
+                <DisclosureRow
+                  title="2 changed files"
+                  summary="RouteCard.tsx, RouteCard.test.ts"
+                  icon="doc.text"
+                  expanded={changesOpen}
+                  onPress={() => setChangesOpen(!changesOpen)}
+                >
+                  <DisclosureList>
+                    <DisclosureRow title="A row inside a row" status="done" onPress={() => {}} />
+                  </DisclosureList>
+                </DisclosureRow>
+                <DisclosureRow
+                  title="Partial file count"
+                  alert="Partial"
+                  status="warn"
+                  onPress={() => {}}
+                />
+                <DisclosureRow
+                  title="Ran the type checker"
+                  alert="Failed"
+                  summary="2 errors in RouteCard.tsx"
+                  status="error"
+                  onPress={() => {}}
+                />
+                <DisclosureRow
+                  title="Full message"
+                  icon="text.alignleft"
+                  opensElsewhere
+                  onPress={() => {}}
+                />
+                <DisclosureRow
+                  title="Unavailable row"
+                  summary="Reconnect to load"
+                  disabled
+                  onPress={() => {}}
+                />
+              </DisclosureStack>
             </View>
 
             <View style={styles.group}>

@@ -41,6 +41,7 @@ type NativeSymbolProps = ViewProps & {
   size: number;
   weight: SymbolWeight;
   color: string;
+  rotation: number;
 };
 
 type NativeSegmentedProps = ViewProps & {
@@ -70,6 +71,7 @@ const nativeUI =
   Platform.OS === "ios"
     ? requireOptionalNativeModule<{
         prepareSearchField?: (placeholderColor: string) => Promise<void>;
+        copyText?: (text: string) => Promise<void>;
       }>("CrowbarNativeUI")
     : null;
 
@@ -78,6 +80,12 @@ export const hasNativeUI = nativeUI != null;
 /** Gives every installed native search field a readable placeholder and a full-height target. */
 export function prepareSearchField(placeholderColor: string) {
   void nativeUI?.prepareSearchField?.(placeholderColor);
+}
+
+/** Puts text on the system clipboard, where Universal Clipboard also shares it. */
+export async function copyText(text: string) {
+  if (!nativeUI?.copyText) throw new Error("This build cannot copy text.");
+  await nativeUI.copyText(text);
 }
 
 const NativeSymbol = hasNativeUI
@@ -139,11 +147,14 @@ export function SFSymbol({
   size = 16,
   weight = "medium",
   tone = "primary",
+  rotation = 0,
 }: {
   readonly name: string;
   readonly size?: number;
   readonly weight?: SymbolWeight;
   readonly tone?: SymbolTone;
+  /** Degrees. The symbol turns in place when this changes, unless Reduce Motion is on. */
+  readonly rotation?: number;
 }) {
   const theme = useTheme();
   const color = resolveSymbolColor(theme, tone);
@@ -154,6 +165,7 @@ export function SFSymbol({
         size={size}
         weight={weight}
         color={color}
+        rotation={rotation}
         style={{ width: size + 2, height: size + 2 }}
       />
     );
@@ -168,6 +180,7 @@ export function SFSymbol({
         ...typography.label,
         textAlign: "center",
         minWidth: size,
+        transform: [{ rotate: `${rotation}deg` }],
       }}
     >
       {FALLBACK_GLYPHS[name] ?? "•"}

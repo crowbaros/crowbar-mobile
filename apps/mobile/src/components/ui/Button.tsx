@@ -130,7 +130,7 @@ export function IconButton({
   readonly icon: string;
   readonly accessibilityLabel: string;
   readonly onPress: () => void;
-  readonly variant?: "plain" | "tonal" | "primary" | "danger";
+  readonly variant?: "plain" | "quiet" | "tonal" | "primary" | "danger";
   readonly disabled?: boolean;
   readonly loading?: boolean;
 }) {
@@ -138,18 +138,19 @@ export function IconButton({
   const [focused, setFocused] = useState(false);
   const isDisabled = disabled || loading;
 
-  const circleBg =
-    variant === "plain"
-      ? "transparent"
-      : variant === "primary"
+  const bare = variant === "plain" || variant === "quiet";
+
+  const circleBg = bare
+    ? "transparent"
+    : variant === "primary"
+      ? disabled
+        ? theme.bg.surface
+        : theme.accent
+      : variant === "danger"
         ? disabled
           ? theme.bg.surface
-          : theme.accent
-        : variant === "danger"
-          ? disabled
-            ? theme.bg.surface
-            : theme.status.danger
-          : theme.bg.surface;
+          : theme.status.danger
+        : theme.bg.surface;
 
   const pressedCircleBg =
     variant === "primary"
@@ -166,7 +167,9 @@ export function IconButton({
         ? "onDanger"
         : variant === "plain"
           ? "accent"
-          : "primary";
+          : variant === "quiet"
+            ? "muted"
+            : "primary";
 
   const spinnerColor = disabled
     ? theme.text.muted
@@ -200,7 +203,7 @@ export function IconButton({
       {({ pressed }) => (
         <View
           style={[
-            variant === "plain" ? buttonStyles.iconPlain : buttonStyles.iconCircle,
+            bare ? buttonStyles.iconPlain : buttonStyles.iconCircle,
             {
               backgroundColor: pressed && !isDisabled ? pressedCircleBg : circleBg,
             },
@@ -211,8 +214,8 @@ export function IconButton({
           ) : (
             <SFSymbol
               name={icon}
-              size={variant === "plain" ? 20 : 16}
-              weight={variant === "plain" ? "medium" : "semibold"}
+              size={variant === "plain" ? 20 : variant === "quiet" ? 14 : 16}
+              weight={bare ? "medium" : "semibold"}
               tone={iconTone}
             />
           )}
