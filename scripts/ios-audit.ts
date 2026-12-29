@@ -214,10 +214,12 @@ async function withDeviceSettings(
     }
     if (orientation) {
       const before = orientationOf(takeSnapshot(bin, forwarded));
-      await set(
-        ["orientation", ORIENTATIONS[orientation]!],
-        ["orientation", ORIENTATIONS[before]!],
-      );
+      if (before !== orientation) {
+        await set(
+          ["orientation", ORIENTATIONS[orientation]!],
+          ["orientation", ORIENTATIONS[before]!],
+        );
+      }
     }
     for (const scene of scenes) {
       await stopIfInterrupted();
@@ -230,12 +232,12 @@ async function withDeviceSettings(
 }
 
 /** Another Ctrl+C ends this command as well, and the simulator may still be busy with the last one. */
-async function restore(bin: string, args: string[], forwarded: string[], tries = 5) {
+async function restore(bin: string, args: string[], forwarded: string[], tries = 12) {
   try {
     runAgentDevice(bin, args, forwarded);
   } catch (error) {
     if (tries > 1) {
-      await setTimeout(1000);
+      await setTimeout(3000);
       return restore(bin, args, forwarded, tries - 1);
     }
     process.exitCode = 1;
