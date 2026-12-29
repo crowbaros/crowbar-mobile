@@ -42,6 +42,15 @@ export type ThemeTokens = {
     readonly warn: string;
     readonly danger: string;
   };
+  /** Code only. Every color is at least 4.5:1 on `bg.surface`, and none reuses Ice or Orchid. */
+  readonly syntax: {
+    readonly keyword: string;
+    readonly string: string;
+    readonly number: string;
+    readonly comment: string;
+    readonly function: string;
+    readonly type: string;
+  };
 };
 
 export const palettes: Record<Appearance, ThemeTokens> = {
@@ -84,6 +93,14 @@ export const palettes: Record<Appearance, ThemeTokens> = {
       warn: "#E8B849",
       danger: "#F06E6E",
     },
+    syntax: {
+      keyword: "#A8B4FF",
+      string: "#98D39B",
+      number: "#F0BE72",
+      comment: "#8FA5B3",
+      function: "#82C4F8",
+      type: "#F2A58C",
+    },
   },
   Light: {
     mode: "Light",
@@ -123,6 +140,14 @@ export const palettes: Record<Appearance, ThemeTokens> = {
       live: "#086A78",
       warn: "#7A5100",
       danger: "#B42318",
+    },
+    syntax: {
+      keyword: "#4A3FB0",
+      string: "#1B6437",
+      number: "#854600",
+      comment: "#526571",
+      function: "#0A5794",
+      type: "#983A1C",
     },
   },
 };

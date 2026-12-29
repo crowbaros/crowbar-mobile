@@ -1,7 +1,7 @@
 import { View } from "react-native";
 import type { Turn } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
-import { Copy, Notice, StatusPill, Surface } from "../components/ui";
+import { Copy, Notice, StatusPill } from "../components/ui";
 import { Changes } from "./Changes";
 import { partKey, turnParts } from "./content";
 import { Fold } from "./Fold";
@@ -9,6 +9,7 @@ import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
 import { TextDetail } from "./TextDetail";
 import { TurnImages } from "./TurnImages";
+import { UserMessage } from "./UserMessage";
 
 export function TurnView({
   turn,
@@ -20,6 +21,7 @@ export function TurnView({
   readonly onExpandDisclosure?: () => void;
 }) {
   const parts = turnParts(turn);
+  const rowKey = `${turn.thread}:${turn.turn}`;
   const hasAgentContent =
     parts.length > 0 ||
     turn.cut.some((s) => s.type === "answer") ||
@@ -31,8 +33,7 @@ export function TurnView({
 
   return (
     <View style={{ gap: spacing.md }}>
-      <Surface>
-        <Copy selectable>{turn.message}</Copy>
+      <UserMessage text={turn.message} rowKey={rowKey} onExpand={onExpandDisclosure}>
         {turn.cut.some((s) => s.type === "message") && (
           <TextDetail
             turn={turn}
@@ -41,7 +42,7 @@ export function TurnView({
             onInspect={onInspect}
           />
         )}
-      </Surface>
+      </UserMessage>
       {hasAgentContent && (
         <View style={{ gap: spacing.sm + 2, paddingBottom: spacing.xs + 1 }}>
           <Copy kind="note" tone="agent">
@@ -49,7 +50,13 @@ export function TurnView({
           </Copy>
           {parts.map((part, i) =>
             typeof part === "string" ? (
-              <Markdown key={partKey(part, i)} text={part} />
+              <Markdown
+                key={partKey(part, i)}
+                text={part}
+                streaming={turn.state === "running" && i === parts.length - 1}
+                rowKey={`${rowKey}:${i}`}
+                onResize={onExpandDisclosure}
+              />
             ) : (
               <Fold
                 key={partKey(part, i)}
