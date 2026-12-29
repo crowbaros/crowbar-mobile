@@ -628,10 +628,10 @@ export class MachineClient {
       }
       return reply;
     } catch (error) {
+      const harmless = signal?.aborted || slow.has(request.type) || staleHistory();
       if (
         error instanceof AuthError &&
-        (error.status === 401 ||
-          (!staleHistory() && !slow.has(request.type) && [0, 503].includes(error.status)))
+        (error.status === 401 || (!harmless && [0, 503].includes(error.status)))
       )
         this.fail(generation, error);
       throw error;

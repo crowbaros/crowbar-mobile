@@ -756,6 +756,21 @@ test("a slow model lookup or image leaves a working stream available for Stop", 
   });
 });
 
+test("a caller giving up is not a lost connection, but revoked access still is", async (t) => {
+  const { machine, auth, start } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  let error = new AuthError(0);
+  auth.request = async () => {
+    throw error;
+  };
+  await assert.rejects(machine.request({ type: "projects" }, AbortSignal.abort()));
+  assert.equal(machine.getState().sync, "live");
+  error = new RevokedError();
+  await assert.rejects(machine.request({ type: "projects" }, AbortSignal.abort()));
+  assert.equal(machine.getState().transport, "revoked");
+});
+
 test("a heartbeat ahead by a frame does not hide a live prompt", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { start, machine, watermark } = setup(t);

@@ -258,6 +258,35 @@ test("an empty signed POST refuses redirects and times out even after receiving 
   assert.ok(signal.aborted, "a caller can give up sooner");
 });
 
+test("a request its caller gave up while it was being signed is never sent", async () => {
+  const { auth, platform } = server();
+  const registration = await auth.pair(manual);
+  const caller = new AbortController();
+  const { sign } = platform;
+  platform.sign = (handle, input) => {
+    caller.abort();
+    return sign(handle, input);
+  };
+  let sent = 0;
+  platform.post = postTransport(async () => {
+    sent++;
+    throw new Error("sent");
+  });
+  const request = { type: "read_image", thread: "t", image: "i" } as const;
+  await assert.rejects(auth.request(registration, request, caller.signal), { status: 0 });
+  assert.equal(sent, 0);
+});
+
+test("a refused reply is dropped with its connection, so its body stops arriving", async () => {
+  let signal: AbortSignal | undefined;
+  const post = postTransport(async (_, init) => {
+    signal = init.signal;
+    return { status: 503, text: () => assert.fail("not read") };
+  });
+  assert.deepEqual(await post(origin + "/api/v1/lever/request", {}), { status: 503, text: "" });
+  assert.ok(signal?.aborted);
+});
+
 test("a negotiated unsupported version stops retries, including on foreground", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { platform, auth, calls } = server();

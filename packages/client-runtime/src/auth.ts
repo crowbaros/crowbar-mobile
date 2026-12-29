@@ -55,6 +55,8 @@ type Fetch = (
 
 export function postTransport(fetch: Fetch): AuthPlatform["post"] {
   return async (url, headers, body, timeoutMs = 15_000, signal) => {
+    // Signing comes first and takes a while, so the caller may have given up already.
+    if (signal?.aborted) throw new AuthError(0);
     const controller = new AbortController();
     let stop = () => {};
     const stopped = new Promise<never>((_, reject) => {
@@ -65,7 +67,6 @@ export function postTransport(fetch: Fetch): AuthPlatform["post"] {
     });
     const timer = setTimeout(stop, timeoutMs);
     signal?.addEventListener("abort", stop);
-    if (signal?.aborted) stop();
     try {
       const response = await Promise.race([
         fetch(url, {
@@ -78,8 +79,11 @@ export function postTransport(fetch: Fetch): AuthPlatform["post"] {
         }),
         stopped,
       ]);
-      const text = response.status === 200 ? await Promise.race([response.text(), stopped]) : "";
-      return { status: response.status, text };
+      const { status } = response;
+      if (status === 200) return { status, text: await Promise.race([response.text(), stopped]) };
+      // Otherwise the unread body keeps arriving.
+      controller.abort();
+      return { status, text: "" };
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", stop);

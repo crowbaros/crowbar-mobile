@@ -60,6 +60,11 @@ function setup(limits = { bytes: 100, requests: 2 }) {
     originals: () => Array.from(originals),
     peak: () => peak,
     status: (image: string) => cache.getState("t", image).status,
+    original: (image: string) => {
+      const state = cache.getState("t", image);
+      assert.ok(state.status === "ready");
+      return state.original;
+    },
     watch: (image: string, options?: { group?: unknown; original?: boolean }) =>
       cache.watch("t", image, () => {}, options),
     answer: (image: string, data = `${image}:40`, mime_type = "image/png") =>
@@ -84,6 +89,7 @@ test("callers share one request, few run at once, and an image scrolled past is 
   cache.watch("t", "a", () => seen++);
   const stops = ["a", "b", "c", "d"].map((image) => watch(image));
   assert.deepEqual(asked, [], "nothing is asked for before the machine is live");
+  assert.equal(cache.getState("t", "e"), cache.getState("t", "e"), "or React renders for ever");
   cache.connect();
   assert.deepEqual(asked, ["d", "c"], "the newest rows come first");
   stops[1]();
@@ -104,6 +110,55 @@ test("the newest turn loads first, and its images in reading order", async () =>
   cache.connect();
   for (const image of ["b1", "b2", "b3", "a1", "a2"]) await answer(image);
   assert.deepEqual(asked, ["b1", "b2", "b3", "a1", "a2"]);
+});
+
+test("the page open full screen loads before its neighbours, the page just left, and any row", async () => {
+  const { cache, asked, watch, answer } = setup();
+  cache.connect();
+  for (const image of ["1", "2", "3", "4", "5", "6", "7", "8"]) watch(image, { group: "turn" });
+  const show = (...images: string[]) => {
+    const group = {};
+    return images.map((image) => watch(image, { group, original: true }));
+  };
+  const left = show("6", "7", "5");
+  show("7", "8", "6");
+  for (const stop of left) stop();
+  watch("new", { group: "newer turn" });
+  for (const image of ["1", "2", "7", "8", "6", "new", "3", "4", "5"]) await answer(image);
+  assert.deepEqual(asked, ["1", "2", "7", "8", "6", "new", "3", "4", "5"]);
+});
+
+test("a request nobody needs any more gives up its place to one that is waited for", async () => {
+  const { cache, asked, signals, held, status, watch, late, answer } = setup();
+  cache.connect();
+  const left = ["a", "b"].map((image) => watch(image));
+  const hung = late("a");
+  watch("c");
+  assert.deepEqual(asked, ["a", "b"], "watched requests are left alone");
+  left[0]();
+  assert.deepEqual([asked.at(-1), signals[0].aborted, signals[1].aborted], ["c", true, false]);
+  watch("a");
+  left[1]();
+  assert.deepEqual(asked, ["a", "b", "c", "a"]);
+  await hung("old:40");
+  assert.deepEqual([status("a"), held()], ["loading", []], "a late reply changes nothing");
+  await answer("a");
+  assert.equal(status("a"), "ready");
+});
+
+test("a listener that drops the connection does not let more requests run at once", async () => {
+  const { cache, peak, watch, answer } = setup();
+  let drop = true;
+  cache.watch("t", "a", () => {
+    if (!drop) return;
+    drop = false;
+    cache.disconnect();
+    cache.connect();
+  });
+  cache.connect();
+  await answer("a");
+  for (const image of ["b", "c", "d", "e"]) watch(image);
+  assert.equal(peak(), 2);
 });
 
 test("memory stays bounded: originals go first, then rows that are gone, and mounted rows keep a thumbnail", async () => {
@@ -130,20 +185,34 @@ test("memory stays bounded: originals go first, then rows that are gone, and mou
   close();
   cache.trim();
   assert.deepEqual([held(), originals()], [["c3", "b4"], []]);
+
+  watch("d");
+  await answer("d", "d:80");
+  watch("e")();
+  await answer("e", "e:80");
+  assert.deepEqual(originals(), ["d5"], "a mounted row's original outlives one nobody watches");
 });
 
-test("an original that cannot be fetched again leaves the thumbnail, and is retried once reopened", async () => {
-  const { cache, asked, status, watch, answer, fail } = setup();
+test("an original that cannot be loaded again leaves the thumbnail and says so until it is retried", async () => {
+  const { cache, asked, held, original, watch, answer, fail } = setup();
   cache.connect();
   watch("a");
   await answer("a");
   cache.trim();
   watch("a", { original: true });
+  assert.equal(original("a"), "loading");
   await fail("a");
-  assert.equal(status("a"), "ready");
-  assert.equal(asked.length, 2);
+  assert.deepEqual([original("a"), asked.length], ["failed", 2]);
+  cache.retry("t", "a");
+  assert.equal(original("a"), "loading");
+  await answer("a", "garbage");
+  assert.deepEqual([original("a"), held()], ["failed", ["a1"]]);
+  cache.disconnect();
   watch("a", { original: true });
-  assert.equal(asked.length, 3);
+  assert.equal(original("a"), "offline");
+  cache.connect();
+  await answer("a");
+  assert.deepEqual([original("a"), held()], ["ready", ["a2"]]);
 });
 
 test("a dropped connection gives up its requests, even ones that never settle, and asks again once live", async () => {
