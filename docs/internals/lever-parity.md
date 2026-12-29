@@ -19,7 +19,7 @@ This describes where Wave 1 ends up, not what is built today.
 - **Current / Archived** filter via a native segmented control or header filter menu—not stacked toggle buttons.
 - Native **swipe actions** on rows for Archive/Restore and Mark unread.
 - Native navigation bar with a compact machine/connection status indicator (not a noisy text paragraph pushed into every page), Settings icon, and New Thread icon.
-- Persistent sidebar on Medium/Expanded widths (unfolded iPhone Duo and iPad); root list pushing to Thread on Compact (iPhone / folded Duo).
+- Persistent sidebar on Expanded widths, floating and collapsible on Medium; root list pushing to Thread on Compact (iPhone / folded Duo).
 
 ### Conversation and docked inline composer
 
@@ -28,13 +28,13 @@ This describes where Wave 1 ends up, not what is built today.
 - Inline thumbnails for generated/attached turn images (`read_image`) opening a zoomable full-screen viewer.
 - **Docked inline composer** anchored above the keyboard (like desktop Lever and T3 Code), as a native Liquid Glass capsule that morphs between its resting and editing forms without losing the draft, selection, or focus:
   - Auto-growing multiline input with iOS dictation support and preserved per-thread drafts across navigation, rotation, and reconnects.
-  - Compact inline **native `UIMenu` pills/chips** directly on the composer toolbar for **Harness / Model / Effort / Mode** (calling `set_model`, `set_effort`, `set_mode` in place—eliminating the need to leave the thread).
+  - One compact **Model · Effort trigger** opening a native sheet for **Harness, Model, Effort, and Mode** (calling `set_model`, `set_effort`, `set_mode` in place, without leaving the thread). `Full access` stays visible on the composer whenever it is active.
   - Clear single primary icon action on the trailing edge: **Send** when idle, **Steer** when a turn is running and the composer has text, plus a crisp **Stop** control while running.
 - Loading **Earlier turns** (`turns` pagination) preserves the visible turn's reading position; scrolling up while streaming disengages auto-follow and shows a quiet jump-to-latest pill.
 
 ### New thread flow
 
-- Tapping **New thread** opens directly into a **draft thread view** with the exact same docked inline composer and native `UIMenu` selectors for **Project, Harness, Model, Effort, and Mode** (no form screen of stacked accordion pickers).
+- Tapping **New thread** opens directly into a **draft thread view** with the same docked composer and Model · Effort sheet, plus a native **Project** picker (no form screen of stacked accordion pickers).
 - Sending transitions seamlessly in place to the live `Thread` view, clearing the `new` draft only after host confirmation.
 
 ### Thread management
@@ -44,7 +44,7 @@ This describes where Wave 1 ends up, not what is built today.
 ### Prompts and desktop-only waits
 
 - **Permission and Question prompts** appear as structured, quiet inline cards directly above the composer: clear prompt summary, monospace detail when present, tappable list/choice rows (single- or multi-select) plus custom reply input when allowed, and one primary submit/decision action.
-- **Private requests (`answer_secret`)** render masked memory-only fields with clear guidance ("Never enter your CrowbarOS login or administrator password"), zero persistence, and immediate clear on submit/decline/unmount.
+- **Private requests (`answer_secret`)** render masked memory-only fields with clear guidance ("Never enter your CrowbarOS login or administrator password"), zero persistence, and immediate clear on confirmed submit, decline, or unmount. [#36](https://github.com/crowbaros/crowbar-mobile/issues/36) adds keeping the fields through a transient request error; until it lands, the stricter rule in [security-and-protocol.md](security-and-protocol.md) applies.
 - **Desktop-only waits (`root_ask`, `window_share`)** render as a calm passive status card (**Waiting on desktop**) with **no approval button**.
 
 ## Known v1 protocol gaps (tracked for `crowbaros`)

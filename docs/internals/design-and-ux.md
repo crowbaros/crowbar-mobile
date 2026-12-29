@@ -18,7 +18,7 @@ Crowbar mobile supports **System, Light, and Dark** appearances. (Warm Paper is 
 - Prefer the glass UIKit gives standard bars, sidebars, and sheets. Do not paint an opaque or tinted background over them. For custom chrome use a native glass effect, never a JS blur or a translucent view posing as glass.
 - The `glass` tokens are tints and edges for that native effect, not a material by themselves. Never stack glass on glass.
 - Text and icons that carry meaning on glass use `text.primary` (or `text.onAccent` on `glass.prominent`). `text.muted` falls below 4.5:1 when bright content passes behind it.
-- Custom glass must fall back to `glass.solid` when Reduce Transparency is on. System chrome handles this itself.
+- When Reduce Transparency is on, custom glass falls back to an opaque pair: `glass.solid` with `text.primary`, and for prominent controls `accent` with `text.onAccent`. Never put `text.onAccent` on `glass.solid`. System chrome handles this itself.
 
 ## Typography
 
