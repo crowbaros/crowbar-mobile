@@ -285,11 +285,11 @@ export function Transcript({
   function settle(lostTurns: boolean) {
     const state = measure();
     if (!state) return;
-    if (lostTurns && state.isFollowingEnd && !state.fits) {
-      void list.current?.scrollToEnd({ animated: false });
-    } else if (lostTurns && !state.isFollowingEnd) {
+    if (lostTurns) {
       // The list waits for UIKit to report a scroll that may never come, and holds nothing until then.
-      void list.current?.scrollToOffset({ offset: Math.max(0, state.scroll), animated: false });
+      if (state.isFollowingEnd) void list.current?.scrollToEnd({ animated: false });
+      else
+        void list.current?.scrollToOffset({ offset: Math.max(0, state.scroll), animated: false });
     } else if (state.isFollowingEnd && state.fits) {
       // Rewrapped turns can leave a short thread past its top, which the list never notices.
       list.current?.getNativeScrollRef()?.scrollTo({ y: 0, animated: false });
