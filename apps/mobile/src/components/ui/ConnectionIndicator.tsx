@@ -125,7 +125,7 @@ const indicatorStyles = StyleSheet.create({
   leading: { alignItems: "flex-start" },
   title: { ...typography.bold, fontSize: 16, lineHeight: 20 },
   detail: { flexDirection: "row", alignItems: "center", gap: spacing.xs, maxWidth: "100%" },
-  machine: { ...typography.body, fontSize: 12, lineHeight: 16, flexShrink: 1 },
-  status: { flexShrink: 0 },
+  machine: { ...typography.body, fontSize: 12, lineHeight: 16, flexShrink: 10 },
+  status: { flexShrink: 1 },
   statusText: { ...typography.label, fontSize: 12, lineHeight: 16 },
 });

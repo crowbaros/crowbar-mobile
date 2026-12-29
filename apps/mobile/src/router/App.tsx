@@ -65,12 +65,19 @@ function SidebarPane({
   );
 }
 
+function useCanStartThread() {
+  const { operate, transport } = useMachine();
+  return operate && transport !== "revoked";
+}
+
 function SidebarTitle({ onSettings }: { readonly onSettings: () => void }) {
+  const canStartThread = useCanStartThread();
   const { closeInspectorAndRun } = useWorkspaceLayout();
   return (
     <ConnectionTitle
       title="Threads"
       align="leading"
+      barButtons={canStartThread ? 2 : 1}
       onSettings={() => closeInspectorAndRun(onSettings)}
     />
   );
@@ -83,11 +90,12 @@ function SidebarActions({
   readonly onNewThread: () => void;
   readonly onSettings: () => void;
 }) {
-  const { drafts, operate, transport } = useMachine();
+  const { drafts } = useMachine();
+  const canStartThread = useCanStartThread();
   const { closeInspectorAndRun } = useWorkspaceLayout();
   return (
     <View style={[styles.row, { gap: 0, flexWrap: "nowrap" }]}>
-      {operate && transport !== "revoked" && (
+      {canStartThread && (
         <IconButton
           icon="square.and.pencil"
           accessibilityLabel={drafts.has("new") ? "Continue new thread" : "New thread"}
