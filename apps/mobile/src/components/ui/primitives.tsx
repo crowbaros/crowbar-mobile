@@ -14,7 +14,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { fonts, radius, spacing, useTheme } from "../../design/tokens";
+import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { SFSymbol } from "./NativeControls";
 
 export const styles = StyleSheet.create({
@@ -32,11 +32,11 @@ export const styles = StyleSheet.create({
     width: "100%",
     alignSelf: "center",
   },
-  body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 24 },
-  title: { fontFamily: fonts.bold, fontSize: 24, lineHeight: 30 },
-  label: { fontFamily: fonts.label, fontSize: 16, lineHeight: 22 },
-  note: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20 },
-  code: { fontFamily: fonts.mono, fontSize: 14, lineHeight: 21 },
+  body: { ...typography.body, fontSize: 16, lineHeight: 24 },
+  title: { ...typography.bold, fontSize: 24, lineHeight: 30 },
+  label: { ...typography.label, fontSize: 16, lineHeight: 22 },
+  note: { ...typography.body, fontSize: 14, lineHeight: 20 },
+  code: { ...typography.mono, fontSize: 14, lineHeight: 21 },
   field: {
     minHeight: 44,
     maxHeight: 144,
@@ -112,7 +112,7 @@ export function InlineText({
   return (
     <Text
       style={{
-        fontFamily: bold ? fonts.bold : undefined,
+        fontWeight: bold ? typography.bold.fontWeight : undefined,
         fontStyle: italic ? "italic" : "normal",
       }}
     >

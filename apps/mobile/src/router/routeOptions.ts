@@ -1,10 +1,10 @@
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
-import { fonts, type ThemeTokens } from "../design/tokens";
+import { typography, type ThemeTokens } from "../design/tokens";
 
 export function baseHeaderOptions(tokens: ThemeTokens): NativeStackNavigationOptions {
   return {
     headerTitleStyle: {
-      fontFamily: fonts.bold,
+      ...typography.bold,
       color: tokens.text.primary,
     },
     headerTintColor: tokens.accent,

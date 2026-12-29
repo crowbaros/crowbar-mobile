@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { fonts, radius, spacing, useTheme } from "../../design/tokens";
+import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { SFSymbol, type SymbolTone } from "./NativeControls";
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "destructive";
@@ -245,14 +245,14 @@ const buttonStyles = StyleSheet.create({
     width: "100%",
   },
   label: {
-    fontFamily: fonts.label,
+    ...typography.label,
     fontSize: 15,
     lineHeight: 20,
     flexShrink: 1,
     textAlign: "center",
   },
   compactLabel: {
-    fontFamily: fonts.label,
+    ...typography.label,
     fontSize: 14,
     lineHeight: 18,
     flexShrink: 1,

@@ -16,6 +16,7 @@ const config: ExpoConfig = {
   userInterfaceStyle: "automatic",
   ios: {
     supportsTablet: true,
+    deploymentTarget: "26.0",
     bundleIdentifier: identifier + suffix + (personal ? ".personal" : ""),
     appleTeamId: personal ? process.env.PERSONAL_TEAM_ID : process.env.APPLE_TEAM_ID,
     infoPlist: {
@@ -34,7 +35,6 @@ const config: ExpoConfig = {
     ],
     "expo-secure-store",
     "expo-sqlite",
-    "expo-font",
     ...(dev ? ["expo-dev-client"] : []),
   ],
   experiments: {

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { fonts, radius, spacing, useTheme } from "../../design/tokens";
+import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { IconButton } from "./Button";
 import { Notice } from "./primitives";
 
@@ -41,7 +41,7 @@ export function ComposerBar({
 }) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
-  const surfaceBg = theme.mode === "Light" ? theme.bg.elevated : theme.bg.surface;
+  const surfaceBg = theme.bg.card;
 
   return (
     <View style={composerStyles.wrapper}>
@@ -113,7 +113,7 @@ const composerStyles = StyleSheet.create({
     gap: spacing.xs + 2,
   },
   statusHint: {
-    fontFamily: fonts.body,
+    ...typography.body,
     fontSize: 12,
     lineHeight: 16,
     paddingHorizontal: spacing.sm,
@@ -127,7 +127,7 @@ const composerStyles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
   },
   input: {
-    fontFamily: fonts.body,
+    ...typography.body,
     fontSize: 16,
     lineHeight: 22,
     minHeight: 44,

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { fonts, radius, spacing, useTheme } from "../../design/tokens";
+import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { SFSymbol } from "./NativeControls";
 import { StatusDot } from "./StatusBadge";
 
@@ -135,12 +135,12 @@ const disclosureStyles = StyleSheet.create({
     gap: 2,
   },
   title: {
-    fontFamily: fonts.label,
+    ...typography.label,
     fontSize: 14,
     lineHeight: 20,
   },
   summary: {
-    fontFamily: fonts.body,
+    ...typography.body,
     fontSize: 13,
     lineHeight: 18,
   },

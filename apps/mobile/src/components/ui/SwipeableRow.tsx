@@ -16,7 +16,7 @@ import {
   type AccessibilityActionEvent,
   type AccessibilityActionInfo,
 } from "react-native";
-import { fonts, spacing, useTheme } from "../../design/tokens";
+import { spacing, typography, useTheme } from "../../design/tokens";
 import { SFSymbol, type SymbolTone } from "./NativeControls";
 
 export type SwipeAction = {
@@ -212,7 +212,7 @@ const swipeStyles = StyleSheet.create({
     gap: 4,
   },
   actionLabel: {
-    fontFamily: fonts.label,
+    ...typography.label,
     fontSize: 12,
     lineHeight: 16,
     textAlign: "center",
