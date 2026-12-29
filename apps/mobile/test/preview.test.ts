@@ -6,6 +6,7 @@ import { AuthError, Cache } from "@crowbar/client-runtime";
 import { directions, draft, history } from "../src/preview/fixtures";
 import { harnesses } from "../src/preview/harnesses";
 import { sampleClient } from "../src/preview/host";
+import { waitingCount } from "../src/features/stateLabels";
 import { previewRoutes, previewSpec, scenes, type Scene } from "../src/preview/scenes";
 
 function setup(t: TestContext, scene: Scene, held = false) {
@@ -217,6 +218,28 @@ test("steering preserves the running turn and stopping prevents further deltas",
     machine.getState().snapshot.threads.find((row) => row.id === "stream")?.working,
     false,
   );
+});
+
+test("waiting messages go out one at a time, and what still waits counts during every turn", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { machine } = setup(t, "busy");
+  const seen: string[] = [];
+  machine.subscribe(() => {
+    const { ids, byId } = machine.threadTurns("busy");
+    const last = byId.get(ids.at(-1) ?? "");
+    const now = `${last?.message}: ${waitingCount("busy", machine.getState().snapshot.turns)}`;
+    if (last?.state === "running" && now !== seen.at(-1)) seen.push(now);
+  });
+  machine.start();
+  await tick(t);
+  await machine.history("busy");
+  for (let i = 0; i < 60; i++) await tick(t, 2_000);
+  assert.deepEqual(seen, [
+    "Good. Now write all eight.: 2",
+    "Then make a one-page version.: 1",
+    "After that, translate both versions into Spanish and keep the station names as they are on the signs.: 0",
+  ]);
+  assert.equal(machine.getState().snapshot.threads.find(({ id }) => id === "busy")?.working, false);
 });
 
 test("a new sample conversation can be renamed and archived without altering other samples", async (t) => {

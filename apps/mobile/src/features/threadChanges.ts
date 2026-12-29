@@ -2,7 +2,7 @@ import { RefusedError, type MachineClient } from "@crowbar/client-runtime";
 import { canOperate } from "./choiceStore";
 import { CHOOSE_ACCESS, choiceRequest, inUseAlready, type Choice } from "./modelChoice";
 
-/** How long the thread may take to show a change the host agreed to, before this asks for a fresh one. */
+/** How long the thread may take to show a change the host agreed to, before this asks again. */
 const SHOWN_WITHIN = 5000;
 
 export type ThreadChange =
@@ -21,7 +21,7 @@ export type ThreadChange =
  * change, never time or an old copy. A failed one stays until the next action or until it shows.
  */
 export function createThreadChanges(
-  machine: Pick<MachineClient, "request" | "refresh" | "getState" | "subscribe" | "threadTurns">,
+  machine: Pick<MachineClient, "request" | "reopen" | "getState" | "subscribe" | "threadTurns">,
 ) {
   const changes = new Map<string, ThreadChange>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -66,9 +66,12 @@ export function createThreadChanges(
   }
   machine.subscribe(settle);
 
-  /** From here on the machine is not live until its copy is fresh, so `settle` waits for that. */
+  /**
+   * Copies that are on their way may be older than the change, and several can be. Only a new
+   * connection leaves them all behind, and `settle` waits until that one is live.
+   */
   function check(id: string, choice: Choice) {
-    void machine.refresh();
+    machine.reopen();
     set(id, { status: "changing", step: "checking", choice });
     settle();
   }

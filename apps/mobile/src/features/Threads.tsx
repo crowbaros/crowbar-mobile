@@ -28,6 +28,7 @@ import { seenForOpenThread } from "./content";
 import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
 import { Prompts } from "./Prompts";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
+import { RunCapsule } from "./RunCapsule";
 import { ThreadComposer } from "./ThreadComposer";
 import { Transcript, type TranscriptHandle } from "./Transcript";
 
@@ -138,6 +139,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const action = useAction();
   const { run, busy, error } = action;
   const transcript = useRef<TranscriptHandle>(null);
+  const [readingBack, setReadingBack] = useState(false);
   const suppressSeenRef = useRef(false);
   const focused = useIsFocused();
   const [foreground, setForeground] = useState(AppState.currentState === "active");
@@ -314,6 +316,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     );
   }
 
+  const asked = Boolean(thread && (thread.pending.length || thread.desktop_waiting.length));
   const showComposer = Boolean(thread && operate && !thread.archived && transport !== "revoked");
 
   return (
@@ -335,6 +338,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         watching={focused && foreground}
         onTouch={engage}
         onInspect={setInspected}
+        onReadingBack={setReadingBack}
       />
       <ComposerDock>
         {!showComposer && <Notice text={error} />}
@@ -342,8 +346,18 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           thread={thread ?? { id, desktop_waiting: [], pending: [] }}
           watching={focused && foreground}
           onEngage={engage}
+          status={
+            <RunCapsule
+              thread={id}
+              latest={latest}
+              action={action}
+              onStop={showComposer ? stop : undefined}
+              onLatest={readingBack ? () => transcript.current?.goToEnd() : undefined}
+              belowPrompt={asked}
+            />
+          }
         >
-          {showComposer && thread && (
+          {showComposer && thread ? (
             <ThreadComposer
               key={id}
               thread={thread}
@@ -354,6 +368,9 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
               onChoose={() => closeInspectorAndRun(() => openModelSheet(navigation, id))}
               followSend={() => transcript.current?.followSend()}
             />
+          ) : (
+            // The capsule needs a dock below it, as VoiceOver finds nothing in one without a height.
+            <View style={{ height: 1 }} />
           )}
         </Prompts>
       </ComposerDock>

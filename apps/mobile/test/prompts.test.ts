@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Prompt, Question, SecretAnswer, Thread } from "@crowbar/contracts";
 import { promptAccess } from "../src/features/promptAccess";
-import { arrangeDock, leastCard, type DockFocus } from "../src/components/ui/dockArrangement";
+import {
+  arrangeDock,
+  hasStatusRoom,
+  leastCard,
+  type DockFocus,
+} from "../src/components/ui/dockArrangement";
 import { permissionAnswers } from "../src/features/promptAnswers";
 import {
   createPromptDrafts,
@@ -258,4 +263,15 @@ test("the dock never offers half a decision button, and never takes the composer
   // Writing in a card takes the composer's room sooner than looking at it does.
   assert.equal(arrangeDock({ ...phone, room: 460, focus: "prompt" }).composer, false);
   assert.equal(arrangeDock({ ...phone, room: 460, focus: null }).composer, true);
+});
+
+test("a run capsule that comes, goes or gives way never leaves a chip less room than it had", () => {
+  for (let room = 80; room <= 460; room++)
+    for (let composer = 52; composer <= 200; composer++) {
+      const chip = (block: number) =>
+        arrangeDock({ room, composer: block, fontScale: 1, focus: "composer", collapsed: true })
+          .chip;
+      if (!hasStatusRoom(room, composer)) assert.equal(chip(composer), "beside");
+      else assert.ok(composer + 52 <= room);
+    }
 });

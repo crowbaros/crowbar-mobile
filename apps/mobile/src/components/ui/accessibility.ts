@@ -27,3 +27,6 @@ function setting(
 export const useReduceTransparency = setting("reduceTransparencyChanged", () =>
   AccessibilityInfo.isReduceTransparencyEnabled(),
 );
+export const useReduceMotion = setting("reduceMotionChanged", () =>
+  AccessibilityInfo.isReduceMotionEnabled(),
+);
