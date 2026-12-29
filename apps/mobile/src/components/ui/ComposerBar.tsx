@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import {
+  Keyboard,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -173,7 +174,14 @@ export function ComposerBar({
               setChipSize({ width: layout.width, height: layout.height })
             }
           >
-            <ComposerChip {...chip} />
+            <ComposerChip
+              {...chip}
+              onPress={() => {
+                // It would stay up over the sheet, which has nothing to type in at first.
+                Keyboard.dismiss();
+                chip.onPress();
+              }}
+            />
           </View>
         </View>
         {statusHint ? (
