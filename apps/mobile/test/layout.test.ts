@@ -507,8 +507,9 @@ test("header actions collapse by the width the detail really has", () => {
     collapsesHeaderActions(deriveWorkspaceMetrics(width, 800, inset), inspectorOpen);
   assert.equal(collapsed(390, false), true);
   assert.equal(collapsed(700, false), false);
-  assert.equal(collapsed(956, false, 124), false);
+  assert.equal(collapsed(956, false, 124), true, "a landscape phone");
   assert.equal(collapsed(980, false), false);
   assert.equal(collapsed(980, true), true, "a 360pt detail beside the inspector");
-  assert.equal(collapsed(1194, true), false);
+  assert.equal(collapsed(1210, true), true, "UIKit squeezes three buttons beside a title at 580pt");
+  assert.equal(collapsed(1376, true), false);
 });

@@ -136,7 +136,6 @@ export function WorkspaceSplit({
         maximumInspectorColumnWidth: metrics.inspectorWidth,
         preferredInspectorColumnWidthOrFraction: metrics.inspectorWidth,
       }}
-      onInspectorHide={onInspectorHide}
     >
       <Split.Column
         onWillAppear={() => sidebarChange.willChange(true, sidebarVisible)}
@@ -155,7 +154,8 @@ export function WorkspaceSplit({
       <Split.Column>
         <PaneInsets>{detail}</PaneInsets>
       </Split.Column>
-      <Split.Inspector onWillAppear={onInspectorWillAppear}>
+      {/* The host's own onInspectorHide is dropped while the column is still in a window, so use its lifecycle. */}
+      <Split.Inspector onWillAppear={onInspectorWillAppear} onDidDisappear={onInspectorHide}>
         <PaneInsets>
           <View style={[paneStyles.inspector, divider]}>{inspector}</View>
         </PaneInsets>
