@@ -22,6 +22,7 @@ export type ScenarioDriver = {
   readonly scroll: (direction: "up" | "down" | "top" | "bottom", amount?: number) => void;
   readonly swipe: (x1: number, y1: number, x2: number, y2: number) => void;
   readonly waitForText: (pattern: string, timeoutMs?: number) => void;
+  readonly waitForSelector: (selector: string, timeoutMs?: number) => void;
   readonly waitForAbsent: (selector: string, timeoutMs?: number) => void;
 };
 
@@ -74,6 +75,19 @@ function assertTextAbsent(snapshot: Snapshot, pattern: RegExp, context: string):
   }
 }
 
+function normalizeText(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+function assertNonEditableTextPresent(snapshot: Snapshot, pattern: RegExp, context: string): void {
+  const match = snapshot.nodes.some(
+    (n) => !isEditableNode(n) && (pattern.test(n.label ?? "") || pattern.test(n.value ?? "")),
+  );
+  if (!match) {
+    throw new Error(`Expected non-editable transcript node matching ${pattern} (${context})`);
+  }
+}
+
 function isEditableNode(node: SnapshotNode): boolean {
   if (node.editable !== undefined) return node.editable;
   return (
@@ -82,6 +96,14 @@ function isEditableNode(node: SnapshotNode): boolean {
     node.type === "TextField" ||
     node.type === "TextView"
   );
+}
+
+function editableFieldValue(snapshot: Snapshot, labelPattern: RegExp, context: string): string {
+  const field = snapshot.nodes.find((n) => isEditableNode(n) && labelPattern.test(n.label ?? ""));
+  if (!field) {
+    throw new Error(`Expected editable field matching ${labelPattern} (${context})`);
+  }
+  return field.value ?? "";
 }
 
 function assertEditableValue(
@@ -178,6 +200,9 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
     },
     waitForText(pattern, timeoutMs = 10_000) {
       run(["wait", "text", pattern, String(timeoutMs)], timeoutMs + 5000);
+    },
+    waitForSelector(selector, timeoutMs = 10_000) {
+      run(["wait", selector, String(timeoutMs)], timeoutMs + 5000);
     },
     waitForAbsent(selector, timeoutMs = 10_000) {
       run(["wait", "absent", selector, String(timeoutMs)], timeoutMs + 5000);
@@ -364,11 +389,18 @@ export const scenarios: readonly Scenario[] = [
 
       const filled = snapshotInPreview(driver, "stream", "light");
       driver.press(findRef(filled, /^Steer$/));
-      driver.waitForText("Include the incline", 10_000);
+      driver.waitForText("Steered", 10_000);
 
       const steered = snapshotInPreview(driver, "stream", "light");
-      assertTextPresent(steered, /^Steered$/i, "stream-steer-label");
-      assertTextPresent(steered, /Include the incline/, "stream-steer-text");
+      assertCleanLayout(steered, "stream-steered");
+      assertNonEditableTextPresent(steered, /^Steered$/i, "stream-steer-label");
+      assertNonEditableTextPresent(steered, /Include the incline/, "stream-steer-text");
+      const composerAfter = steered.nodes.find(
+        (n) => isEditableNode(n) && /Steer this turn|Reply/i.test(n.label ?? ""),
+      );
+      if (composerAfter && /Include the incline/.test(composerAfter.value ?? "")) {
+        throw new Error("Expected composer input to clear after steering");
+      }
     },
   },
   {
@@ -378,12 +410,17 @@ export const scenarios: readonly Scenario[] = [
     run(driver) {
       const initial = openAndVerifyPreview(driver, "composer", "light", "Send");
       assertCleanLayout(initial, "draft-initial");
-      assertEditableValue(
-        initial,
-        /Reply/i,
-        /Keep the station names on one line/i,
-        "draft-initial-value",
+      const initialDraft = normalizeText(
+        editableFieldValue(initial, /Reply/i, "draft-initial-value"),
       );
+      if (
+        !/Keep the station names on one line/i.test(initialDraft) ||
+        !/larger departure times/i.test(initialDraft)
+      ) {
+        throw new Error(
+          `Expected full multi-line draft before navigating back, got "${initialDraft}"`,
+        );
+      }
 
       driver.press(findRef(initial, /^Back$/));
       driver.waitForText("Wayfinder", 10_000);
@@ -399,12 +436,14 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForText("Central Station", 10_000);
       const reopened = snapshotInPreview(driver, "composer", "light");
       assertCleanLayout(reopened, "draft-reopened");
-      assertEditableValue(
-        reopened,
-        /Reply/i,
-        /Keep the station names on one line/i,
-        "draft-restored-value",
+      const restoredDraft = normalizeText(
+        editableFieldValue(reopened, /Reply/i, "draft-restored-value"),
       );
+      if (restoredDraft !== initialDraft) {
+        throw new Error(
+          `Expected restored draft to match initial draft ("${initialDraft}"), got "${restoredDraft}"`,
+        );
+      }
     },
   },
   {
@@ -413,22 +452,31 @@ export const scenarios: readonly Scenario[] = [
     run(driver) {
       const initial = openAndVerifyPreview(driver, "private", "dark", "Send privately");
       assertCleanLayout(initial, "private-initial");
-      assertTextPresent(initial, /Private request/i, "private-initial-card");
+      assertTextPresent(initial, /^Private request$/i, "private-initial-card");
       const disabledSend = findNode(initial, /^Send privately$/);
-      if (disabledSend.enabled === true) {
-        throw new Error("Expected Send privately to start disabled before entry");
+      if (disabledSend.enabled !== false) {
+        throw new Error("Expected Send privately to report enabled=false before entry");
       }
 
       const secretField = findRef(initial, /Sample value/i, isEditableNode);
       driver.fill(secretField, "sample-dummy-token");
 
       const ready = snapshotInPreview(driver, "private", "dark");
+      assertTextAbsent(ready, /sample-dummy-token/, "private-masked-before-submit");
+      const enabledSend = findNode(ready, /^Send privately$/);
+      if (enabledSend.enabled === false) {
+        throw new Error("Expected Send privately to enable after entry");
+      }
       driver.press(findRef(ready, /^Send privately$/));
       driver.waitForAbsent('label="Send privately"', 10_000);
 
       const resolved = snapshotInPreview(driver, "private", "dark");
       assertCleanLayout(resolved, "private-resolved");
       assertTextAbsent(resolved, /^Send privately$/, "private-resolved-cleared");
+      assertTextAbsent(resolved, /^Private request$/i, "private-resolved-card-cleared");
+      assertTextAbsent(resolved, /Use dummy text only/i, "private-resolved-reason-cleared");
+      assertTextAbsent(resolved, /^Decline$/, "private-resolved-decline-cleared");
+      assertTextAbsent(resolved, /Sample value/i, "private-resolved-field-cleared");
       assertTextAbsent(resolved, /sample-dummy-token/, "private-resolved-no-leak");
       assertTextPresent(resolved, /Reply/i, "private-resolved-thread");
     },
@@ -448,16 +496,28 @@ export const scenarios: readonly Scenario[] = [
       assertTextPresent(expanded, /^Inspect$/, "paging-disclosure-inspect");
 
       driver.press(findRef(expanded, /Checked the route card/));
+      driver.waitForAbsent('label="Inspect"', 10_000);
+      const collapsed = snapshotInPreview(driver, "thread", "light");
+      assertTextAbsent(collapsed, /^Inspect$/, "paging-disclosure-collapsed");
+
       driver.scroll("top");
-      driver.waitForText("Earlier turns", 10_000);
+      driver.waitForSelector('label="Earlier turns"', 10_000);
       const atTop = snapshotInPreview(driver, "thread", "light");
       assertTextPresent(atTop, /^Earlier turns$/, "paging-earlier-visible");
-      assertTextPresent(atTop, /useful offline/i, "paging-anchor-before");
+      const anchorBefore = findNode(atTop, /useful offline/i);
+      if (!anchorBefore.rect) throw new Error("Expected anchor turn rect before paging");
 
       driver.press(findRef(atTop, /^Earlier turns$/));
+      driver.waitForAbsent('label="Earlier turns"', 10_000);
       driver.waitForText("Latest turn", 10_000);
       const afterPage = snapshotInPreview(driver, "thread", "light");
-      assertTextPresent(afterPage, /useful offline/i, "paging-anchor-preserved");
+      const anchorAfter = findNode(afterPage, /useful offline/i);
+      if (!anchorAfter.rect) throw new Error("Expected anchor turn rect after paging");
+      if (Math.abs(anchorAfter.rect.y - anchorBefore.rect.y) > 48) {
+        throw new Error(
+          `Expected paged anchor to stay near y=${Math.round(anchorBefore.rect.y)}, moved to y=${Math.round(anchorAfter.rect.y)}`,
+        );
+      }
       assertTextPresent(afterPage, /^Latest turn$/, "paging-latest-pill-visible");
 
       driver.scroll("top");
@@ -466,9 +526,12 @@ export const scenarios: readonly Scenario[] = [
       assertTextPresent(scrolledOlder, /How do we handle delays\?/i, "paging-older-turn-visible");
 
       driver.press(findRef(scrolledOlder, /^Latest turn$/));
-      driver.waitForText("Central Station", 10_000);
+      driver.waitForAbsent('label="Latest turn"', 10_000);
+      driver.waitForText("Central Station at 8:16", 10_000);
       const backAtBottom = snapshotInPreview(driver, "thread", "light");
-      assertTextPresent(backAtBottom, /Central Station/i, "paging-returned-latest");
+      assertCleanLayout(backAtBottom, "paging-returned-latest");
+      assertTextAbsent(backAtBottom, /^Latest turn$/, "paging-latest-pill-cleared");
+      assertTextPresent(backAtBottom, /Central Station at 8:16/i, "paging-returned-latest");
     },
   },
   {
@@ -504,7 +567,7 @@ export const scenarios: readonly Scenario[] = [
       if (!row.rect || !row.label) throw new Error("Expected Compare two walking routes row rect");
       const midY = row.rect.y + row.rect.height / 2;
       driver.swipe(row.rect.x + row.rect.width - 28, midY, row.rect.x + 48, midY);
-      driver.waitForText("Archive", 10_000);
+      driver.waitForSelector('label="Archive"', 10_000);
 
       const revealed = snapshotInPreview(driver, "threads", "light");
       driver.press(findRef(revealed, /^Archive$/));
@@ -526,7 +589,7 @@ export const scenarios: readonly Scenario[] = [
         archivedRow.rect.x + 48,
         archivedMidY,
       );
-      driver.waitForText("Restore", 10_000);
+      driver.waitForSelector('label="Restore"', 10_000);
 
       const restoreRevealed = snapshotInPreview(driver, "threads", "light");
       driver.press(findRef(restoreRevealed, /^Restore$/));

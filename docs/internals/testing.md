@@ -34,6 +34,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
   - `thread-paging-and-disclosure` & `thread-composer-menu`: expanding work disclosures, paging `Earlier turns` without losing scroll position, returning via `Latest turn`, and changing Effort from the inline native `UIMenu`.
   - `offline-and-reconnecting`: browsing offline state and waiting for `reconnecting` to transition back to `Live`.
   - `catalog-themes`: toggling `Light` and `Dark` in the Component Catalog.
+- Remaining planned scenario: reading back during an active multi-turn stream to assert incoming deltas do not pull scroll position away from earlier turns.
 - Uses bounded accessibility-state waitsâ€”never fixed sleeps.
 
 ## Keep bar
