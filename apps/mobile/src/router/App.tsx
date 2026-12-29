@@ -92,7 +92,7 @@ function IncomingPairCoordinator({
     }
     if (ready && hasMachine && handledIncomingRef.current !== incoming) {
       handledIncomingRef.current = incoming;
-      closeInspectorAndRun(openPairRoute);
+      closeInspectorAndRun(openPairRoute, { keep: true });
     }
   }, [incoming, ready, hasMachine, closeInspectorAndRun, openPairRoute]);
 

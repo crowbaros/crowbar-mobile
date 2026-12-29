@@ -15,10 +15,16 @@ export function createInspectorStore<Content>() {
   let shown: InspectorPane<Content> | null = null;
   let sheet: "gone" | "requested" | "presented" | "closing" = "gone";
   let sheetAllowed = false;
-  let afterDismiss: (() => void) | null = null;
+  let afterDismiss: { readonly run: () => void; readonly keep: boolean } | null = null;
   const listeners = new Set<() => void>();
 
   const isOpen = () => pane !== null && !paneClosing;
+
+  function closePane() {
+    if (!pane || paneClosing) return;
+    paneClosing = true;
+    pane.onClose();
+  }
 
   function notify() {
     for (const listener of listeners) listener();
@@ -38,7 +44,7 @@ export function createInspectorStore<Content>() {
     const action = afterDismiss;
     afterDismiss = null;
     reconcile();
-    action?.();
+    action?.run();
   }
 
   return {
@@ -55,14 +61,16 @@ export function createInspectorStore<Content>() {
     getShown: () => shown,
     publish(next: InspectorPane<Content>) {
       const previous = pane;
+      const previousClosing = paneClosing;
       pane = next;
       if (previous?.owner !== next.owner) {
         paneClosing = false;
-        afterDismiss = null;
-        previous?.onClose();
+        if (!previousClosing) previous?.onClose();
+        if (afterDismiss?.keep) closePane();
+        else afterDismiss = null;
       }
       // A screen can render once more with its pane open before its own close commits.
-      if (paneClosing) return;
+      if (!isOpen()) return;
       shown = next;
       if (
         previous?.owner !== next.owner ||
@@ -96,10 +104,9 @@ export function createInspectorStore<Content>() {
     sheetDismissedByUser() {
       if (sheet === "gone") return;
       if (sheet === "closing") return settle();
-      const dismissed = pane;
-      paneClosing = dismissed !== null;
+      sheet = "closing";
+      closePane();
       settle();
-      dismissed?.onClose();
     },
     columnHidden() {
       if (isOpen() || sheet !== "gone") return;
@@ -109,17 +116,19 @@ export function createInspectorStore<Content>() {
     close() {
       pane?.onClose();
     },
-    closeAndRun(action: () => void) {
-      const closing = pane;
-      paneClosing = closing !== null;
+    /**
+     * Two presentations cannot run at once, so a newer action replaces a waiting one. An action with
+     * `keep` is only replaced by another such action, and no pane may open before it has run.
+     */
+    closeAndRun(run: () => void, { keep = false }: { readonly keep?: boolean } = {}) {
       if (sheet === "gone") {
+        closePane();
         notify();
-        closing?.onClose();
-        action();
+        run();
         return;
       }
-      afterDismiss = action;
-      closing?.onClose();
+      if (keep || !afterDismiss?.keep) afterDismiss = { run, keep };
+      closePane();
       reconcile();
     },
   };

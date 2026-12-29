@@ -14,7 +14,7 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { typography, useTheme } from "../design/tokens";
-import { createSidebarSwipe } from "./sidebarSwipe";
+import { createColumnChange } from "./columnChange";
 import { MIN_DETAIL_WIDTH, type WorkspaceMetrics } from "./widthClass";
 
 /** The only file that touches react-native-screens' split and sheet APIs, which are still in beta. */
@@ -105,13 +105,14 @@ export function WorkspaceSplit({
   readonly inspectorVisible: boolean;
   /** Called when the user shows or hides the sidebar natively, once UIKit has finished. */
   readonly onSidebarVisibleChange: (visible: boolean) => void;
-  readonly onInspectorHide: () => void;
+  readonly onInspectorHide: (byUser: boolean) => void;
   readonly sidebar: ReactNode;
   readonly detail: ReactNode;
   readonly inspector: ReactNode;
 }) {
   const theme = useTheme();
-  const [sidebarSwipe] = useState(createSidebarSwipe);
+  const [sidebarChange] = useState(createColumnChange);
+  const [inspectorChange] = useState(createColumnChange);
   const tiled = metrics.persistentSidebar;
   const divider = { borderColor: theme.border.subtle };
   const host = (
@@ -134,16 +135,16 @@ export function WorkspaceSplit({
         maximumInspectorColumnWidth: metrics.inspectorWidth,
         preferredInspectorColumnWidthOrFraction: metrics.inspectorWidth,
       }}
-      onInspectorHide={onInspectorHide}
+      onInspectorHide={() => onInspectorHide(inspectorChange.didChange(false))}
     >
       <Split.Column
-        onWillAppear={() => sidebarSwipe.willChange(true, sidebarVisible)}
+        onWillAppear={() => sidebarChange.willChange(true, sidebarVisible)}
         onDidAppear={() => {
-          if (sidebarSwipe.didChange(true)) onSidebarVisibleChange(true);
+          if (sidebarChange.didChange(true)) onSidebarVisibleChange(true);
         }}
-        onWillDisappear={() => sidebarSwipe.willChange(false, sidebarVisible)}
+        onWillDisappear={() => sidebarChange.willChange(false, sidebarVisible)}
         onDidDisappear={() => {
-          if (sidebarSwipe.didChange(false)) onSidebarVisibleChange(false);
+          if (sidebarChange.didChange(false)) onSidebarVisibleChange(false);
         }}
       >
         <PaneInsets>
@@ -153,7 +154,10 @@ export function WorkspaceSplit({
       <Split.Column>
         <PaneInsets>{detail}</PaneInsets>
       </Split.Column>
-      <Split.Inspector>
+      <Split.Inspector
+        onWillAppear={() => inspectorChange.willChange(true, inspectorVisible)}
+        onWillDisappear={() => inspectorChange.willChange(false, inspectorVisible)}
+      >
         <PaneInsets>
           <View style={[paneStyles.inspector, divider]}>{inspector}</View>
         </PaneInsets>

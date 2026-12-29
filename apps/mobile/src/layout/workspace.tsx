@@ -42,7 +42,11 @@ type WorkspaceLayoutValue = {
   readonly setThreadArchivedFilter: (archived: boolean) => void;
   readonly getThreadListOffset: (archived: boolean) => number;
   readonly setThreadListOffset: (archived: boolean, offset: number) => void;
-  readonly closeInspectorAndRun: (action: () => void) => void;
+  /** `keep` marks an action, such as a pairing link, that a later one must not replace. */
+  readonly closeInspectorAndRun: (
+    action: () => void,
+    options?: { readonly keep?: boolean },
+  ) => void;
   readonly getInspectorCache: (key: string) => unknown;
   readonly setInspectorCache: (key: string, value: unknown) => void;
   readonly getInspectorScrollOffset: (key: string) => number;
@@ -208,6 +212,15 @@ export function WorkspaceShell({
     inspectorStore.allowSheet(sheetAllowed);
   }, [inspectorStore, sheetAllowed]);
 
+  const [inspectorHide, setInspectorHide] = useState<{ readonly width: number } | null>(null);
+  const handledHideRef = useRef(inspectorHide);
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- UIKit also hides the column while a window resizes, before the new width arrives here, and that must not close the pane
+  useLayoutEffect(() => {
+    if (inspectorHide === null || handledHideRef.current === inspectorHide) return;
+    handledHideRef.current = inspectorHide;
+    if (showInspectorColumn && inspectorHide.width === metrics.width) inspectorStore.close();
+  }, [inspectorStore, inspectorHide, showInspectorColumn, metrics.width]);
+
   const threadArchivedFilter = filterState.machineId === machineId ? filterState.archived : false;
 
   function ensureScopedInspectorCache() {
@@ -284,9 +297,9 @@ export function WorkspaceShell({
     ensureScopedInspectorCache().scrollOffsets.set(key, offset);
   }
 
-  function closeInspectorAndRun(action: () => void) {
+  function closeInspectorAndRun(action: () => void, options?: { readonly keep?: boolean }) {
     setSidebarState(null);
-    inspectorStore.closeAndRun(action);
+    inspectorStore.closeAndRun(action, options);
   }
 
   function onSidebarVisibleChange(visible: boolean) {
@@ -324,8 +337,8 @@ export function WorkspaceShell({
             sidebarSwipeEnabled={hasMachine && metrics.canToggleSidebar}
             inspectorVisible={showInspectorColumn}
             onSidebarVisibleChange={onSidebarVisibleChange}
-            onInspectorHide={() => {
-              if (showInspectorColumn) inspectorStore.close();
+            onInspectorHide={(byUser) => {
+              if (byUser) setInspectorHide({ width: metrics.width });
               else inspectorStore.columnHidden();
             }}
             sidebar={

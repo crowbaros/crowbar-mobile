@@ -7,8 +7,8 @@ import {
   type InspectorChangesState,
   type InspectorTextState,
 } from "../src/features/inspectorLoader.ts";
+import { createColumnChange } from "../src/layout/columnChange.ts";
 import { createInspectorStore } from "../src/layout/inspectorStore.ts";
-import { createSidebarSwipe } from "../src/layout/sidebarSwipe.ts";
 import {
   classifyWidth,
   collapsesHeaderActions,
@@ -375,6 +375,41 @@ test("a sheet UIKit never presented blocks nothing, and a late one still counts 
   assert.equal(log.at(-1), "settings");
 });
 
+test("one waiting action runs: the newest, except that nothing replaces a pairing link", () => {
+  const { store, log, open, run } = inspectorHarness();
+  const closing = (owner: string) => {
+    open(owner);
+    store.sheetWillAppear();
+    store.closeAndRun(run("settings"));
+  };
+  store.allowSheet(true);
+  closing("a");
+  store.closeAndRun(run("rename"));
+  store.sheetDismissed();
+  assert.deepEqual(log, ["close a", "rename"]);
+
+  log.length = 0;
+  closing("b");
+  store.closeAndRun(run("pair"), { keep: true });
+  store.closeAndRun(run("new"));
+  open("c");
+  assert.equal(store.isOpen(), false, "no pane may open before the pairing link");
+  store.sheetDismissed();
+  assert.deepEqual(log, ["close b", "close c", "pair"]);
+  assert.equal(store.isSheetOpen(), false);
+});
+
+test("a swipe that lands on a closing sheet closes the pane once, then runs the action", () => {
+  const store = createInspectorStore<string>();
+  const log: string[] = [];
+  store.allowSheet(true);
+  store.publish({ owner: "a", title: "a", content: "a", onClose: () => log.push("close") });
+  store.sheetWillAppear();
+  store.closeAndRun(() => log.push("pair"));
+  store.sheetDismissedByUser();
+  assert.deepEqual(log, ["close", "pair"]);
+});
+
 test("a screen that renders again before its close commits does not reopen the inspector", () => {
   const store = createInspectorStore<string>();
   const log: string[] = [];
@@ -396,8 +431,8 @@ test("a screen that renders again before its close commits does not reopen the i
   assert.equal(store.isSheetOpen(), true, "opening it again later still works");
 });
 
-test("sidebar follows a finished swipe, not a cancelled one or the app's own change", () => {
-  const swipe = createSidebarSwipe();
+test("a column change counts only when the user finished it", () => {
+  const swipe = createColumnChange();
   swipe.willChange(true, false);
   assert.equal(swipe.didChange(true), true);
 
@@ -408,6 +443,10 @@ test("sidebar follows a finished swipe, not a cancelled one or the app's own cha
   swipe.willChange(false, true);
   swipe.willChange(true, true);
   assert.equal(swipe.didChange(true), false, "cancelled while closing");
+
+  swipe.willChange(false, false);
+  swipe.willChange(true, true);
+  assert.equal(swipe.didChange(false), false, "a late hide of A cannot close the B opened since");
 
   swipe.willChange(true, true);
   assert.equal(swipe.didChange(true), false, "a late appearance cannot reopen what the app closed");
