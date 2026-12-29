@@ -156,6 +156,7 @@ export function parsePairing(input: Pairing): {
 }
 
 const scopes: Scope[] = ["lever:read", "lever:operate", "lever:secrets"];
+const timeouts: Partial<Record<Request["type"], number>> = { choices: 25_000, read_image: 60_000 };
 const encode = (data: object) =>
   base64urlnopad.encode(new TextEncoder().encode(JSON.stringify(data)));
 const now = () => Math.floor(Date.now() / 1000);
@@ -278,12 +279,7 @@ export class Auth {
     if (!creds.session.scopes.includes(scope) || !registration.scopes.includes(scope))
       throw new AuthError(403);
     const reply = Reply.safeParse(
-      await this.post(
-        creds,
-        "lever/request",
-        operation.data,
-        operation.data.type === "choices" ? 25_000 : undefined,
-      ),
+      await this.post(creds, "lever/request", operation.data, timeouts[operation.data.type]),
     );
     if (!reply.success || (operation.data.type === "answer_secret" && reply.data.type !== "ok"))
       return invalid();

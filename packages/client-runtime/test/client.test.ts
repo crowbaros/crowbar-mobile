@@ -740,15 +740,16 @@ test("a newer change summary overlays a turn still arriving in a history page", 
   assert.deepEqual(machine.getState().cursor, cursor(11));
 });
 
-test("a model lookup timeout leaves a working stream available for Stop", async (t) => {
+test("a slow model lookup or image leaves a working stream available for Stop", async (t) => {
   const { machine, auth, start } = setup(t);
   const socket = await start();
   socket.receive(initial());
   auth.request = async (_, req) => {
-    if (req.type === "choices") throw new AuthError(0);
+    if (req.type === "choices" || req.type === "read_image") throw new AuthError(0);
     return { type: "ok" };
   };
   await assert.rejects(machine.request({ type: "choices", project: null, thread: null }));
+  await assert.rejects(machine.request({ type: "read_image", thread: thread.id, image: "i" }));
   assert.equal(machine.getState().sync, "live");
   assert.deepEqual(await machine.request({ type: "stop", thread: thread.id, turn: turn.turn }), {
     type: "ok",

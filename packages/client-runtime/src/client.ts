@@ -64,6 +64,9 @@ type Connection = Pick<Auth, "request" | "renew" | "socket">;
 type Listener = () => void;
 type Timer = ReturnType<typeof setTimeout>;
 
+/** Reads whose timeout says nothing about the connection. */
+const slow: ReadonlySet<Request["type"]> = new Set(["choices", "read_image"]);
+
 export class Client {
   private machines = new Map<string, MachineClient>();
 
@@ -628,7 +631,7 @@ export class MachineClient {
       if (
         error instanceof AuthError &&
         (error.status === 401 ||
-          (!staleHistory() && request.type !== "choices" && [0, 503].includes(error.status)))
+          (!staleHistory() && !slow.has(request.type) && [0, 503].includes(error.status)))
       )
         this.fail(generation, error);
       throw error;
