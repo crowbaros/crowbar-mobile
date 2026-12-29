@@ -48,6 +48,22 @@ export function followArchive(
   return undo.seen ? undo : { ...undo, seen: true };
 }
 
+/**
+ * Whether a confirmed change is still in place. A new snapshot ends its undo without reversing it,
+ * so once the undo is gone the machine's records decide.
+ */
+export function archiveStands(
+  undo: ArchiveUndo | null,
+  { snapshot }: Pick<Observed, "snapshot">,
+  thread: string,
+  archived: boolean,
+): boolean {
+  return (
+    undo !== null ||
+    snapshot.threads.some((item) => item.id === thread && item.archived === archived)
+  );
+}
+
 /** The machine confirmed the change. */
 export function offerUndo(undo: ArchiveUndo | null, expiresAt: number): ArchiveUndo | null {
   return undo?.phase === "requested" ? { ...undo, phase: "offered", expiresAt } : null;

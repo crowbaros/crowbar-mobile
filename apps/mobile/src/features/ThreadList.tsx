@@ -32,6 +32,7 @@ import { announcePoliteHint, promptForText } from "../layout/platform";
 import { StorageNotice, useAction, useMachine } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import {
+  archiveStands,
   followArchive,
   offerUndo,
   requestArchive,
@@ -313,6 +314,7 @@ export function ThreadListContent({
         changeUndo(null);
         throw reason;
       }
+      if (!archiveStands(latestUndo(), machine.getState(), thread.id, next)) return;
       leave?.();
       const deadline = await undoDeadline();
       const offered = changeUndo(offerUndo(latestUndo(), deadline));

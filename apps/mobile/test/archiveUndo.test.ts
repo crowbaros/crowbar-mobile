@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { Thread } from "@crowbar/contracts";
 import {
+  archiveStands,
   followArchive,
   offerUndo,
   requestArchive,
@@ -68,6 +69,17 @@ test("a change that was reversed, superseded or left behind can never be undone 
     assert.equal(requestUndo(offered, end, 1), null, name);
   }
   assert.equal(offerUndo(follow(requested(), state(true), state(false)), EXPIRES), null);
+});
+
+test("a confirmed archive stands unless the machine reversed it before replying", () => {
+  const stands = (...states: ReturnType<typeof state>[]) =>
+    archiveStands(follow(requested(), ...states), states.at(-1)!, "a", true);
+  assert.equal(stands(state(false)), true);
+  assert.equal(stands(state(true)), true);
+  assert.equal(stands(state(true), state(false)), false);
+  assert.equal(stands(state(true), state(undefined)), false);
+  assert.equal(stands(state(true, { snapshotVersion: 2 })), true);
+  assert.equal(stands(state(false, { snapshotVersion: 2 })), false);
 });
 
 test("undo ends at its deadline, and an unconfirmed undo can be retried until the host shows it", () => {
