@@ -34,7 +34,7 @@ import {
   replyControls,
   seenForOpenThread,
 } from "./content";
-import { InspectorActions, InspectorView, type InspectorPayload } from "./Inspector";
+import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
 import { TurnView } from "./Turn";
 import { PromptView } from "./Prompts";
@@ -150,7 +150,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const { metrics, headerActionsCollapsed, sidebarOpen, toggleSidebar, closeInspectorAndRun } =
     useWorkspaceLayout();
   const threadExit = useThreadExit();
-  const [inspected, setInspected] = useState<InspectorPayload | null>(null);
+  const [inspected, setInspected] = useInspected();
   const theme = useTheme();
   const thread = snapshot.threads.find((t) => t.id === id);
   const turns = snapshot.turns.filter((t) => t.thread === id);
@@ -471,7 +471,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     <KeyboardPage headerOffset={header}>
       <Inspector
         open={inspected !== null}
-        title={inspected?.title ?? ""}
+        title={inspected ? inspectorTitle(inspected) : ""}
         onClose={() => setInspected(null)}
         actions={inspected ? <InspectorActions payload={inspected} /> : null}
       >

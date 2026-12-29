@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import type { TextSource } from "@crowbar/contracts";
+import type { TextSource, Turn } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
 import {
   copyText,
@@ -17,10 +17,11 @@ import {
   styles,
 } from "../components/ui";
 import { announcePoliteHint } from "../layout/platform";
+import { useHost } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import { ChangesStanding } from "./Changes";
-import { turnText, type TurnText } from "./content";
-import { useChangedFiles, useTurnRecord, useTurnText, type ChangesRecord } from "./disclosures";
+import { turnText } from "./content";
+import { useChangedFiles, useTurnText } from "./disclosures";
 import { outputKey } from "./outputStore";
 import {
   changeKinds,
@@ -33,38 +34,54 @@ import { ReadFailure } from "./TextDetail";
 
 type TextPayload = {
   readonly kind: "text";
-  readonly thread: string;
-  readonly turn: string;
+  readonly turn: Turn;
   readonly title: string;
   /** What produced the text. The bar has no room for a long one, so it heads the pane. */
   readonly command?: string;
   readonly source: TextSource;
-  /** Stands in if the turn had left the snapshot before the pane opened. */
-  readonly record: TurnText;
 };
 
 type ChangesPayload = {
   readonly kind: "changes";
-  readonly title: string;
-  readonly record: ChangesRecord;
+  readonly turn: Turn;
 };
 
 export type InspectorPayload = TextPayload | ChangesPayload;
+
+/**
+ * What the Inspector shows, with its turn as it is now, or as it was last seen once it has left the
+ * snapshot. The screen holds this, since the pane is mounted anew between column and sheet.
+ */
+export function useInspected() {
+  const { machine } = useHost();
+  const [inspected, setInspected] = useState<InspectorPayload | null>(null);
+  const turn = useSyncExternalStore(machine.subscribe, () => {
+    const shown = inspected?.turn;
+    if (!shown) return undefined;
+    const { turns } = machine.getState().snapshot;
+    return turns.find((row) => row.thread === shown.thread && row.turn === shown.turn);
+  });
+  if (inspected && turn && turn !== inspected.turn && contentIn(inspected, turn))
+    setInspected({ ...inspected, turn });
+  return [inspected, setInspected] as const;
+}
+
+function contentIn(payload: InspectorPayload, turn: Turn) {
+  return payload.kind === "text" ? turnText(turn, payload.source) : turn.changes;
+}
+
+export function inspectorTitle(payload: InspectorPayload) {
+  return payload.kind === "text" ? payload.title : changesLabel(payload.turn.changes!).title;
+}
 
 /** Kept in place of an offset, so running output that was followed opens at its end again. */
 const AT_END = Infinity;
 
 const OUTDATED = "Your desktop has a newer version";
 
-function useInspectedText(payload: TextPayload) {
-  const turn = useTurnRecord(payload);
-  const record = (turn && turnText(turn, payload.source)) ?? payload.record;
-  return { record, output: useTurnText(payload, payload.source, record) };
-}
-
-function useInspectedChanges(payload: ChangesPayload) {
-  const record = useTurnRecord(payload.record) ?? payload.record;
-  return { record, output: useChangedFiles(record) };
+function useInspectedText({ turn, source }: TextPayload) {
+  const record = turnText(turn, source)!;
+  return { record, output: useTurnText(turn, source, record) };
 }
 
 function CopyButton({
@@ -124,7 +141,7 @@ function CopyTextAction({ payload }: { readonly payload: TextPayload }) {
 }
 
 function CopyPathsAction({ payload }: { readonly payload: ChangesPayload }) {
-  const { files, outdated } = useInspectedChanges(payload).output;
+  const { files, outdated } = useChangedFiles(payload.turn);
   const paths = (files ?? []).map((file) => file.path).join("\n");
   return <CopyButton text={paths} partial={outdated ? OUTDATED : undefined} />;
 }
@@ -132,14 +149,15 @@ function CopyPathsAction({ payload }: { readonly payload: ChangesPayload }) {
 /** Sits in the pane's navigation bar. */
 export function InspectorActions({ payload }: { readonly payload: InspectorPayload }) {
   return payload.kind === "text" ? (
-    <CopyTextAction key={outputKey(payload)} payload={payload} />
+    <CopyTextAction key={payloadKey(payload)} payload={payload} />
   ) : (
-    <CopyPathsAction key={changesKey(payload)} payload={payload} />
+    <CopyPathsAction key={payloadKey(payload)} payload={payload} />
   );
 }
 
-function changesKey({ record: { thread, turn } }: ChangesPayload) {
-  return outputKey({ thread, turn, source: "changes" });
+function payloadKey(payload: InspectorPayload) {
+  const { thread, turn } = payload.turn;
+  return outputKey({ thread, turn, source: payload.kind === "text" ? payload.source : "changes" });
 }
 
 function TextInspector({
@@ -205,9 +223,8 @@ function ChangesInspector({
   readonly offsetKey: string;
 }) {
   const { getInspectorScrollOffset, setInspectorScrollOffset } = useWorkspaceLayout();
-  const { record, output } = useInspectedChanges(payload);
-  const { files, live, failed, loading, outdated, readMore } = output;
-  const label = record.changes && changesLabel(record.changes);
+  const { files, live, failed, loading, outdated, readMore } = useChangedFiles(payload.turn);
+  const label = changesLabel(payload.turn.changes!);
 
   return (
     <Page
@@ -216,9 +233,9 @@ function ChangesInspector({
       onScrollOffset={(offset) => setInspectorScrollOffset(offsetKey, offset)}
     >
       <View style={styles.group}>
-        {label?.partial ? <Notice tone="warn" text="Some changes could not be counted." /> : null}
+        {label.partial ? <Notice tone="warn" text="Some changes could not be counted." /> : null}
         {files?.length ? (
-          <ListSection title={label?.shared}>
+          <ListSection title={label.shared}>
             {files.map(({ path, kind }) => {
               const { icon, label, tone } = changeKinds[kind];
               return (
@@ -247,10 +264,10 @@ function ChangesInspector({
 }
 
 export function InspectorView({ payload }: { readonly payload: InspectorPayload }) {
-  if (payload.kind === "text") {
-    const key = outputKey(payload);
-    return <TextInspector key={key} payload={payload} offsetKey={key} />;
-  }
-  const key = changesKey(payload);
-  return <ChangesInspector key={key} payload={payload} offsetKey={key} />;
+  const key = payloadKey(payload);
+  return payload.kind === "text" ? (
+    <TextInspector key={key} payload={payload} offsetKey={key} />
+  ) : (
+    <ChangesInspector key={key} payload={payload} offsetKey={key} />
+  );
 }
