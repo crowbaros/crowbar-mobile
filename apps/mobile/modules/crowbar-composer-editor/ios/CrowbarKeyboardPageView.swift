@@ -224,16 +224,22 @@ final class CrowbarUnderDockView: ExpoView {
     let before = scrollView.contentOffset.y
     let wasAtEnd = atEnd
     let spare = max(0, -end)
-    let top = rest == .end ? spare : rest == .center ? spare / 2 : 0
+    let moved = now.covered != fitted?.covered
+    let shrank = now.content < fitted?.content ?? 0
     var inset = scrollView.contentInset
+    let top: CGFloat
+    switch rest {
+    case .start: top = 0
+    case .center: top = spare / 2
+    // The list aligns its own content, so this only bridges the time until it hears of a move.
+    case .end: top = moved ? spare : min(spare, inset.top)
+    }
     inset.top = top
     inset.bottom = covered
     if scrollView.contentInset != inset { scrollView.contentInset = inset }
     if scrollView.verticalScrollIndicatorInsets.bottom != covered {
       scrollView.verticalScrollIndicatorInsets.bottom = covered
     }
-    let moved = now.covered != fitted?.covered
-    let shrank = now.content < fitted?.content ?? 0
     fitted = now
     // The finger, or the bounce after it, already moves toward these insets.
     if !isDragged, moved || !scrollView.isDecelerating {
