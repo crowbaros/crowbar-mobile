@@ -125,18 +125,53 @@ export function Transcript({
   const chrome = useRef(0);
   const [readingBack, setReadingBack] = useState(false);
   const heldRoom = useRef<Room | null>(null);
+  /** The room as it was before Earlier turns, and whether the turn below it is still held. */
+  const filling = useRef<(Room & { readonly anchored: boolean }) | null>(null);
   const [room, setRoom] = useState<Room | null>(null);
 
-  /** Moves the room into the first row. The list hears of it now, so both land in one commit. */
+  /** Moves the room into a row. The list hears of it now, so both land in one commit. */
   function changeRoom(next: Room | null) {
+    const sizes = list.current?.getState().sizes;
     const previous = heldRoom.current;
-    const turn = (next ?? previous)?.turn;
-    const height = turn && list.current?.getState().sizes.get(turn);
-    if (!turn || !height) return;
-    const change = (next?.height ?? 0) - (previous?.height ?? 0);
+    if (next && !sizes?.has(next.turn)) return;
     heldRoom.current = next;
     setRoom(next);
-    list.current?.setItemSize(turn, { width: 0, height: height + change });
+    for (const turn of new Set([previous?.turn, next?.turn])) {
+      const height = turn && sizes?.get(turn);
+      if (!height) continue;
+      const before = previous?.turn === turn ? previous.height : 0;
+      const after = next?.turn === turn ? next.height : 0;
+      list.current?.setItemSize(turn, { width: 0, height: height + after - before });
+    }
+  }
+
+  function dropRoom() {
+    filling.current = null;
+    changeRoom(null);
+  }
+
+  /** Lets the turns loaded above a held short thread take the place of its room. */
+  function fillRoom() {
+    const state = list.current?.getState();
+    const full = filling.current;
+    if (!state || !full) return;
+    const ids = state.data as readonly string[];
+    let index = ids.indexOf(full.turn);
+    // Unheld, the list keeps the top of the first visible row in place, and the room is inside it.
+    if (!full.anchored && state.start === index) return;
+    let height = full.height;
+    // Only measured rows count. More of them are drawn as the room gives way.
+    while (index > 0 && height > 0 && state.sizes.has(ids[index - 1])) {
+      index -= 1;
+      height -= state.sizes.get(ids[index]) ?? 0;
+    }
+    if (height <= 0) changeRoom(null);
+    else changeRoom({ turn: index === 0 ? ids[0] : full.turn, height });
+    if (height <= 0 || (index === 0 && ids[0] !== full.turn)) filling.current = null;
+  }
+
+  function releaseAnchor() {
+    if (filling.current) filling.current = { ...filling.current, anchored: false };
   }
 
   function showPosition() {
@@ -145,7 +180,8 @@ export function Transcript({
     const below = state.contentLength - state.scroll - state.scrollLength;
     setReadingBack(!state.isFollowingEnd && below > PILL_DISTANCE);
     // The list calls this in the middle of its own update.
-    if (state.isFollowingEnd && heldRoom.current) queueMicrotask(() => changeRoom(null));
+    if (state.isFollowingEnd && heldRoom.current) queueMicrotask(dropRoom);
+    else if (filling.current) queueMicrotask(fillRoom);
   }
 
   /** Keeps the first visible turn where it is, whatever grows around it, until the next scroll. */
@@ -156,14 +192,33 @@ export function Transcript({
     const ids = state.data as readonly string[];
     const turns = ids.reduce((sum, turn) => sum + (state.sizes.get(turn) ?? 0), 0);
     const height = state.scrollLength - turns - chrome.current - 2 * PADDING;
+    releaseAnchor();
     list.current?.cancelScroll();
     if (height > 0 && !heldRoom.current) changeRoom({ turn: ids[0], height });
     list.current?.anchorVisibleContent();
   }
 
   function goToEnd() {
-    changeRoom(null);
+    dropRoom();
     void list.current?.scrollToEnd({ animated: true });
+  }
+
+  function loadEarlier() {
+    const state = list.current?.getState();
+    // A thread that fits rests on the composer, so its end is what stays put.
+    if (state && state.contentLength <= state.scrollLength) {
+      goToEnd();
+    } else {
+      hold();
+      const held = heldRoom.current;
+      const next = held && state?.data[state.data.indexOf(held.turn) + 1];
+      if (next) {
+        // The turn below the room, because the row that holds the room is about to lose it.
+        list.current?.anchorVisibleContent({ key: next });
+        filling.current = { ...held, anchored: true };
+      }
+    }
+    history.load();
   }
 
   /** Rewrapped turns can leave a short thread scrolled past its top, which the list never notices. */
@@ -232,11 +287,13 @@ export function Transcript({
           onContentSizeChange={() => requestAnimationFrame(seatShortThread)}
           onScrollBeginDrag={() => {
             scrolls.current += 1;
+            releaseAnchor();
             keyboard.onScrollBeginDrag();
           }}
           onScrollEndDrag={keyboard.onScrollEndDrag}
           onScrollToTop={() => {
             scrolls.current += 1;
+            releaseAnchor();
           }}
           ListHeaderComponent={
             <View style={{ gap: 8, alignItems: "center" }}>
@@ -249,13 +306,7 @@ export function Transcript({
                   variant="ghost"
                   size="compact"
                   loading={history.loading}
-                  onPress={() => {
-                    const state = list.current?.getState();
-                    // A thread that fits rests on the composer, so its end is what stays put.
-                    if (state && state.contentLength <= state.scrollLength) goToEnd();
-                    else hold();
-                    history.load();
-                  }}
+                  onPress={loadEarlier}
                 />
               )}
             </View>
