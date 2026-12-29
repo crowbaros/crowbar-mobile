@@ -57,4 +57,5 @@ These gaps are what Wave 2 waits on, not a ceiling on the app. The pinned `v1` p
 4. **Full file diff hunks:** Inspecting line-by-line diffs (`v1` `turn_changes` returns changed paths, change kinds, and summary counts only).
 5. **Host slash-command / skill catalog:** Autocompleting host-defined slash commands or skills in the composer.
 6. **Server-side thread search and pinned threads:** Searching across full thread history on the host or pinning threads.
-7. **Failed state of idle threads:** `v1` threads carry no failed state, and a restarted host sends no turns for idle threads, so **Failed** disappears after a host restart until the thread's turns are read again. Never fill it in from saved offline turns, which can predate a later success.
+7. **What a turn's images are:** `images` is a list of ids. It doesn't say which were generated, viewed, or attached, or give names and sizes, so mobile sizes them by count alone (one large preview, or a strip) and reserves fixed space.
+8. **Failed state of idle threads:** `v1` threads carry no failed state, and a restarted host sends no turns for idle threads, so **Failed** disappears after a host restart until the thread's turns are read again. Never fill it in from saved offline turns, which can predate a later success.

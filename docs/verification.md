@@ -36,7 +36,8 @@ item on the installed phone and a real CrowbarOS desktop.
       watch text stream, dictate a reply, steer and stop. Change each
       thread option, rename, archive and restore.
 - [ ] Expand folded work and subagents, page through long output, check
-      changed-file names and counts, and open inline and generated images.
+      changed-file names and counts. Open a turn’s images full screen, swipe
+      between them, zoom, and save one to Photos from the share sheet.
 - [ ] Answer a question and a permission request. Submit a unique disposable
       private value through a masked field. Switch to a password manager
       between fields and confirm the first field stays masked and populated.

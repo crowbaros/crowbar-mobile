@@ -1,4 +1,5 @@
 export * from "./auth.ts";
 export * from "./cache.ts";
 export * from "./client.ts";
+export { ImageCache, type ImageState, type ImageStore } from "./images.ts";
 export { readSelection, type NewThreadSelection } from "./newThread.ts";
