@@ -881,6 +881,11 @@ test("a thread keeps its saved turns through a new snapshot until its newest pag
 
   restart("c", 6);
   assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(
+    machine.getState().snapshot.turns.map(({ turn }) => turn),
+    ["6"],
+    "what the host has not confirmed since is only for the transcript",
+  );
   assert.equal(machine.threadTurns(thread.id), machine.threadTurns(thread.id));
   auth.request = async () => ({ type: "error", message: "Busy" });
   await assert.rejects(machine.history(thread.id));

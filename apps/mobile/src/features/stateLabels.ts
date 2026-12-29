@@ -99,12 +99,16 @@ export function isLeftOver({ state }: Queued) {
 }
 
 /**
- * Messages that go out later, one at a time and each as its own turn. One stays with the turn it was
- * left with, which can be over by now. The Agent already has the others, or never will.
+ * Messages in `thread` that go out later, one at a time and each as its own turn. One stays with the
+ * turn it was left with, which can be over by now. The Agent already has the others, or never will.
+ * Give it the live snapshot's turns: a saved turn can still hold a message that has gone out since.
  */
-export function waitingCount(turns: Iterable<Pick<Turn, "queued">>) {
+export function waitingCount(thread: string, turns: readonly Pick<Turn, "thread" | "queued">[]) {
   let count = 0;
-  for (const { queued } of turns) count += queued.filter(({ state }) => state === "queued").length;
+  for (const turn of turns) {
+    if (turn.thread !== thread) continue;
+    count += turn.queued.filter(({ state }) => state === "queued").length;
+  }
   return count;
 }
 

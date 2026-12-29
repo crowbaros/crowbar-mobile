@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from "react";
 import { FloatingCapsule } from "../components/ui";
 import { useHost, useMachineValue, type useAction, type useLatestTurn } from "../layout/session";
+import { useThreadChange } from "./choices";
 import { waitingCount } from "./stateLabels";
 
 /** What the thread is doing, above the composer, with the way back to its end. */
@@ -22,16 +22,17 @@ export function RunCapsule({
   /** Something the Agent waits for is right above, whose buttons must stay clear. */
   readonly belowPrompt: boolean;
 }) {
-  const { machine, live } = useHost();
+  const { live } = useHost();
   const turn = latest?.state === "running" ? latest.turn : undefined;
   const since = useMachineValue((state) => {
     const start = state.runStarts.get(thread);
     return start && start.turn === turn ? start.at : undefined;
   });
-  const waiting = useSyncExternalStore(machine.subscribe, () =>
-    turn ? waitingCount(machine.threadTurns(thread).byId.values()) : 0,
+  const waiting = useMachineValue((state) =>
+    turn && live ? waitingCount(thread, state.snapshot.turns) : 0,
   );
   const { busy, pending } = action;
+  const { change } = useThreadChange(thread);
   const status = !turn
     ? undefined
     : live
@@ -43,7 +44,7 @@ export function RunCapsule({
           stop: onStop && {
             id: turn,
             onPress: () => onStop(turn),
-            disabled: busy,
+            disabled: busy || change?.status === "sending",
             loading: pending === "stop",
           },
         }

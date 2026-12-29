@@ -198,7 +198,7 @@ test("waiting messages go out one at a time, and what still waits counts during 
   machine.subscribe(() => {
     const { ids, byId } = machine.threadTurns("busy");
     const last = byId.get(ids.at(-1) ?? "");
-    const now = `${last?.message}: ${waitingCount(byId.values())}`;
+    const now = `${last?.message}: ${waitingCount("busy", machine.getState().snapshot.turns)}`;
     if (last?.state === "running" && now !== seen.at(-1)) seen.push(now);
   });
   machine.start();

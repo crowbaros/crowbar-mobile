@@ -156,10 +156,14 @@ function Piece({
       duration,
       useNativeDriver: true,
     });
+    let current = true;
     run.start(({ finished }) => {
-      if (finished) faded();
+      if (finished && current) faded();
     });
-    return () => run.stop();
+    return () => {
+      current = false;
+      run.stop();
+    };
   }, [present, duration, fade]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- run the native movement
