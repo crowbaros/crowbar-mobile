@@ -202,8 +202,14 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
     observedScrollView = nil
     guard window != nil else {
       close(animated: false)
-      // React may reuse this view for another thread, which an open menu would then act on.
-      if menuVisible { contextMenu.dismissMenu() }
+      // An open menu must not act on a row that is gone. React also takes a row out for a moment to
+      // move it, so look again once its update is done.
+      if menuVisible {
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.window == nil, self.menuVisible else { return }
+          self.contextMenu.dismissMenu()
+        }
+      }
       return
     }
     var ancestor = superview
