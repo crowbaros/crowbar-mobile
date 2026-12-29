@@ -10,6 +10,8 @@ import {
   resetAfterThread,
   resetNewToThread,
   resetToThreadRoutes,
+  resetWithoutAuto,
+  threadRouteKey,
   type ThreadExit,
 } from "./state";
 
@@ -63,9 +65,23 @@ export function autoSelectThread(navigation: StackNav<"Threads">, id: string): v
   navigation.dispatch(CommonActions.reset(resetToThreadRoutes(routes, id, true)));
 }
 
-export function leaveThreadFromRoot(navigation: RootNav, id: string, exit: ThreadExit): void {
-  if (!navigation.isReady()) return;
-  const next = resetAfterThread(navigation.getRootState()?.routes, id, exit);
+export function closeAutoThread(navigation: StackNav<"Threads">): void {
+  const next = resetWithoutAuto(navigation.getState().routes);
+  if (next) navigation.dispatch(CommonActions.reset(next));
+}
+
+export function openThreadKey(navigation: RootNav, id: string): string | undefined {
+  return navigation.isReady() ? threadRouteKey(navigation.getRootState()?.routes, id) : undefined;
+}
+
+export function leaveThreadFromRoot(
+  navigation: RootNav,
+  id: string,
+  routeKey: string | undefined,
+  exit: ThreadExit | null,
+): void {
+  if (!routeKey || !exit || !navigation.isReady()) return;
+  const next = resetAfterThread(navigation.getRootState()?.routes, id, exit, routeKey);
   if (next) navigation.dispatch(CommonActions.reset(next));
 }
 
@@ -73,8 +89,9 @@ export function leaveThread(
   navigation: StackNav<"Thread">,
   id: string,
   routeKey: string,
-  exit: ThreadExit,
+  exit: ThreadExit | null,
 ): void {
+  if (!exit) return;
   const next = resetAfterThread(navigation.getState().routes, id, exit, routeKey);
   if (next) navigation.dispatch(CommonActions.reset(next));
 }

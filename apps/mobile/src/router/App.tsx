@@ -32,6 +32,7 @@ import {
   leaveThreadFromRoot,
   openNewThreadFromRoot,
   openSettingsFromRoot,
+  openThreadKey,
   selectThreadFromRoot,
 } from "./navigation";
 import { baseHeaderOptions, modalRoute, pageRoute, sheetRoute } from "./routeOptions";
@@ -50,7 +51,7 @@ function SidebarPane({
   onLeaveThread,
 }: {
   readonly onSelectThread: (id: string) => void;
-  readonly onLeaveThread: (id: string, exit: ThreadExit) => void;
+  readonly onLeaveThread: (id: string) => (exit: ThreadExit | null) => void;
 }) {
   const { selectedThreadId, closeSidebar } = useWorkspaceLayout();
   const threadExit = useThreadExit();
@@ -62,7 +63,10 @@ function SidebarPane({
         closeSidebar();
         onSelectThread(id);
       }}
-      onLeaveThread={(id, reason) => onLeaveThread(id, threadExit(id, reason))}
+      onLeaveThread={(id, reason) => {
+        const leave = onLeaveThread(id);
+        return () => leave(threadExit(id, reason));
+      }}
     />
   );
 }
@@ -271,7 +275,10 @@ export function Workspace({
               machine ? (
                 <SidebarPane
                   onSelectThread={(id) => selectThreadFromRoot(navigation, id)}
-                  onLeaveThread={(id, exit) => leaveThreadFromRoot(navigation, id, exit)}
+                  onLeaveThread={(id) => {
+                    const key = openThreadKey(navigation, id);
+                    return (exit) => leaveThreadFromRoot(navigation, id, key, exit);
+                  }}
                 />
               ) : null
             }

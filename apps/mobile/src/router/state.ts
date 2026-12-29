@@ -67,16 +67,28 @@ export function resetAfterThread(
   routes: readonly RouteEntry[] | undefined,
   id: string,
   { next, archiving }: ThreadExit,
-  routeKey?: string,
+  routeKey: string,
 ): ResetState | null {
   if (!routes) return null;
-  const at = routes.findIndex(
-    (entry) => threadId(entry) === id && (!routeKey || entry.key === routeKey),
-  );
+  const at = routes.findIndex((entry) => threadId(entry) === id && entry.key === routeKey);
   if (at < 0) return null;
   const above = routes.slice(at + 1).filter(isNamed);
   if (above.length === 0 && next) return resetToThreadRoutes(routes, next, true);
   return stateOf([rootRoute(routes, archiving), ...above]);
+}
+
+export function threadRouteKey(
+  routes: readonly RouteEntry[] | undefined,
+  id: string,
+): string | undefined {
+  return routes?.find((entry) => threadId(entry) === id)?.key;
+}
+
+export function resetWithoutAuto(routes: readonly RouteEntry[]): ResetState | null {
+  const kept = routes.filter(
+    (entry) => !(entry.params as { readonly auto?: true } | undefined)?.auto,
+  );
+  return kept.length < routes.length ? stateOf(kept.filter(isNamed)) : null;
 }
 
 export function resetNewToThread(routes: readonly RouteEntry[], id: string): ResetState | null {

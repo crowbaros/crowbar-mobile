@@ -25,6 +25,8 @@ import {
   resetAfterThread,
   resetNewToThread,
   resetToThreadRoutes,
+  resetWithoutAuto,
+  threadRouteKey,
 } from "../src/router/state.ts";
 import { thread } from "../src/preview/fixtures.ts";
 
@@ -309,25 +311,33 @@ test("router state helpers detect active thread, modal presence, and normalize t
   assert.equal(activeThreadFromState({ routes: [root, threadA, draft] }), null);
   assert.equal(hasModalRoute({ routes: [root, threadA, draft] }), false);
 
-  assert.deepEqual(resetAfterThread([root, threadA], "t-1", { next: "t-2" })?.routes, [
+  assert.deepEqual(resetAfterThread([root, threadA], "t-1", { next: "t-2" }, "thread-a")?.routes, [
     root,
     { name: "Thread", params: { id: "t-2", auto: true } },
   ]);
   assert.deepEqual(
-    resetAfterThread([root, threadA], "t-1", { next: null, archiving: "t-1" })?.routes,
+    resetAfterThread([root, threadA], "t-1", { next: null, archiving: "t-1" }, "thread-a")?.routes,
     [{ ...root, params: { archiving: "t-1" } }],
   );
   assert.deepEqual(
-    resetAfterThread([root, threadA, draft], "t-1", { next: "t-2" })?.routes,
+    resetAfterThread([root, threadA, draft], "t-1", { next: "t-2" }, "thread-a")?.routes,
     [root, draft],
     "leaving a thread under an open draft keeps the draft",
   );
-  assert.equal(resetAfterThread([root, threadA], "t-2", { next: "t-3" }), null);
+  assert.equal(resetAfterThread([root, threadA], "t-2", { next: "t-3" }, "thread-a"), null);
   assert.equal(
     resetAfterThread([root, threadA], "t-1", { next: "t-2" }, "older-visit"),
     null,
     "a late reply never moves a reopened thread",
   );
+
+  assert.equal(threadRouteKey([root, threadA, draft], "t-1"), "thread-a");
+  assert.equal(threadRouteKey([root, threadA], "t-2"), undefined);
+
+  const auto = { key: "auto-a", name: "Thread", params: { id: "t-1", auto: true } };
+  assert.deepEqual(resetWithoutAuto([root, auto]), { index: 0, routes: [root] });
+  assert.deepEqual(resetWithoutAuto([root, auto, draft])?.routes, [root, draft]);
+  assert.equal(resetWithoutAuto([root, threadA]), null, "a thread the user touched stays open");
 
   const sent = { name: "Thread", params: { id: "t-9" } };
   const pair = { key: "pair-a", name: "Pair" };
@@ -343,21 +353,27 @@ test("wide layouts fill the detail pane in the order the list shows", () => {
   const list = [row("a1", "a", 9), row("b1", "b", 8), row("a2", "a", 7), row("old", "a", 10, true)];
 
   assert.equal(rootSelection(snapshot(...list), undefined).open, "a1");
-  assert.equal(threadExit(snapshot(...list), "a1", "archive", true).next, "a2");
-  assert.equal(threadExit(snapshot(...list), "a2", "unread", true).next, "b1");
-  assert.equal(threadExit(snapshot(...list), "b1", "archive", true).next, "a2");
-  assert.equal(threadExit(snapshot(...list), "a1", "archive", false).next, null);
+  assert.equal(threadExit(snapshot(...list), "a1", "archive", true)?.next, "a2");
+  assert.equal(threadExit(snapshot(...list), "a2", "unread", true)?.next, "b1");
+  assert.equal(threadExit(snapshot(...list), "b1", "archive", true)?.next, "a2");
+  assert.equal(threadExit(snapshot(...list), "a1", "archive", false)?.next, null);
 
   const confirmed = list.map((t) => (t.id === "a1" ? { ...t, archived: true } : t));
   assert.equal(
-    threadExit(snapshot(...confirmed), "a1", "archive", true).next,
+    threadExit(snapshot(...confirmed), "a1", "archive", true)?.next,
     "a2",
     "the archive event may arrive before the reply",
   );
 
+  assert.equal(threadExit(snapshot(...list), "old", "restore", true), null);
+  assert.deepEqual(threadExit(snapshot(...list), "old", "restore", false), {
+    next: null,
+    archiving: undefined,
+  });
+
   const only = snapshot(row("a1", "a", 9));
-  assert.equal(threadExit(only, "a1", "unread", true).next, "a1");
-  assert.equal(threadExit(only, "a1", "archive", true).next, null);
+  assert.equal(threadExit(only, "a1", "unread", true)?.next, "a1");
+  assert.equal(threadExit(only, "a1", "archive", true)?.next, null);
   assert.deepEqual(rootSelection(only, "a1"), { open: null, archived: false });
   assert.deepEqual(rootSelection(snapshot(row("a1", "a", 9, true)), "a1"), {
     open: null,

@@ -62,7 +62,7 @@ export function ThreadListContent({
   inSidebar = false,
 }: {
   readonly onSelectThread: (id: string) => void;
-  readonly onLeaveThread?: (id: string, reason: "archive" | "unread") => void;
+  readonly onLeaveThread?: (id: string, reason: "archive" | "unread") => () => void;
   readonly selectedThreadId?: string | null;
   readonly inSidebar?: boolean;
 }) {
@@ -216,7 +216,7 @@ export function ThreadListContent({
                           icon: "envelope.badge",
                           tone: "accent" as const,
                           onPress: () => {
-                            onLeaveThread?.(item.id, "unread");
+                            onLeaveThread?.(item.id, "unread")();
                             void run(async () => {
                               await machine.request({ type: "mark_unread", thread: item.id });
                             });
@@ -229,15 +229,17 @@ export function ThreadListContent({
                     label: item.archived ? "Restore" : "Archive",
                     icon: item.archived ? "tray.and.arrow.up" : "archivebox",
                     tone: "neutral" as const,
-                    onPress: () =>
+                    onPress: () => {
+                      const leave = item.archived ? undefined : onLeaveThread?.(item.id, "archive");
                       void run(async () => {
                         await machine.request({
                           type: "archive",
                           thread: item.id,
                           archived: !item.archived,
                         });
-                        if (!item.archived) onLeaveThread?.(item.id, "archive");
-                      }),
+                        leave?.();
+                      });
+                    },
                   },
                 ]
               : [];
@@ -466,8 +468,8 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     function toggleArchived() {
       void run(async () => {
         await machine.request({ type: "archive", thread: id, archived: !threadArchived });
-        if (threadArchived && metrics.showSidebar) return;
-        leaveThread(navigation, id, route.key, threadExit(id, "archive"));
+        const reason = threadArchived ? "restore" : "archive";
+        leaveThread(navigation, id, route.key, threadExit(id, reason));
       });
     }
 

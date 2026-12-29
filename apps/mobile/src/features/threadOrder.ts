@@ -14,12 +14,15 @@ function neighbor(snapshot: Snapshot, id: string): string | null {
   return order[at + 1] ?? order[at - 1] ?? null;
 }
 
+export type ExitReason = "archive" | "restore" | "unread";
+
 export function threadExit(
   snapshot: Snapshot,
   id: string,
-  reason: "archive" | "unread",
+  reason: ExitReason,
   wide: boolean,
-): ThreadExit {
+): ThreadExit | null {
+  if (reason === "restore" && wide) return null;
   const archiving = reason === "archive" ? id : undefined;
   if (!wide) return { next: null, archiving };
   return { next: neighbor(snapshot, id) ?? (archiving ? null : id), archiving };
