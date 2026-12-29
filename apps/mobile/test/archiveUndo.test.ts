@@ -2,11 +2,11 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { Thread } from "@crowbar/contracts";
 import {
-  archiveStands,
   followArchive,
   offerUndo,
   requestArchive,
   requestUndo,
+  sendArchived,
   undoUnconfirmed,
   type ArchiveUndo,
 } from "../src/features/archiveUndo";
@@ -71,15 +71,34 @@ test("a change that was reversed, superseded or left behind can never be undone 
   assert.equal(offerUndo(follow(requested(), state(true), state(false)), EXPIRES), null);
 });
 
-test("a confirmed archive stands unless the machine reversed it before replying", () => {
-  const stands = (...states: ReturnType<typeof state>[]) =>
-    archiveStands(follow(requested(), ...states), states.at(-1)!, "a", true);
-  assert.equal(stands(state(false)), true);
-  assert.equal(stands(state(true)), true);
-  assert.equal(stands(state(true), state(false)), false);
-  assert.equal(stands(state(true), state(undefined)), false);
-  assert.equal(stands(state(true, { snapshotVersion: 2 })), true);
-  assert.equal(stands(state(false, { snapshotVersion: 2 })), false);
+test("a confirmed change stands unless the machine reversed it before replying", async () => {
+  async function stands(archived: boolean, ...states: ReturnType<typeof state>[]) {
+    const listeners = new Set<() => void>();
+    let current = state(!archived);
+    const machine = {
+      getState: () => current,
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      async request() {
+        for (current of states) for (const listener of listeners) listener();
+        return { type: "ok" };
+      },
+    } as unknown as Parameters<typeof sendArchived>[0];
+    const result = await sendArchived(machine, "a", archived);
+    assert.equal(listeners.size, 0);
+    return result;
+  }
+  for (const to of [true, false]) {
+    assert.equal(await stands(to), true, "the event trails the reply");
+    assert.equal(await stands(to, state(to)), true);
+    assert.equal(await stands(to, state(to), state(!to)), false, "reversed elsewhere");
+    assert.equal(await stands(to, state(to), state(!to), state(to)), true, "and changed back");
+    assert.equal(await stands(to, state(to), state(undefined)), false, "deleted");
+    assert.equal(await stands(to, state(to, { snapshotVersion: 2 })), true);
+    assert.equal(await stands(to, state(!to, { snapshotVersion: 2 })), false);
+  }
 });
 
 test("undo ends at its deadline, and an unconfirmed undo can be retried until the host shows it", () => {

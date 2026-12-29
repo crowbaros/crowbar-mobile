@@ -32,11 +32,11 @@ import { announcePoliteHint, promptForText } from "../layout/platform";
 import { StorageNotice, useAction, useMachine } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import {
-  archiveStands,
   followArchive,
   offerUndo,
   requestArchive,
   requestUndo,
+  sendArchived,
   undoUnconfirmed,
   type ArchiveUndo,
 } from "./archiveUndo";
@@ -308,13 +308,14 @@ export function ThreadListContent({
     Keyboard.dismiss();
     void run(async () => {
       changeUndo(requestArchive(machine.getState(), { thread: thread.id, title, archived: next }));
+      let stands: boolean;
       try {
-        await machine.request({ type: "archive", thread: thread.id, archived: next });
+        stands = await sendArchived(machine, thread.id, next);
       } catch (reason) {
         changeUndo(null);
         throw reason;
       }
-      if (!archiveStands(latestUndo(), machine.getState(), thread.id, next)) return;
+      if (!stands) return;
       leave?.();
       const deadline = await undoDeadline();
       const offered = changeUndo(offerUndo(latestUndo(), deadline));
@@ -329,8 +330,10 @@ export function ThreadListContent({
       const undoing = changeUndo(requestUndo(latestUndo(), machine.getState(), Date.now()));
       if (!undoing) return;
       const { thread, title, archived: undone } = undoing;
+      const leave = undone ? undefined : onLeaveThread?.(thread, "archive");
+      let stands: boolean;
       try {
-        await machine.request({ type: "archive", thread, archived: !undone });
+        stands = await sendArchived(machine, thread, !undone);
       } catch {
         const deadline = await undoDeadline();
         if (changeUndo(undoUnconfirmed(latestUndo(), deadline))) {
@@ -339,6 +342,8 @@ export function ThreadListContent({
         return;
       }
       changeUndo(null);
+      if (!stands) return;
+      leave?.();
       announcePoliteHint(`${undone ? "Restored" : "Archived"} ${title}.`);
     });
   }

@@ -1,4 +1,4 @@
-import type { MachineState } from "@crowbar/client-runtime";
+import type { MachineClient, MachineState } from "@crowbar/client-runtime";
 
 /** One archive or restore made here, from its request until it can no longer be undone. */
 export type ArchiveUndo = {
@@ -48,20 +48,36 @@ export function followArchive(
   return undo.seen ? undo : { ...undo, seen: true };
 }
 
+type Archivable = Pick<MachineClient, "getState" | "subscribe" | "request">;
+
 /**
- * Whether a confirmed change is still in place. A new snapshot ends its undo without reversing it,
- * so once the undo is gone the machine's records decide.
+ * Sends the change and resolves once the machine confirms it, to whether it is still in place. It
+ * watches for a reversal itself, because the list that asked can unmount before the reply.
  */
-export function archiveStands(
-  undo: ArchiveUndo | null,
-  { snapshot }: Pick<Observed, "snapshot">,
+export async function sendArchived(
+  machine: Archivable,
   thread: string,
   archived: boolean,
-): boolean {
-  return (
-    undo !== null ||
-    snapshot.threads.some((item) => item.id === thread && item.archived === archived)
-  );
+): Promise<boolean> {
+  const { snapshotVersion } = machine.getState();
+  let seen = false;
+  let reversed = false;
+  const holds = () =>
+    machine
+      .getState()
+      .snapshot.threads.some((item) => item.id === thread && item.archived === archived);
+  const unsubscribe = machine.subscribe(() => {
+    const now = holds();
+    reversed ||= seen && !now;
+    seen ||= now;
+  });
+  try {
+    await machine.request({ type: "archive", thread, archived });
+  } finally {
+    unsubscribe();
+  }
+  // The event can trail the reply. A new snapshot replaces it, so then the records decide.
+  return holds() || (!reversed && machine.getState().snapshotVersion === snapshotVersion);
 }
 
 /** The machine confirmed the change. */
