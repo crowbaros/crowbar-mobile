@@ -80,6 +80,7 @@ export class SettledConnection {
   private shown: ConnectionKind | null = null;
   private announced?: ConnectionKind | null;
   private blip?: ReturnType<typeof setTimeout>;
+  private dropped = false;
   private listeners = new Set<() => void>();
   private release?: () => void;
 
@@ -120,14 +121,20 @@ export class SettledConnection {
     // Automatic retries to a sleeping machine can hang, so Offline and its Reconnect stay up.
     if (kind === "connecting" && this.shown === "offline") this.clear();
     else if (passing(this.shown) || kind === this.shown) this.show();
-    else if (passing(kind) || kind === "offline") this.wait(BLIP_MS);
+    else if (kind === "offline" && !this.dropped) {
+      // A drop gets its own grace, even when a slow sync has used some up.
+      this.clear();
+      this.dropped = true;
+      this.wait(BLIP_MS);
+    } else if (passing(kind) || kind === "offline") this.wait(BLIP_MS);
     else this.show();
   }
 
   private wait(delay: number) {
     this.blip ??= setTimeout(() => {
       this.blip = undefined;
-      if (delay === BLIP_MS && connectionKind(this.source) === "offline") this.wait(FIRST_RETRY_MS);
+      const retryDue = this.shown !== null && connectionKind(this.source) === "offline";
+      if (delay === BLIP_MS && retryDue) this.wait(FIRST_RETRY_MS);
       else this.show();
     }, delay);
   }
@@ -135,6 +142,7 @@ export class SettledConnection {
   private clear() {
     clearTimeout(this.blip);
     this.blip = undefined;
+    this.dropped = false;
   }
 
   private show() {

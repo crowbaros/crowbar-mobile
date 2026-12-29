@@ -129,6 +129,16 @@ test("a dropped socket that recovers on its first retry is neither shown nor spo
   t.mock.timers.tick(5000);
   assert.deepEqual(seen, ["live"]);
 
+  set("online", "syncing");
+  t.mock.timers.tick(710);
+  set("offline");
+  t.mock.timers.tick(500);
+  set("connecting");
+  t.mock.timers.tick(40);
+  set("online", "live");
+  t.mock.timers.tick(5000);
+  assert.deepEqual(seen, ["live"]);
+
   set("offline");
   elapse(1000);
   set("connecting");
@@ -143,7 +153,7 @@ test("offline and its Reconnect outlast automatic retries that hang until the ma
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { settled, set, calls, spoken } = connection();
   settled.subscribe(() => {});
-  stepper(t)(1200);
+  t.mock.timers.tick(800);
   for (let retry = 0; retry < 3; retry++) {
     set("connecting");
     t.mock.timers.tick(15_000);
@@ -169,7 +179,7 @@ test("a machine offline from the start appears after the blip, and read-only sta
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { settled, set } = connection(["lever:read"]);
   settled.subscribe(() => {});
-  stepper(t)(1199);
+  t.mock.timers.tick(799);
   assert.equal(settled.getState(), null);
   t.mock.timers.tick(1);
   assert.equal(settled.getState(), "offline");
