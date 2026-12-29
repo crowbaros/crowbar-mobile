@@ -14,6 +14,7 @@ import {
   Button,
   CodeBlock,
   ComposerBar,
+  ConnectionIndicator,
   Copy,
   DisclosureRow,
   Field,
@@ -52,6 +53,13 @@ const disabledSegmentOptions = [
   { value: "all" as const, label: "All" },
   { value: "unread" as const, label: "Unread" },
   { value: "drafts" as const, label: "Drafts" },
+];
+
+const connectionStates = [
+  { status: undefined, tone: "live" as const, spoken: "Live" },
+  { status: "Connecting…", tone: "muted" as const, spoken: "Connecting" },
+  { status: "Offline", tone: "warn" as const, spoken: "Offline" },
+  { status: "Update needed", tone: "danger" as const, spoken: "Update needed" },
 ];
 
 const modelItems: readonly MenuItem[] = [
@@ -219,6 +227,26 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 <StatusPill label="Draft" tone="neutral" icon="pencil" />
               </View>
               <SegmentedControl options={filterOptions} value={filter} onChange={setFilter} />
+            </View>
+
+            <View style={styles.group}>
+              <Copy kind="label" accessibilityRole="header">
+                Connection in navigation bars
+              </Copy>
+              {connectionStates.map(({ status, tone, spoken }) => (
+                <ConnectionIndicator
+                  key={spoken}
+                  title="Threads"
+                  machine="Sample desktop"
+                  status={status}
+                  tone={tone}
+                  align="leading"
+                  accessibilityLabel={`Threads, Sample desktop, ${spoken}`}
+                  menuTitle={`Sample desktop\n${spoken}`}
+                  items={[{ id: "settings", title: "Settings", icon: "gearshape" }]}
+                  onSelect={() => setLastMenuAction("Connection settings")}
+                />
+              ))}
             </View>
 
             <ListSection

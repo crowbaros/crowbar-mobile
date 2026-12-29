@@ -240,7 +240,7 @@ export function SegmentedControl<Value extends string>({
   );
 }
 
-function MenuTrigger({
+export function MenuTrigger({
   menuTitle,
   items,
   onSelect,

@@ -319,9 +319,15 @@ test("scenarios refuse follow-up presses when preview marker disappears mid-flow
   assert.equal(pressed, 1);
 });
 
-test("offline-and-reconnecting checks the editable draft field value", () => {
-  const makeDriver = (draftValue: string, editable = true): ScenarioDriver => {
+test("offline-and-reconnecting reconnects from the status menu and keeps the draft", () => {
+  const makeDriver = (
+    draftValue: string,
+    editable = true,
+    afterReconnect: "Live" | "Offline" = "Live",
+  ): ScenarioDriver => {
     let scene = "offline";
+    let menuOpen = false;
+    let reconnected = false;
     let theme: "light" | "dark" = "light";
     return {
       openScene(nextScene, nextTheme) {
@@ -351,10 +357,23 @@ test("offline-and-reconnecting checks the editable draft field value", () => {
               {
                 index: 1,
                 parentIndex: 0,
-                kind: "static-text",
-                label: "Machine offline",
-                rect: { x: 16, y: 80, width: 200, height: 24 },
+                kind: "button",
+                label: `Route card, Sample desktop, ${reconnected ? afterReconnect : "Offline"}`,
+                ref: "status",
+                rect: { x: 72, y: 47, width: 235, height: 44 },
               },
+              ...(menuOpen
+                ? [
+                    {
+                      index: 4,
+                      parentIndex: 0,
+                      kind: "button",
+                      label: "Reconnect",
+                      ref: "reconnect",
+                      rect: { x: 72, y: 120, width: 235, height: 44 },
+                    },
+                  ]
+                : []),
               {
                 index: 2,
                 parentIndex: 0,
@@ -366,7 +385,7 @@ test("offline-and-reconnecting checks the editable draft field value", () => {
                 index: 3,
                 parentIndex: 0,
                 kind: "text-view",
-                label: "Draft saved on this device",
+                label: reconnected ? "Reply" : "Draft saved on this device",
                 value: draftValue,
                 editable,
                 hittable: true,
@@ -390,13 +409,16 @@ test("offline-and-reconnecting checks the editable draft field value", () => {
               index: 1,
               parentIndex: 0,
               kind: "static-text",
-              label: "Sample desktop · Live",
+              label: "Threads, Sample desktop, Live",
               rect: { x: 16, y: 80, width: 240, height: 24 },
             },
           ],
         };
       },
-      press() {},
+      press(ref) {
+        menuOpen = ref === "@status";
+        if (ref === "@reconnect") reconnected = true;
+      },
       fill() {},
       scroll() {},
       swipe() {},
@@ -411,6 +433,10 @@ test("offline-and-reconnecting checks the editable draft field value", () => {
   assert.throws(
     () => scenario.run(makeDriver("Keep the station names on one line.", false)),
     /offline-draft-text/,
+  );
+  assert.throws(
+    () => scenario.run(makeDriver("Keep the station names on one line.", true, "Offline")),
+    /offline-recovered/,
   );
   assert.doesNotThrow(() => scenario.run(makeDriver("Keep the station names on one line.")));
 });

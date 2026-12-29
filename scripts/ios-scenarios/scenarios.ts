@@ -315,7 +315,7 @@ export const scenarios: readonly Scenario[] = [
           n.hittable === true &&
           n.kind === "button" &&
           n.label &&
-          !/^(Options|Thread actions|Submit answer|Send|Back|Earlier turns|Latest turn|Model,.*|Effort,.*|Mode,.*|Harness,.*)$/i.test(
+          !/^(.*, Sample desktop, .*|Options|Thread actions|Submit answer|Send|Back|Earlier turns|Latest turn|Model,.*|Effort,.*|Mode,.*|Harness,.*)$/i.test(
             n.label,
           ),
       );
@@ -341,11 +341,11 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "offline-and-reconnecting",
-    summary: "Verify offline saved turns and reconnecting transition back to Live",
+    summary: "Reconnect from the offline status menu, and watch a slow connection return to Live",
     run(driver) {
-      const offline = openAndVerifyPreview(driver, "offline", "light", "Machine offline");
+      const offline = openAndVerifyPreview(driver, "offline", "light", "Offline");
       assertCleanLayout(offline, "offline");
-      assertTextPresent(offline, /Machine offline/i, "offline");
+      const status = findRef(offline, /Sample desktop, Offline$/);
       assertTextPresent(
         offline,
         /Check the route card|useful offline|Central Station/i,
@@ -358,9 +358,23 @@ export const scenarios: readonly Scenario[] = [
         "offline-draft-text",
       );
 
-      const live = openAndVerifyPreview(driver, "reconnecting", "dark", "Live");
+      driver.press(status);
+      driver.waitForText("Reconnect", 10_000);
+      driver.press(findRef(snapshotInPreview(driver, "offline", "light"), /^Reconnect$/));
+      driver.waitForText("Sample desktop, Live", 10_000);
+      const recovered = snapshotInPreview(driver, "offline", "light");
+      assertCleanLayout(recovered, "offline-recovered");
+      assertTextAbsent(recovered, /Offline$|Machine offline/, "offline-recovered");
+      assertEditableValue(
+        recovered,
+        /Reply/i,
+        /Keep the station names on one line/i,
+        "offline-recovered-draft",
+      );
+
+      const live = openAndVerifyPreview(driver, "reconnecting", "dark", "Sample desktop, Live");
       assertCleanLayout(live, "reconnected-live");
-      assertTextPresent(live, /Sample desktop · Live/, "reconnected-live");
+      assertTextPresent(live, /Sample desktop, Live$/, "reconnected-live");
       assertTextAbsent(live, /Connecting/, "reconnected-live");
     },
   },

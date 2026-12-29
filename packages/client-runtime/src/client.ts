@@ -216,6 +216,10 @@ export class MachineClient {
     if (this.active && this.terminal()) void this.connect();
   }
 
+  reconnect() {
+    if (this.active && this.state.transport === "offline") void this.connect();
+  }
+
   discard() {
     this.removed = true;
     this.stop();

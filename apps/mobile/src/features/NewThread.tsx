@@ -12,8 +12,8 @@ import {
   type MenuItem,
 } from "../components/ui";
 import { announcePoliteHint } from "../layout/platform";
-import { Status, useAction, useMachine } from "../layout/session";
-import { replaceWithThread } from "../router/navigation";
+import { ConnectionTitle, StorageNotice, useAction, useMachine } from "../layout/session";
+import { openSettings, replaceWithThread } from "../router/navigation";
 import type { Screen } from "../router/routes";
 import { useChoices } from "./choices";
 import { decodeOptionId, encodeOptionId, namedOption, NULL_MENU_ID } from "./content";
@@ -47,6 +47,9 @@ export function New({ navigation }: Screen<"New">) {
   useLayoutEffect(() => {
     navigation.setOptions({
       gestureEnabled: !busy,
+      headerTitle: () => (
+        <ConnectionTitle title="New thread" onSettings={() => openSettings(navigation)} />
+      ),
       headerLeft: () => (
         <Button
           title="Cancel"
@@ -130,7 +133,7 @@ export function New({ navigation }: Screen<"New">) {
 
   return (
     <KeyboardPage headerOffset={header}>
-      <Status />
+      <StorageNotice />
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{

@@ -1,0 +1,145 @@
+import { UnsupportedVersion, type MachineClient } from "@crowbar/client-runtime";
+
+type ConnectionKind = "connecting" | "syncing" | "live" | "read-only" | Problem;
+type Problem = "offline" | "revoked" | "unsupported";
+type Source = Pick<MachineClient, "getState" | "subscribe" | "reconnect" | "retryAuthentication">;
+
+type ConnectionCopy = {
+  readonly tone: "live" | "muted" | "warn" | "danger";
+  readonly status?: string;
+  readonly spoken: string;
+  readonly detail: string;
+  readonly action?: "Reconnect" | "Retry";
+};
+
+const BLIP_MS = 800;
+
+const copy: Record<ConnectionKind, ConnectionCopy> = {
+  live: { tone: "live", spoken: "Live", detail: "Connected." },
+  "read-only": {
+    tone: "muted",
+    status: "Read only",
+    spoken: "Read only",
+    detail: "Connected. This device can read threads but not change them.",
+  },
+  connecting: {
+    tone: "muted",
+    status: "Connecting…",
+    spoken: "Connecting",
+    detail: "Connecting. Showing saved threads.",
+  },
+  syncing: {
+    tone: "muted",
+    status: "Syncing…",
+    spoken: "Syncing",
+    detail: "Connected. Getting the latest threads.",
+  },
+  offline: {
+    tone: "warn",
+    status: "Offline",
+    spoken: "Offline",
+    detail: "Machine offline or asleep. Showing saved threads.",
+    action: "Reconnect",
+  },
+  revoked: {
+    tone: "danger",
+    status: "Not authenticated",
+    spoken: "Not authenticated",
+    detail:
+      "Could not authenticate. Check the clocks on both devices and retry. If access was revoked, pair again in Settings.",
+    action: "Retry",
+  },
+  unsupported: {
+    tone: "danger",
+    status: "Update needed",
+    spoken: "Update needed",
+    detail: UnsupportedVersion.guidance,
+    action: "Retry",
+  },
+};
+
+export function connectionCopy(kind: ConnectionKind | null): ConnectionCopy {
+  return kind ? copy[kind] : { ...copy.connecting, status: undefined };
+}
+
+function connectionKind(source: Source): ConnectionKind {
+  const { transport, sync, registration } = source.getState();
+  if (transport !== "online") return transport;
+  if (sync !== "live") return "syncing";
+  return registration.scopes.includes("lever:operate") ? "live" : "read-only";
+}
+
+function passing(kind: ConnectionKind | null) {
+  return kind === "connecting" || kind === "syncing";
+}
+
+/** The connection worth showing: `null` until the first attempt settles or outlasts a blip. */
+export class SettledConnection {
+  private shown: ConnectionKind | null = null;
+  private announced?: ConnectionKind | null;
+  private blip?: ReturnType<typeof setTimeout>;
+  private listeners = new Set<() => void>();
+  private release?: () => void;
+
+  constructor(
+    private readonly source: Source,
+    private readonly announce: (message: string) => void,
+  ) {}
+
+  getState = () => this.shown;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    if (!this.release) {
+      this.release = this.source.subscribe(() => this.settle());
+      // A machine that has not started yet also reports offline.
+      if (this.shown === null && connectionKind(this.source) === "offline") this.wait();
+      else this.settle();
+    }
+    return () => {
+      this.listeners.delete(listener);
+      if (this.listeners.size) return;
+      this.release?.();
+      this.release = undefined;
+      this.clear();
+      this.shown = null;
+      this.announced = undefined;
+    };
+  };
+
+  recover() {
+    this.announced = null;
+    if (connectionKind(this.source) === "offline") this.source.reconnect();
+    else this.source.retryAuthentication();
+    this.show();
+  }
+
+  private settle() {
+    if (passing(connectionKind(this.source)) && !passing(this.shown)) this.wait();
+    else this.show();
+  }
+
+  private wait() {
+    this.blip ??= setTimeout(() => this.show(), BLIP_MS);
+  }
+
+  private clear() {
+    clearTimeout(this.blip);
+    this.blip = undefined;
+  }
+
+  private show() {
+    this.clear();
+    const kind = connectionKind(this.source);
+    if (kind !== this.shown) {
+      this.shown = kind;
+      for (const listener of this.listeners) listener();
+    }
+    if (passing(kind) || kind === this.announced) return;
+    const { action, spoken } = copy[kind];
+    if (action || this.announced !== undefined) {
+      this.announce(`${this.source.getState().registration.name}, ${spoken}`);
+    }
+    this.announced = kind;
+  }
+}

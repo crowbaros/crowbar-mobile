@@ -26,7 +26,7 @@ import {
   type SwipeAction,
 } from "../components/ui";
 import { promptForText } from "../layout/platform";
-import { Status, useAction, useMachine } from "../layout/session";
+import { ConnectionTitle, StorageNotice, useAction, useMachine } from "../layout/session";
 import { Inspector, useWorkspaceLayout } from "../layout/workspace";
 import { leaveThreadIfTop, openNewThread, openSettings, selectThread } from "../router/navigation";
 import { headerActions, sidebarToggle, type HeaderAction } from "../router/headerItems";
@@ -152,14 +152,7 @@ export function ThreadListContent({
       <View style={[styles.page, { gap: 12, flex: 1, paddingTop: 12, paddingBottom: 0 }]}>
         {inSidebar && (
           <View style={[styles.row, { justifyContent: "space-between", flexWrap: "nowrap" }]}>
-            <Copy
-              kind="title"
-              accessibilityRole="header"
-              numberOfLines={1}
-              style={{ flexShrink: 1 }}
-            >
-              Threads
-            </Copy>
+            <ConnectionTitle title="Threads" align="leading" onSettings={onSettings} />
             <View style={[styles.row, { gap: 0, flexWrap: "nowrap", flexShrink: 0 }]}>
               {canStartNew && (
                 <IconButton
@@ -180,7 +173,7 @@ export function ThreadListContent({
             </View>
           </View>
         )}
-        <Status />
+        <StorageNotice />
         <SegmentedControl
           options={THREAD_FILTER_OPTIONS}
           value={archived ? "archived" : "current"}
@@ -326,6 +319,9 @@ export function Threads({ navigation }: Screen<"Threads">) {
   useLayoutEffect(() => {
     navigation.setOptions({
       title: metrics.showSidebar ? "" : "Threads",
+      headerTitle: metrics.persistentSidebar
+        ? undefined
+        : () => <ConnectionTitle title="Threads" onSettings={() => openSettings(navigation)} />,
       ...sidebarToggle(metrics.canToggleSidebar ? toggleSidebar : undefined),
       ...headerActions(
         metrics.showSidebar
@@ -354,6 +350,7 @@ export function Threads({ navigation }: Screen<"Threads">) {
   }, [
     navigation,
     metrics.showSidebar,
+    metrics.persistentSidebar,
     metrics.canToggleSidebar,
     toggleSidebar,
     canStartNew,
@@ -528,6 +525,12 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
 
     navigation.setOptions({
       title: threadTitle || "Thread",
+      headerTitle: () => (
+        <ConnectionTitle
+          title={threadTitle || "Thread"}
+          onSettings={() => closeInspectorAndRun(() => openSettings(navigation))}
+        />
+      ),
       headerBackVisible: !metrics.showSidebar,
       gestureEnabled: !metrics.showSidebar,
       ...sidebarToggle(metrics.canToggleSidebar ? toggleSidebar : undefined),
@@ -707,7 +710,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       >
         {inspected ? <InspectorView payload={inspected} /> : null}
       </Inspector>
-      <Status />
+      <StorageNotice />
       <Notice text={visibleSeenError} />
       <View style={{ flex: 1 }}>
         <FlatList
