@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -121,7 +121,13 @@ export function Surface({ children, style }: { children: ReactNode; style?: View
   );
 }
 
-export function Field({ label, style, ...props }: TextInputProps & { label: string }) {
+export function Field({
+  label,
+  style,
+  onFocus,
+  onBlur,
+  ...props
+}: TextInputProps & { label: string; ref?: Ref<ComponentRef<typeof TextInput>> }) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
   return (
@@ -131,8 +137,14 @@ export function Field({ label, style, ...props }: TextInputProps & { label: stri
         accessibilityLabel={label}
         placeholderTextColor={theme.text.muted}
         selectionColor={theme.accent}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onFocus={(event) => {
+          setFocused(true);
+          onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          onBlur?.(event);
+        }}
         {...props}
         style={[
           styles.body,

@@ -1,9 +1,10 @@
 import { createContext, useContext, useState, type Ref } from "react";
-import type { NativeSyntheticEvent, ViewProps } from "react-native";
+import { Keyboard, type NativeSyntheticEvent, type ViewProps } from "react-native";
 import { TextInputState, type FocusedInput } from "react-native/react-private-interface";
 import { requireNativeView } from "expo";
 import { useTheme } from "../../design/tokens";
 import { useDockRoom } from "./ComposerDock";
+import { ComposerFocusContext } from "./PromptDock";
 
 type NativeEditorProps = ViewProps & {
   ref?: Ref<unknown>;
@@ -80,6 +81,7 @@ export function ComposerInput({
   const returnSubmits = useContext(ReturnSendsContext);
   const [{ take, release, untilUnmount }] = useState(keyboardOwner);
   const room = useDockRoom();
+  const dock = useContext(ComposerFocusContext);
   const [editCount, setEditCount] = useState(0);
 
   return (
@@ -104,10 +106,12 @@ export function ComposerInput({
       }}
       onEditorFocus={({ currentTarget }) => {
         take(currentTarget);
+        dock.took(() => Keyboard.dismiss());
         onFocus?.();
       }}
       onEditorBlur={() => {
         release();
+        dock.left();
         onBlur?.();
       }}
       onEditorSubmit={onSubmit}

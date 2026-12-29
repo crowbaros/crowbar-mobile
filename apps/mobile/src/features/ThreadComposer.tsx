@@ -86,6 +86,13 @@ export function ThreadComposer({
   const problem =
     change?.status === "failed" ? changeProblem(names, thread, change.choice) : error || undefined;
   const blocked = thread.mode === CHOOSE_ACCESS;
+  // Lever takes a message meanwhile, but not as an answer.
+  const waiting = thread.pending.length > 0;
+  const note = blocked
+    ? "Choose access before sending."
+    : waiting && text.trim()
+      ? "The request keeps waiting."
+      : undefined;
   // The sheet shows these too and leaves the saying to this, which stays mounted beneath it.
   useAnnounced(changing);
   useAnnounced(problem);
@@ -98,11 +105,9 @@ export function ThreadComposer({
         machine.draft(key, value);
       }}
       onFocus={onEngage}
-      inputLabel={live ? field : unsaved ? "Unsaved draft" : saved}
-      placeholder={stopTurn ? "Steer…" : "Reply…"}
-      statusHint={
-        !live ? saved : (changing ?? (blocked ? "Choose access before sending." : undefined))
-      }
+      inputLabel={!live ? saved : waiting ? "Message. The request keeps waiting." : field}
+      placeholder={waiting ? "Message…" : stopTurn ? "Steer…" : "Reply…"}
+      statusHint={!live ? saved : (changing ?? note)}
       error={problem}
       chip={{
         ...chipState(names, thread, gone ? "Not available" : undefined),
