@@ -1,5 +1,6 @@
 import {
   Snapshot,
+  type ChangedFile,
   type Instance,
   type Row,
   type State,
@@ -109,6 +110,17 @@ export function history() {
   return exchanges.map(([message, answer], i) => turn("thread", i + 1, message, answer));
 }
 
+const importFiles = ["calendar", "routes", "stops", "transfers", "platforms", "holidays", "fares"];
+
+/** The files each thread's changed turn lists, by thread. */
+export const sampleChanges: Record<string, ChangedFile[]> = {
+  thread: [
+    { path: "src/RouteCard.tsx", kind: "modified" },
+    { path: "test/RouteCard.test.ts", kind: "added" },
+  ],
+  work: importFiles.map((name) => ({ path: `src/import/${name}.ts`, kind: "modified" })),
+};
+
 const stations = ["Central Station", "Lake Street", "Union Square", "Harbour East", "Mill Lane"];
 
 function departures(count: number) {
@@ -133,8 +145,7 @@ function step(id: string, title: string, preview = "", state: State = "done"): R
 }
 
 function workTurns() {
-  const files = ["calendar", "routes", "stops", "transfers", "platforms", "holidays", "fares"];
-  const suite = files.map((name) => `ok   ${name}.test.ts`).join("\n");
+  const suite = importFiles.map((name) => `ok   ${name}.test.ts`).join("\n");
   const burst: Row[] = [
     {
       type: "thought",
@@ -143,7 +154,7 @@ function workTurns() {
       preview:
         "**Finding the slow part**\n\nThe importer reads each file twice. I should measure one full run first, then look at how trips are grouped.",
     },
-    ...files.flatMap((name, i) => [
+    ...importFiles.flatMap((name, i) => [
       step(`read-${i}`, `Read src/import/${name}.ts`, `export function import_${name}() {}`),
       step(`search-${i}`, `Searched for ${name} rows`, `src/import/${name}.ts:${i * 7 + 3}`),
     ]),
@@ -153,7 +164,9 @@ function workTurns() {
       `${suite}\nFAIL holidays.test.ts\n1 failed`,
       "failed",
     ),
-    ...files.map((name, i) => step(`edit-${i}`, `Edited src/import/${name}.ts`, `+${i + 2} -${i}`)),
+    ...importFiles.map((name, i) =>
+      step(`edit-${i}`, `Edited src/import/${name}.ts`, `+${i + 2} -${i}`),
+    ),
     step("replay", "Replayed one week of departures", start("replay")),
     step("export", "Exported the platform list", start("export")),
     step("suite-2", "Ran the importer tests", `${suite}\n7 passed`),
@@ -182,7 +195,7 @@ function workTurns() {
             state: "done",
             items: [
               { type: "message", role: "prompt", text: "Review the importer for missed trips." },
-              ...files.slice(0, 4).map((name, i) => ({
+              ...importFiles.slice(0, 4).map((name, i) => ({
                 type: "work" as const,
                 work: {
                   id: `review-${i}`,

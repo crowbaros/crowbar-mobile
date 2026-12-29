@@ -7,7 +7,16 @@ import {
   type Thread,
   type Turn,
 } from "@crowbar/contracts";
-import { directions, draft, harness, sampleOutputs, samples, thread, turn } from "./fixtures";
+import {
+  directions,
+  draft,
+  harness,
+  sampleChanges,
+  sampleOutputs,
+  samples,
+  thread,
+  turn,
+} from "./fixtures";
 import type { Scene } from "./scenes";
 
 const machineId = "a".repeat(32);
@@ -15,6 +24,7 @@ const pageSize = 3;
 const textPageSize = 16_000;
 const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offline: 1500 };
 const ok: Reply = { type: "ok" };
+const noChanges = { files: 0, incomplete: false, with_others: 0 };
 
 export function sampleClient(cache: Cache, scene: Scene) {
   const host = new SampleHost(scene);
@@ -261,11 +271,8 @@ class SampleHost {
         return {
           type: "turn_changes",
           cursor,
-          summary: { files: 2, incomplete: false, with_others: 0 },
-          files: [
-            { path: "src/RouteCard.tsx", kind: "modified" },
-            { path: "test/RouteCard.test.ts", kind: "added" },
-          ],
+          summary: turns.find((t) => t.turn === request.turn)?.changes ?? noChanges,
+          files: sampleChanges[item.id] ?? [],
         };
       case "read_image":
         throw new Error("No sample image");
