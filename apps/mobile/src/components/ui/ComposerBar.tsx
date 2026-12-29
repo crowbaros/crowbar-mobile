@@ -7,6 +7,7 @@ import { Notice } from "./primitives";
 export function ComposerBar({
   value,
   onChangeText,
+  onFocus,
   placeholder,
   inputLabel,
   statusHint,
@@ -24,6 +25,7 @@ export function ComposerBar({
 }: {
   readonly value: string;
   readonly onChangeText: (text: string) => void;
+  readonly onFocus?: () => void;
   readonly placeholder?: string;
   readonly inputLabel: string;
   readonly statusHint?: string;
@@ -67,7 +69,10 @@ export function ComposerBar({
           editable={editable}
           value={value}
           onChangeText={onChangeText}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true);
+            onFocus?.();
+          }}
           onBlur={() => setFocused(false)}
           textAlignVertical="top"
           style={[composerStyles.input, { color: theme.text.primary }]}

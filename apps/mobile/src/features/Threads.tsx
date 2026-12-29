@@ -421,7 +421,12 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const [shouldMarkSeen] = useState(seenForOpenThread);
   const pagerRef = useRef<ReturnType<typeof historyPager> | null>(null);
 
+  function engage() {
+    if (auto) navigation.setParams({ auto: undefined });
+  }
+
   function updateThread(request: Request) {
+    engage();
     void run(async () => {
       await machine.request(request);
     });
@@ -434,7 +439,13 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync thread title, sidebar toggle, and native overflow menu into navigation header
   useLayoutEffect(() => {
+    // Mark unread doesn't count, because the thread is about to be left unread.
+    function opened() {
+      if (auto) navigation.setParams({ auto: undefined });
+    }
+
     function rename() {
+      opened();
       closeInspectorAndRun(() => {
         promptForText({
           title: "Rename thread",
@@ -466,6 +477,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     }
 
     function toggleArchived() {
+      opened();
       void run(async () => {
         await machine.request({ type: "archive", thread: id, archived: !threadArchived });
         const reason = threadArchived ? "restore" : "archive";
@@ -530,6 +542,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     navigation,
     machine,
     id,
+    auto,
     route.key,
     hasThread,
     threadTitle,
@@ -569,10 +582,6 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     }
   }, [machine, id, auto, live, focused, foreground, operate, thread?.unread, shouldMarkSeen]);
 
-  function engage() {
-    if (auto) navigation.setParams({ auto: undefined });
-  }
-
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind thread history pager lifecycle to machine/thread identity
   useLayoutEffect(() => {
     const pager = historyPager((before) => machine.history(id, before), setPage);
@@ -591,6 +600,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   }, [live, snapshotVersion, machine, id]);
 
   function send() {
+    engage();
     const startGen = scrollInteractionGenRef.current;
     void run(
       async () => {
@@ -617,6 +627,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
 
   function stopCurrentTurn() {
     if (!stopTurn) return;
+    engage();
     void run(
       async () => {
         await machine.request({
@@ -851,6 +862,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
             engage();
             machine.draft(key, value);
           }}
+          onFocus={engage}
           inputLabel={
             live ? field : unsavedDrafts.has(key) ? "Unsaved draft" : "Draft saved on this device"
           }
@@ -891,7 +903,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   disabled={composerDisabled}
                   items={harnessItems}
                   onSelect={(nextInstanceId) => {
-                    if (nextInstanceId === currentInstance?.id) return;
+                    if (nextInstanceId === currentInstance?.id) return engage();
                     const nextInstance = instances.find((i) => i.id === nextInstanceId);
                     const nextModel = nextInstance?.models.find((m) => m.id.trim());
                     if (nextInstance && nextModel) {
@@ -918,7 +930,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   disabled={composerDisabled}
                   items={modelItems}
                   onSelect={(modelId) => {
-                    if (currentInstance && modelId === thread.model) return;
+                    if (currentInstance && modelId === thread.model) return engage();
                     updateThread({
                       type: "set_model",
                       thread: id,
