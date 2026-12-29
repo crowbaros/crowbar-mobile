@@ -110,6 +110,12 @@ test("code in a list becomes a block of its own and the numbers carry on", () =>
     ),
     ["1. a", "2. b", "code: x\\n", "then", "3. \u00a0", "code: y\\n", "4. c"],
   );
+  assert.deepEqual(outline("> - a", ">   > - b", "> - c", ">   ```", ">   x", ">   ```", "> - d"), [
+    "> - ab",
+    "> - c",
+    "> code: x\\n",
+    "> - d",
+  ]);
 });
 
 test("only a fence at the block's own depth closes it, and an open one ends with its list item", () => {
@@ -126,6 +132,25 @@ test("only a fence at the block's own depth closes it, and an open one ends with
     "- \u00a0",
     "code: code\\n\\n",
     "After.",
+  ]);
+});
+
+test("quotes and lists stop nesting before they leave the screen, and what is in them stays whole", () => {
+  const quotes = "> ".repeat(10);
+  const inQuotes = (...lines: string[]) =>
+    outline(...lines.map((line) => "> ".repeat(98) + line)).map((line) => {
+      assert.ok(line.startsWith(quotes) && !line.startsWith(quotes + ">"), line);
+      return line.slice(quotes.length);
+    });
+  assert.deepEqual(inQuotes("| a | b |", "|---|---|", "| 1 | 2 |"), ["| a | b |", "| 1 | 2 |"]);
+  assert.deepEqual(inQuotes("- a", "- ```", "  x", "  ```", "", "after"), [
+    "- a",
+    "- \u00a0",
+    "code: x\\n",
+    "after",
+  ]);
+  assert.deepEqual(outline("- ".repeat(9) + "a", "  ".repeat(8) + "- b", "  ".repeat(4) + "- c"), [
+    "- a\\nbc",
   ]);
 });
 

@@ -64,24 +64,57 @@ index e51807d057d4302889b0598b2e9a3cdc21d2e20c..33c3730aac6fa212a32a039f75d11269
          while(indent > (int) indent_chunk_size) {
              ENRMRKD_TEXT(text_type, indent_chunk_str, indent_chunk_size);
 diff --git a/cpp/parser/MD4CParser.cpp b/cpp/parser/MD4CParser.cpp
-index 55678501d81b6aa23d2e8aec638bbf510123947a..a2a44c68abb09ebc434d121aa683bb2e380fb3fa 100644
+index 55678501d81b6aa23d2e8aec638bbf510123947a..6c1b950799c2db11bf8c686c17eb422eea13bd21 100644
 --- a/cpp/parser/MD4CParser.cpp
 +++ b/cpp/parser/MD4CParser.cpp
-@@ -125,7 +125,12 @@ public:
+@@ -77,6 +77,7 @@ struct HtmlTag {
+ };
+ HtmlTag parseHtmlOpenTag(const std::string &html);
+ std::shared_ptr<MarkdownASTNode> tryPromoteHtmlBlock(const std::string &html);
++bool isBlockNode(const MarkdownASTNode &node);
+ } // namespace
+ 
+ class MD4CParser::Impl {
+@@ -122,10 +123,37 @@ public:
+     }
+   }
+ 
++  // Crowbar: agent text can nest without limit. Quotes and lists indent, so deep ones would leave the screen, and
++  // everything downstream recurses, so deep spans would overflow the stack. Past these depths the contents join the
++  // parent. Every other block stays whole, since its parts mean nothing alone.
++  bool joinsParent(const MarkdownASTNode &node) const {
++    const size_t depth = nodeStack.size();
++    const NodeType parent = nodeStack.back()->type;
++    switch (node.type) {
++      case NodeType::Blockquote:
++      case NodeType::Admonition:
++        return depth > 10;
++      case NodeType::UnorderedList:
++      case NodeType::OrderedList:
++        return depth > 10 && parent == NodeType::ListItem;
++      case NodeType::ListItem:
++        return parent == NodeType::ListItem;
++      default:
++        return depth > 100 && !isBlockNode(node);
++    }
++  }
++
    void pushNode(std::shared_ptr<MarkdownASTNode> node) {
      flushText();
      if (node && !nodeStack.empty()) {
 -      nodeStack.back()->addChild(node);
-+      // Crowbar: everything downstream recurses, so a few kilobytes of nested markers would overflow the stack.
-+      // Past this depth a node's contents join its parent.
-+      if (nodeStack.size() > 100)
-+        node = nodeStack.back();
-+      else
++      if (joinsParent(*node)) {
++        const auto &parent = nodeStack.back();
++        if (node->type == NodeType::ListItem && !parent->children.empty() && !isBlockNode(*parent->children.back()))
++          parent->addChild(std::make_shared<MarkdownASTNode>(NodeType::LineBreak));
++        node = parent;
++      } else {
 +        nodeStack.back()->addChild(node);
++      }
        nodeStack.push_back(std::move(node));
      }
    }
-@@ -420,7 +425,9 @@ public:
+@@ -420,7 +448,9 @@ public:
        }
  
        case ENRMRKD_SPAN_IMG: {
@@ -92,7 +125,7 @@ index 55678501d81b6aa23d2e8aec638bbf510123947a..a2a44c68abb09ebc434d121aa683bb2e
          if (detail) {
            auto *imgDetail = static_cast<ENRMRKD_SPAN_IMG_DETAIL *>(detail);
            std::string url = impl->getAttributeText(&imgDetail->src);
-@@ -479,6 +486,9 @@ public:
+@@ -479,6 +509,9 @@ public:
        return 1;
      auto *impl = static_cast<Impl *>(userdata);
  
@@ -102,7 +135,7 @@ index 55678501d81b6aa23d2e8aec638bbf510123947a..a2a44c68abb09ebc434d121aa683bb2e
      if (!impl->nodeStack.empty()) {
        impl->popNode();
      }
-@@ -879,6 +889,65 @@ void promoteVideosFromListItems(MarkdownASTNode &node) {
+@@ -879,6 +912,67 @@ void promoteVideosFromListItems(MarkdownASTNode &node) {
    }
  }
  
@@ -156,19 +189,21 @@ index 55678501d81b6aa23d2e8aec638bbf510123947a..a2a44c68abb09ebc434d121aa683bb2e
 +  return parts.empty() ? NodeList{node} : parts;
 +}
 +
-+void liftCodeFromLists(MarkdownASTNode &root) {
++void liftCodeFromLists(MarkdownASTNode &node) {
 +  NodeList children;
-+  for (auto &child : root.children) {
++  for (auto &child : node.children) {
++    if (child->type == NodeType::Blockquote || child->type == NodeType::Admonition)
++      liftCodeFromLists(*child);
 +    for (auto &part : splitAtCode(child))
 +      children.push_back(std::move(part));
 +  }
-+  root.children = std::move(children);
++  node.children = std::move(children);
 +}
 +
  } // anonymous namespace
  
  MD4CParser::MD4CParser() : impl_(std::make_unique<Impl>()) {}
-@@ -904,7 +973,8 @@ std::shared_ptr<MarkdownASTNode> MD4CParser::parse(const std::string &markdown,
+@@ -904,7 +998,8 @@ std::shared_ptr<MarkdownASTNode> MD4CParser::parse(const std::string &markdown,
    impl_->reset(estimatedDepth);
    impl_->inputText = markdown.c_str();
  
@@ -178,7 +213,7 @@ index 55678501d81b6aa23d2e8aec638bbf510123947a..a2a44c68abb09ebc434d121aa683bb2e
    if (isGFM) {
      flags |= ENRMRKD_FLAG_TABLES | ENRMRKD_FLAG_TASKLISTS;
    }
-@@ -961,6 +1031,7 @@ std::shared_ptr<MarkdownASTNode> MD4CParser::parse(const std::string &markdown,
+@@ -961,6 +1056,7 @@ std::shared_ptr<MarkdownASTNode> MD4CParser::parse(const std::string &markdown,
      promoteDisplayMathFromParagraphs(*impl_->root);
      wrapListItemInlineRuns(*impl_->root);
      promoteVideosFromListItems(*impl_->root);
@@ -395,10 +430,18 @@ index 4c97df85b6ebd39a9c4ec7ed884c2186db44e4cf..5e2e315b3224d3c49ea18411e8c52b31
  }
  #endif
 diff --git a/ios/utils/MarkdownExtractor.m b/ios/utils/MarkdownExtractor.m
-index 90c84501b4d7ab30e7e370cfb17867b60a417350..b2fb281ce6aeb3da880b1f97121878c75ba8e156 100644
+index 90c84501b4d7ab30e7e370cfb17867b60a417350..bd2c75a9cc2f04a93f673bfc1db4d192caae20fc 100644
 --- a/ios/utils/MarkdownExtractor.m
 +++ b/ios/utils/MarkdownExtractor.m
-@@ -83,6 +83,124 @@ static void extractFontTraits(NSDictionary *attrs, BOOL *isBold, BOOL *isItalic,
+@@ -14,6 +14,7 @@
+ #endif
+ #import "LastElementUtils.h"
+ #import "ListItemRenderer.h"
++#import "ParagraphStyleUtils.h"
+ #import "RuntimeKeys.h"
+ #import "ThematicBreakAttachment.h"
+ 
+@@ -83,6 +84,124 @@ static void extractFontTraits(NSDictionary *attrs, BOOL *isBold, BOOL *isItalic,
    }
  }
  
@@ -515,7 +558,7 @@ index 90c84501b4d7ab30e7e370cfb17867b60a417350..b2fb281ce6aeb3da880b1f97121878c7
 +  NSString *ticks = [@"" stringByPaddingToLength:longest + 1 withString:@"`" startingAtIndex:0];
 +  // The reader takes one space off each end when both have one and something else is between them.
 +  const BOOL losesSpaces = [code hasPrefix:@" "] && [code hasSuffix:@" "] &&
-+                           [code stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length > 0;
++                           [code stringByReplacingOccurrencesOfString:@" " withString:@""].length > 0;
 +  NSString *space = [code hasPrefix:@"`"] || [code hasSuffix:@"`"] || losesSpaces ? @" " : @"";
 +  return [NSString stringWithFormat:@"%@%@%@%@%@", ticks, space, code, space, ticks];
 +}
@@ -523,7 +566,7 @@ index 90c84501b4d7ab30e7e370cfb17867b60a417350..b2fb281ce6aeb3da880b1f97121878c7
  static NSString *applyInlineFormatting(NSString *text, BOOL isBold, BOOL isItalic, BOOL isMonospace,
                                         BOOL isStrikethrough, BOOL isUnderline, BOOL isSuperscript, BOOL isSubscript,
                                         BOOL isHighlight, NSString *linkURL)
-@@ -91,7 +209,7 @@ static NSString *applyInlineFormatting(NSString *text, BOOL isBold, BOOL isItali
+@@ -91,7 +210,7 @@ static NSString *applyInlineFormatting(NSString *text, BOOL isBold, BOOL isItali
  
    // Innermost first
    if (isMonospace && !linkURL) {
@@ -532,7 +575,7 @@ index 90c84501b4d7ab30e7e370cfb17867b60a417350..b2fb281ce6aeb3da880b1f97121878c7
    }
    if (isStrikethrough) {
      result = [NSMutableString stringWithFormat:@"~~%@~~", result];
-@@ -112,7 +230,7 @@ static NSString *applyInlineFormatting(NSString *text, BOOL isBold, BOOL isItali
+@@ -112,7 +231,7 @@ static NSString *applyInlineFormatting(NSString *text, BOOL isBold, BOOL isItali
      result = [NSMutableString stringWithFormat:@"**%@**", result];
    }
    if (linkURL) {
@@ -541,7 +584,53 @@ index 90c84501b4d7ab30e7e370cfb17867b60a417350..b2fb281ce6aeb3da880b1f97121878c7
    }
    if (isHighlight) {
      result = [NSMutableString stringWithFormat:@"==%@==", result];
-@@ -240,8 +358,20 @@ NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attr
+@@ -121,6 +240,36 @@ static NSString *applyInlineFormatting(NSString *text, BOOL isBold, BOOL isItali
+   return result;
+ }
+ 
++/// Crowbar: the text with only the attributes read below, so that a run ends where its meaning does. Otherwise a list
++/// marker, an emoji's own font or a line's spacing cuts a bold word in two, and each half gets its own asterisks.
++static NSAttributedString *attributedStringByKeepingMeaning(NSAttributedString *text, NSRange range)
++{
++  NSArray<NSAttributedStringKey> *keys = @[
++    NSAttachmentAttributeName, NSLinkAttributeName, NSStrikethroughStyleAttributeName, NSUnderlineStyleAttributeName,
++    MarkdownTypeAttributeName, CodeBlockAttributeName, CodeAttributeName, HighlightAttributeName,
++    ENRMScriptAttributeName, ENRMRecognizedLinkAttributeName, ENRMRecognizedLinkOriginalUnderlineAttributeName,
++    BlockquoteDepthAttributeName, ListDepthAttribute, ListTypeAttribute, ListItemNumberAttribute, TaskItemAttribute,
++    TaskCheckedAttribute
++  ];
++  NSMutableAttributedString *result = [[NSMutableAttributedString alloc] init];
++  [text enumerateAttributesInRange:range
++                           options:0
++                        usingBlock:^(NSDictionary<NSAttributedStringKey, id> *attrs, NSRange attrRange, BOOL *stop) {
++                          NSMutableDictionary *kept = [NSMutableDictionary dictionary];
++                          for (NSAttributedStringKey key in keys)
++                            kept[key] = attrs[key];
++                          kept[NSFontAttributeName] =
++                              attrs[ENRMStyledFontAttributeName] ?: attrs[NSFontAttributeName];
++                          NSString *string = [text.string substringWithRange:attrRange];
++                          // A line's end stays a run of its own.
++                          if ([string containsString:@"\n"])
++                            kept[@"CrowbarLineEnd"] = @(attrRange.location);
++                          [result appendAttributedString:[[NSAttributedString alloc] initWithString:string
++                                                                                         attributes:kept]];
++                        }];
++  return result;
++}
++
+ #pragma mark - Main Extraction Function
+ 
+ NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attributedText, NSRange range)
+@@ -131,6 +280,8 @@ NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attr
+ 
+   range.length = MIN(range.length, attributedText.length - range.location);
+   attributedText = ENRMAttributedStringByExpandingLinkPills(attributedText, &range);
++  attributedText = attributedStringByKeepingMeaning(attributedText, range);
++  range = NSMakeRange(0, attributedText.length);
+ 
+   NSMutableString *result = [NSMutableString string];
+ 
+@@ -240,8 +391,20 @@ NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attr
                              currentHeadingType = markdownType;
                              headingContent = [NSMutableString string];
                            }
@@ -564,7 +653,7 @@ index 90c84501b4d7ab30e7e370cfb17867b60a417350..b2fb281ce6aeb3da880b1f97121878c7
                            return;
                          } else if (currentHeadingType) {
                            flushHeading();
-@@ -318,10 +448,23 @@ NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attr
+@@ -318,10 +481,23 @@ NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attr
  
                          BOOL isHighlight = [attrs[HighlightAttributeName] boolValue];
                          NSString *linkURL = recognizedLink ? nil : attrs[NSLinkAttributeName];
@@ -588,6 +677,42 @@ index 90c84501b4d7ab30e7e370cfb17867b60a417350..b2fb281ce6aeb3da880b1f97121878c7
                          // Add block prefixes at line start
                          if (isAtLineStart(result)) {
                            NSMutableString *prefixedSegment = [NSMutableString string];
+diff --git a/ios/utils/ParagraphStyleUtils.h b/ios/utils/ParagraphStyleUtils.h
+index 7d0f17e9a1ce6020b4147e3fbd9aa75be4e1c8c6..f3a49c82be985a3333437b29068990b89e876cca 100644
+--- a/ios/utils/ParagraphStyleUtils.h
++++ b/ios/utils/ParagraphStyleUtils.h
+@@ -60,6 +60,10 @@ void applyBlockSpacingAfter(NSMutableAttributedString *output, CGFloat marginBot
+ CGFloat ENRMLineHeightWithLinkPills(NSAttributedString *text, NSRange range, CGFloat lineHeight);
+ void applyLineHeight(NSMutableAttributedString *output, NSRange range, CGFloat lineHeight);
+ 
++/// Crowbar: the font the renderer chose, for reading text back out of a text view. `NSOriginalFont` will not do: UIKit
++/// writes its own there, and gives an emoji the font of the text after it.
++extern NSString *const ENRMStyledFontAttributeName;
++
+ /// Stamps every styled run in `range` with `NSOriginalFont` set to its own
+ /// `NSFont`, so a line is sized from the font the renderer chose rather than
+ /// from whichever font ends up drawing the glyphs.
+diff --git a/ios/utils/ParagraphStyleUtils.m b/ios/utils/ParagraphStyleUtils.m
+index 31903225882b3a201c343137d4b7b2ad6214154c..228e5699a1de68cdcb46a6aa7481945cd14ad467 100644
+--- a/ios/utils/ParagraphStyleUtils.m
++++ b/ios/utils/ParagraphStyleUtils.m
+@@ -304,6 +304,8 @@ CGFloat ENRMLineHeightWithLinkPills(NSAttributedString *text, NSRange range, CGF
+ // here; it is the same string UIKit writes into a UITextView's storage when it substitutes a font.
+ static NSString *const ENRMOriginalFontAttributeName = @"NSOriginalFont";
+ 
++NSString *const ENRMStyledFontAttributeName = @"ENRMStyledFont";
++
+ void ENRMPinLineMetricsToStyledFonts(NSMutableAttributedString *output, NSRange range)
+ {
+   if (range.length == 0 || NSMaxRange(range) > output.length) {
+@@ -316,6 +318,7 @@ void ENRMPinLineMetricsToStyledFonts(NSMutableAttributedString *output, NSRange
+                   usingBlock:^(UIFont *font, NSRange fontRange, __unused BOOL *stop) {
+                     if (font) {
+                       [output addAttribute:ENRMOriginalFontAttributeName value:font range:fontRange];
++                      [output addAttribute:ENRMStyledFontAttributeName value:font range:fontRange];
+                     }
+                   }];
+ }
 diff --git a/ios/utils/PasteboardUtils.m b/ios/utils/PasteboardUtils.m
 index eed3c4a290e77035d9622fe7b50024d0545bd836..ac7509460c0a9b0378220ed4b9f142b63145a00c 100644
 --- a/ios/utils/PasteboardUtils.m
