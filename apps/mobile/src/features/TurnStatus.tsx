@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { View } from "react-native";
-import type { Queued, Turn } from "@crowbar/contracts";
+import type { Queued, State, Turn } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
 import { MessageNote, Notice, StatusPill } from "../components/ui";
 import type { TurnRef } from "./disclosures";
-import { queuedStates, turnStanding } from "./stateLabels";
+import { useHost } from "../layout/session";
+import { queuedStanding, turnStanding } from "./stateLabels";
 import { UserMessage } from "./UserMessage";
 
 /**
@@ -67,13 +68,16 @@ export function TurnStatus({
 export function QueuedMessage({
   turn,
   item: { id, text, state },
+  newest,
   onExpand,
 }: {
-  readonly turn: TurnRef;
+  readonly turn: TurnRef & Pick<Turn, "state">;
   readonly item: Queued;
+  /** How the thread's newest turn stands. */
+  readonly newest: State;
   readonly onExpand?: () => void;
 }) {
-  const standing = queuedStates[state];
+  const standing = queuedStanding(state, turn.state, newest);
   if (!standing) return null;
   return (
     <View style={{ gap: spacing.xs }}>
@@ -83,4 +87,31 @@ export function QueuedMessage({
       </MessageNote>
     </View>
   );
+}
+
+export function QueuedMessages({
+  turn,
+  onExpand,
+}: {
+  readonly turn: Turn;
+  readonly onExpand?: () => void;
+}) {
+  const { machine } = useHost();
+  const newest = useSyncExternalStore(
+    machine.subscribe,
+    () =>
+      machine
+        .getState()
+        .snapshot.turns.filter((row) => row.thread === turn.thread)
+        .at(-1)?.state,
+  );
+  return turn.queued.map((item) => (
+    <QueuedMessage
+      key={item.id}
+      turn={turn}
+      item={item}
+      newest={newest ?? turn.state}
+      onExpand={onExpand}
+    />
+  ));
 }

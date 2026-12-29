@@ -2,6 +2,7 @@ import type {
   ChangeKind,
   Changes,
   DesktopWait,
+  Queued,
   QueuedState,
   State,
   Turn,
@@ -63,32 +64,61 @@ export function turnStanding({ state, error }: Pick<Turn, "state" | "error">) {
   return { ...standing, text: reason && `${standing.label}. ${reason}` };
 }
 
-/** Null for a message that went on as its own turn, or that was taken back. */
-export const queuedStates: Record<
-  QueuedState,
-  { readonly label: string; readonly icon: string; readonly tone: "muted" | "warn" } | null
-> = {
+type QueuedLabel = {
+  readonly label: string;
+  readonly icon: string;
+  readonly tone: "muted" | "warn";
+};
+
+/** Both mean that the Agent has it. It can still end up queued, or not arrive. */
+const onItsWay: QueuedLabel = {
+  label: "The Agent will read this when the current step ends.",
+  icon: "arrow.up.circle",
+  tone: "muted",
+};
+
+const queuedStates: Record<QueuedState, QueuedLabel | null> = {
   queued: { label: "Queued for a later turn", icon: "clock", tone: "muted" },
-  steering: {
-    label: "Sending. The Agent reads it when the current step ends.",
-    icon: "arrow.up.circle",
-    tone: "muted",
-  },
-  confirming: {
-    label: "Sent. Waiting for the Agent to confirm.",
-    icon: "ellipsis.circle",
-    tone: "muted",
-  },
+  steering: onItsWay,
+  confirming: onItsWay,
   uncertain: {
     label: "May not have arrived. Lever won’t send it again, so check the answer first.",
     icon: "exclamationmark.triangle",
     tone: "warn",
   },
   going: { label: "Starting a new turn…", icon: "arrow.up.circle", tone: "muted" },
-  dropped: { label: "Not sent. The turn was stopped.", icon: "xmark.circle", tone: "warn" },
+  dropped: { label: "Not sent.", icon: "xmark.circle", tone: "warn" },
   sent: null,
   removed: null,
 };
+
+/** Whether the message still belongs with its turn. */
+export function isLeftOver({ state }: Queued) {
+  return queuedStates[state] !== null;
+}
+
+/**
+ * What became of a message left with `turn`, or null when it went on as its own turn or was taken
+ * back. Whether a waiting one goes by itself depends on how the thread's `newest` turn ended.
+ */
+export function queuedStanding(state: QueuedState, turn: State, newest: State): QueuedLabel | null {
+  const standing = queuedStates[state];
+  if (!standing) return null;
+  if (state === "queued" && newest === "interrupted")
+    return {
+      ...standing,
+      label: "Waiting, because the last turn did not finish. Send another message to go on.",
+    };
+  // Lever holds the queue after some failures and goes on after others, and v1 does not say which.
+  if (state === "queued" && newest === "failed")
+    return {
+      ...standing,
+      label: "Queued, but the last turn failed. If this does not start soon, send another message.",
+    };
+  if (state === "dropped" && turn === "stopped")
+    return { ...standing, label: "Not sent. The turn was stopped." };
+  return standing;
+}
 
 export const desktopWaits: Record<DesktopWait, string> = {
   root_ask: "Administrator approval",

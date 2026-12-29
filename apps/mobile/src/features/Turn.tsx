@@ -8,11 +8,11 @@ import { partKey, turnParts, turnText } from "./content";
 import { Fold } from "./Fold";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
-import { queuedStates } from "./stateLabels";
+import { isLeftOver } from "./stateLabels";
 import { TextDetail } from "./TextDetail";
 import { CopyTextButton, useTextCopy } from "./TurnCopy";
 import { TurnImages } from "./TurnImages";
-import { AnswerCopy, QueuedMessage, statusPill, TurnStatus } from "./TurnStatus";
+import { AnswerCopy, QueuedMessages, statusPill, TurnStatus } from "./TurnStatus";
 import { UserMessage } from "./UserMessage";
 
 function textOf(turn: Turn, source: TextSource) {
@@ -39,13 +39,12 @@ export function TurnView({
   const besidePill = Boolean(statusPill(turn));
   const passages = parts.filter((part) => typeof part === "string" && part.trim());
   const lastPassage = parts.lastIndexOf(passages.at(-1) ?? "");
-  const queued = turn.queued.filter((item) => queuedStates[item.state]);
   const hasAgentContent =
     parts.length > 0 ||
     answer.cut ||
     turn.images.length > 0 ||
     Boolean(turn.changes) ||
-    queued.length > 0 ||
+    turn.queued.some(isLeftOver) ||
     turn.state !== "done" ||
     Boolean(turn.error);
 
@@ -115,9 +114,7 @@ export function TurnView({
           <TurnImages turn={turn} />
           <Changes turn={turn} onInspect={onInspect} onExpand={onExpandDisclosure} />
           <TurnStatus turn={turn}>{copyControl}</TurnStatus>
-          {queued.map((item) => (
-            <QueuedMessage key={item.id} turn={turn} item={item} onExpand={onExpandDisclosure} />
-          ))}
+          {turn.queued.length > 0 && <QueuedMessages turn={turn} onExpand={onExpandDisclosure} />}
         </View>
       )}
     </View>

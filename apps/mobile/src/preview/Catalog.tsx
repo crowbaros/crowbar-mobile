@@ -92,6 +92,13 @@ const modeItems: readonly MenuItem[] = [
 
 const sampleTurn = { thread: "catalog", turn: "1" };
 
+const queuedSamples: readonly { readonly state: QueuedState; readonly newest: State }[] = [
+  ...QueuedState.options.map((state) => ({ state, newest: "running" as const })),
+  { state: "queued", newest: "interrupted" },
+  { state: "queued", newest: "failed" },
+  { state: "dropped", newest: "stopped" },
+];
+
 const sampleLog = Array.from(
   { length: 24 },
   (_, i) => `check ${i + 1}: short and long names fit`,
@@ -762,11 +769,12 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 <TurnStatus key={state} turn={{ state, error: null }} />
               ))}
               <TurnStatus turn={{ state: "failed", error: "The Model stopped responding." }} />
-              {QueuedState.options.map((state) => (
+              {queuedSamples.map(({ state, newest }) => (
                 <QueuedMessage
-                  key={state}
-                  turn={sampleTurn}
+                  key={`${state}:${newest}`}
+                  turn={{ ...sampleTurn, state: newest }}
                   item={{ id: state, text: "Then check the spelling.", state }}
+                  newest={newest}
                 />
               ))}
               <DisclosureStack>
