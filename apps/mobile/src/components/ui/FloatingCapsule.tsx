@@ -237,6 +237,7 @@ function Status({
               />
             </View>
           ) : null}
+          <View style={capsuleStyles.slack} />
         </View>
         {waiting > 0 ? (
           <>
@@ -358,7 +359,6 @@ const capsuleStyles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "center",
-    columnGap: spacing.sm,
     height: HEIGHT,
     overflow: "hidden",
     flexShrink: 1,
@@ -376,6 +376,11 @@ const capsuleStyles = StyleSheet.create({
   time: {
     height: HEIGHT,
     justifyContent: "center",
+    marginLeft: spacing.sm,
+  },
+  /** Yoga's rounding wraps the last piece of a row that fits exactly. This goes instead of the time. */
+  slack: {
+    width: 1,
   },
   text: {
     ...typography.label,
