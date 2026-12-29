@@ -10,6 +10,7 @@ import {
   type Thread,
   type Turn,
 } from "@crowbar/contracts";
+import { plainLine } from "./plainLine";
 
 export const NULL_MENU_ID = "none";
 
@@ -145,6 +146,8 @@ export async function readOutput(
   const reply = await read(start);
   if (reply.next_offset !== null && reply.next_offset <= start)
     throw new Error("Invalid output offset.");
+  // Reading on past pages like this might never end.
+  if (reply.next_offset !== null && !reply.text) throw new Error("Empty output page.");
   return {
     text: start ? current.text + reply.text : reply.text,
     next_offset: reply.next_offset,
@@ -365,35 +368,13 @@ export function telling(preview: string, fromEnd: boolean): string | undefined {
   return line?.slice(0, beforePair(line, 200));
 }
 
-/** A line of Markdown as it reads, without the marks. */
-function plainLine(line: string) {
-  if (/^\s*(?:`{3}|~{3})/.test(line)) return "";
-  // Marks inside code are part of a name, so code sits out as a character no text has.
-  const codes: string[] = [];
-  const prose = line.replace(/\0/g, "").replace(/(`+)(.+?)(?<!`)\1(?!`)/g, (_, _mark, code) => {
-    codes.push(code);
-    return "\0";
-  });
-  return prose
-    .replace(/^\s*(?:(?:#{1,6}|>|[-*+]|\d+[.)])\s+)+(?:\[[ xX]\]\s+)?/, "")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/`+/g, "")
-    .replace(/(\*{2,3}|~~)(?=\S)(.+?)(?<=\S)\1/g, "$2")
-    .replace(/(^|[^\p{L}\p{N}_*])([*_]{1,3})(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_*])/gu, "$1$3")
-    // The end of a bold opening can be cut off.
-    .replace(/^(?:\*{2,3}|~~)(?=\S)/, "")
-    .replace(/^[-=*_|:\s]+$/, "")
-    .replaceAll("\0", () => codes.shift() ?? "")
-    .trim();
-}
-
 /** What a text is about: its first line that says something. */
 export function openingLine(markdown: string): string | undefined {
-  const line = markdown
-    .split("\n", 20)
-    .map((text) => plainLine(text.slice(0, 400)))
-    .find(Boolean);
-  return line?.slice(0, beforePair(line, 200));
+  for (const text of markdown.split("\n", 20)) {
+    const line = plainLine(text.slice(0, beforePair(text, 400)));
+    if (line) return line.slice(0, beforePair(line, 200));
+  }
+  return undefined;
 }
 
 /** Enough of a text to tell its controls from those of the texts around it. */

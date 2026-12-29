@@ -232,7 +232,8 @@ test("the next output read appends a page or refreshes a completed command from 
   assert.equal(second.text, "ÅB");
   assert.equal((await readOutput(second, page)).text, "ÅBC");
   assert.deepEqual(requests, [0, 2, 0]);
-  await assert.rejects(readOutput(first, async () => ({ text: "", next_offset: 2 })));
+  for (const next_offset of [2, 3])
+    await assert.rejects(readOutput(first, async () => ({ text: "", next_offset })));
 });
 
 const work = (id: string) => ({ id, title: id, preview: "", state: "running" as const });
@@ -354,6 +355,8 @@ test("a closed row's line never ends or starts inside a character", () => {
   for (const text of [emoji.repeat(1500), "x" + emoji.repeat(1500)])
     for (const fromEnd of [true, false])
       assert.doesNotMatch(telling(text, fromEnd) ?? "", /\p{Surrogate}/u);
+  const cut = openingLine("#" + " ".repeat(300) + "x".repeat(98) + emoji);
+  assert.equal(cut, "x".repeat(98));
 });
 
 test("a thought is named by its first words as they read, and names in code keep their marks", () => {
@@ -369,6 +372,11 @@ test("a thought is named by its first words as they read, and names in code keep
     "**Checking `a_b_c` and *this***": "Checking a_b_c and this",
     "2 ** 3 is eight": "2 ** 3 is eight",
     "---\n> 2. _Then_ snake_case_name": "Then snake_case_name",
+    'See [the docs](https://example.org "use `alpha`") then run `beta`':
+      "See the docs then run beta",
+    "[**x** [y]](https://example.org/a_(b)) tail": "x [y] tail",
+    "Search src/**/*.ts and 2*3*4": "Search src/**/*.ts and 2*3*4",
+    "Keep \\*both\\* stars": "Keep *both* stars",
   };
   for (const [text, line] of Object.entries(lines)) assert.equal(openingLine(text), line);
   for (const text of ["", " \n\n", "***", "```\n"]) assert.equal(openingLine(text), undefined);
