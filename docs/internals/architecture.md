@@ -31,6 +31,7 @@ apps/mobile/src/
 ## State and React Compiler
 
 - Runtime state lives in `MachineClient` and enters React through `useSyncExternalStore` in `layout/session.tsx`. Derive view data during render rather than copying it into component state.
+- `useMachine()` re-renders its caller on every streamed token. Anything on screen during a stream selects what it needs instead: `useMachineValue` for one value, `useTurn` for a transcript row, `useHost` or `useAccess` for the connection. This relies on the runtime keeping the identity of every record an event did not change.
 - Expo enables the React Compiler via `experiments.reactCompiler: true` in `apps/mobile/app.config.ts`. Release builds bail out silently unless checked, so `apps/mobile/test/reactCompilerCoverage.test.ts` compiles every file in `apps/mobile/src/` with Metro's release Babel pipeline and fails on any compile error or skip.
 - Do not write manual `useMemo`, `useCallback`, or `React.memo` (`crowbar/no-manual-memo`), and do not add `"use no memo"` directives to hide a bailout—fix the underlying code.
 - Effects (`useEffect`, `useLayoutEffect`) exist only to synchronize with external systems (AppState, Linking, navigation headers, native module lifecycles, preview DB teardown). Every effect must carry a reasoned suppression (`crowbar/no-unreasoned-state-sync` + `crowbar/require-suppression-reason`).
