@@ -7,7 +7,7 @@ public final class CrowbarComposerEditorModule: Module {
 
     View(CrowbarComposerEditorView.self) {
       ViewName("Editor")
-      Events("onEdit", "onEditorFocus", "onEditorBlur", "onEditorSubmit", "onNaturalHeight")
+      Events("onEdit", "onEditorFocus", "onEditorBlur", "onEditorSubmit")
       Prop("text") { (view: CrowbarComposerEditorView, value: String) in view.text = value }
       Prop("editCount") { (view: CrowbarComposerEditorView, value: Int) in view.editCount = value }
       Prop("placeholder") { (view: CrowbarComposerEditorView, value: String) in
@@ -31,8 +31,6 @@ public final class CrowbarComposerEditorModule: Module {
         view.returnSubmits = value
       }
       OnViewDidUpdateProps { (view: CrowbarComposerEditorView) in view.applyProps() }
-      AsyncFunction("focusEditor") { (view: CrowbarComposerEditorView) in view.focusEditor() }
-      AsyncFunction("blurEditor") { (view: CrowbarComposerEditorView) in view.blurEditor() }
     }
 
     View(CrowbarKeyboardPageView.self) {

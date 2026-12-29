@@ -43,7 +43,7 @@ final class CrowbarComposerTextView: UITextView {
 
 /// While the text has focus, a drag that starts in it selects text or moves the caret. Every pan of
 /// a view around it, such as both of the navigation controller's back swipes, waits for this one to
-/// fail, and it fails only without focus.
+/// fail, and it doesn't. A scroll view around it still scrolls.
 private final class BackGestureBlocker: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
   private weak var textView: UITextView?
 
@@ -56,9 +56,9 @@ private final class BackGestureBlocker: UIPanGestureRecognizer, UIGestureRecogni
   }
 
   override func shouldBeRequiredToFail(by other: UIGestureRecognizer) -> Bool {
-    guard other is UIPanGestureRecognizer, let textView, let around = other.view else {
-      return false
-    }
+    guard other is UIPanGestureRecognizer, let textView, textView.isFirstResponder,
+      let around = other.view, !(around is UIScrollView)
+    else { return false }
     return around !== textView && textView.isDescendant(of: around)
   }
 

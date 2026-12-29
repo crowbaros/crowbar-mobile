@@ -1,7 +1,7 @@
 import ExpoModulesCore
 import UIKit
 
-/// The composer's text. It sizes itself to the text up to `maxHeight` and then scrolls.
+/// The composer's text. It sizes itself to the text, from one line up to `maxHeight`, and then scrolls.
 ///
 /// The text here is always ahead of the app's copy, so every edit is counted and a value from the app
 /// counts only once it has seen the latest edit. An echo of the text is never written back: that would
@@ -11,7 +11,6 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
   let onEditorFocus = EventDispatcher()
   let onEditorBlur = EventDispatcher()
   let onEditorSubmit = EventDispatcher()
-  let onNaturalHeight = EventDispatcher()
 
   private static let insets = UIEdgeInsets(top: 10, left: 8, bottom: 6, right: 8)
   private static let minHeight: CGFloat = 44
@@ -19,13 +18,12 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
   private let textView = CrowbarComposerTextView()
   private let placeholderLabel = UILabel()
   private var edits = 0
-  private var naturalHeight: CGFloat = 0
   private var height: CGFloat = 0
 
   var text = ""
   var editCount = 0
   var maxHeight: CGFloat = .infinity { didSet { if maxHeight != oldValue { setNeedsLayout() } } }
-  var placeholder = "" { didSet { placeholderLabel.text = placeholder } }
+  var placeholder = "" { didSet { showPlaceholder() } }
   var label = "" { didSet { textView.accessibilityLabel = label } }
   var placeholderColor: UIColor = .placeholderText {
     didSet { placeholderLabel.textColor = placeholderColor }
@@ -58,9 +56,10 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
     restyle()
   }
 
-  func focusEditor() { textView.becomeFirstResponder() }
-
-  func blurEditor() { textView.resignFirstResponder() }
+  /// How React Native takes focus from a text input, such as for a tap beside it.
+  @objc(handleCommand:args:) func handleCommand(_ name: NSString, args: NSArray) {
+    if name == "blur" { textView.resignFirstResponder() }
+  }
 
   func applyProps() {
     guard editCount >= edits else { return }
@@ -71,6 +70,8 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
     textView.unmarkText()
     textView.attributedText = NSAttributedString(string: text, attributes: attributes)
     textView.typingAttributes = attributes
+    // Until then UIKit measures the text without the empty line after a final line break.
+    textView.layoutIfNeeded()
     changed()
   }
 
@@ -94,8 +95,15 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
   }
 
   private func changed() {
-    placeholderLabel.isHidden = textView.textStorage.length > 0
+    showPlaceholder()
     fit()
+  }
+
+  private func showPlaceholder() {
+    let empty = textView.textStorage.length == 0
+    placeholderLabel.text = placeholder
+    placeholderLabel.isHidden = !empty
+    textView.accessibilityHint = empty ? placeholder : nil
   }
 
   override func layoutSubviews() {
@@ -109,10 +117,10 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
 
   private func fit() {
     guard bounds.width > 0 else { return }
-    let natural = max(
-      Self.minHeight,
-      ceil(textView.sizeThatFits(CGSize(width: bounds.width, height: .infinity)).height))
-    let next = min(natural, maxHeight)
+    if textView.frame.width != bounds.width { textView.frame.size.width = bounds.width }
+    let room = max(maxHeight, Self.minHeight, oneLine)
+    let natural = max(Self.minHeight, textHeight(upTo: room))
+    let next = min(natural, room)
     // Ahead of the layout that `setStyleSize` asks for, or the text would scroll up until it comes.
     textView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: next)
     if natural <= next, textView.contentOffset != .zero { textView.contentOffset = .zero }
@@ -120,10 +128,21 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
       height = next
       setStyleSize(nil, height: NSNumber(value: Double(next)))
     }
-    if natural != naturalHeight {
-      naturalHeight = natural
-      onNaturalHeight(["height": natural])
+  }
+
+  private var oneLine: CGFloat {
+    ceil(placeholderLabel.font.lineHeight + Self.insets.top + Self.insets.bottom)
+  }
+
+  /// Without an end when the line breaks alone need more than `room`, because measuring every
+  /// paragraph of a long draft would take too long for each key.
+  private func textHeight(upTo room: CGFloat) -> CGFloat {
+    var breaks: CGFloat = 0
+    for unit in textView.textStorage.string.utf16 where unit == 10 {
+      breaks += 1
+      if breaks * placeholderLabel.font.lineHeight > room { return .infinity }
     }
+    return ceil(textView.sizeThatFits(CGSize(width: bounds.width, height: .infinity)).height)
   }
 
   func textViewDidChange(_ textView: UITextView) {
