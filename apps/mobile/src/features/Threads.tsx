@@ -956,6 +956,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   disabled={composerDisabled}
                   items={effortItems}
                   onSelect={(selected) => {
+                    engage();
                     const nextEffort = decodeOptionId(selected);
                     if (nextEffort === (thread.effort ?? null)) return;
                     updateThread({
@@ -974,6 +975,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   disabled={composerDisabled}
                   items={modeItems}
                   onSelect={(modeId) => {
+                    engage();
                     if (modeId === thread.mode) return;
                     updateThread({ type: "set_mode", thread: id, mode: modeId });
                   }}

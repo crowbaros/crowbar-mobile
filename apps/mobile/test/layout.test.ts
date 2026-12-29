@@ -319,6 +319,15 @@ test("router state helpers detect active thread, modal presence, and normalize t
     resetAfterThread([root, threadA], "t-1", { next: null, archiving: "t-1" }, "thread-a")?.routes,
     [{ ...root, params: { archiving: "t-1" } }],
   );
+  const advanced = resetAfterThread(
+    [root, threadA],
+    "t-1",
+    { next: "t-2", archiving: "t-1" },
+    "thread-a",
+  )!;
+  assert.deepEqual(advanced.routes[0], { ...root, params: { archiving: "t-1" } });
+  const narrowed = resetWithoutAuto(advanced.routes)!;
+  assert.deepEqual(resetToThreadRoutes(narrowed.routes, "t-2", true).routes, advanced.routes);
   assert.deepEqual(
     resetAfterThread([root, threadA, draft], "t-1", { next: "t-2" }, "thread-a")?.routes,
     [root, draft],

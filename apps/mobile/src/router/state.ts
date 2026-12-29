@@ -1,3 +1,5 @@
+import type { Routes } from "./routes";
+
 type RouteEntry = {
   readonly key?: string;
   readonly name?: string;
@@ -40,11 +42,13 @@ function stateOf(routes: ResetRoute[]): ResetState {
 }
 
 function rootRoute(routes: readonly RouteEntry[] | undefined, archiving?: string): ResetRoute {
-  const key = routes?.find((entry) => entry.name === "Threads")?.key;
+  const root = routes?.find((entry) => entry.name === "Threads");
+  // Kept until the snapshot confirms the archive, so nothing reopens that thread meanwhile.
+  const pending = archiving ?? (root?.params as Routes["Threads"])?.archiving;
   return {
-    ...(key ? { key } : {}),
+    ...(root?.key ? { key: root.key } : {}),
     name: "Threads",
-    ...(archiving ? { params: { archiving } } : {}),
+    ...(pending ? { params: { archiving: pending } } : {}),
   };
 }
 
@@ -56,9 +60,10 @@ export function resetToThreadRoutes(
   routes: readonly RouteEntry[] | undefined,
   id: string,
   auto = false,
+  archiving?: string,
 ): ResetState {
   return stateOf([
-    rootRoute(routes),
+    rootRoute(routes, archiving),
     { name: "Thread", params: auto ? { id, auto: true } : { id } },
   ]);
 }
@@ -73,7 +78,7 @@ export function resetAfterThread(
   const at = routes.findIndex((entry) => threadId(entry) === id && entry.key === routeKey);
   if (at < 0) return null;
   const above = routes.slice(at + 1).filter(isNamed);
-  if (above.length === 0 && next) return resetToThreadRoutes(routes, next, true);
+  if (above.length === 0 && next) return resetToThreadRoutes(routes, next, true, archiving);
   return stateOf([rootRoute(routes, archiving), ...above]);
 }
 
