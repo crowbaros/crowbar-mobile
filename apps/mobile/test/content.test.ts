@@ -15,6 +15,8 @@ import {
   interleave,
   partKey,
   subagentItems,
+  firstShown,
+  openedFrom,
   textWindow,
   turnParts,
   turnText,
@@ -308,16 +310,35 @@ test("a turn text is whole unless the host names it as cut, for every kind of so
 
 test("inline output keeps every character, and earlier pieces hold still as more arrives", () => {
   const lines = Array.from({ length: 900 }, (_, i) => `${i} ${"x".repeat(i % 60)}`).join("\n");
-  for (const text of ["", "one line", lines, "y".repeat(9001), `${"z".repeat(5000)}\n\nend\n`]) {
+  const emoji = "\u{1f600}";
+  const long = [
+    "y".repeat(9001),
+    emoji.repeat(9000),
+    "x" + emoji.repeat(9000),
+    "word ".repeat(3000),
+  ];
+  for (const text of ["", "one line", lines, ...long, `${"z".repeat(5000)}\n\nend\n`]) {
     const all = textWindow(text, Infinity, false).pieces;
     assert.equal(all.join("").replaceAll("\n", ""), text.replaceAll("\n", ""));
     const early = textWindow(text, 8000, false);
     assert.equal(early.hidden, text.length > 8000);
     const settled = early.pieces.slice(0, -1);
     assert.deepEqual(all.slice(0, settled.length), settled);
-    const end = textWindow(text, 8000, true).pieces.join("\n");
-    assert.ok(text.endsWith(end.slice(-100)) && end.length <= 8000 + 2);
+    const { shown: end, pieces } = textWindow(text, 8000, true);
+    assert.ok(text.endsWith(end) && end.length <= 8000 + 1);
+    for (const piece of [...all, ...early.pieces, ...pieces])
+      assert.ok(!/\p{Surrogate}|\bwor?$/u.test(piece));
   }
+});
+
+test("an opened group opens at its newest items, then keeps every one it has shown", () => {
+  const items = (count: number) => Array.from({ length: count }, (_, i) => ({ key: "k" + i }));
+  for (const count of [0, 3, 8, 9, 26]) {
+    const opened = openedFrom(items(count));
+    const from = Math.max(0, count - 8);
+    for (const more of [0, 1, 40]) assert.equal(firstShown(items(count + more), opened), from);
+  }
+  assert.equal(firstShown(items(20), "gone after a resync"), 12);
 });
 
 test("subagent work uses its id while message positions count messages only", () => {

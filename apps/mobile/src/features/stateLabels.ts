@@ -20,6 +20,11 @@ export function stepState(state: StepState) {
   return state ? stepStates[state] : { status: "neutral" as const, label: undefined };
 }
 
+/** Stands where a finished text says that it ended. */
+export function unfinishedLabel(state: StepState) {
+  return state === "running" ? "Still running" : undefined;
+}
+
 export function failureLabel(failures: number) {
   return failures > 0 ? `${failures} failed` : undefined;
 }

@@ -20,7 +20,7 @@ import {
   type Step,
   type TurnPart,
 } from "./content";
-import { useAnyExpanded, useExpanded } from "./disclosures";
+import { useOpenGroup } from "./disclosures";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
 import { failureLabel, roleLabel, stepState } from "./stateLabels";
@@ -28,8 +28,6 @@ import { StepRow, TextDetail } from "./TextDetail";
 
 /** Fewer steps than this read better as themselves than behind a count. */
 const FOLD_FROM = 3;
-/** An opened group shows its newest items first, so it never pushes the conversation far away. */
-const SHOWN_AT_ONCE = 8;
 
 type RowProps = {
   readonly turn: Turn;
@@ -69,23 +67,14 @@ function Burst({
   onInspect,
   onExpand,
 }: RowProps & { readonly steps: readonly Step[] }) {
-  const key = "burst:" + steps[0]!.key;
-  const [chosen, setExpanded] = useExpanded(turn, key);
-  const [showAll = false, setShowAll] = useExpanded(turn, key + ":all");
-  // A step opened before its neighbours arrived must not vanish when they fold together.
-  const stepOpen = useAnyExpanded(
-    turn,
-    steps.map((step) => step.key),
-  );
-  const expanded = chosen ?? stepOpen;
+  const group = useOpenGroup(turn, "burst:" + steps[0]!.key, steps);
+  const { expanded, earlier, shown } = group;
   const running = lastStep(steps, (step) => step.state === "running");
   const current = running ?? (live ? steps.at(-1) : undefined);
   const count = countSteps(steps.length);
   const failures = countFailures(steps);
   // Next to "1 failed", the name of the last step would read as the one that did.
   const last = failures ? undefined : lastStep(steps, (step) => step.kind === "work");
-  const earlier = showAll ? 0 : Math.max(0, steps.length - SHOWN_AT_ONCE);
-  const shown = steps.slice(earlier);
 
   return (
     <DisclosureRow
@@ -99,19 +88,18 @@ function Burst({
       expanded={expanded}
       onPress={() => {
         if (!expanded) onExpand?.();
-        else setShowAll(false);
-        setExpanded(!expanded);
+        group.toggle();
       }}
     >
       <DisclosureList>
-        {earlier > 0 ? (
+        {earlier.length > 0 ? (
           <EarlierItems
-            count={earlier}
-            failures={countFailures(steps.slice(0, earlier))}
-            noun={earlier === 1 ? "step" : "steps"}
+            count={earlier.length}
+            failures={countFailures(earlier)}
+            noun={earlier.length === 1 ? "step" : "steps"}
             onPress={() => {
               onExpand?.();
-              setShowAll(true);
+              group.showAll();
             }}
           />
         ) : null}
@@ -123,6 +111,7 @@ function Burst({
             live={live && index === shown.length - 1}
             onInspect={onInspect}
             onExpand={onExpand}
+            onToggle={group.keepOpen}
           />
         ))}
       </DisclosureList>
@@ -166,17 +155,13 @@ function Subagent({
   onInspect,
   onExpand,
 }: Omit<RowProps, "live"> & { readonly row: Extract<Activity, { type: "subagent" }>["row"] }) {
-  const key = "subagent:" + row.id;
-  const [expanded = false, setExpanded] = useExpanded(turn, key);
-  const [showAll = false, setShowAll] = useExpanded(turn, key + ":all");
   const parts = subagentParts(row);
+  const group = useOpenGroup(turn, "subagent:" + row.id, parts);
+  const { expanded, earlier, shown } = group;
   const steps = parts.flatMap((part) => (part.type === "steps" ? part.steps : []));
   const { status, label } = stepState(row.state);
   const running = status === "running";
   const current = running ? lastStep(steps, (step) => step.state === "running") : undefined;
-  const earlier = showAll ? 0 : Math.max(0, parts.length - SHOWN_AT_ONCE);
-  const hidden = parts.slice(0, earlier);
-  const shown = parts.slice(earlier);
 
   return (
     <DisclosureRow
@@ -192,21 +177,20 @@ function Subagent({
       expanded={expanded}
       onPress={() => {
         if (!expanded) onExpand?.();
-        else setShowAll(false);
-        setExpanded(!expanded);
+        group.toggle();
       }}
     >
       <DisclosureList>
-        {earlier > 0 ? (
+        {earlier.length > 0 ? (
           <EarlierItems
-            count={earlier}
+            count={earlier.length}
             failures={countFailures(
-              hidden.flatMap((part) => (part.type === "steps" ? part.steps : [])),
+              earlier.flatMap((part) => (part.type === "steps" ? part.steps : [])),
             )}
-            noun={earlier === 1 ? "item" : "items"}
+            noun={earlier.length === 1 ? "item" : "items"}
             onPress={() => {
               onExpand?.();
-              setShowAll(true);
+              group.showAll();
             }}
           />
         ) : null}

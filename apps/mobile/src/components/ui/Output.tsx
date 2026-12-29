@@ -122,9 +122,23 @@ export function OutputText({ children }: { readonly children: string }) {
   );
 }
 
+/** Heads a pane with what produced its text. A pasted script scrolls inside it. */
+export function OutputHeading({ children }: { readonly children: string }) {
+  const theme = useTheme();
+  return (
+    <View style={[outputStyles.heading, { borderBottomColor: theme.border.subtle }]}>
+      <OutputWell plain>
+        <Text selectable style={[outputStyles.headingText, { color: theme.text.primary }]}>
+          {children}
+        </Text>
+      </OutputWell>
+    </View>
+  );
+}
+
 /**
  * A whole screen of selectable text of any length. The bar below it says where the text stands and
- * jumps to its end. It appears once there is something to say or to scroll to, and then stays.
+ * jumps to its end. It shows once there is something to say or to scroll to.
  */
 export function TextPane({
   text,
@@ -221,6 +235,16 @@ const outputStyles = StyleSheet.create({
     ...typography.mono,
     fontSize: 13,
     lineHeight: 19,
+  },
+  heading: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  headingText: {
+    ...typography.body,
+    fontSize: 15,
+    lineHeight: 20,
   },
   pane: { flex: 1 },
   bar: {

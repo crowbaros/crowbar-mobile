@@ -13,7 +13,7 @@ export {
   SFSymbol,
   type MenuItem,
 } from "./NativeControls";
-export { OutputText, OutputWell, TextPane } from "./Output";
+export { OutputText, OutputHeading, OutputWell, TextPane } from "./Output";
 export { PromptCard } from "./PromptCard";
 export { SwipeableRow, type SwipeAction } from "./SwipeableRow";
 export {

@@ -10,6 +10,7 @@ import {
   ListRow,
   ListSection,
   Notice,
+  OutputHeading,
   Page,
   SFSymbol,
   TextPane,
@@ -26,7 +27,7 @@ import {
   type ChangesRecord,
 } from "./disclosures";
 import { outputKey } from "./outputStore";
-import { changeKinds, changesLabel } from "./stateLabels";
+import { changeKinds, changesLabel, unfinishedLabel } from "./stateLabels";
 import { ReadFailure } from "./TextDetail";
 
 type TextPayload = {
@@ -34,6 +35,8 @@ type TextPayload = {
   readonly thread: string;
   readonly turn: string;
   readonly title: string;
+  /** What produced the text. The bar has no room for a long one, so it heads the pane. */
+  readonly command?: string;
   readonly source: TextSource;
   /** Stands in if the turn leaves the snapshot while the pane is open. */
   readonly record: TurnText;
@@ -139,30 +142,35 @@ function TextInspector({
   const [initialOffset] = useState(() => getInspectorScrollOffset(offsetKey));
   const { text, status, more, full, live, readMore } = output;
   const loading = status === "loading";
+  const heading = payload.command ? <OutputHeading>{payload.command}</OutputHeading> : null;
 
   if (!text) {
     return (
-      <Page>
-        {status === "failed" ? (
-          <ReadFailure onRetry={readMore} />
-        ) : (
-          <Copy kind="note">
-            {loading
-              ? "Loading…"
-              : record.cut
-                ? "Connect to load this output."
-                : record.state === "running"
-                  ? "No output yet."
-                  : "No output."}
-          </Copy>
-        )}
-      </Page>
+      <View style={{ flex: 1 }}>
+        {heading}
+        <Page>
+          {status === "failed" ? (
+            <ReadFailure onRetry={readMore} />
+          ) : (
+            <Copy kind="note">
+              {loading
+                ? "Loading…"
+                : record.cut
+                  ? "Connect to load this output."
+                  : record.state === "running"
+                    ? "No output yet."
+                    : "No output."}
+            </Copy>
+          )}
+        </Page>
+      </View>
     );
   }
   return (
     <View style={{ flex: 1 }}>
+      {heading}
       {status === "failed" ? (
-        <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.sm }}>
+        <View style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.sm }}>
           <ReadFailure onRetry={readMore} />
         </View>
       ) : null}
@@ -175,7 +183,7 @@ function TextInspector({
           loading
             ? "Loading more…"
             : !more
-              ? undefined
+              ? unfinishedLabel(record.state)
               : full
                 ? "Read the rest on your desktop"
                 : live

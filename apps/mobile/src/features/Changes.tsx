@@ -25,7 +25,7 @@ export function Changes({
   readonly onInspect: (payload: InspectorPayload) => void;
   readonly onExpand?: () => void;
 }) {
-  const [expanded = false, setExpanded] = useExpanded(turn, "changes");
+  const [expanded, setExpanded] = useExpanded(turn, "changes");
   const record = changesRecord(turn);
   const { files, status, live, readMore } = useChangedFiles(record, expanded && !!turn.changes);
   if (!turn.changes) return null;

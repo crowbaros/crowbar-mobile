@@ -320,27 +320,39 @@ export function subagentParts({ id, items }: SubagentRow): SubagentPart[] {
 
 const CHUNK = 4000;
 
+/** The nearest place at or before `at` that is not inside a surrogate pair. */
+function beforePair(text: string, at: number) {
+  return (text.codePointAt(at - 1) ?? 0) > 0xffff ? at - 1 : at;
+}
+
+/** Where a piece that has no line break to end at ends: after a word if there is one. */
+function pieceEnd(text: string, at: number) {
+  const space = text.lastIndexOf(" ", at + CHUNK - 1);
+  return space > at ? space + 1 : beforePair(text, at + CHUNK);
+}
+
 /**
- * The start or end of a text in pieces that each fit one Text. Pieces break after a line, and
- * earlier pieces stay the same as the text or the limit grows, so they are not laid out again.
+ * The start or end of a text, whole and in pieces that each fit one Text. Pieces break after a
+ * line, and earlier pieces stay the same as the text or the limit grows, so they are not laid out
+ * again.
  */
 export function textWindow(text: string, limit: number, fromEnd: boolean) {
   const hidden = text.length > limit;
   let shown = text;
   if (hidden && fromEnd) {
-    const cut = text.length - limit;
+    const cut = beforePair(text, text.length - limit);
     const line = text.indexOf("\n", cut);
     shown = text.slice(line >= 0 && line < cut + CHUNK ? line + 1 : cut);
-  } else if (hidden) shown = text.slice(0, limit);
+  } else if (hidden) shown = text.slice(0, beforePair(text, limit));
   const pieces: string[] = [];
   for (let at = 0; at < shown.length;) {
     const line = shown.lastIndexOf("\n", at + CHUNK);
-    const end = line > at ? line : Math.min(shown.length, at + CHUNK);
     const last = shown.length - at <= CHUNK;
-    pieces.push(shown.slice(at, last ? shown.length : end));
-    at = last ? shown.length : line > at ? end + 1 : end;
+    const end = last ? shown.length : line > at ? line : pieceEnd(shown, at);
+    pieces.push(shown.slice(at, end));
+    at = !last && line > at ? end + 1 : end;
   }
-  return { pieces, hidden };
+  return { shown, pieces, hidden };
 }
 
 /** One line for a closed row. Tools report progress and failures last, and everything else first. */
@@ -350,6 +362,22 @@ export function telling(preview: string, fromEnd: boolean): string | undefined {
     .map((line) => line.trim())
     .find(Boolean)
     ?.slice(0, 200);
+}
+
+/** An opened group starts at its newest items, so it never pushes the conversation far away. */
+const SHOWN_ON_OPENING = 8;
+
+type Keyed = { readonly key: string };
+
+/** What to remember when a group opens: the first item shown, or `true` when that is all of them. */
+export function openedFrom(items: readonly Keyed[]) {
+  return items.length > SHOWN_ON_OPENING ? items[items.length - SHOWN_ON_OPENING]!.key : true;
+}
+
+export function firstShown(items: readonly Keyed[], opened: boolean | string) {
+  if (typeof opened === "boolean") return 0;
+  const at = items.findIndex(({ key }) => key === opened);
+  return at >= 0 ? at : Math.max(0, items.length - SHOWN_ON_OPENING);
 }
 
 export function lastStep(steps: readonly Step[], matches: (step: Step) => boolean) {

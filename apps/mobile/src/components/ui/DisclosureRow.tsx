@@ -17,7 +17,16 @@ const STATUS_ANNOUNCEMENTS: Record<DisclosureStatus, string | undefined> = {
 };
 
 const TARGET = 44;
+const LINE = 28;
 const ICON_SLOT = 18;
+/** An open row shows what was run, short of a pasted script. The Inspector has all of it. */
+const OPEN_TITLE_LINES = 8;
+
+/** Symbols grow with the text beside them, up to where they would take its room. */
+function useSymbolScale() {
+  const { fontScale } = useWindowDimensions();
+  return Math.min(Math.max(fontScale, 1), 2);
+}
 
 /**
  * Rows that follow each other share one stack. Its margins take back half of a turn's 10pt gap on
@@ -30,8 +39,9 @@ export function DisclosureStack({ children }: { readonly children: ReactNode }) 
 /** The rows inside an opened row. */
 export function DisclosureList({ children }: { readonly children: ReactNode }) {
   const theme = useTheme();
+  const marginLeft = (ICON_SLOT / 2) * useSymbolScale();
   return (
-    <View style={[disclosureStyles.list, { borderLeftColor: theme.border.subtle }]}>
+    <View style={[disclosureStyles.list, { marginLeft, borderLeftColor: theme.border.subtle }]}>
       {children}
     </View>
   );
@@ -71,6 +81,7 @@ export function DisclosureRow({
 }) {
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
+  const scale = useSymbolScale();
   const [focused, setFocused] = useState(false);
   const large = fontScale >= 1.3;
   const firstLine = { height: 20 * fontScale, justifyContent: "center" } as const;
@@ -102,28 +113,28 @@ export function DisclosureRow({
                 },
               ]}
             >
-              <View style={[disclosureStyles.leading, firstLine]}>
+              <View style={[disclosureStyles.leading, firstLine, { width: ICON_SLOT * scale }]}>
                 {status === "error" ? (
-                  <SFSymbol name="exclamationmark.circle" size={14} tone="danger" />
+                  <SFSymbol name="exclamationmark.circle" size={14 * scale} tone="danger" />
                 ) : status === "warn" ? (
-                  <SFSymbol name="exclamationmark.triangle" size={13} tone="warn" />
+                  <SFSymbol name="exclamationmark.triangle" size={13 * scale} tone="warn" />
                 ) : icon ? (
                   <SFSymbol
                     name={icon}
-                    size={13}
+                    size={13 * scale}
                     weight="regular"
                     tone={status === "running" ? "agent" : "muted"}
                   />
                 ) : status === "done" ? (
-                  <SFSymbol name="checkmark" size={11} tone="muted" />
+                  <SFSymbol name="checkmark" size={11 * scale} tone="muted" />
                 ) : (
-                  <StatusDot tone={status === "running" ? "working" : "muted"} size={6} />
+                  <StatusDot tone={status === "running" ? "working" : "muted"} size={6 * scale} />
                 )}
               </View>
               <View style={[disclosureStyles.labels, large && disclosureStyles.stackedLabels]}>
                 <Shimmer active={status === "running"} style={disclosureStyles.titleBox}>
                   <Text
-                    numberOfLines={large ? 2 : 1}
+                    numberOfLines={expanded ? OPEN_TITLE_LINES : large ? 2 : 1}
                     style={[disclosureStyles.title, { color: theme.text.primary }]}
                   >
                     {title}
@@ -146,7 +157,7 @@ export function DisclosureRow({
               <View style={firstLine}>
                 <SFSymbol
                   name={opensElsewhere ? "arrow.up.right" : "chevron.right"}
-                  size={10}
+                  size={10 * scale}
                   weight="semibold"
                   tone="muted"
                   rotation={expanded ? 90 : 0}
@@ -175,18 +186,19 @@ const disclosureStyles = StyleSheet.create({
   },
   header: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
   },
   trigger: {
     flex: 1,
     minWidth: 0,
     minHeight: TARGET,
-    justifyContent: "center",
+    // Keeps the first line where it was when a long title unfolds.
+    paddingVertical: (TARGET - LINE) / 2,
     alignItems: "flex-start",
   },
   line: {
     maxWidth: "100%",
-    minHeight: 28,
+    minHeight: LINE,
     paddingVertical: spacing.xs,
     paddingHorizontal: spacing.xs,
     marginHorizontal: -spacing.xs,
@@ -197,7 +209,6 @@ const disclosureStyles = StyleSheet.create({
     gap: spacing.sm,
   },
   leading: {
-    width: ICON_SLOT,
     alignItems: "center",
     flexShrink: 0,
   },
@@ -240,7 +251,6 @@ const disclosureStyles = StyleSheet.create({
     gap: spacing.sm,
   },
   list: {
-    marginLeft: ICON_SLOT / 2,
     marginBottom: spacing.xs,
     paddingLeft: spacing.md,
     borderLeftWidth: 1,

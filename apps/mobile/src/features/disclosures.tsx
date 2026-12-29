@@ -9,8 +9,8 @@ import {
 import type { MachineClient } from "@crowbar/client-runtime";
 import type { TextSource, Turn } from "@crowbar/contracts";
 import { useHost, useSession } from "../layout/session";
-import type { TurnText } from "./content";
-import { createExpansion } from "./expansion";
+import { firstShown, openedFrom, type TurnText } from "./content";
+import { createExpansion, type Opened } from "./expansion";
 import { createOutputStore, outputKey, type OutputItem, type OutputRevision } from "./outputStore";
 
 type TurnRef = Pick<Turn, "thread" | "turn">;
@@ -48,18 +48,42 @@ function useScope() {
   return { expansion: scope.expansion, outputs: scope.outputs };
 }
 
-/** Whether a row is open, or undefined until the reader first opens or closes it. */
 export function useExpanded(turn: TurnRef, row: string) {
   const { expansion } = useScope();
-  const expanded = useSyncExternalStore(expansion.subscribe, () => expansion.get(turn, row));
+  const expanded = useSyncExternalStore(expansion.subscribe, () =>
+    Boolean(expansion.get(turn, row)),
+  );
   return [expanded, (open: boolean) => expansion.set(turn, row, open)] as const;
 }
 
-export function useAnyExpanded(turn: TurnRef, rows: readonly string[]) {
+/**
+ * A row that opens to a list. What the reader has been shown since opening it stays: newer items
+ * are added below. A group that forms around an item already open starts open and shows them all.
+ */
+export function useOpenGroup<Item extends { readonly key: string }>(
+  turn: TurnRef,
+  row: string,
+  items: readonly Item[],
+) {
   const { expansion } = useScope();
-  return useSyncExternalStore(expansion.subscribe, () =>
-    rows.some((row) => expansion.get(turn, row)),
+  const chosen = useSyncExternalStore(expansion.subscribe, () => expansion.get(turn, row));
+  const itemOpen = useSyncExternalStore(expansion.subscribe, () =>
+    items.some((item) => expansion.get(turn, item.key)),
   );
+  const opened = chosen ?? itemOpen;
+  const setOpened = (next: Opened) => expansion.set(turn, row, next);
+  const from = firstShown(items, opened);
+  return {
+    expanded: Boolean(opened),
+    earlier: items.slice(0, from),
+    shown: items.slice(from),
+    toggle: () => setOpened(opened ? false : openedFrom(items)),
+    showAll: () => setOpened(true),
+    /** Closing the item that opened the group must not close the group around it. */
+    keepOpen: () => {
+      if (chosen === undefined) setOpened(true);
+    },
+  };
 }
 
 function useOutput(item: OutputItem, revision: OutputRevision, wanted: boolean) {

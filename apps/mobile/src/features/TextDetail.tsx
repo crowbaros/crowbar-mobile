@@ -14,10 +14,15 @@ const INLINE_LIMIT = 6 * PAGE;
 
 type Inspect = (payload: InspectorPayload) => void;
 
-function inspectText(turn: Turn, source: TextSource, title: string): InspectorPayload | undefined {
+function inspectText(
+  turn: Turn,
+  source: TextSource,
+  title: string,
+  command?: string,
+): InspectorPayload | undefined {
   const record = turnText(turn, source);
   if (!record) return undefined;
-  return { kind: "text", thread: turn.thread, turn: turn.turn, source, title, record };
+  return { kind: "text", thread: turn.thread, turn: turn.turn, source, title, command, record };
 }
 
 /** The rest of a message the host cut. Its start is already on the page, so this opens the whole. */
@@ -66,7 +71,7 @@ function StepOutput({
   const output = useTurnText(turn, step.source, record);
   const [fromEnd] = useState(live);
   const [limit, setLimit] = useState(PAGE);
-  const { pieces, hidden } = textWindow(output.text, limit, fromEnd);
+  const { shown, pieces, hidden } = textWindow(output.text, limit, fromEnd);
   const prose = step.kind === "thought";
   const failed = output.status === "failed";
   const loading = output.status === "loading";
@@ -105,7 +110,7 @@ function StepOutput({
           />
         ) : null}
         {prose ? (
-          <Markdown text={pieces.join("\n")} />
+          <Markdown text={shown} />
         ) : (
           <View>
             {pieces.map((piece, index) => (
@@ -165,14 +170,16 @@ export function StepRow({
   live,
   onInspect,
   onExpand,
+  onToggle,
 }: {
   readonly turn: Turn;
   readonly step: Step;
   readonly live: boolean;
   readonly onInspect: Inspect;
   readonly onExpand?: () => void;
+  readonly onToggle?: () => void;
 }) {
-  const [expanded = false, setExpanded] = useExpanded(turn, step.key);
+  const [expanded, setExpanded] = useExpanded(turn, step.key);
   const { status, label } = stepState(step.state);
   const thought = step.kind === "thought";
   const running = thought ? live : status === "running";
@@ -180,7 +187,9 @@ export function StepRow({
   const summary = thought ? line?.replace(/[*#`]+/g, "") : line;
 
   function inspect() {
-    const payload = inspectText(turn, step.source, step.title);
+    const payload = thought
+      ? inspectText(turn, step.source, step.title)
+      : inspectText(turn, step.source, "Output", step.title);
     if (payload) onInspect(payload);
   }
 
@@ -194,6 +203,7 @@ export function StepRow({
       expanded={expanded}
       onPress={() => {
         if (!expanded) onExpand?.();
+        onToggle?.();
         setExpanded(!expanded);
       }}
       onInspect={inspect}
