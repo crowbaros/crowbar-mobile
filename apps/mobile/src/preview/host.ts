@@ -7,13 +7,15 @@ import {
   type Thread,
   type Turn,
 } from "@crowbar/contracts";
-import { directions, draft, harness, samples, thread, turn } from "./fixtures";
+import { directions, draft, harness, imageThread, samples, thread, turn } from "./fixtures";
+import { sampleImages } from "./images";
 import { markdownSample, streamedMarkdown } from "./markdown";
 import type { Scene } from "./scenes";
 
 const machineId = "a".repeat(32);
 const pageSize = 3;
 const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offline: 1500 };
+const imageDelay = (image: string) => (image === "slow" ? 8000 : 400);
 const ok: Reply = { type: "ok" };
 
 export function sampleClient(cache: Cache, scene: Scene) {
@@ -50,6 +52,7 @@ class SampleHost {
   private first = true;
 
   private asleep: boolean;
+  private failedImages = new Set<string>();
 
   constructor(private scene: Scene) {
     this.asleep = scene === "offline";
@@ -58,6 +61,11 @@ class SampleHost {
     if (scene === "markdown-stream") {
       this.data = markdownSample(true);
       this.remaining = streamedMarkdown.match(/[^]{1,24}/g) ?? [];
+    }
+    if (scene === "images") {
+      const { thread, turns } = imageThread();
+      this.data.threads.push(thread);
+      this.data.turns.push(...turns);
     }
   }
 
@@ -210,7 +218,19 @@ class SampleHost {
   }
 
   async request(_registration: Registration, request: Request): Promise<Reply> {
+    if (request.type === "read_image") {
+      await new Promise((resolve) => setTimeout(resolve, imageDelay(request.image)));
+    }
     return Reply.parse(this.reply(request));
+  }
+
+  /** `failing` works from its second try on. */
+  private image(id: string) {
+    if (id === "failing" && !this.failedImages.has(id)) {
+      this.failedImages.add(id);
+      throw new Error("Sample image failure");
+    }
+    return sampleImages[id] ?? sampleImages.map;
   }
 
   private reply(request: Request): Reply {
@@ -263,7 +283,7 @@ class SampleHost {
           ],
         };
       case "read_image":
-        throw new Error("No sample image");
+        return { type: "image", cursor, ...this.image(request.image) };
       case "answer":
       case "answer_secret":
         this.update(item, {

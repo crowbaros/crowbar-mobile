@@ -7,6 +7,7 @@ export const scenes = [
   "stream",
   "markdown",
   "markdown-stream",
+  "images",
   "permission",
   "question",
   "private",
@@ -58,6 +59,7 @@ export function previewRoutes(scene: Scene): Route[] {
       return [list, thread("markdown")];
     case "thread":
     case "stream":
+    case "images":
     case "permission":
     case "question":
     case "private":

@@ -9,6 +9,20 @@ public final class CrowbarNativeUIModule: Module {
       SearchFieldSetup.shared.apply(placeholderColor)
     }.runOnQueue(.main)
 
+    OnCreate { SharedImageFile.removeAll() }
+
+    OnDestroy { CrowbarImageStore.shared.clear() }
+
+    AsyncFunction("openImage") { (base64: String) -> [String: Any]? in
+      CrowbarImageStore.shared.open(base64: base64).map {
+        ["id": $0.id, "thumbnail": $0.thumbnailBytes, "original": $0.original?.count ?? 0]
+      }
+    }.runOnQueue(CrowbarImageStore.shared.queue)
+
+    Function("dropImageOriginal") { (id: String) in CrowbarImageStore.shared.dropOriginal(id) }
+
+    Function("releaseImage") { (id: String) in CrowbarImageStore.shared.release(id) }
+
     View(CrowbarSymbolView.self) {
       ViewName("Symbol")
       Prop("name") { (view: CrowbarSymbolView, value: String) in view.name = value }
@@ -90,6 +104,29 @@ public final class CrowbarNativeUIModule: Module {
       Prop("disabled") { (view: CrowbarSwipeRowView, value: Bool) in
         view.disabled = value
       }
+    }
+
+    View(CrowbarImageThumbnailView.self) {
+      ViewName("ImageThumbnail")
+      Prop("imageId") { (view: CrowbarImageThumbnailView, value: String?) in view.imageId = value }
+      Prop("source") { (view: CrowbarImageThumbnailView, value: String) in view.source = value }
+      Prop("maxCrop") { (view: CrowbarImageThumbnailView, value: Double) in
+        view.maxCrop = CGFloat(value)
+      }
+      Prop("cornerRadius") { (view: CrowbarImageThumbnailView, value: Double) in
+        view.cornerRadius = CGFloat(value)
+      }
+    }
+
+    View(CrowbarImageViewerView.self) {
+      ViewName("ImageViewer")
+      Events("onPageChange", "onRetry", "onDismiss")
+      Prop("pages") { (view: CrowbarImageViewerView, value: [ImageViewerPage]) in
+        view.pages = value
+      }
+      Prop("startIndex") { (view: CrowbarImageViewerView, value: Int) in view.startIndex = value }
+      Prop("open") { (view: CrowbarImageViewerView, value: Bool) in view.open = value }
+      OnViewDidUpdateProps { (view: CrowbarImageViewerView) in view.sync() }
     }
   }
 }

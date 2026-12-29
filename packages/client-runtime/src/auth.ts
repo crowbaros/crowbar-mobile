@@ -36,6 +36,7 @@ export interface AuthPlatform {
     headers: Headers,
     body?: string,
     timeoutMs?: number,
+    signal?: AbortSignal,
   ): Promise<{ status: number; text: string }>;
   socket(url: string, headers: Headers): WebSocket;
 }
@@ -53,15 +54,19 @@ type Fetch = (
 ) => Promise<{ status: number; text(): Promise<string> }>;
 
 export function postTransport(fetch: Fetch): AuthPlatform["post"] {
-  return async (url, headers, body, timeoutMs = 15_000) => {
+  return async (url, headers, body, timeoutMs = 15_000, signal) => {
+    // Signing comes first and takes a while, so the caller may have given up already.
+    if (signal?.aborted) throw new AuthError(0);
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
+    let stop = () => {};
+    const stopped = new Promise<never>((_, reject) => {
+      stop = () => {
         reject(new AuthError(0));
         controller.abort();
-      }, timeoutMs);
+      };
     });
+    const timer = setTimeout(stop, timeoutMs);
+    signal?.addEventListener("abort", stop);
     try {
       const response = await Promise.race([
         fetch(url, {
@@ -72,12 +77,16 @@ export function postTransport(fetch: Fetch): AuthPlatform["post"] {
           redirect: "error",
           credentials: "omit",
         }),
-        deadline,
+        stopped,
       ]);
-      const text = response.status === 200 ? await Promise.race([response.text(), deadline]) : "";
-      return { status: response.status, text };
+      const { status } = response;
+      if (status === 200) return { status, text: await Promise.race([response.text(), stopped]) };
+      // Otherwise the unread body keeps arriving.
+      controller.abort();
+      return { status, text: "" };
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
     }
   };
 }
@@ -156,6 +165,7 @@ export function parsePairing(input: Pairing): {
 }
 
 const scopes: Scope[] = ["lever:read", "lever:operate", "lever:secrets"];
+const timeouts: Partial<Record<Request["type"], number>> = { choices: 25_000, read_image: 60_000 };
 const encode = (data: object) =>
   base64urlnopad.encode(new TextEncoder().encode(JSON.stringify(data)));
 const now = () => Math.floor(Date.now() / 1000);
@@ -179,13 +189,14 @@ export class Auth {
     path: string,
     body?: object,
     timeoutMs?: number,
+    signal?: AbortSignal,
   ): Promise<unknown> {
     const url = origin + "/api/v1/" + path;
     const headers = await this.headers(key, "POST", url, session?.access_token);
     headers["Cache-Control"] = "no-store";
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const response = await this.platform
-      .post(url, headers, JSON.stringify(body), timeoutMs)
+      .post(url, headers, JSON.stringify(body), timeoutMs, signal)
       .catch(() => {
         throw new AuthError(0);
       });
@@ -270,7 +281,11 @@ export class Auth {
     return refreshed;
   }
 
-  async request(registration: Registration, request: Request): Promise<Reply> {
+  async request(
+    registration: Registration,
+    request: Request,
+    signal?: AbortSignal,
+  ): Promise<Reply> {
     const creds = await this.credentials(registration);
     const operation = Request.safeParse(request);
     if (!operation.success) return invalid();
@@ -282,7 +297,8 @@ export class Auth {
         creds,
         "lever/request",
         operation.data,
-        operation.data.type === "choices" ? 25_000 : undefined,
+        timeouts[operation.data.type],
+        signal,
       ),
     );
     if (!reply.success || (operation.data.type === "answer_secret" && reply.data.type !== "ok"))

@@ -136,16 +136,21 @@ export function createInspectorStore<Content>() {
     /**
      * Two presentations cannot run at once, so a newer action replaces a waiting one. An action with
      * `keep` is only replaced by another such action, and no pane may open before it has run.
+     * `beside` leaves a pane in the column open, for an action that covers the whole window.
      */
-    closeAndRun(run: () => void, { keep = false }: { readonly keep?: boolean } = {}) {
+    closeAndRun(
+      run: () => void,
+      { keep = false, beside = false }: { readonly keep?: boolean; readonly beside?: boolean } = {},
+    ) {
+      const leavePane = beside && host === "column";
       if (sheet === "gone") {
-        closePane();
+        if (!leavePane) closePane();
         reconcile();
         run();
         return;
       }
       if (keep || !afterDismiss?.keep) afterDismiss = { run, keep };
-      closePane();
+      if (!leavePane) closePane();
       reconcile();
     },
   };

@@ -6,6 +6,7 @@ Crowbar mobile talks directly to a user's CrowbarOS machine over Tailscale HTTPS
 
 - **Keychain / Secure Enclave (`apps/mobile/modules/crowbar-signing`, `apps/mobile/src/native/auth.ts`):** Holds device-only session credentials and wrapped P-256 signing keys for DPoP proofs.
 - **SQLite cache (`apps/mobile/src/native/cache.ts`, `packages/client-runtime/src/cache.ts`):** Stores machine metadata, projects, threads, recent turns, replay cursors, and unsent drafts inside the app sandbox. Treat all cached content as private.
+- **Turn images:** Held in memory only and dropped when the machine is forgotten, revoked, or switched. A 64 MB budget covers originals and thumbnails, except what is in use: the thumbnails of mounted rows and the originals of the open full-screen page and its neighbours. Treat their bytes as hostile: check the real type and pixel size before decoding. Sharing writes one copy with complete file protection and deletes it when the share sheet closes.
 - **Origin pinning:** Every registration is pinned to its `machineId` and HTTPS origin. A changed origin must trigger `OriginChangedError` and require explicit forgetting and fresh pairing—never silently follow a redirect or new host.
 - **No offline action queue:** While offline, users may browse cached turns and edit local drafts, but mutations (`send`, `stop`, `answer`, `answer_secret`, `archive`, etc.) are never queued silently for later replay.
 
@@ -24,7 +25,7 @@ An answer comes from a model that may have read hostile text, so rendering it mu
 
 - **Images are never loaded.** An image URL can carry private data to its host. The parser turns every image into a link, so no image node exists for native code to fetch.
 - **Links open only on a tap, and only `http`, `https`, and `mailto`** (`features/links.ts`). Every other scheme is refused and shown to the reader, including Crowbar's own. There are no link previews, which would fetch the page on a long press.
-- **A link's words can lie, so its real address is shown.** It heads the long-press menu and VoiceOver reads it. A tap asks first when the words give a web address on another host.
+- **A link's words can lie, so its real address is shown.** It heads the long-press menu, and VoiceOver reads it except in a table, which the library gives it only as whole rows. A tap asks first when the words give a web address on another host.
 - **Hostile text must not hang or crash the app.** The parser caps nesting, because everything after it recurses. The highlighter (`components/ui/highlight.ts`) has a fixed amount of work per block and shows the rest plain.
 - **Raw HTML is shown as text.**
 
