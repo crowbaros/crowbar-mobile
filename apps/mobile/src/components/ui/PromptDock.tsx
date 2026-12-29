@@ -54,6 +54,7 @@ export function PromptDock({
   const waiting = Boolean(card);
   const chipped = waiting && !now.card;
   const beside = chipped && now.chip === "beside";
+  const aside = waiting && !now.composer;
 
   // Both wait a frame, for the next field to take over and for the room to follow the keyboard.
   function fieldGone() {
@@ -111,16 +112,17 @@ export function PromptDock({
       ) : null}
       {children ? (
         <View
-          pointerEvents="box-none"
-          onLayout={({ nativeEvent }) => {
-            // Out of sight it has no height, but it will need it again.
-            if (nativeEvent.layout.height > 0) setHeight(nativeEvent.layout.height);
-          }}
-          style={{
-            gap: DOCK_GAP,
-            flex: beside ? 1 : undefined,
-            display: waiting && !now.composer ? "none" : "flex",
-          }}
+          // Flattening this view as it comes back would move the text to another parent, and that
+          // costs it the keyboard.
+          collapsable={false}
+          pointerEvents={aside ? "none" : "box-none"}
+          accessibilityElementsHidden={aside}
+          onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
+          // Still mounted when it steps aside: a rotation takes the keyboard away and gives it back.
+          style={[
+            { gap: DOCK_GAP, flex: beside ? 1 : undefined },
+            aside && { position: "absolute", left: 0, right: 0, bottom: 0, opacity: 0 },
+          ]}
         >
           <ComposerFocusContext
             value={{
