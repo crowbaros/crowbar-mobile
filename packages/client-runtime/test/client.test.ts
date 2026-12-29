@@ -439,6 +439,24 @@ test("returning to the app replaces a socket that never answered a refresh", asy
   assert.equal(machine.getState().snapshotVersion, snapshotVersion);
 });
 
+test("returning to the app also replaces a socket whose refresh joined an unanswered resume", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { machine, start, sockets } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  machine.resume();
+  machine.resume();
+  await flush();
+  assert.equal(sockets.length, 1);
+  void machine.refresh();
+  assert.deepEqual(socket.sent, [{}, {}]);
+  machine.flush();
+  machine.resume();
+  await flush();
+  assert.equal(socket.closed, true);
+  assert.equal(sockets.length, 2);
+});
+
 test("a run start is known only for a turn seen starting live, and lasts until that turn ends", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 5000 });
   const { machine, start } = setup(t);

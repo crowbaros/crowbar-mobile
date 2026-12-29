@@ -432,10 +432,9 @@ export class MachineClient {
   refresh(): Promise<void> {
     if (!this.active || this.terminal()) return Promise.resolve();
     if (this.state.transport === "offline") void this.connect();
-    else if (this.state.sync === "live") {
-      this.resync(true);
-      this.refreshing = true;
-    }
+    else if (this.state.sync === "live") this.resync(true);
+    // Also covers joining a resync that resume() began and the host has not answered.
+    if (this.foreground) this.refreshing = true;
     return new Promise((resolve) => {
       const settle = () => {
         const { sync, transport } = this.state;
