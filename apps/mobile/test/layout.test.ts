@@ -8,6 +8,7 @@ import {
   type InspectorTextState,
 } from "../src/features/inspectorLoader.ts";
 import { createInspectorStore } from "../src/layout/inspectorStore.ts";
+import { createSidebarSwipe } from "../src/layout/sidebarSwipe.ts";
 import {
   classifyWidth,
   deriveWorkspaceMetrics,
@@ -303,7 +304,54 @@ test("inspector store holds other presentations until UIKit has dismissed the sh
 
   store.close();
   store.sheetDismissed();
-  store.publish(pane("e"));
-  store.closeAndRun(() => log.push("beside column"));
-  assert.deepEqual(log.slice(-2), ["close e", "beside column"]);
+  assert.equal(log.at(-1), "settings");
+});
+
+test("a screen that renders again before its close commits does not reopen the inspector", () => {
+  const store = createInspectorStore<string>();
+  const log: string[] = [];
+  const pane = (content: string) => ({
+    owner: "a",
+    title: "a",
+    content,
+    onClose: () => log.push("close"),
+  });
+  store.allowSheet(true);
+  store.publish(pane("one"));
+  store.closeAndRun(() => log.push("pair"));
+  store.publish(pane("two"));
+  assert.equal(store.isSheetOpen(), false);
+  store.retract("a");
+  assert.deepEqual(log, ["close", "pair"]);
+
+  store.publish(pane("three"));
+  assert.equal(store.isSheetOpen(), true, "opening it again later still works");
+});
+
+test("sidebar follows a finished swipe, not a cancelled one or the app's own change", () => {
+  const swipe = createSidebarSwipe();
+  swipe.willChange(true, false);
+  assert.equal(swipe.didChange(true), true);
+
+  swipe.willChange(true, false);
+  swipe.willChange(false, false);
+  assert.equal(swipe.didChange(false), false, "cancelled while opening");
+
+  swipe.willChange(false, true);
+  swipe.willChange(true, true);
+  assert.equal(swipe.didChange(true), false, "cancelled while closing");
+
+  swipe.willChange(true, true);
+  assert.equal(swipe.didChange(true), false, "a late appearance cannot reopen what the app closed");
+});
+
+test("header actions collapse by the width the detail really has", () => {
+  const collapsed = (width: number, inspectorOpen: boolean, inset = 0) =>
+    collapsesHeaderActions(deriveWorkspaceMetrics(width, 800, inset), inspectorOpen);
+  assert.equal(collapsed(390, false), true);
+  assert.equal(collapsed(700, false), false);
+  assert.equal(collapsed(956, false, 124), false);
+  assert.equal(collapsed(980, false), false);
+  assert.equal(collapsed(980, true), true, "a 360pt detail beside the inspector");
+  assert.equal(collapsed(1194, true), false);
 });

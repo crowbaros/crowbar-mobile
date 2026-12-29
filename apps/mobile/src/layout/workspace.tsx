@@ -321,6 +321,7 @@ export function WorkspaceShell({
             detail={children}
             inspector={inspectorInColumn ? <InspectorPaneHost id="inspector-column" /> : null}
           />
+            sidebarSwipeEnabled={hasMachine && metrics.canToggleSidebar}
           <InspectorSheet
             open={showInspectorSheet}
             onDismissed={inspectorStore.sheetDismissed}

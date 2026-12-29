@@ -14,7 +14,8 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { typography, useTheme } from "../design/tokens";
-import type { WorkspaceMetrics } from "./widthClass";
+import { createSidebarSwipe } from "./sidebarSwipe";
+import { MIN_DETAIL_WIDTH, type WorkspaceMetrics } from "./widthClass";
 
 /** The only file that touches react-native-screens' split and sheet APIs, which are still in beta. */
 
@@ -89,6 +90,7 @@ export function PaneStack({
 export function WorkspaceSplit({
   metrics,
   sidebarVisible,
+  sidebarSwipeEnabled,
   inspectorVisible,
   onSidebarVisibleChange,
   onInspectorHide,
@@ -98,7 +100,9 @@ export function WorkspaceSplit({
 }: {
   readonly metrics: WorkspaceMetrics;
   readonly sidebarVisible: boolean;
+  readonly sidebarSwipeEnabled: boolean;
   readonly inspectorVisible: boolean;
+  /** Called when the user shows or hides the sidebar natively, once UIKit has finished. */
   readonly onSidebarVisibleChange: (visible: boolean) => void;
   readonly onInspectorHide: () => void;
   readonly sidebar: ReactNode;
@@ -106,13 +110,14 @@ export function WorkspaceSplit({
   readonly inspector: ReactNode;
 }) {
   const theme = useTheme();
+  const [sidebarSwipe] = useState(createSidebarSwipe);
   const tiled = metrics.persistentSidebar;
   const divider = { borderColor: theme.border.subtle };
   const host = (
     <Split.Host
       colorScheme={theme.mode === "Dark" ? "dark" : "light"}
       displayModeButtonVisibility="never"
-      presentsWithGesture={metrics.canToggleSidebar}
+      presentsWithGesture={sidebarSwipeEnabled}
       preferredSplitBehavior={tiled ? "tile" : "overlay"}
       preferredDisplayMode={
         sidebarVisible ? (tiled ? "oneBesideSecondary" : "oneOverSecondary") : "secondaryOnly"
@@ -127,13 +132,18 @@ export function WorkspaceSplit({
         maximumInspectorColumnWidth: metrics.inspectorWidth,
         preferredInspectorColumnWidthOrFraction: metrics.inspectorWidth,
       }}
-      onDisplayModeWillChange={({ nativeEvent }) => {
-        if (nativeEvent.nextDisplayMode === "secondaryOnly") onSidebarVisibleChange(false);
-        else if (nativeEvent.nextDisplayMode === "oneOverSecondary") onSidebarVisibleChange(true);
-      }}
       onInspectorHide={onInspectorHide}
     >
-      <Split.Column>
+      <Split.Column
+        onWillAppear={() => sidebarSwipe.willChange(true, sidebarVisible)}
+        onDidAppear={() => {
+          if (sidebarSwipe.didChange(true)) onSidebarVisibleChange(true);
+        }}
+        onWillDisappear={() => sidebarSwipe.willChange(false, sidebarVisible)}
+        onDidDisappear={() => {
+          if (sidebarSwipe.didChange(false)) onSidebarVisibleChange(false);
+        }}
+      >
         <PaneInsets>
           <View style={[paneStyles.sidebar, divider]}>{sidebar}</View>
         </PaneInsets>
