@@ -38,7 +38,7 @@ export type Scene = (typeof scenes)[number];
 export type PreviewSpec = {
   scene: Scene;
   appearance: Appearance;
-  /** For a capture: a running turn says half of its text and stays there, and `reconnecting` stays. */
+  /** For a capture: a running turn says half of its text and stays there, and `reconnecting` gets no answer. */
   held?: true;
 };
 

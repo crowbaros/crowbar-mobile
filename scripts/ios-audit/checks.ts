@@ -691,6 +691,12 @@ export function assertPreviewSheetLoaded(snapshot: Snapshot, sheet: Sheet): void
   if (!loaded) throw new Error(`Expected "${sheet.control}" in the "${sheet.title}" sheet`);
 }
 
+/** The client gives up after 15 seconds, and is offline then. */
+export function assertConnecting(snapshot: Snapshot): void {
+  if (!snapshot.nodes.some((n) => /\bConnecting\b/.test(n.label ?? "")))
+    throw new Error("Expected the machine to be connecting still");
+}
+
 export function assertOrientation(snapshot: Snapshot, orientation: string): void {
   const { width, height } = snapshot.viewport;
   if (orientationOf(snapshot) !== orientation) {

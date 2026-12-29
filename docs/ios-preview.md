@@ -14,7 +14,7 @@ pnpm ios:preview show composer dark
 pnpm ios:preview show stream dark
 ```
 
-Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-dev://preview/busy/dark/held`) lets a running turn say half of its text at once and then stand still, and keeps `reconnecting` from going live. Tap Reply to raise the keyboard. Settings changes the app theme independently of the simulator’s appearance. The preview defaults to Light. Ctrl+C in the first terminal closes Metro and its tunnel.
+Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-dev://preview/busy/dark/held`) lets a running turn say half of its text at once and then stand still, and gives `reconnecting` no answer. Tap Reply to raise the keyboard. Settings changes the app theme independently of the simulator’s appearance. The preview defaults to Light. Ctrl+C in the first terminal closes Metro and its tunnel.
 
 | Scene                                           | What to check                                                                                       |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------- |

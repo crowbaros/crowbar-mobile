@@ -7,6 +7,7 @@ import { scenes as allScenes } from "../apps/mobile/src/preview/scenes.ts";
 import { renderAnnotatedImage, renderComparisonImage } from "./ios-audit/annotate.ts";
 import {
   assertAnyPreviewMarker,
+  assertConnecting,
   assertOrientation,
   assertPreviewSceneLoaded,
   assertPreviewSheetLoaded,
@@ -105,10 +106,10 @@ async function captureScreen(input: {
 
   const checks = evaluateLayout(snapshot, APP_ID);
   const { findings: found, limitations } = parseAuditEnvelope(auditRaw);
-  const { findings, clippedByScrolling } = withoutScrollClipped(
-    found,
-    takeSnapshot(input.bin, input.forwarded, "--raw"),
-  );
+  const raw = takeSnapshot(input.bin, input.forwarded, "--raw");
+  // It must not have become something else in the meantime, such as offline.
+  input.expect(raw);
+  const { findings, clippedByScrolling } = withoutScrollClipped(found, raw);
   const capture: AuditCapture = {
     screen: input.screen,
     viewport: snapshot.viewport,
@@ -165,6 +166,7 @@ async function captureScene(input: {
       expect(snapshot) {
         if (sheet) assertPreviewSheetLoaded(snapshot, sheet);
         else assertPreviewSceneLoaded(snapshot, scene, theme, true);
+        if (scene === "reconnecting") assertConnecting(snapshot);
         if (orientation) assertOrientation(snapshot, orientation);
       },
     });
@@ -189,37 +191,53 @@ async function stopIfInterrupted() {
   if (interrupted) throw new Error("The sweep was interrupted.");
 }
 
+type Setting = {
+  readonly args: string[];
+  readonly read: () => string;
+  readonly value: string;
+};
+
 /** Sets the simulator up for a sweep, and puts back what it found, whatever happens in between. */
 async function withDeviceSettings(
   input: { bin: string; forwarded: string[]; textSize?: string; orientation?: string },
   scenes: readonly (() => Promise<void>)[],
 ) {
   const { bin, forwarded, textSize, orientation } = input;
-  const undo: string[][] = [];
+  const undo: Setting[] = [];
   const readTextSize = () =>
     parseTextSize(runAgentDevice(bin, ["settings", "text-size", "--json"], forwarded));
-  async function set(args: string[], previous: string[]) {
-    await stopIfInterrupted();
-    undo.push(previous);
+  const readOrientation = () => orientationOf(takeSnapshot(bin, forwarded));
+  /** Trusts what the simulator says afterwards, not that the command went through. */
+  function apply({ args, read, value }: Setting) {
     runAgentDevice(bin, args, forwarded);
+    const now = read();
+    if (now !== value) throw new Error(`Asked for ${value} (${args[0]}), but it is ${now}.`);
+  }
+  async function change(from: Setting, to: Setting) {
+    await stopIfInterrupted();
+    undo.push(from);
+    apply(to);
   }
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     process.on(signal, () => (interrupted = true));
   }
   try {
     if (textSize) {
-      await set(["settings", "text-size", textSize], ["settings", "text-size", readTextSize()]);
-      const now = readTextSize();
-      if (now !== textSize) throw new Error(`Asked for text size ${textSize}, but it is ${now}.`);
+      const size = (value: string): Setting => ({
+        args: ["settings", "text-size", value],
+        read: readTextSize,
+        value,
+      });
+      await change(size(readTextSize()), size(textSize));
     }
     if (orientation) {
-      const before = orientationOf(takeSnapshot(bin, forwarded));
-      if (before !== orientation) {
-        await set(
-          ["orientation", ORIENTATIONS[orientation]!],
-          ["orientation", ORIENTATIONS[before]!],
-        );
-      }
+      const side = (value: string): Setting => ({
+        args: ["orientation", ORIENTATIONS[value]!],
+        read: readOrientation,
+        value,
+      });
+      const before = readOrientation();
+      if (before !== orientation) await change(side(before), side(orientation));
     }
     for (const scene of scenes) {
       await stopIfInterrupted();
@@ -227,21 +245,21 @@ async function withDeviceSettings(
     }
     await stopIfInterrupted();
   } finally {
-    for (const args of undo.reverse()) await restore(bin, args, forwarded);
+    for (const setting of undo.reverse()) await restore(() => apply(setting));
   }
 }
 
 /** Another Ctrl+C ends this command as well, and the simulator may still be busy with the last one. */
-async function restore(bin: string, args: string[], forwarded: string[], tries = 12) {
+async function restore(apply: () => void, tries = 12) {
   try {
-    runAgentDevice(bin, args, forwarded);
+    apply();
   } catch (error) {
     if (tries > 1) {
       await setTimeout(3000);
-      return restore(bin, args, forwarded, tries - 1);
+      return restore(apply, tries - 1);
     }
     process.exitCode = 1;
-    console.error(`Could not restore "${args.join(" ")}": ${String(error)}`);
+    console.error(`Could not restore the simulator: ${String(error)}`);
   }
 }
 
@@ -344,17 +362,21 @@ async function main() {
     const textSize = values["text-size"];
     const captures: AuditCapture[] = [];
     const reportPath = startReport(outDir);
+    const planned = chosenScenes.flatMap((scene) =>
+      themes.map((theme) => {
+        const screen = [scene, theme, textSize, orientation].filter(Boolean).join("-");
+        return { scene, theme, screen };
+      }),
+    );
+    for (const { screen } of planned) removeCapture(outDir, screen);
 
     await withDeviceSettings(
       { bin, forwarded, textSize, orientation },
-      chosenScenes.flatMap((scene) =>
-        themes.map((theme) => async () => {
-          const screen = [scene, theme, textSize, orientation].filter(Boolean).join("-");
-          captures.push(
-            await captureScene({ bin, forwarded, scene, theme, screen, outDir, orientation }),
-          );
-        }),
-      ),
+      planned.map(({ scene, theme, screen }) => async () => {
+        captures.push(
+          await captureScene({ bin, forwarded, scene, theme, screen, outDir, orientation }),
+        );
+      }),
     );
 
     fs.writeFileSync(reportPath, renderMarkdownReport(captures), "utf8");
@@ -392,6 +414,8 @@ async function main() {
         findings: [],
       };
       diffs.push(diffCaptures(baseline, after));
+      const outPath = path.join(outDir, `${screen}-diff.png`);
+      fs.rmSync(outPath, { force: true });
       if (!wasCaptured(baseline) || !wasCaptured(after)) continue;
       const beforePng = path.join(beforeDir, `${screen}.png`);
       const afterPng = path.join(afterDir, `${screen}.png`);
@@ -399,7 +423,7 @@ async function main() {
         await renderComparisonImage({
           beforePng,
           afterPng,
-          outPath: path.join(outDir, `${screen}-diff.png`),
+          outPath,
           beforeBoxes: collectOverlayBoxes(baseline),
           afterBoxes: collectOverlayBoxes(after),
           afterPassed: capturePassed(after),
@@ -428,10 +452,12 @@ async function main() {
     fs.mkdirSync(outDir, { recursive: true });
     for (const capture of captures) {
       const pngPath = path.join(dir, `${capture.screen}.png`);
+      const outPath = path.join(outDir, `${capture.screen}-annotated.png`);
+      fs.rmSync(outPath, { force: true });
       if (wasCaptured(capture) && fs.existsSync(pngPath)) {
         await renderAnnotatedImage({
           pngPath,
-          outPath: path.join(outDir, `${capture.screen}-annotated.png`),
+          outPath,
           boxes: collectOverlayBoxes(capture),
           passed: capturePassed(capture),
           title: capture.screen,
