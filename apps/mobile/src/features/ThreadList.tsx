@@ -1,9 +1,10 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { AppState, Keyboard, SectionList, View } from "react-native";
+import { AccessibilityInfo, AppState, Keyboard, SectionList, View } from "react-native";
 import { HeaderHeightContext } from "@react-navigation/elements";
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SearchBarCommands } from "react-native-screens";
+import type { MachineClient } from "@crowbar/client-runtime";
 import type { Thread } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
 import {
@@ -26,7 +27,18 @@ import {
 import { announcePoliteHint, promptForText } from "../layout/platform";
 import { Status, useAction, useMachine } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
+import {
+  followArchive,
+  offerUndo,
+  requestArchive,
+  requestUndo,
+  undoUnconfirmed,
+  type ArchiveUndo,
+} from "./archiveUndo";
 import { grouped, relativeActivity, threadStatuses } from "./content";
+
+const UNDO_MS = 6000;
+const SCREEN_READER_UNDO_MS = 30_000;
 
 const THREAD_FILTER_OPTIONS = [
   { value: "current" as const, label: "Current" },
@@ -41,15 +53,46 @@ const STATUS_STYLE = {
   Unread: { tone: "unread", label: undefined },
 } as const;
 
-type ArchiveUndo = {
-  readonly thread: string;
-  readonly title: string;
-  readonly archived: boolean;
-  readonly failed: boolean;
-};
-
 function threadTitle(thread: Thread) {
   return thread.title || "Untitled thread";
+}
+
+async function undoDeadline() {
+  const reading = await AccessibilityInfo.isScreenReaderEnabled();
+  return Date.now() + (reading ? SCREEN_READER_UNDO_MS : UNDO_MS);
+}
+
+/** Holds the latest archive change and shows it every machine state, not only rendered ones. */
+function useArchiveUndo(machine: MachineClient) {
+  const latest = useRef<ArchiveUndo | null>(null);
+  const [undo, setUndo] = useState<ArchiveUndo | null>(null);
+  const expiresAt = undo?.expiresAt ?? null;
+
+  function change(next: ArchiveUndo | null) {
+    latest.current = next;
+    setUndo(next);
+    return next;
+  }
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- follow every machine state, because one render can skip a reversal
+  useLayoutEffect(() => {
+    function follow(now: number) {
+      latest.current = followArchive(latest.current, machine.getState(), now);
+      setUndo(latest.current);
+    }
+    follow(Date.now());
+    const unsubscribe = machine.subscribe(() => follow(Date.now()));
+    const timer =
+      expiresAt === null
+        ? undefined
+        : setTimeout(() => follow(expiresAt), Math.max(0, expiresAt - Date.now()));
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+    };
+  }, [machine, expiresAt]);
+
+  return { undo, latest: () => latest.current, change };
 }
 
 /** Puts thread search in a native navigation bar. Every bar shares the workspace's one query. */
@@ -127,7 +170,7 @@ export function ThreadListContent({
   const { run, busy, error } = useAction();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
-  const [undo, setUndo] = useState<ArchiveUndo | null>(null);
+  const { undo, latest: latestUndo, change: changeUndo } = useArchiveUndo(machine);
   const insets = useSafeAreaInsets();
   // A bar that holds search is translucent, so UIKit lays the list out underneath it.
   const headerHeight = useContext(HeaderHeightContext);
@@ -190,10 +233,6 @@ export function ThreadListContent({
 
   const canOperate = live && operate && transport !== "revoked";
   const canStartNew = operate && transport !== "revoked";
-  const undoable =
-    undo && snapshot.threads.some((t) => t.id === undo.thread && t.archived === undo.archived)
-      ? undo
-      : null;
 
   async function refresh() {
     setRefreshing(true);
@@ -231,28 +270,38 @@ export function ThreadListContent({
     const title = threadTitle(thread);
     Keyboard.dismiss();
     void run(async () => {
-      await machine.request({ type: "archive", thread: thread.id, archived: next });
+      changeUndo(requestArchive(machine.getState(), { thread: thread.id, title, archived: next }));
+      try {
+        await machine.request({ type: "archive", thread: thread.id, archived: next });
+      } catch (reason) {
+        changeUndo(null);
+        throw reason;
+      }
       if (next && selectedThreadId === thread.id) onLeaveThread?.(thread.id);
-      setUndo({ thread: thread.id, title, archived: next, failed: false });
-      announcePoliteHint(`${next ? "Archived" : "Restored"} ${title}. Undo is available.`);
+      const deadline = await undoDeadline();
+      const offered = changeUndo(offerUndo(latestUndo(), deadline));
+      announcePoliteHint(
+        `${next ? "Archived" : "Restored"} ${title}.${offered ? " Undo is available." : ""}`,
+      );
     });
   }
 
-  function undoArchive(change: ArchiveUndo) {
-    const undone = `${change.archived ? "Restored" : "Archived"} ${change.title}.`;
+  function undoArchive() {
     void run(async () => {
+      const undoing = changeUndo(requestUndo(latestUndo(), machine.getState(), Date.now()));
+      if (!undoing) return;
+      const { thread, title, archived: undone } = undoing;
       try {
-        await machine.request({
-          type: "archive",
-          thread: change.thread,
-          archived: !change.archived,
-        });
-        setUndo(null);
-        announcePoliteHint(undone);
+        await machine.request({ type: "archive", thread, archived: !undone });
       } catch {
-        setUndo({ ...change, failed: true });
-        announcePoliteHint(`Could not confirm the undo. Check ${change.title}, then try again.`);
+        const deadline = await undoDeadline();
+        if (changeUndo(undoUnconfirmed(latestUndo(), deadline))) {
+          announcePoliteHint(`Could not confirm the undo. Check ${title}, then try again.`);
+        }
+        return;
       }
+      changeUndo(null);
+      announcePoliteHint(`${undone ? "Restored" : "Archived"} ${title}.`);
     });
   }
 
@@ -444,20 +493,19 @@ export function ThreadListContent({
             )
           }
         />
-        {undoable && (
+        {undo && undo.phase !== "requested" && (
           <AboveToolbar>
             <ActionToast
-              key={`${undoable.thread}:${undoable.archived}:${undoable.failed}`}
+              key={`${undo.thread}:${undo.archived}:${undo.phase === "unconfirmed"}`}
               message={
-                undoable.failed
-                  ? `Could not undo. “${undoable.title}” is still ${undoable.archived ? "archived" : "current"}.`
-                  : `${undoable.archived ? "Archived" : "Restored"} “${undoable.title}”`
+                undo.phase === "unconfirmed"
+                  ? `Could not confirm the undo of “${undo.title}”.`
+                  : `${undo.archived ? "Archived" : "Restored"} “${undo.title}”`
               }
-              tone={undoable.failed ? "error" : "default"}
-              actionLabel={undoable.failed ? "Try again" : "Undo"}
-              actionDisabled={busy}
-              onAction={() => undoArchive(undoable)}
-              onExpire={() => setUndo(null)}
+              tone={undo.phase === "unconfirmed" ? "error" : "default"}
+              actionLabel={undo.phase === "unconfirmed" ? "Try again" : "Undo"}
+              actionDisabled={!canOperate || busy}
+              onAction={undoArchive}
             />
           </AboveToolbar>
         )}

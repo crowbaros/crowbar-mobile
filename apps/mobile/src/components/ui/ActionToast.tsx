@@ -1,43 +1,30 @@
-import { useEffect, useEffectEvent, useState } from "react";
-import { AccessibilityInfo, Animated, StyleSheet, Text } from "react-native";
+import { useEffect, useState } from "react";
+import { Animated, StyleSheet, Text } from "react-native";
 import { fonts, radius, spacing, useTheme } from "../../design/tokens";
 import { Button } from "./Button";
 
-const VISIBLE_MS = 6000;
-const SCREEN_READER_VISIBLE_MS = 30_000;
-
-/** A short-lived message with one action. Give each message its own key to restart its time. */
+/** A short-lived message with one action. The owner removes it, and keys each message to fade in. */
 export function ActionToast({
   message,
   tone = "default",
   actionLabel,
   actionDisabled = false,
   onAction,
-  onExpire,
 }: {
   readonly message: string;
   readonly tone?: "default" | "error";
   readonly actionLabel: string;
   readonly actionDisabled?: boolean;
   readonly onAction: () => void;
-  readonly onExpire?: () => void;
 }) {
   const theme = useTheme();
   const [opacity] = useState(() => new Animated.Value(0));
-  const expire = useEffectEvent(() => onExpire?.());
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- run the fade and the expiry clock, which waits longer under VoiceOver
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- run the native fade
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let current = true;
-    Animated.timing(opacity, { toValue: 1, duration: 160, useNativeDriver: true }).start();
-    void AccessibilityInfo.isScreenReaderEnabled().then((reading) => {
-      if (current) timer = setTimeout(expire, reading ? SCREEN_READER_VISIBLE_MS : VISIBLE_MS);
-    });
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
+    const fade = Animated.timing(opacity, { toValue: 1, duration: 160, useNativeDriver: true });
+    fade.start();
+    return () => fade.stop();
   }, [opacity]);
 
   return (

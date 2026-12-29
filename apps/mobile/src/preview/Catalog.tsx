@@ -335,7 +335,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               onAction={() => setLastMenuAction("Undo")}
             />
             <ActionToast
-              message="Could not undo. “Route card” is still archived."
+              message="Could not confirm the undo of “Route card”."
               tone="error"
               actionLabel="Try again"
               onAction={() => setLastMenuAction("Try again")}
