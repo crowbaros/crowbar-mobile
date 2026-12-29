@@ -127,7 +127,6 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
     let safeArea = view.safeAreaLayoutGuide
     NSLayoutConstraint.activate([
       notice.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
-      notice.leadingAnchor.constraint(greaterThanOrEqualTo: safeArea.leadingAnchor, constant: 16),
       notice.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -16),
     ])
     pager.panGestureRecognizer.require(toFail: dismissPan)
@@ -202,6 +201,7 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
     CATransaction.setDisableActions(true)
     shade.frame = shadeView.bounds
     CATransaction.commit()
+    notice.maxWidth = view.safeAreaLayoutGuide.layoutFrame.width - 32
     guard view.bounds.size != laidOutSize else { return }
     laidOutSize = view.bounds.size
     // Resizing scrolls the pager, which must not move the reader to another image.
@@ -569,6 +569,7 @@ private final class CounterView: UIVisualEffectView {
 /// Says below a blurry image why it is not sharp.
 private final class NoticeView: UIVisualEffectView {
   var onRetry: () -> Void = {}
+  var maxWidth: CGFloat = 0 { didSet { if maxWidth != oldValue { wrap() } } }
 
   private let label = UILabel()
   private let button = UIButton(configuration: .plain())
@@ -594,15 +595,13 @@ private final class NoticeView: UIVisualEffectView {
         for: .systemFont(ofSize: 15, weight: .semibold))
       return attributes
     }
-    button.setContentCompressionResistancePriority(.required, for: .horizontal)
-    button.setContentHuggingPriority(.required, for: .horizontal)
     button.addAction(UIAction { [weak self] _ in self?.onRetry() }, for: .touchUpInside)
     row.addArrangedSubview(label)
     row.addArrangedSubview(button)
     row.alignment = .center
     row.spacing = 4
     row.isLayoutMarginsRelativeArrangement = true
-    row.directionalLayoutMargins = .init(top: 2, leading: 16, bottom: 2, trailing: 8)
+    row.directionalLayoutMargins = .init(top: 2, leading: 16, bottom: 2, trailing: 16)
     row.translatesAutoresizingMaskIntoConstraints = false
     contentView.addSubview(row)
     NSLayoutConstraint.activate([
@@ -619,11 +618,18 @@ private final class NoticeView: UIVisualEffectView {
 
   func show(_ message: String?, retry: String?) {
     isHidden = message == nil
-    row.axis =
-      traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? .vertical : .horizontal
     label.text = message
     button.isHidden = retry == nil
     button.configuration?.title = retry
+    wrap()
+  }
+
+  /// Left to itself, a label keeps wrapping at the first width it was given.
+  private func wrap() {
+    let isTall = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+    row.axis = isTall ? .vertical : .horizontal
+    let beside = isTall || button.isHidden ? 0 : button.intrinsicContentSize.width + row.spacing
+    label.preferredMaxLayoutWidth = max(0, maxWidth - 32 - beside)
   }
 }
 
