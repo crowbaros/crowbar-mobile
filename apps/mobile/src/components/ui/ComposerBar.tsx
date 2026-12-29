@@ -179,7 +179,7 @@ export function ComposerBar({
         <View
           pointerEvents="box-none"
           collapsable={false}
-          style={[composerStyles.leading, { height: toolbar }]}
+          style={[composerStyles.leading, { minHeight: toolbar }]}
         >
           {/* Laid out even where it does not show, because its size decides whether it can. */}
           <View
