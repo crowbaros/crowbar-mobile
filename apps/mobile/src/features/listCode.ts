@@ -14,6 +14,17 @@ function closes(line: string, fence: string) {
   return text.length >= fence.length && text === fence[0].repeat(text.length);
 }
 
+/** Removes the list's own indentation from a line of code. Tabs past it are the code's and stay tabs. */
+function dedent(line: string, indent: number) {
+  let column = 0;
+  let at = 0;
+  while (column < indent && (line[at] === " " || line[at] === "\t")) {
+    column += line[at] === "\t" ? 4 - (column % 4) : 1;
+    at++;
+  }
+  return " ".repeat(Math.max(0, column - indent)) + line.slice(at);
+}
+
 /**
  * Moves fenced code out of list items to the top level, where the renderer can give it a real code
  * block; inside a list it can only draw plain text. The rest of a split item is dedented to match and
@@ -33,7 +44,7 @@ export function liftListCode(markdown: string): string {
         out.push(...(fence.lifted ? [raw.trim(), ""] : [raw]));
         fence = null;
       } else {
-        out.push(raw.replace(new RegExp(`^ {0,${fence.indent}}`), ""));
+        out.push(dedent(raw, fence.indent));
       }
       continue;
     }

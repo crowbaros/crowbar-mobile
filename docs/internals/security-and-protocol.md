@@ -26,7 +26,7 @@ An answer comes from a model that may have read hostile text, so rendering it mu
 - **Links open only on a tap, and only `http`, `https`, and `mailto`** (`features/links.ts`). Every other scheme is refused and shown to the reader, including Crowbar's own. There are no link previews, which would fetch the page on a long press.
 - **Raw HTML is shown as text.**
 
-These rest on `patches/react-native-enriched-markdown@1.2.0.patch`, because upstream loads images, drops HTML blocks, and lets UIKit open links itself. pnpm refuses to install if the version moves without the patch. When upgrading, carry the patch over and repeat the checks in the `markdown` preview scene.
+These rest on `patches/react-native-enriched-markdown@1.2.0.patch`, because upstream loads images, drops HTML blocks, lets UIKit open links itself, and previews a link's page on a long press. The same patch keeps copied text true to its source: tabs in code, hard breaks and escaped characters, and a selection that lasts while an answer streams. pnpm refuses to install if the version moves without the patch. When upgrading, carry the patch over and repeat the checks in the `markdown` preview scene.
 
 **Never allow that package's install script.** It downloads tree-sitter grammars from npm by version with no hash to check them against, and they would be compiled into the app. Highlighting uses `@codemirror/legacy-modes` instead, pinned by the lockfile like any other dependency.
 

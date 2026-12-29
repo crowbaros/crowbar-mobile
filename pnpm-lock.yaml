@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   react-native-enriched-markdown@1.2.0:
-    hash: da38278358ed11d9aaf68a7e935610a239872405d995479802955b9508929852
+    hash: f89ca109487b01c4ea410540b8f5944f339fc5345eac45f35133db20bbd15d14
     path: patches/react-native-enriched-markdown@1.2.0.patch
 
 importers:
@@ -102,7 +102,7 @@ importers:
         version: 0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0)
       react-native-enriched-markdown:
         specifier: 1.2.0
-        version: 1.2.0(patch_hash=da38278358ed11d9aaf68a7e935610a239872405d995479802955b9508929852)(react-native@0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)
+        version: 1.2.0(patch_hash=f89ca109487b01c4ea410540b8f5944f339fc5345eac45f35133db20bbd15d14)(react-native@0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)
       react-native-safe-area-context:
         specifier: ~5.11.1
         version: 5.11.1(react-native@0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)
@@ -6362,7 +6362,7 @@ snapshots:
 
   react-is@19.3.1: {}
 
-  react-native-enriched-markdown@1.2.0(patch_hash=da38278358ed11d9aaf68a7e935610a239872405d995479802955b9508929852)(react-native@0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0):
+  react-native-enriched-markdown@1.2.0(patch_hash=f89ca109487b01c4ea410540b8f5944f339fc5345eac45f35133db20bbd15d14)(react-native@0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0):
     dependencies:
       react: 19.3.0
       react-native: 0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0)

@@ -1,3 +1,68 @@
+diff --git a/cpp/enrmrkd/enrmrkd.c b/cpp/enrmrkd/enrmrkd.c
+index e51807d057d4302889b0598b2e9a3cdc21d2e20c..33c3730aac6fa212a32a039f75d1126969f1d802 100644
+--- a/cpp/enrmrkd/enrmrkd.c
++++ b/cpp/enrmrkd/enrmrkd.c
+@@ -5300,6 +5300,40 @@ abort:
+     return ret;
+ }
+ 
++/* Crowbar: whether the last `indent` columns before `beg` are written with a tab. If so, *p_from is where they
++ * start and *p_split how many of them belong to a tab that the container or fence indentation cut in two. */
++static int
++md_code_indent_has_tab(MD_CTX* ctx, OFF beg, unsigned indent, OFF* p_from, unsigned* p_split)
++{
++    OFF line_beg = beg;
++    OFF off;
++    unsigned column = 0;
++    unsigned total = 0;
++    int has_tab = false;
++
++    while(line_beg > 0  &&  !ISNEWLINE(line_beg-1))
++        line_beg--;
++    for(off = line_beg; off < beg; off++)
++        total = (CH(off) == _T('\t')) ? ((total + 4) & ~3u) : total + 1;
++    if(total < indent)
++        return false;
++
++    *p_from = beg;
++    *p_split = 0;
++    for(off = line_beg; off < beg; off++) {
++        unsigned next = (CH(off) == _T('\t')) ? ((column + 4) & ~3u) : column + 1;
++        if(column >= total - indent) {
++            if(*p_from == beg)
++                *p_from = off;
++            has_tab |= (CH(off) == _T('\t'));
++        } else if(next > total - indent) {
++            *p_split = next - (total - indent);
++        }
++        column = next;
++    }
++    return has_tab;
++}
++
+ static int
+ md_process_verbatim_block_contents(MD_CTX* ctx, ENRMRKD_TEXTTYPE text_type, const MD_VERBATIMLINE* lines, ENRMRKD_SIZE n_lines)
+ {
+@@ -5312,9 +5346,19 @@ md_process_verbatim_block_contents(MD_CTX* ctx, ENRMRKD_TEXTTYPE text_type, cons
+     for(line_index = 0; line_index < n_lines; line_index++) {
+         const MD_VERBATIMLINE* line = &lines[line_index];
+         int indent = line->indent;
++        OFF from;
++        unsigned split;
+ 
+         MD_ASSERT(indent >= 0);
+ 
++        /* Crowbar: upstream writes every indent as spaces, which breaks a copied makefile. */
++        if(indent > 0  &&  md_code_indent_has_tab(ctx, line->beg, indent, &from, &split)) {
++            if(split > 0)
++                ENRMRKD_TEXT(text_type, indent_chunk_str, split);
++            ENRMRKD_TEXT(text_type, STR(from), line->beg - from);
++            indent = 0;
++        }
++
+         /* Output code indentation. */
+         while(indent > (int) indent_chunk_size) {
+             ENRMRKD_TEXT(text_type, indent_chunk_str, indent_chunk_size);
 diff --git a/cpp/parser/MD4CParser.cpp b/cpp/parser/MD4CParser.cpp
 index 55678501d81b6aa23d2e8aec638bbf510123947a..d6cd5dd4edd86a1e263eaa45121a665c4dfee64a 100644
 --- a/cpp/parser/MD4CParser.cpp
@@ -34,10 +99,20 @@ index 55678501d81b6aa23d2e8aec638bbf510123947a..d6cd5dd4edd86a1e263eaa45121a665c
      flags |= ENRMRKD_FLAG_TABLES | ENRMRKD_FLAG_TASKLISTS;
    }
 diff --git a/ios/EnrichedMarkdown.mm b/ios/EnrichedMarkdown.mm
-index feaff1d913867d8eb151b3e0e2ef7757a537c5c3..b66f5770e7cddad3175d99658a8bc8c100f2a998 100644
+index feaff1d913867d8eb151b3e0e2ef7757a537c5c3..5635ac68ef793495ebad69658f007908199301bb 100644
 --- a/ios/EnrichedMarkdown.mm
 +++ b/ios/EnrichedMarkdown.mm
-@@ -2013,6 +2013,14 @@ Class<RCTComponentViewProtocol> EnrichedMarkdownCls(void)
+@@ -1227,7 +1227,8 @@ static char kENRMSegmentFadeAnimatorKey;
+   view.lastElementMarginBottom = segment.lastElementMarginBottom;
+   view.accessibilityInfo = segment.accessibilityInfo;
+   view.accessibilityLabels = _accessibilityLabels;
+-  view.textView.selectable = _selectable;
++  if (view.textView.selectable != _selectable)
++    view.textView.selectable = _selectable;
+   [_latexErrorCoordinator wireReporters:segment.context.mathReporters];
+   [view applyAttributedText:segment.attributedText context:segment.context];
+ 
+@@ -2013,6 +2014,14 @@ Class<RCTComponentViewProtocol> EnrichedMarkdownCls(void)
                                     customActions, _selectionMenuConfig, [self selectionCopyHandler]);
  }
  
@@ -91,3 +166,332 @@ index 7a49023fe493438ee84dd42c10535d1506f6ca4e..2c72b02476961d22828315f6d0103565
        }
  
        xOffset += columnWidth;
+diff --git a/ios/utils/ENRMLinkContextMenus.m b/ios/utils/ENRMLinkContextMenus.m
+index cd9ce734a001eaf68faa2ccbc2c1421c451bf03c..0e4d6700ba8b850461fc2b4e73e1f67e4a77d574 100644
+--- a/ios/utils/ENRMLinkContextMenus.m
++++ b/ios/utils/ENRMLinkContextMenus.m
+@@ -166,8 +166,11 @@ UITextItemMenuConfiguration *ENRMLinkMenuConfigurationForTextItem(UITextView *te
+     return nil;
+   NSString *url = linkURLAtRange(textView, textItem.range);
+   UIMenu *menu = [menus menuForURL:url title:linkTitleAtIndex(textView.textStorage, textItem.range.location)];
++  // Crowbar: upstream always asks for the default preview here, which loads the page on a long press.
+   if (menu)
+-    return [UITextItemMenuConfiguration configurationWithMenu:menu];
++    return [UITextItemMenuConfiguration
++        configurationWithPreview:linkPreviewEnabled ? [UITextItemMenuPreview defaultPreview] : nil
++                            menu:menu];
+   if (url && !linkPreviewEnabled) {
+     if (onLinkLongPress)
+       onLinkLongPress(url);
+diff --git a/ios/utils/MarkdownASTSerializer.m b/ios/utils/MarkdownASTSerializer.m
+index ffdee1a5e8d3f418fb4df213d08842b78c47fe6b..f0df2069ce69238ff48f1819ebe9c20f160dff85 100644
+--- a/ios/utils/MarkdownASTSerializer.m
++++ b/ios/utils/MarkdownASTSerializer.m
+@@ -1,6 +1,7 @@
+ #import "MarkdownASTSerializer.h"
+ #import "ENRMCodeBlockContent.h"
+ #import "MarkdownASTNode.h"
++#import "MarkdownExtractor.h"
+ 
+ static void serializeNode(MarkdownASTNode *node, NSMutableString *buffer);
+ static void serializeChildren(MarkdownASTNode *node, NSMutableString *buffer);
+@@ -21,7 +22,8 @@ static void serializeNode(MarkdownASTNode *node, NSMutableString *buffer)
+ 
+   switch (node.type) {
+     case MarkdownNodeTypeText:
+-      [buffer appendString:node.content ?: @""];
++      // Crowbar: upstream writes the text as it is, so characters the writer escaped become markup.
++      [buffer appendString:ENRMEscapeMarkdown(node.content ?: @"", buffer.length == 0 || [buffer hasSuffix:@"\n"])];
+       break;
+ 
+     case MarkdownNodeTypeLineBreak:
+@@ -80,11 +82,12 @@ static void serializeNode(MarkdownASTNode *node, NSMutableString *buffer)
+       [buffer appendString:@"$"];
+       break;
+ 
+-    case MarkdownNodeTypeCode:
+-      [buffer appendString:@"`"];
+-      serializeChildren(node, buffer);
+-      [buffer appendString:@"`"];
++    case MarkdownNodeTypeCode: {
++      NSMutableString *code = [NSMutableString string];
++      appendPlainText(node, code);
++      [buffer appendString:ENRMMarkdownCodeSpan(code)];
+       break;
++    }
+ 
+     case MarkdownNodeTypeLink: {
+       if ([node.attributes[@"recognizedLink"] isEqualToString:@"true"]) {
+@@ -330,7 +333,8 @@ NSString *markdownFromASTNodeChildren(MarkdownASTNode *node)
+     return @"";
+   NSMutableString *buffer = [NSMutableString string];
+   serializeChildren(node, buffer);
+-  return [buffer copy];
++  // Crowbar: only table cells come through here, and a bare pipe would start another column.
++  return [buffer stringByReplacingOccurrencesOfString:@"|" withString:@"\\|"];
+ }
+ 
+ NSString *markdownFromBlockquoteNode(MarkdownASTNode *node)
+diff --git a/ios/utils/MarkdownExtractor.h b/ios/utils/MarkdownExtractor.h
+index 4c97df85b6ebd39a9c4ec7ed884c2186db44e4cf..7f1e8f7cc3b99c54770553e782c05e84fc20a817 100644
+--- a/ios/utils/MarkdownExtractor.h
++++ b/ios/utils/MarkdownExtractor.h
+@@ -10,6 +10,12 @@ extern "C" {
+ /// Extracts markdown from an attributed string (best-effort reconstruction).
+ NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attributedText, NSRange range);
+ 
++/// Crowbar: literal text as Markdown source, with a backslash before every character that would become markup.
++NSString *ENRMEscapeMarkdown(NSString *text, BOOL atLineStart);
++
++/// Crowbar: a code span whose backticks are longer than any run inside it.
++NSString *ENRMMarkdownCodeSpan(NSString *code);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/ios/utils/MarkdownExtractor.m b/ios/utils/MarkdownExtractor.m
+index 90c84501b4d7ab30e7e370cfb17867b60a417350..1049f7504a5d7878b14f6705d2ffb3c3ea0ebe1b 100644
+--- a/ios/utils/MarkdownExtractor.m
++++ b/ios/utils/MarkdownExtractor.m
+@@ -83,6 +83,112 @@ static void extractFontTraits(NSDictionary *attrs, BOOL *isBold, BOOL *isItalic,
+   }
+ }
+ 
++static BOOL isBlankOrBreak(unichar c)
++{
++  return c == ' ' || c == '\t' || c == '\n' || c == 0x2028 || c == 0x00A0;
++}
++
++static BOOL isWordCharacter(unichar c)
++{
++  return c != 0 && [[NSCharacterSet alphanumericCharacterSet] characterIsMember:c];
++}
++
++NSString *ENRMEscapeMarkdown(NSString *text, BOOL atLineStart)
++{
++  const NSUInteger length = text.length;
++  NSMutableString *result = [NSMutableString stringWithCapacity:length];
++  NSUInteger lineStart = atLineStart ? 0 : NSNotFound;
++
++  // Past either end the neighbor is unknown (0), which counts as text, so a mark there is escaped.
++  unichar (^at)(NSUInteger) = ^unichar(NSUInteger index) { return index < length ? [text characterAtIndex:index] : 0; };
++
++  for (NSUInteger i = 0; i < length; i++) {
++    const unichar c = at(i);
++    const unichar next = at(i + 1);
++    const unichar previous = i > 0 ? at(i - 1) : 0;
++    const BOOL first = lineStart == i;
++    const BOOL endsMarker = next == 0 || isBlankOrBreak(next);
++    BOOL escape = NO;
++
++    switch (c) {
++      case '\\':
++        escape = next == 0 || (next < 128 && ispunct(next));
++        break;
++      case '`':
++        escape = YES;
++        break;
++      case '*':
++      case '~':
++        escape = first || !(isBlankOrBreak(previous) && isBlankOrBreak(next));
++        break;
++      case '_':
++        escape = !(isBlankOrBreak(previous) && isBlankOrBreak(next)) &&
++                 !(isWordCharacter(previous) && isWordCharacter(next));
++        break;
++      case '[':
++      case '>':
++      case '=':
++        escape = first;
++        break;
++      case ']':
++        escape = next == '(';
++        break;
++      case '<':
++        escape = next == '/' || next == '!' || next == '?' || (next < 128 && isalpha(next));
++        break;
++      case '-':
++      case '+':
++        escape = first && (endsMarker || next == c);
++        break;
++      case '#': {
++        NSUInteger end = i;
++        while (at(end) == '#')
++          end++;
++        escape = first && (at(end) == 0 || isBlankOrBreak(at(end)));
++        break;
++      }
++      case '.':
++      case ')': {
++        NSUInteger digits = i;
++        while (digits > 0 && at(digits - 1) >= '0' && at(digits - 1) <= '9')
++          digits--;
++        escape = endsMarker && digits < i && digits == lineStart;
++        break;
++      }
++      case '&': {
++        NSUInteger end = next == '#' ? i + 2 : i + 1;
++        const NSUInteger name = end;
++        while (at(end) < 128 && isalnum(at(end)))
++          end++;
++        escape = end > name && at(end) == ';';
++        break;
++      }
++      default:
++        break;
++    }
++
++    if (escape)
++      [result appendString:@"\\"];
++    [result appendFormat:@"%C", c];
++    if (c == '\n' || c == 0x2028)
++      lineStart = i + 1;
++  }
++  return result;
++}
++
++NSString *ENRMMarkdownCodeSpan(NSString *code)
++{
++  NSUInteger longest = 0;
++  NSUInteger run = 0;
++  for (NSUInteger i = 0; i < code.length; i++) {
++    run = [code characterAtIndex:i] == '`' ? run + 1 : 0;
++    longest = MAX(longest, run);
++  }
++  NSString *ticks = [@"" stringByPaddingToLength:longest + 1 withString:@"`" startingAtIndex:0];
++  NSString *space = [code hasPrefix:@"`"] || [code hasSuffix:@"`"] ? @" " : @"";
++  return [NSString stringWithFormat:@"%@%@%@%@%@", ticks, space, code, space, ticks];
++}
++
+ static NSString *applyInlineFormatting(NSString *text, BOOL isBold, BOOL isItalic, BOOL isMonospace,
+                                        BOOL isStrikethrough, BOOL isUnderline, BOOL isSuperscript, BOOL isSubscript,
+                                        BOOL isHighlight, NSString *linkURL)
+@@ -91,7 +197,7 @@ static NSString *applyInlineFormatting(NSString *text, BOOL isBold, BOOL isItali
+ 
+   // Innermost first
+   if (isMonospace && !linkURL) {
+-    result = [NSMutableString stringWithFormat:@"`%@`", result];
++    result = [ENRMMarkdownCodeSpan(result) mutableCopy];
+   }
+   if (isStrikethrough) {
+     result = [NSMutableString stringWithFormat:@"~~%@~~", result];
+@@ -240,8 +346,20 @@ NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attr
+                             currentHeadingType = markdownType;
+                             headingContent = [NSMutableString string];
+                           }
+-                          [headingContent
+-                              appendString:[text stringByTrimmingCharactersInSet:[NSCharacterSet newlineCharacterSet]]];
++                          // Crowbar: upstream drops code, links and escapes here. Bold is the heading's own font.
++                          text = [text stringByTrimmingCharactersInSet:[NSCharacterSet newlineCharacterSet]];
++                          if (text.length == 0)
++                            return;
++                          BOOL headingBold, headingItalic, headingMonospace;
++                          extractFontTraits(attrs, &headingBold, &headingItalic, &headingMonospace);
++                          NSString *headingLink = attrs[NSLinkAttributeName];
++                          if (!headingMonospace || headingLink)
++                            text = ENRMEscapeMarkdown(text, NO);
++                          text = applyInlineFormatting(text, NO, headingItalic, headingMonospace,
++                                                       [attrs[NSStrikethroughStyleAttributeName] integerValue] != 0, NO,
++                                                       NO, NO, NO, headingLink);
++                          [headingContent appendString:[text stringByReplacingOccurrencesOfString:@"\u2028"
++                                                                                       withString:@" "]];
+                           return;
+                         } else if (currentHeadingType) {
+                           flushHeading();
+@@ -318,10 +436,23 @@ NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attr
+ 
+                         BOOL isHighlight = [attrs[HighlightAttributeName] boolValue];
+                         NSString *linkURL = recognizedLink ? nil : attrs[NSLinkAttributeName];
++                        if (!isMonospace || linkURL)
++                          text = ENRMEscapeMarkdown(text, isAtLineStart(result));
+                         NSString *segment =
+                             applyInlineFormatting(text, isBold, isItalic, isMonospace, isStrikethrough, isUnderline,
+                                                   isSuperscript, isSubscript, isHighlight, linkURL);
+ 
++                        // Crowbar: a hard break renders as U+2028, which Markdown does not read as a break. The
++                        // next line repeats the quote mark and list indent to stay inside its block.
++                        if ([segment containsString:@"\u2028"]) {
++                          NSString *indent = [@"" stringByPaddingToLength:MAX(currentListDepth + 1, 0) * 2
++                                                               withString:@" "
++                                                          startingAtIndex:0];
++                          NSString *lineBreak =
++                              [NSString stringWithFormat:@"  \n%@%@", blockquotePrefix ?: @"", indent];
++                          segment = [segment stringByReplacingOccurrencesOfString:@"\u2028" withString:lineBreak];
++                        }
++
+                         // Add block prefixes at line start
+                         if (isAtLineStart(result)) {
+                           NSMutableString *prefixedSegment = [NSMutableString string];
+diff --git a/ios/utils/PasteboardUtils.m b/ios/utils/PasteboardUtils.m
+index eed3c4a290e77035d9622fe7b50024d0545bd836..ac7509460c0a9b0378220ed4b9f142b63145a00c 100644
+--- a/ios/utils/PasteboardUtils.m
++++ b/ios/utils/PasteboardUtils.m
+@@ -96,7 +96,9 @@ NSString *_Nullable copyAttributedStringToPasteboard(NSAttributedString *attribu
+ 
+   NSMutableDictionary *items = [NSMutableDictionary dictionary];
+ 
+-  items[kUTIPlainText] = attributedString.string;
++  // Crowbar: a hard break renders as U+2028, which other apps show as one line or an unknown character.
++  NSString *plainText = [attributedString.string stringByReplacingOccurrencesOfString:@"\u2028" withString:@"\n"];
++  items[kUTIPlainText] = plainText;
+ 
+   if (markdown.length > 0) {
+     items[kUTIMarkdown] = markdown;
+@@ -114,7 +116,7 @@ NSString *_Nullable copyAttributedStringToPasteboard(NSAttributedString *attribu
+   addRTFData(items, rtfPrepared, rtfRange, NSRTFTextDocumentType, kUTIRTF);
+ 
+   copyItemsToPasteboard(items);
+-  return attributedString.string;
++  return plainText;
+ }
+ 
+ #pragma mark - Content Extraction
+diff --git a/ios/views/EnrichedMarkdownInternalText.m b/ios/views/EnrichedMarkdownInternalText.m
+index 3ff997148c77d5cbdf885b7536f444947547de1c..17f437d8bd02813c9ec36a37f97fa11388e61850 100644
+--- a/ios/views/EnrichedMarkdownInternalText.m
++++ b/ios/views/EnrichedMarkdownInternalText.m
+@@ -82,6 +82,32 @@
+   _spoilerManager.spoilerOverlay = spoilerOverlay;
+ }
+ 
++#if !TARGET_OS_OSX
++/// Crowbar: assigning attributedText drops the selection and its menu, so nothing could be copied while an
++/// answer streams. When the selected text is unchanged, only what follows it is replaced.
++- (BOOL)updateTextKeepingSelection:(NSAttributedString *)text
++{
++  NSRange selected = _textView.selectedRange;
++  if (selected.location == NSNotFound || selected.length == 0)
++    return NO;
++  NSTextStorage *storage = _textView.textStorage;
++  NSUInteger shared = [storage.string commonPrefixWithString:text.string options:NSLiteralSearch].length;
++  if (NSMaxRange(selected) > shared)
++    return NO;
++
++  [storage beginEditing];
++  [storage replaceCharactersInRange:NSMakeRange(shared, storage.length - shared)
++               withAttributedString:[text attributedSubstringFromRange:NSMakeRange(shared, text.length - shared)]];
++  [text enumerateAttributesInRange:NSMakeRange(0, shared)
++                           options:0
++                        usingBlock:^(NSDictionary<NSAttributedStringKey, id> *attributes, NSRange range, BOOL *stop) {
++                          [storage setAttributes:attributes range:range];
++                        }];
++  [storage endEditing];
++  return YES;
++}
++#endif
++
+ - (void)applyAttributedText:(NSMutableAttributedString *)text context:(RenderContext *)context
+ {
+   NSLayoutManager *layoutManager = _textView.layoutManager;
+@@ -94,7 +120,10 @@
+   _accessibilityElements = nil;
+   _accessibilityNeedsRebuild = YES;
+ 
+-  ENRMSetAttributedText(_textView, text);
++#if !TARGET_OS_OSX
++  if (![self updateTextKeepingSelection:text])
++#endif
++    ENRMSetAttributedText(_textView, text);
+ 
+   [_textView.layoutManager invalidateLayoutForCharacterRange:NSMakeRange(0, text.length) actualCharacterRange:NULL];
+ 
