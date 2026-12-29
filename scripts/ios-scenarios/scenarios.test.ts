@@ -35,7 +35,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         label: "✓ Current",
         selected: true,
         hittable: true,
-        rect: { x: 16, y: 120, width: 110, height: 44 },
+        rect: { x: 16, y: 100, width: 110, height: 44 },
       },
       {
         index: 2,
@@ -45,7 +45,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         label: "Archived",
         selected: false,
         hittable: true,
-        rect: { x: 140, y: 120, width: 110, height: 44 },
+        rect: { x: 140, y: 100, width: 110, height: 44 },
       },
       {
         index: 3,
@@ -53,9 +53,11 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         ref: "e3",
         kind: "text-field",
         label: "Reply",
+        value:
+          "Keep the station names on one line.\nCan you also try a version with larger departure times?",
         editable: true,
         hittable: true,
-        rect: { x: 16, y: 700, width: 250, height: 44 },
+        rect: { x: 16, y: 740, width: 250, height: 44 },
       },
       {
         index: 4,
@@ -64,7 +66,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         kind: "button",
         label: "Send",
         hittable: true,
-        rect: { x: 280, y: 700, width: 90, height: 44 },
+        rect: { x: 280, y: 740, width: 90, height: 44 },
       },
       {
         index: 5,
@@ -73,7 +75,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         kind: "button",
         label: "Stop",
         hittable: true,
-        rect: { x: 16, y: 200, width: 90, height: 44 },
+        rect: { x: 16, y: 150, width: 90, height: 44 },
       },
       {
         index: 6,
@@ -82,7 +84,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         kind: "button",
         label: "Allow once",
         hittable: true,
-        rect: { x: 16, y: 260, width: 120, height: 44 },
+        rect: { x: 120, y: 150, width: 120, height: 44 },
       },
       {
         index: 7,
@@ -91,7 +93,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         kind: "button",
         label: "Compact map",
         hittable: true,
-        rect: { x: 16, y: 320, width: 150, height: 44 },
+        rect: { x: 16, y: 200, width: 150, height: 44 },
       },
       {
         index: 8,
@@ -100,7 +102,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         kind: "button",
         label: "Submit answer",
         hittable: true,
-        rect: { x: 16, y: 380, width: 150, height: 44 },
+        rect: { x: 180, y: 200, width: 150, height: 44 },
       },
       {
         index: 9,
@@ -110,7 +112,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         label: "✓ Light",
         selected: true,
         hittable: true,
-        rect: { x: 16, y: 440, width: 90, height: 44 },
+        rect: { x: 16, y: 250, width: 90, height: 44 },
       },
       {
         index: 10,
@@ -120,7 +122,90 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         label: "Dark",
         selected: false,
         hittable: true,
-        rect: { x: 120, y: 440, width: 90, height: 44 },
+        rect: { x: 120, y: 250, width: 90, height: 44 },
+      },
+      {
+        index: 11,
+        parentIndex: 0,
+        ref: "e11",
+        kind: "text-view",
+        label: "Steer this turn",
+        editable: true,
+        hittable: true,
+        rect: { x: 16, y: 300, width: 240, height: 44 },
+      },
+      {
+        index: 12,
+        parentIndex: 0,
+        ref: "e12",
+        kind: "button",
+        label: "Steer",
+        hittable: true,
+        rect: { x: 270, y: 300, width: 90, height: 44 },
+      },
+      {
+        index: 13,
+        parentIndex: 0,
+        ref: "e13",
+        kind: "button",
+        label: "Back",
+        hittable: true,
+        rect: { x: 16, y: 50, width: 60, height: 44 },
+      },
+      {
+        index: 14,
+        parentIndex: 0,
+        ref: "e14",
+        kind: "static-text",
+        label: "Private request",
+        rect: { x: 16, y: 355, width: 200, height: 24 },
+      },
+      {
+        index: 15,
+        parentIndex: 0,
+        ref: "e15",
+        kind: "text-field",
+        label: "Sample value",
+        editable: true,
+        hittable: true,
+        rect: { x: 16, y: 390, width: 320, height: 44 },
+      },
+      {
+        index: 16,
+        parentIndex: 0,
+        ref: "e16",
+        kind: "button",
+        label: "Send privately",
+        enabled: false,
+        hittable: true,
+        rect: { x: 16, y: 440, width: 150, height: 44 },
+      },
+      {
+        index: 17,
+        parentIndex: 0,
+        ref: "e17",
+        kind: "button",
+        label: "Checked the route card",
+        hittable: true,
+        rect: { x: 16, y: 490, width: 320, height: 44 },
+      },
+      {
+        index: 18,
+        parentIndex: 0,
+        ref: "e18",
+        kind: "button",
+        label: "Effort, High",
+        hittable: true,
+        rect: { x: 16, y: 540, width: 120, height: 44 },
+      },
+      {
+        index: 19,
+        parentIndex: 0,
+        ref: "e19",
+        kind: "button",
+        label: "Compare two walking routes, Working, GPT-6.3",
+        hittable: true,
+        rect: { x: 16, y: 600, width: 358, height: 64 },
       },
     ],
   };
@@ -134,7 +219,11 @@ test("every interactive scenario fails against an inert driver that ignores taps
     },
     snapshot: () => inertSnapshot(active.scene, active.theme, true),
     press() {},
+    fill() {},
+    scroll() {},
+    swipe() {},
     waitForText() {},
+    waitForSelector() {},
     waitForAbsent() {},
   };
 
@@ -145,6 +234,12 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "prompts-permission",
     "prompts-question",
     "catalog-themes",
+    "stream-steer",
+    "draft-persistence",
+    "prompts-private",
+    "thread-paging-and-disclosure",
+    "thread-composer-menu",
+    "threads-swipe-archive",
   ]) {
     const scenario = scenarios.find((s) => s.id === id);
     assert.ok(scenario, `expected scenario ${id}`);
@@ -169,7 +264,11 @@ test("stream-stop fails if Stop disappears naturally without a stopped state", (
       };
     },
     press() {},
+    fill() {},
+    scroll() {},
+    swipe() {},
     waitForText() {},
+    waitForSelector() {},
     waitForAbsent() {},
   };
   const streamStop = scenarios.find((s) => s.id === "stream-stop")!;
@@ -184,7 +283,11 @@ test("scenarios refuse to press anything when preview scene marker is missing", 
     press() {
       pressed++;
     },
+    fill() {},
+    scroll() {},
+    swipe() {},
     waitForText() {},
+    waitForSelector() {},
     waitForAbsent() {},
   };
   const permission = scenarios.find((s) => s.id === "prompts-permission")!;
@@ -204,7 +307,11 @@ test("scenarios refuse follow-up presses when preview marker disappears mid-flow
     press() {
       pressed++;
     },
+    fill() {},
+    scroll() {},
+    swipe() {},
     waitForText() {},
+    waitForSelector() {},
     waitForAbsent() {},
   };
   const question = scenarios.find((s) => s.id === "prompts-question")!;
@@ -290,7 +397,11 @@ test("offline-and-reconnecting checks the editable draft field value", () => {
         };
       },
       press() {},
+      fill() {},
+      scroll() {},
+      swipe() {},
       waitForText() {},
+      waitForSelector() {},
       waitForAbsent() {},
     };
   };
@@ -302,4 +413,371 @@ test("offline-and-reconnecting checks the editable draft field value", () => {
     /offline-draft-text/,
   );
   assert.doesNotThrow(() => scenario.run(makeDriver("Keep the station names on one line.")));
+});
+
+function scriptedDriver(snapshots: Snapshot[]): ScenarioDriver {
+  let cursor = 0;
+  return {
+    openScene() {},
+    snapshot() {
+      const snap = snapshots[Math.min(cursor, snapshots.length - 1)]!;
+      cursor++;
+      return snap;
+    },
+    press() {},
+    fill() {},
+    scroll() {},
+    swipe() {},
+    waitForText() {},
+    waitForSelector() {},
+    waitForAbsent() {},
+  };
+}
+
+function makeSnapshot(scene: string, theme: string, nodes: Snapshot["nodes"]): Snapshot {
+  return {
+    appBundleId: BUNDLE,
+    viewport: { width: 390, height: 844 },
+    nodes: [
+      {
+        index: 0,
+        kind: "application",
+        label: "Crowbar Dev",
+        rect: { x: 0, y: 0, width: 390, height: 844 },
+      },
+      {
+        index: 99,
+        parentIndex: 0,
+        kind: "other",
+        identifier: previewMarkerId(scene, theme),
+        rect: { x: 0, y: 0, width: 390, height: 844 },
+      },
+      ...nodes,
+    ],
+  };
+}
+
+test("stream-steer fails if steered text stays only in the editable composer", () => {
+  const steer = scenarios.find((s) => s.id === "stream-steer")!;
+  const initial = makeSnapshot("stream", "light", [
+    {
+      index: 1,
+      parentIndex: 0,
+      ref: "e1",
+      kind: "text-view",
+      label: "Steer this turn",
+      editable: true,
+      hittable: true,
+      rect: { x: 16, y: 700, width: 240, height: 44 },
+    },
+    {
+      index: 2,
+      parentIndex: 0,
+      ref: "e2",
+      kind: "button",
+      label: "Steer",
+      hittable: true,
+      rect: { x: 270, y: 700, width: 90, height: 44 },
+    },
+  ]);
+  const stuckInComposer = makeSnapshot("stream", "light", [
+    {
+      index: 1,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Steered",
+      rect: { x: 16, y: 200, width: 100, height: 24 },
+    },
+    {
+      index: 2,
+      parentIndex: 0,
+      ref: "e1",
+      kind: "text-view",
+      label: "Steer this turn",
+      value: "Include the incline",
+      editable: true,
+      hittable: true,
+      rect: { x: 16, y: 700, width: 240, height: 44 },
+    },
+  ]);
+  assert.throws(
+    () => steer.run(scriptedDriver([initial, initial, stuckInComposer])),
+    /non-editable transcript node/i,
+  );
+  const missingComposer = makeSnapshot("stream", "light", [
+    {
+      index: 1,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Steered",
+      rect: { x: 16, y: 200, width: 100, height: 24 },
+    },
+    {
+      index: 2,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Include the incline",
+      rect: { x: 16, y: 230, width: 240, height: 24 },
+    },
+  ]);
+  assert.throws(
+    () => steer.run(scriptedDriver([initial, initial, missingComposer])),
+    /stream-steer-composer/,
+  );
+  const partialLeftover = makeSnapshot("stream", "light", [
+    {
+      index: 1,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Steered",
+      rect: { x: 16, y: 200, width: 100, height: 24 },
+    },
+    {
+      index: 2,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Include the incline",
+      rect: { x: 16, y: 230, width: 240, height: 24 },
+    },
+    {
+      index: 3,
+      parentIndex: 0,
+      ref: "e1",
+      kind: "text-view",
+      label: "Steer this turn",
+      value: "Include the",
+      editable: true,
+      hittable: true,
+      rect: { x: 16, y: 700, width: 240, height: 44 },
+    },
+  ]);
+  assert.throws(
+    () => steer.run(scriptedDriver([initial, initial, partialLeftover])),
+    /composer input to clear/i,
+  );
+});
+
+test("prompts-private fails open on missing enabled state, unmasked input, or surviving card", () => {
+  const priv = scenarios.find((s) => s.id === "prompts-private")!;
+  const baseNodes = (sendEnabled: boolean | undefined, fieldValue = "") =>
+    makeSnapshot("private", "dark", [
+      {
+        index: 1,
+        parentIndex: 0,
+        kind: "static-text",
+        label: "Private request",
+        rect: { x: 16, y: 180, width: 200, height: 24 },
+      },
+      {
+        index: 2,
+        parentIndex: 0,
+        ref: "e1",
+        kind: "text-field",
+        label: "Sample value",
+        value: fieldValue,
+        editable: true,
+        hittable: true,
+        rect: { x: 16, y: 240, width: 320, height: 44 },
+      },
+      {
+        index: 3,
+        parentIndex: 0,
+        ref: "e2",
+        kind: "button",
+        label: "Send privately",
+        ...(sendEnabled === undefined ? {} : { enabled: sendEnabled }),
+        hittable: true,
+        rect: { x: 180, y: 300, width: 160, height: 44 },
+      },
+    ]);
+
+  assert.throws(() => priv.run(scriptedDriver([baseNodes(undefined)])), /enabled=false/i);
+  assert.throws(
+    () => priv.run(scriptedDriver([baseNodes(false), baseNodes(true, "sample-dummy-token")])),
+    /private-masked-before-submit/,
+  );
+  const survivingCard = makeSnapshot("private", "dark", [
+    {
+      index: 1,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Preview a private request",
+      rect: { x: 80, y: 54, width: 230, height: 24 },
+    },
+    {
+      index: 2,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Private request",
+      rect: { x: 16, y: 180, width: 200, height: 24 },
+    },
+    {
+      index: 3,
+      parentIndex: 0,
+      kind: "text-view",
+      label: "Reply",
+      editable: true,
+      hittable: true,
+      rect: { x: 16, y: 740, width: 320, height: 44 },
+    },
+  ]);
+  assert.throws(
+    () => priv.run(scriptedDriver([baseNodes(false), baseNodes(true, "••••••"), survivingCard])),
+    /private-resolved-card-cleared/,
+  );
+  const resolvedWithNavTitle = makeSnapshot("private", "dark", [
+    {
+      index: 1,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Preview a private request",
+      rect: { x: 80, y: 54, width: 230, height: 24 },
+    },
+    {
+      index: 2,
+      parentIndex: 0,
+      kind: "text-view",
+      label: "Reply",
+      editable: true,
+      hittable: true,
+      rect: { x: 16, y: 740, width: 320, height: 44 },
+    },
+  ]);
+  assert.doesNotThrow(() =>
+    priv.run(scriptedDriver([baseNodes(false), baseNodes(true, "••••••"), resolvedWithNavTitle])),
+  );
+});
+
+test("thread-paging-and-disclosure rejects anchor jump and no-op Latest turn", () => {
+  const paging = scenarios.find((s) => s.id === "thread-paging-and-disclosure")!;
+  const initial = makeSnapshot("thread", "light", [
+    {
+      index: 1,
+      parentIndex: 0,
+      ref: "e1",
+      kind: "button",
+      label: "Checked the route card",
+      hittable: true,
+      rect: { x: 16, y: 500, width: 320, height: 44 },
+    },
+  ]);
+  const expanded = makeSnapshot("thread", "light", [
+    {
+      index: 1,
+      parentIndex: 0,
+      ref: "e1",
+      kind: "button",
+      label: "Checked the route card",
+      hittable: true,
+      rect: { x: 16, y: 500, width: 320, height: 44 },
+    },
+    {
+      index: 2,
+      parentIndex: 0,
+      ref: "e2",
+      kind: "button",
+      label: "Inspect",
+      hittable: true,
+      rect: { x: 16, y: 560, width: 120, height: 44 },
+    },
+  ]);
+  const atTop = makeSnapshot("thread", "light", [
+    {
+      index: 1,
+      parentIndex: 0,
+      ref: "e1",
+      kind: "button",
+      label: "Earlier turns",
+      hittable: true,
+      rect: { x: 120, y: 120, width: 150, height: 44 },
+    },
+    {
+      index: 2,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Can we keep this useful offline?",
+      rect: { x: 16, y: 180, width: 320, height: 40 },
+    },
+  ]);
+  const jumpedAnchor = makeSnapshot("thread", "light", [
+    {
+      index: 1,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Can we keep this useful offline?",
+      rect: { x: 16, y: 520, width: 320, height: 40 },
+    },
+    {
+      index: 2,
+      parentIndex: 0,
+      ref: "e2",
+      kind: "button",
+      label: "Latest turn",
+      hittable: true,
+      rect: { x: 120, y: 660, width: 150, height: 44 },
+    },
+  ]);
+  assert.throws(
+    () => paging.run(scriptedDriver([initial, expanded, initial, atTop, jumpedAnchor])),
+    /stay near y=180/i,
+  );
+
+  const stableAnchor = makeSnapshot("thread", "light", [
+    {
+      index: 1,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Can we keep this useful offline?",
+      rect: { x: 16, y: 188, width: 320, height: 40 },
+    },
+    {
+      index: 2,
+      parentIndex: 0,
+      ref: "e2",
+      kind: "button",
+      label: "Latest turn",
+      hittable: true,
+      rect: { x: 120, y: 660, width: 150, height: 44 },
+    },
+  ]);
+  const olderTurnStillShowing = makeSnapshot("thread", "light", [
+    {
+      index: 1,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "How do we handle delays?",
+      rect: { x: 16, y: 160, width: 320, height: 40 },
+    },
+    {
+      index: 2,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Central Station → Lake Street",
+      rect: { x: 16, y: 220, width: 320, height: 40 },
+    },
+    {
+      index: 3,
+      parentIndex: 0,
+      ref: "e3",
+      kind: "button",
+      label: "Latest turn",
+      hittable: true,
+      rect: { x: 120, y: 660, width: 150, height: 44 },
+    },
+  ]);
+  assert.throws(
+    () =>
+      paging.run(
+        scriptedDriver([
+          initial,
+          expanded,
+          initial,
+          atTop,
+          stableAnchor,
+          olderTurnStillShowing,
+          olderTurnStillShowing,
+        ]),
+      ),
+    /paging-latest-pill-cleared/,
+  );
 });
