@@ -681,11 +681,14 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   warning: fullAccess ? "Full access" : undefined,
                 }}
                 action={composerAction({
+                  thread: "catalog",
                   draft,
                   stopTurn: streamingComposer ? "1" : undefined,
                   live: true,
                   pending: loadingDemo ? "send" : null,
                   busy: loadingDemo,
+                  changing: false,
+                  blocked: false,
                 })}
                 onAction={() => setStreamingComposer(!streamingComposer)}
                 onSubmit={() => setDraft("")}
@@ -706,11 +709,14 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   onPress: () => {},
                 }}
                 action={composerAction({
+                  thread: "catalog",
                   draft: "",
                   stopTurn: undefined,
                   live: false,
                   pending: null,
                   busy: false,
+                  changing: false,
+                  blocked: false,
                 })}
                 onAction={() => {}}
                 onSubmit={() => {}}
