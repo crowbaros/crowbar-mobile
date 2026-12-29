@@ -18,6 +18,13 @@ import {
 } from "./auth.ts";
 import type { Cache } from "./cache.ts";
 import {
+  newThreadChoices,
+  newThreadText,
+  readSelection,
+  writeSelection,
+  type NewThreadSelection,
+} from "./newThread.ts";
+import {
   apply,
   compareTurns,
   follows,
@@ -175,6 +182,19 @@ export class MachineClient {
       draftFailed: !saved,
       unsavedDrafts: new Set(this.pendingDrafts),
     });
+  }
+
+  chooseNewThread(change: Partial<NewThreadSelection>) {
+    const next = { ...readSelection(this.state.drafts), ...change };
+    this.draft(newThreadChoices, writeSelection(next));
+  }
+
+  settleNewThread(text: string, sent: NewThreadSelection) {
+    const { drafts } = this.state;
+    if (drafts.get(newThreadText) !== text) return;
+    const current = writeSelection(readSelection(drafts));
+    this.draft(newThreadText, "");
+    if (current === writeSelection(sent)) this.draft(newThreadChoices, "");
   }
 
   draftUnsaved(key: string) {

@@ -18,6 +18,7 @@ import {
   Client,
   RevokedError,
   backoff,
+  readSelection,
   type Registration,
 } from "../src/index.ts";
 import { follows } from "../src/view.ts";
@@ -907,4 +908,45 @@ test("a reconnect racing successful removal cannot recreate the registration", a
   await flush();
   assert.equal(client.list().length, 0);
   assert.equal(sockets.length, 0);
+});
+
+test("New thread choices survive a restart per machine and clear only with the message they were sent with", (t) => {
+  const { cache, client, machine, auth, db } = setup(t);
+  const other = { ...registration, id: "c".repeat(32) };
+  cache.register(other);
+  const chosen = { project: "p1", harness: "h", model: "m", effort: "high", mode: "plan" };
+  const none = { project: null, harness: null, model: null, effort: null, mode: null };
+  const saved = (id = registration.id) => readSelection(cache.drafts(id));
+  machine.draft("new", "Plan a walk");
+  machine.chooseNewThread({ project: "p1", harness: "h", model: "m" });
+  machine.chooseNewThread({ effort: "high", mode: "plan" });
+
+  const restart = new Client(cache, auth);
+  const restored = restart.machine(registration.id);
+  assert.deepEqual(readSelection(restored.getState().drafts), chosen);
+  assert.equal(restored.getState().drafts.get("new"), "Plan a walk");
+  assert.deepEqual(readSelection(client.machine(other.id).getState().drafts), none);
+
+  restored.draft("new", "Plan a longer walk");
+  restored.settleNewThread("Plan a walk", chosen);
+  assert.equal(cache.drafts(registration.id).get("new"), "Plan a longer walk");
+  assert.deepEqual(saved(), chosen);
+
+  restored.chooseNewThread({ mode: "ask-first" });
+  restored.settleNewThread("Plan a longer walk", chosen);
+  assert.equal(cache.drafts(registration.id).has("new"), false);
+  assert.deepEqual(saved(), { ...chosen, mode: "ask-first" });
+
+  restored.draft("new", "Another");
+  restored.settleNewThread("Another", { ...chosen, mode: "ask-first" });
+  assert.equal(cache.drafts(registration.id).size, 0);
+
+  for (const damaged of ["{", "null", "[]", '{"project":7,"gone":true}']) {
+    db.prepare("INSERT OR REPLACE INTO drafts(machine,key,text) VALUES(?,?,?)").run(
+      registration.id,
+      "new:choices",
+      damaged,
+    );
+    assert.deepEqual(saved(), none);
+  }
 });
