@@ -231,7 +231,7 @@ function fullAccessThread() {
 
 function busyThread() {
   const plan = "I’ll walk each route again and write down what a visitor sees.";
-  const progress = `${plan}\n\nThe first two stops are done, and the guide follows below.\n\n`;
+  const progress = `${plan}\n\nI have been to every stop, and the guide follows below.\n\n`;
   const bytes = (text: string) => new TextEncoder().encode(text).length;
   const afterPlan = bytes(plan);
   const afterProgress = bytes(progress);
@@ -344,8 +344,8 @@ const guideText = guideStops
 export const runAnswers: Record<string, string> = {
   busy: guideText,
   approval:
-    "\n\nThe spring timetable is now the offline copy. It has 1,868 trips and matches the live one.",
-  prompts: "Spring is in, and the station guide follows your choices. All 48 checks pass.",
+    "\n\nI compared the two copies trip by trip. Spring has 37 more, all of them at weekends.",
+  prompts: "That is all I needed from you. The station guide now opens with the spring timetable.",
   questions:
     "\n\nHere is the plan:\n\n1. Open with the platform\n2. Show the walk and the lift together\n3. Keep changes for regular riders at the top",
 };
