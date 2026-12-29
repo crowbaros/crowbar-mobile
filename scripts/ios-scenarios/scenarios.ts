@@ -17,7 +17,7 @@ export type ScenarioDriver = {
     options?: { readonly waitText?: string },
   ) => void;
   readonly snapshot: () => Snapshot;
-  readonly press: (ref: string) => void;
+  readonly press: (ref: string, options?: { readonly settle?: boolean }) => void;
   readonly fill: (ref: string, text: string) => void;
   readonly scroll: (direction: "up" | "down" | "top" | "bottom", amount?: number) => void;
   readonly swipe: (x1: number, y1: number, x2: number, y2: number) => void;
@@ -188,15 +188,22 @@ function assertHeld(before: number, snapshot: Snapshot, pattern: RegExp, context
 }
 
 /** Loads one page of Earlier turns from the top of the list, and checks `anchor` stays put. */
-function pageEarlierTurns(driver: ScenarioDriver, anchor: RegExp, context: string): void {
+function pageEarlierTurns(
+  driver: ScenarioDriver,
+  scene: "thread" | "stream",
+  anchor: RegExp,
+  context: string,
+): number {
   driver.scroll("top");
   driver.waitForSelector('label="Earlier turns"', 10_000);
-  const atTop = snapshotInPreview(driver, "thread", "light");
+  const atTop = snapshotInPreview(driver, scene, "light");
   const before = topOf(atTop, anchor, context);
-  driver.press(findRef(atTop, /^Earlier turns$/));
+  // Settling after the press hid a jump that came with the next streamed line.
+  driver.press(findRef(atTop, /^Earlier turns$/), { settle: false });
   driver.waitForAbsent('label="Earlier turns"', 10_000);
   driver.waitForText("Latest turn", 10_000);
-  assertHeld(before, snapshotInPreview(driver, "thread", "light"), anchor, context);
+  assertHeld(before, snapshotInPreview(driver, scene, "light"), anchor, context);
+  return before;
 }
 
 function rowSelector(row: SnapshotNode): string {
@@ -223,8 +230,8 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
     snapshot() {
       return parseSnapshotEnvelope(run(["snapshot", "--json"]));
     },
-    press(ref) {
-      run(["press", ref.startsWith("@") ? ref : `@${ref}`, "--settle"]);
+    press(ref, { settle = true } = {}) {
+      run(["press", ref.startsWith("@") ? ref : `@${ref}`, ...(settle ? ["--settle"] : [])]);
     },
     fill(ref, text) {
       run(["fill", ref.startsWith("@") ? ref : `@${ref}`, text, "--settle"]);
@@ -518,6 +525,23 @@ export const scenarios: readonly Scenario[] = [
     },
   },
   {
+    id: "stream-earlier-turns",
+    summary: "Page back to the first turn while a turn streams, without being moved by later text",
+    run(driver) {
+      const reading = /How long is each walk/;
+      openAndVerifyPreview(driver, "stream", "light", "riverside path is shorter");
+      pageEarlierTurns(driver, "stream", /Which entrance has/, "stream-paging-first-page");
+      const before = pageEarlierTurns(driver, "stream", reading, "stream-paging-last-page");
+      const paged = snapshotInPreview(driver, "stream", "light");
+      assertTextAbsent(paged, /^Earlier turns$/, "stream-paging-no-more");
+      assertTextPresent(paged, /^Stop$/, "stream-paging-still-streaming");
+
+      driver.waitForAbsent('label="Stop"', 60_000);
+      const finished = snapshotInPreview(driver, "stream", "light");
+      assertHeld(before, finished, reading, "stream-paging-finished");
+    },
+  },
+  {
     id: "draft-persistence",
     summary:
       "Navigate from a drafted thread back to Threads, verify Draft badge, and restore draft",
@@ -614,8 +638,8 @@ export const scenarios: readonly Scenario[] = [
       const collapsed = snapshotInPreview(driver, "thread", "light");
       assertTextAbsent(collapsed, /^Inspect$/, "paging-disclosure-collapsed");
 
-      pageEarlierTurns(driver, /useful offline/i, "paging-first-page");
-      pageEarlierTurns(driver, /example for a transfer/i, "paging-second-page");
+      pageEarlierTurns(driver, "thread", /useful offline/i, "paging-first-page");
+      pageEarlierTurns(driver, "thread", /example for a transfer/i, "paging-second-page");
 
       driver.scroll("top");
       driver.waitForText("What should riders see first?", 10_000);

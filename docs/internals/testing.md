@@ -31,6 +31,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
   - `composer-keyboard` & `draft-persistence`: focusing the seeded draft above the software keyboard, and preserving drafts across thread navigation.
   - `stream-stop` & `stream-steer`: stopping a live streaming turn and steering an active turn in place from the docked composer.
   - `stream-read-back`: reading back while a turn streams, holding the reading position until it finishes, and returning via `Latest turn`.
+  - `stream-earlier-turns`: paging back to the first turn while a turn streams, holding the reading position until it finishes.
   - `prompts-permission`, `prompts-question`, & `prompts-private`: answering permission, structured question, and masked dummy private prompts and confirming they clear without leaking values.
   - `thread-paging-and-disclosure` & `thread-composer-menu`: expanding work disclosures, paging `Earlier turns` twice with the visible turn held within 1pt, returning via `Latest turn`, and changing Effort from the inline native `UIMenu`.
   - `offline-and-reconnecting`: browsing offline state, choosing `Reconnect` from the navigation bar status, and waiting for `reconnecting` to return to `Live`.

@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@legendapp/list@3.10.0':
+    hash: 436b1d47dac622f2b57de82403606e9efc192f1f8873233199b3a4468d0b7899
+    path: patches/@legendapp__list@3.10.0.patch
+
 importers:
 
   .:
@@ -43,7 +48,7 @@ importers:
         version: link:../../packages/contracts
       '@legendapp/list':
         specifier: 3.10.0
-        version: 3.10.0(react-native@0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)
+        version: 3.10.0(patch_hash=436b1d47dac622f2b57de82403606e9efc192f1f8873233199b3a4468d0b7899)(react-native@0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)
       '@react-navigation/elements':
         specifier: ^2.9.49
         version: 2.9.49(@react-navigation/native@7.5.5(react-native@0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(react-native-safe-area-context@5.11.1(react-native@0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)
@@ -4461,7 +4466,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@legendapp/list@3.10.0(react-native@0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)':
+  '@legendapp/list@3.10.0(patch_hash=436b1d47dac622f2b57de82403606e9efc192f1f8873233199b3a4468d0b7899)(react-native@0.88.2(@babel/core@7.29.21)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)':
     dependencies:
       react: 19.3.0
       use-sync-external-store: 1.7.0(react@19.3.0)
