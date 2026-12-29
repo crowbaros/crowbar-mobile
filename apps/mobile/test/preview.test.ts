@@ -146,6 +146,9 @@ test("a held sample says part of its answer once and then stays as it is", async
     await tick(t, 400);
     const { answer } = current();
     assert.ok(answer.length > before.length, scene);
+    machine.reopen();
+    await tick(t);
+    await machine.history(thread);
     await tick(t, 60_000);
     assert.equal(current().answer, answer, scene);
     assert.equal(current().state, "running", scene);

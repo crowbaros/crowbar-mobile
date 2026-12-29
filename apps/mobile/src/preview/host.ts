@@ -247,7 +247,11 @@ class SampleHost {
     const timer = setInterval(() => {
       const text = remaining.splice(0, this.held ? Math.ceil(remaining.length / 2) : 1).join("");
       if (text) {
-        if (this.held) clearInterval(timer);
+        if (this.held) {
+          // Without text left, coming back after a lost connection says nothing more.
+          this.stopStream(item.id);
+          this.remaining.delete(item.id);
+        }
         row.answer += text;
         this.publish({
           type: "answer_delta",
