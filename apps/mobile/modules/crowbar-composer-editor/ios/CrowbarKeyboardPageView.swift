@@ -61,7 +61,7 @@ final class CrowbarKeyboardPageView: ExpoView {
       top = bottom - dock.bounds.height
     }
     // A drag starts to move the keyboard as it reaches the dock, not the keys below it.
-    let padding = floor - top
+    let padding = dock?.bounds.height ?? 0
     if keyboardLayoutGuide.keyboardDismissPadding != padding {
       keyboardLayoutGuide.keyboardDismissPadding = padding
     }
