@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Image, Modal, ScrollView, View } from "react-native";
-import { useIsFocused } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { ChangedFile, Row, TextSource, Turn } from "@crowbar/contracts";
 import { spacing, useTheme } from "../design/tokens";
@@ -362,20 +361,13 @@ function Picture({
   readonly number: number;
 }) {
   const { machine, live } = useMachine();
-  const { inspector, closeInspectorAndRun } = useWorkspaceLayout();
-  const focused = useIsFocused();
+  const { closeInspectorAndRun } = useWorkspaceLayout();
   const theme = useTheme();
   const { busy, error, run } = useAction();
   const [uri, setUri] = useState("");
   const [open, setOpen] = useState(false);
   const [invalid, setInvalid] = useState(false);
-  const canAutoOpenRef = useRef(false);
   const title = "Image " + number;
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- track live focus and inspector state so deferred image loads never present over another screen or sheet
-  useEffect(() => {
-    canAutoOpenRef.current = focused && !inspector;
-  }, [focused, inspector]);
 
   function openViewer() {
     closeInspectorAndRun(() => setOpen(true));
@@ -392,7 +384,6 @@ function Picture({
         throw new Error();
       }
       setUri("data:" + reply.mime_type + ";base64," + reply.data_base64);
-      if (canAutoOpenRef.current) setOpen(true);
     }, "Could not load this image. Try again when connected.");
   }
 

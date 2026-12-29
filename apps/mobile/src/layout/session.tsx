@@ -93,14 +93,17 @@ export function Status() {
 export function useAction() {
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState("");
   async function run(
     action: () => Promise<void>,
     failure = "Could not confirm this action. Check the thread before trying again.",
+    tag?: string,
   ) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
+    setPending(tag ?? null);
     setError("");
     try {
       await action();
@@ -109,6 +112,7 @@ export function useAction() {
     }
     lock.current = false;
     setBusy(false);
+    setPending(null);
   }
-  return { busy, error, run };
+  return { busy, pending, error, run };
 }

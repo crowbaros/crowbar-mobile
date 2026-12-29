@@ -60,9 +60,10 @@ export function leaveThreadFromRoot(navigation: RootNav, id: string): void {
 export function leaveThreadIfTop<Name extends keyof Routes>(
   navigation: StackNav<Name>,
   id: string,
+  routeKey?: string,
 ): void {
   const state = navigation.getState();
-  if (!isTopThread(state, id)) return;
+  if (!isTopThread(state, id, routeKey)) return;
   navigation.dispatch(CommonActions.reset(resetToThreadsRoot(state.routes)));
 }
 

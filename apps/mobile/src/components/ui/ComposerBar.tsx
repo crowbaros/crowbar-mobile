@@ -18,6 +18,7 @@ export function ComposerBar({
   onAction,
   stopLabel,
   stopDisabled = false,
+  stopLoading = false,
   onStop,
   error,
 }: {
@@ -34,6 +35,7 @@ export function ComposerBar({
   readonly onAction: () => void;
   readonly stopLabel?: string;
   readonly stopDisabled?: boolean;
+  readonly stopLoading?: boolean;
   readonly onStop?: () => void;
   readonly error?: string;
 }) {
@@ -87,6 +89,7 @@ export function ComposerBar({
                 variant="danger"
                 accessibilityLabel={stopLabel ?? "Stop"}
                 disabled={stopDisabled}
+                loading={stopLoading}
                 onPress={onStop}
               />
             ) : null}

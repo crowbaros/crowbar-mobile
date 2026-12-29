@@ -126,8 +126,22 @@ test("router state helpers detect active thread, modal presence, and normalize t
         ],
       },
       "t-1",
+      "thread-a",
     ),
     true,
+  );
+  assert.equal(
+    isTopThread(
+      {
+        routes: [
+          { key: "threads-root", name: "Threads" },
+          { key: "thread-reopened", name: "Thread", params: { id: "t-1" } },
+        ],
+      },
+      "t-1",
+      "thread-a",
+    ),
+    false,
   );
   assert.equal(
     isTopThread(

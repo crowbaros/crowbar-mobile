@@ -427,13 +427,13 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   } = useChoices(thread?.project ?? null, id);
   const key = "thread:" + id;
   const text = drafts.get(key) ?? "";
-  const { run, busy, error } = useAction();
-  const [pendingAction, setPendingAction] = useState<"send" | "stop" | null>(null);
+  const { run, busy, pending, error } = useAction();
   const list = useRef<FlatList<Turn>>(null);
   const [readingBack, setReadingBack] = useState(false);
   const follow = useRef(true);
   const draggingRef = useRef(false);
   const momentumRef = useRef(false);
+  const scrollInteractionGenRef = useRef(0);
   const scrollMetricsRef = useRef({ offset: 0, content: 0, viewport: 0 });
   const suppressSeenRef = useRef(false);
   const focused = useIsFocused();
@@ -507,7 +507,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           suppressSeenRef.current = true;
           try {
             await machine.request({ type: "mark_unread", thread: id });
-            leaveThreadIfTop(navigation, id);
+            leaveThreadIfTop(navigation, id, route.key);
           } catch (reason) {
             suppressSeenRef.current = false;
             throw reason;
@@ -518,7 +518,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       if (actionId === "archive") {
         void run(async () => {
           await machine.request({ type: "archive", thread: id, archived: !threadArchived });
-          leaveThreadIfTop(navigation, id);
+          leaveThreadIfTop(navigation, id, route.key);
         });
       }
     }
@@ -553,6 +553,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     navigation,
     machine,
     id,
+    route.key,
     hasThread,
     threadTitle,
     threadArchived,
@@ -574,6 +575,10 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- dispatch remote Seen acknowledgement when an unread thread is active in foreground
   useEffect(() => {
+    if (!focused) {
+      suppressSeenRef.current = false;
+      return;
+    }
     if (suppressSeenRef.current) return;
     if (shouldMarkSeen(thread?.unread, live && focused && foreground && operate)) {
       void machine.request({ type: "seen", thread: id }).catch(() => {
@@ -602,35 +607,43 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   }, [live, snapshotVersion, machine, id]);
 
   function send() {
-    void run(async () => {
-      setPendingAction("send");
-      const reply = await machine.request({
-        type: "send",
-        target: { type: "thread", thread: id },
-        text,
-      });
-      if ((reply.type !== "sent" && reply.type !== "queued") || reply.thread !== id) {
-        throw new Error();
-      }
-      if (machine.getState().drafts.get(key) === text) machine.draft(key, "");
-      draggingRef.current = false;
-      momentumRef.current = false;
-      follow.current = true;
-      setReadingBack(false);
-      list.current?.scrollToEnd({ animated: true });
-    }).then(() => setPendingAction(null));
+    const startGen = scrollInteractionGenRef.current;
+    void run(
+      async () => {
+        const reply = await machine.request({
+          type: "send",
+          target: { type: "thread", thread: id },
+          text,
+        });
+        if ((reply.type !== "sent" && reply.type !== "queued") || reply.thread !== id) {
+          throw new Error();
+        }
+        if (machine.getState().drafts.get(key) === text) machine.draft(key, "");
+        if (scrollInteractionGenRef.current === startGen && !draggingRef.current) {
+          momentumRef.current = false;
+          follow.current = true;
+          setReadingBack(false);
+          list.current?.scrollToEnd({ animated: true });
+        }
+      },
+      undefined,
+      "send",
+    );
   }
 
   function stopCurrentTurn() {
     if (!stopTurn) return;
-    void run(async () => {
-      setPendingAction("stop");
-      await machine.request({
-        type: "stop",
-        thread: id,
-        turn: stopTurn,
-      });
-    }).then(() => setPendingAction(null));
+    void run(
+      async () => {
+        await machine.request({
+          type: "stop",
+          thread: id,
+          turn: stopTurn,
+        });
+      },
+      undefined,
+      "stop",
+    );
   }
 
   const showComposer = Boolean(thread && operate && !thread.archived && transport !== "revoked");
@@ -729,6 +742,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
             }
           }}
           onScrollBeginDrag={() => {
+            scrollInteractionGenRef.current += 1;
             draggingRef.current = true;
             follow.current = false;
           }}
@@ -750,6 +764,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
             momentumRef.current = false;
           }}
           onScrollToTop={() => {
+            scrollInteractionGenRef.current += 1;
             draggingRef.current = false;
             momentumRef.current = false;
             follow.current = false;
@@ -859,12 +874,13 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
               : undefined
           }
           error={error || undefined}
-          actionLabel={busy && pendingAction === "send" ? "Working…" : action}
+          actionLabel={busy && pending === "send" ? "Working…" : action}
           actionDisabled={!text.trim() || !live || busy}
-          actionLoading={busy && pendingAction === "send"}
+          actionLoading={busy && pending === "send"}
           onAction={send}
           stopLabel="Stop"
           stopDisabled={!live || busy}
+          stopLoading={busy && pending === "stop"}
           onStop={stopTurn ? stopCurrentTurn : undefined}
           toolbar={
             <>
@@ -898,7 +914,11 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                 <MenuPill
                   label={currentModel?.name || thread.model || "Choose model"}
                   icon="sparkles"
-                  menuTitle="Model"
+                  menuTitle={
+                    currentInstance
+                      ? "Model"
+                      : `Model · ${pickerInstance.name || pickerInstance.id}`
+                  }
                   tone={currentInstance ? "default" : "warn"}
                   disabled={composerDisabled}
                   items={modelItems}

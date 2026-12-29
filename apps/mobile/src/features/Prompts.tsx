@@ -45,8 +45,7 @@ function PrivateAnswer({
   readonly prompt: Extract<Prompt, { type: "secret" }>;
 }) {
   const { machine } = useMachine();
-  const { busy, error, run } = useAction();
-  const [pendingAction, setPendingAction] = useState<"provide" | "decline" | null>(null);
+  const { busy, pending, error, run } = useAction();
   const values = useRef(new Map<string, string>());
   const [ready, setReady] = useState(prompt.fields.every((field) => field.optional));
   const [generation, reset] = useState(0);
@@ -58,23 +57,24 @@ function PrivateAnswer({
   }, []);
 
   function submit(provide: boolean) {
-    void run(async () => {
-      setPendingAction(provide ? "provide" : "decline");
-      const entries = Object.fromEntries(values.current);
-      values.current.clear();
-      reset((n) => n + 1);
-      setReady(prompt.fields.every((field) => field.optional));
-      const answer = provide
-        ? ({ type: "provide", values: entries } as const)
-        : ({ type: "decline" } as const);
-      await machine.request({
-        type: "answer_secret",
-        prompt: prompt.id,
-        thread,
-        answer,
-      });
-    }, "Could not confirm the private answer. Check the request on your machine.").then(() =>
-      setPendingAction(null),
+    void run(
+      async () => {
+        const entries = Object.fromEntries(values.current);
+        values.current.clear();
+        reset((n) => n + 1);
+        setReady(prompt.fields.every((field) => field.optional));
+        const answer = provide
+          ? ({ type: "provide", values: entries } as const)
+          : ({ type: "decline" } as const);
+        await machine.request({
+          type: "answer_secret",
+          prompt: prompt.id,
+          thread,
+          answer,
+        });
+      },
+      "Could not confirm the private answer. Check the request on your machine.",
+      provide ? "provide" : "decline",
     );
   }
 
@@ -92,7 +92,7 @@ function PrivateAnswer({
             variant="secondary"
             size="compact"
             disabled={!enabled || busy}
-            loading={busy && pendingAction === "decline"}
+            loading={busy && pending === "decline"}
             onPress={() => submit(false)}
           />
           <Button
@@ -100,7 +100,7 @@ function PrivateAnswer({
             variant="primary"
             size="compact"
             disabled={!enabled || !ready || busy}
-            loading={busy && pendingAction === "provide"}
+            loading={busy && pending === "provide"}
             onPress={() => submit(true)}
           />
         </>
@@ -135,23 +135,23 @@ function Answer({
   enabled,
 }: Props & { readonly prompt: Exclude<Prompt, { type: "secret" }> }) {
   const { machine } = useMachine();
-  const { busy, error, run } = useAction();
-  const [pendingChoice, setPendingChoice] = useState<string | null>(null);
+  const { busy, pending, error, run } = useAction();
   const [selected, setSelected] = useState(new Map<string, string[]>());
   const [custom, setCustom] = useState(new Map<string, string>());
 
   function answer(answerId: string, responses: Record<string, string> = {}) {
-    void run(async () => {
-      setPendingChoice(answerId);
-      await machine.request({
-        type: "answer",
-        thread,
-        prompt: prompt.id,
-        answer: answerId,
-        responses,
-      });
-    }, "Could not confirm your answer. Check whether the request is still waiting.").then(() =>
-      setPendingChoice(null),
+    void run(
+      async () => {
+        await machine.request({
+          type: "answer",
+          thread,
+          prompt: prompt.id,
+          answer: answerId,
+          responses,
+        });
+      },
+      "Could not confirm your answer. Check whether the request is still waiting.",
+      answerId,
     );
   }
 
@@ -170,7 +170,7 @@ function Answer({
             variant={index === 0 ? "primary" : "secondary"}
             size="compact"
             disabled={busy || !enabled}
-            loading={busy && pendingChoice === choice.id}
+            loading={busy && pending === choice.id}
             onPress={() => answer(choice.id)}
           />
         ))}

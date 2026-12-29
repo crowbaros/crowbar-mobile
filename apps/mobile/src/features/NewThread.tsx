@@ -94,7 +94,10 @@ export function New({ navigation }: Screen<"New">) {
       selected: p.id === project,
     })),
   ];
-  const activeProjectLabel = snapshot.projects.find((p) => p.id === project)?.name ?? "No project";
+  const selectedProject = snapshot.projects.find((p) => p.id === project);
+  const activeProjectLabel = selectedProject
+    ? selectedProject.name || selectedProject.id
+    : "No project";
 
   const harnessItems: MenuItem[] = instances.map((i) => ({
     ...namedOption(i),
@@ -182,6 +185,7 @@ export function New({ navigation }: Screen<"New">) {
                 disabled={busy || !live}
                 items={harnessItems}
                 onSelect={(selected) => {
+                  if (selected === instance.id) return;
                   setHarness(selected);
                   setModel(null);
                   setEffort(null);
@@ -198,6 +202,7 @@ export function New({ navigation }: Screen<"New">) {
                 disabled={busy || !live}
                 items={modelItems}
                 onSelect={(selected) => {
+                  if (selected === model?.id) return;
                   setModel(selected);
                   setEffort(null);
                 }}
@@ -220,7 +225,9 @@ export function New({ navigation }: Screen<"New">) {
               disabled={busy}
               items={projectItems}
               onSelect={(selected) => {
-                setProject(decodeOptionId(selected));
+                const nextProject = decodeOptionId(selected);
+                if (nextProject === project) return;
+                setProject(nextProject);
                 setHarness(null);
                 setModel(null);
                 setEffort(null);
