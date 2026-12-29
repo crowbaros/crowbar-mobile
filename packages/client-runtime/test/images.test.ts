@@ -266,6 +266,13 @@ test("memory stays bounded: originals go first, then rows that are gone, and mou
   leave();
   await answer("e", "e:80");
   assert.deepEqual(originals(), ["d5"], "a mounted row's original outlives one nobody watches");
+
+  const pass = watch("f");
+  await flush();
+  pass();
+  cache.trim();
+  await answer("f");
+  assert.ok(!held().some((image) => image.startsWith("f")), "nor does what nobody waits for arrive");
 });
 
 test("an original that cannot be loaded again leaves the thumbnail and says so until it is retried", async () => {

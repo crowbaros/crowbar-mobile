@@ -136,6 +136,7 @@ export class ImageCache<Image> {
 
   /** Drops everything but the thumbnails of mounted rows and what is open full screen. */
   trim() {
+    this.abandon(Array.from(this.running.keys()).filter((entry) => !needed(entry)));
     this.evict(0);
   }
 

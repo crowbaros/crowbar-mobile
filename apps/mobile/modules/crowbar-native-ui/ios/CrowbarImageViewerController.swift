@@ -370,6 +370,7 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
 
   /// Ends without animation, also when the view that opened this has gone. Safe to call again.
   func closeAtOnce() {
+    closeRequested = true
     transitioning = true
     let source = models.indices.contains(current) ? thumbnail(current) : nil
     hideThumbnail(nil)
