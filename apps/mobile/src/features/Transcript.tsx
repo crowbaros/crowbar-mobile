@@ -132,6 +132,7 @@ export function Transcript({
   const covered = useRef(0);
   const [pillBottom, setPillBottom] = useState(0);
   const [readingBack, setReadingBack] = useState(false);
+  const [followsEnd, setFollowsEnd] = useState(true);
   const held = useRef<Hold | null>(null);
   const width = useRef(0);
   const drawn = useRef(turnIds);
@@ -215,6 +216,7 @@ export function Transcript({
       // The list counts what is covered as part of its content.
       const below = state.contentLength - Math.max(0, state.scroll) - state.scrollLength;
       setReadingBack(!state.isFollowingEnd && below > PILL_DISTANCE);
+      setFollowsEnd(state.isFollowingEnd);
     });
   }
 
@@ -245,6 +247,8 @@ export function Transcript({
     held.current = { turn: ids[index]!, top, rest: state.visible - top };
     anchorTurn();
     fitRoom();
+    // UIKit has to know in the same commit that something grows.
+    setFollowsEnd(false);
   }
 
   /** For text that goes away above the button that hides it: what follows it stays put. */
@@ -344,7 +348,12 @@ export function Transcript({
   );
 
   return (
-    <UnderDock rest={turnIds.length > 0 ? "end" : "start"} onCovered={cover} onTouchStart={onTouch}>
+    <UnderDock
+      rest={turnIds.length > 0 ? "end" : "start"}
+      followsEnd={followsEnd}
+      onCovered={cover}
+      onTouchStart={onTouch}
+    >
       <TopContext.Provider
         value={<View style={{ minHeight: room, justifyContent: "flex-end" }}>{earlier}</View>}
       >

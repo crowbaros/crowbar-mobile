@@ -52,6 +52,9 @@ export function ThreadComposer({
   }
 
   function send() {
+    // An edit reaches the store at once, but this screen only with its next render.
+    const text = machine.getState().drafts.get(key) ?? "";
+    if (!live || busy || !text.trim()) return;
     onEngage();
     const follow = followSend();
     void run(

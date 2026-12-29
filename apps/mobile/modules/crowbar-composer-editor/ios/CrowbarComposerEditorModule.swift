@@ -7,7 +7,7 @@ public final class CrowbarComposerEditorModule: Module {
 
     View(CrowbarComposerEditorView.self) {
       ViewName("Editor")
-      Events("onEdit", "onEditorFocus", "onEditorBlur", "onEditorSubmit", "onNaturalHeight")
+      Events("onEdit", "onEditorFocus", "onEditorBlur", "onEditorSubmit")
       Prop("text") { (view: CrowbarComposerEditorView, value: String) in view.text = value }
       Prop("editCount") { (view: CrowbarComposerEditorView, value: Int) in view.editCount = value }
       Prop("placeholder") { (view: CrowbarComposerEditorView, value: String) in
@@ -24,15 +24,13 @@ public final class CrowbarComposerEditorModule: Module {
         view.caretColor = value
       }
       Prop("editable") { (view: CrowbarComposerEditorView, value: Bool) in view.editable = value }
-      Prop("maxHeight") { (view: CrowbarComposerEditorView, value: Double) in
-        view.maxHeight = CGFloat(value)
+      Prop("heightLimit") { (view: CrowbarComposerEditorView, value: Double) in
+        view.heightLimit = CGFloat(value)
       }
       Prop("returnSubmits") { (view: CrowbarComposerEditorView, value: Bool) in
         view.returnSubmits = value
       }
       OnViewDidUpdateProps { (view: CrowbarComposerEditorView) in view.applyProps() }
-      AsyncFunction("focusEditor") { (view: CrowbarComposerEditorView) in view.focusEditor() }
-      AsyncFunction("blurEditor") { (view: CrowbarComposerEditorView) in view.blurEditor() }
     }
 
     View(CrowbarKeyboardPageView.self) {
@@ -48,6 +46,7 @@ public final class CrowbarComposerEditorModule: Module {
       ViewName("UnderDock")
       Events("onCoveredChange")
       Prop("rest") { (view: CrowbarUnderDockView, value: UnderDockRest) in view.rest = value }
+      Prop("followsEnd") { (view: CrowbarUnderDockView, value: Bool) in view.followsEnd = value }
     }
   }
 }
