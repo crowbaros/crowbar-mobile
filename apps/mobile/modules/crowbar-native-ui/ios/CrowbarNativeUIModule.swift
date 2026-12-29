@@ -6,7 +6,7 @@ public final class CrowbarNativeUIModule: Module {
     Name("CrowbarNativeUI")
 
     AsyncFunction("colorSearchPlaceholder") { (color: UIColor) in
-      colorSearchPlaceholders(color)
+      SearchPlaceholderTint.shared.apply(color)
     }.runOnQueue(.main)
 
     View(CrowbarSymbolView.self) {
