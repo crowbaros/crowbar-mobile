@@ -29,7 +29,7 @@ import { promptForText } from "../layout/platform";
 import { Status, useAction, useMachine } from "../layout/session";
 import { Inspector, useWorkspaceLayout } from "../layout/workspace";
 import { leaveThreadIfTop, openNewThread, openSettings, selectThread } from "../router/navigation";
-import { headerActions, sidebarToggle, type HeaderAction } from "../router/routeOptions";
+import { headerActions, sidebarToggle, type HeaderAction } from "../router/headerItems";
 import type { Screen } from "../router/routes";
 import { useChoices } from "./choices";
 import {
@@ -334,13 +334,19 @@ export function Threads({ navigation }: Screen<"Threads">) {
               ...(canStartNew
                 ? [
                     {
+                      id: "new",
                       label: newLabel,
-                      icon: "square.and.pencil" as const,
+                      icon: "square.and.pencil",
                       onPress: () => openNewThread(navigation),
                     },
                   ]
                 : []),
-              { label: "Settings", icon: "gearshape", onPress: () => openSettings(navigation) },
+              {
+                id: "settings",
+                label: "Settings",
+                icon: "gearshape",
+                onPress: () => openSettings(navigation),
+              },
             ],
         { collapsed: false, menuLabel: "Thread list actions" },
       ),
@@ -491,18 +497,26 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     const actions: HeaderAction[] =
       operate && hasThread
         ? [
-            { label: "Rename thread", icon: "pencil", disabled: menuDisabled, onPress: rename },
+            {
+              id: "rename",
+              label: "Rename thread",
+              icon: "pencil",
+              disabled: menuDisabled,
+              onPress: rename,
+            },
             ...(threadArchived
               ? []
               : [
                   {
+                    id: "mark_unread",
                     label: "Mark unread",
-                    icon: "envelope.badge" as const,
+                    icon: "envelope.badge",
                     disabled: menuDisabled,
                     onPress: markUnread,
                   },
                 ]),
             {
+              id: "archive",
               label: threadArchived ? "Restore thread" : "Archive thread",
               icon: threadArchived ? "tray.and.arrow.up" : "archivebox",
               disabled: menuDisabled,

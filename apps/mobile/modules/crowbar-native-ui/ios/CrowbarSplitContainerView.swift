@@ -41,10 +41,6 @@ final class CrowbarSplitContainerView: ExpoView {
         continue
       }
       hideColumnBar(of: navigation)
-      navigation.interactivePopGestureRecognizer?.isEnabled = false
-      if #available(iOS 26.0, *) {
-        navigation.interactiveContentPopGestureRecognizer?.isEnabled = false
-      }
       if #available(iOS 17.0, *) {
         if compactContent {
           navigation.traitOverrides.horizontalSizeClass = .compact

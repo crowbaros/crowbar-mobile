@@ -10,6 +10,7 @@ import {
 } from "react";
 import { Keyboard, StyleSheet, View } from "react-native";
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
+import { IconButton } from "../components/ui";
 import { useTheme } from "../design/tokens";
 import { createInspectorStore } from "./inspectorStore";
 import {
@@ -95,14 +96,14 @@ function InspectorPaneHost({ id }: { readonly id: string }) {
       id={id}
       header={{
         title: pane?.title ?? "",
-        headerRightBarButtonItems: [
-          {
-            type: "button",
-            icon: { type: "sfSymbol", name: "xmark" },
-            accessibilityLabel: "Close inspector",
-            onPress: store.close,
-          },
-        ],
+        trailing: (
+          <IconButton
+            icon="xmark"
+            accessibilityLabel="Close inspector"
+            variant="plain"
+            onPress={store.close}
+          />
+        ),
       }}
     >
       {pane?.content}

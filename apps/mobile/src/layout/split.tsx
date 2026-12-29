@@ -4,16 +4,16 @@ import { requireNativeView, requireOptionalNativeModule } from "expo";
 import {
   FormSheet,
   ScreenStack,
+  ScreenStackHeaderRightView,
   ScreenStackItem,
   Split,
-  type ScreenStackHeaderConfigProps,
 } from "react-native-screens";
 import {
   SafeAreaProvider,
   useSafeAreaFrame,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import { fonts, useTheme } from "../design/tokens";
+import { typography, useTheme } from "../design/tokens";
 import type { WorkspaceMetrics } from "./widthClass";
 
 /** The only file that touches react-native-screens' split and sheet APIs, which are still in beta. */
@@ -36,12 +36,14 @@ function PaneInsets({ children }: { readonly children: ReactNode }) {
   return <SafeAreaProvider initialMetrics={{ frame, insets }}>{children}</SafeAreaProvider>;
 }
 
-export type PaneHeader = Omit<
-  ScreenStackHeaderConfigProps,
-  "hidden" | "backgroundColor" | "titleFontFamily" | "titleColor" | "color"
->;
+export type PaneHeader = {
+  readonly title: string;
+  readonly trailing?: ReactNode;
+  /** A `ScreenStackHeaderSearchBarView` for a native search field in the bar. */
+  readonly search?: ReactNode;
+};
 
-/** Hosts pane content under its own navigation bar. Search bars and custom views go in `children` of the header. */
+/** Hosts pane content under its own native navigation bar, or none without `header`. */
 export function PaneStack({
   id,
   header,
@@ -60,11 +62,20 @@ export function PaneStack({
         style={StyleSheet.absoluteFill}
         contentStyle={{ backgroundColor: theme.bg.canvas }}
         headerConfig={{
-          ...header,
+          title: header?.title,
+          children: (
+            <>
+              {header?.trailing ? (
+                <ScreenStackHeaderRightView>{header.trailing}</ScreenStackHeaderRightView>
+              ) : null}
+              {header?.search}
+            </>
+          ),
           hidden: header === undefined,
           hideShadow: true,
           backgroundColor: "transparent",
-          titleFontFamily: fonts.bold,
+          titleFontFamily: typography.bold.fontFamily,
+          titleFontWeight: typography.bold.fontWeight,
           titleColor: theme.text.primary,
           color: theme.accent,
         }}
@@ -96,6 +107,7 @@ export function WorkspaceSplit({
 }) {
   const theme = useTheme();
   const tiled = metrics.persistentSidebar;
+  const divider = { borderColor: theme.border.subtle };
   const host = (
     <Split.Host
       colorScheme={theme.mode === "Dark" ? "dark" : "light"}
@@ -122,13 +134,17 @@ export function WorkspaceSplit({
       onInspectorHide={onInspectorHide}
     >
       <Split.Column>
-        <PaneInsets>{sidebar}</PaneInsets>
+        <PaneInsets>
+          <View style={[paneStyles.sidebar, divider]}>{sidebar}</View>
+        </PaneInsets>
       </Split.Column>
       <Split.Column>
         <PaneInsets>{detail}</PaneInsets>
       </Split.Column>
       <Split.Inspector>
-        <PaneInsets>{inspector}</PaneInsets>
+        <PaneInsets>
+          <View style={[paneStyles.inspector, divider]}>{inspector}</View>
+        </PaneInsets>
       </Split.Inspector>
     </Split.Host>
   );
@@ -166,4 +182,6 @@ export function InspectorSheet({
 
 const paneStyles = StyleSheet.create({
   fill: { flex: 1 },
+  sidebar: { flex: 1, borderRightWidth: StyleSheet.hairlineWidth },
+  inspector: { flex: 1, borderLeftWidth: StyleSheet.hairlineWidth },
 });
