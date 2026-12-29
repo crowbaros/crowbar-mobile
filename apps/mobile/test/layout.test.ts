@@ -400,7 +400,7 @@ test("wide layouts fill the detail pane in the order the list shows", () => {
 function outputHarness(limits?: Parameters<typeof createOutputStore>[1]) {
   const asked: Request[] = [];
   const waiting: ReturnType<typeof deferred<Reply>>[] = [];
-  let state = { sync: "live", cursor: { epoch: "one", sequence: "1" } };
+  let state = { sync: "live", liveGeneration: 1, cursor: { epoch: "one", sequence: "1" } };
   const machine = {
     getState: () => state,
     request(request: Request) {
@@ -432,7 +432,7 @@ function outputHarness(limits?: Parameters<typeof createOutputStore>[1]) {
           files,
         }),
       ),
-    fail: () => settle(() => waiting.at(-1)!.reject(new Error("refused"))),
+    fail: (at = waiting.length - 1) => settle(() => waiting[at]!.reject(new Error("refused"))),
   };
 }
 
@@ -487,6 +487,29 @@ test("output is read again once its record or the host's epoch moves on, and mar
   assert.deepEqual([state().text, offsets()], ["after restart", [0, 0, 0]]);
 });
 
+test("a host restart keeps the loaded pages when the output still starts the same", async () => {
+  const { store, offsets, answer, fail, change } = outputHarness();
+  const state = () => store.get(outputKey(output()));
+  void store.ensure(output(), ["done"]);
+  await answer("one ", 4);
+  void store.more(output());
+  await answer("two ", 8);
+
+  change({ liveGeneration: 2, cursor: { epoch: "two", sequence: "0" } });
+  void store.ensure(output(), ["done"]);
+  await fail();
+  void store.more(output());
+  await answer("one ", 4);
+  assert.deepEqual([state().text, state().next, state().outdated], ["one two ", 8, false]);
+  void store.more(output());
+  await answer("three");
+  assert.deepEqual(offsets(), [0, 4, 0, 0, 8]);
+
+  void store.ensure(output(), ["failed"]);
+  await answer("one ", 4);
+  assert.deepEqual([state().text, state().next], ["one ", 4]);
+});
+
 test("a read cut off by the connection resumes by itself, while a refused one waits for a retry", async () => {
   const { store, offsets, answer, fail, change } = outputHarness();
   const status = () => store.get(outputKey(output())).status;
@@ -501,8 +524,21 @@ test("a read cut off by the connection resumes by itself, while a refused one wa
   await store.ensure(output(), ["done"]);
   assert.equal(offsets().length, 2);
   void store.more(output());
-  await answer("read");
+  await answer("read", 4);
   assert.equal(status(), "ready");
+
+  void store.more(output());
+  change({ liveGeneration: 2 });
+  await fail();
+  assert.equal(status(), "ready");
+  void store.ensure(output(), ["done"]);
+  change({ liveGeneration: 3 });
+  void store.ensure(output(), ["done"]);
+  assert.deepEqual(offsets().slice(3), [4, 4, 4]);
+  await fail(4);
+  assert.equal(status(), "loading");
+  await answer(" on");
+  assert.equal(store.get(outputKey(output())).text, "read on");
 });
 
 test("stored output stays within its limits, keeps what is on screen, and is dropped on request", async () => {

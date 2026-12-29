@@ -28,6 +28,12 @@ type Entry = {
   state: OutputState;
   revision: OutputRevision;
   epoch: string | undefined;
+  /** The connection the latest read went out on. */
+  connection: number;
+  /** What `state` was read under, so a host restart alone does not throw its pages away. */
+  readUnder: OutputRevision | null;
+  /** The connection dropped before the latest read was answered. */
+  interrupted: boolean;
   generation: number;
   reading: Promise<void> | null;
 };
@@ -104,24 +110,40 @@ export function createOutputStore(
     const { revision } = entry;
     const kept = hasContent(entry.state);
     const from = restart ? NOTHING : entry.state;
-    entry.epoch = machine.getState().cursor?.epoch;
+    const { cursor, liveGeneration } = machine.getState();
+    entry.epoch = cursor?.epoch;
+    entry.connection = liveGeneration;
+    entry.interrupted = false;
     const reading = fetchPage(entry.item, from)
       .then(
         (page) => {
           if (generation !== entry.generation) return;
           entry.reading = null;
           const changed = !sameRevision(revision, entry.revision);
-          const full = page.next !== null && 2 * page.text.length >= maxItemBytes;
-          publish(key, entry, { ...page, status: "ready", outdated: changed, full });
+          // The start reads as before, so the pages loaded after it still follow.
+          const same =
+            restart &&
+            page.next !== null &&
+            entry.readUnder !== null &&
+            sameRevision(entry.readUnder, revision) &&
+            entry.state.text.startsWith(page.text);
+          const { text = "", next } = same ? entry.state : page;
+          const full = next !== null && 2 * text.length >= maxItemBytes;
+          entry.readUnder = revision;
+          publish(key, entry, { ...page, text, next, status: "ready", outdated: changed, full });
           if (changed) return read(key, entry, true);
         },
         () => {
           if (generation !== entry.generation) return;
           entry.reading = null;
-          // A dropped connection is not this item's failure: it is read again once live.
+          const { sync, liveGeneration } = machine.getState();
+          entry.interrupted = sync !== "live" || liveGeneration !== entry.connection;
           const settled = kept ? "ready" : "idle";
           publish(key, entry, {
-            status: machine.getState().sync === "live" ? "failed" : settled,
+            status: entry.interrupted ? settled : "failed",
+            outdated:
+              entry.state.outdated ||
+              (kept && !sameRevision(entry.readUnder ?? [], entry.revision)),
           });
         },
       )
@@ -138,6 +160,9 @@ export function createOutputStore(
       state: NOTHING,
       revision,
       epoch: undefined,
+      connection: 0,
+      readUnder: null,
+      interrupted: false,
       generation: 0,
       reading: null,
     };
@@ -158,7 +183,10 @@ export function createOutputStore(
       };
     },
 
-    /** Reads the start of an item unless a copy that is still current is loaded or on its way. */
+    /**
+     * Reads the start of an item unless a copy that is still current is loaded or on its way, and
+     * asks again for a page whose connection was lost.
+     */
     async ensure(item: OutputItem, revision: OutputRevision) {
       const key = outputKey(item);
       const entry = touch(key, item, revision);
@@ -166,10 +194,12 @@ export function createOutputStore(
         sameRevision(entry.revision, revision) &&
         (entry.epoch === undefined || entry.epoch === machine.getState().cursor?.epoch);
       entry.revision = revision;
-      if (entry.reading) return entry.reading;
+      const lost = entry.reading && entry.connection !== machine.getState().liveGeneration;
+      if (entry.reading && !lost) return entry.reading;
       const { status, outdated } = entry.state;
       if (!current || status === "idle" || (status === "ready" && outdated))
         return read(key, entry, true);
+      if (lost || entry.interrupted) return read(key, entry, outdated || !hasContent(entry.state));
     },
 
     /** Reads whatever comes next: the following page, or the start again after a failed read. */
