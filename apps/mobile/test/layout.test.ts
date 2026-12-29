@@ -672,10 +672,11 @@ test("a slow copy never replaces a newer one, or lands after it was dropped", as
   const besideSystemCopy = clipboard.begin();
   changes++;
   assert.equal(clipboard.awaits(besideSystemCopy), false);
+  assert.equal(clipboard.holds(besideSystemCopy), true, "a tap on what it offers is newer still");
 
   const left = clipboard.begin();
   clipboard.drop();
-  assert.equal(clipboard.awaits(left), false);
+  assert.deepEqual([clipboard.awaits(left), clipboard.holds(left)], [false, false]);
 
   refuse = true;
   assert.equal(await clipboard.write("lost"), false);

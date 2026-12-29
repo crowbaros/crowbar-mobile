@@ -33,7 +33,9 @@ export function createClipboard(native: NativeClipboard | null) {
       hold(copy);
       return copy;
     },
-    /** Whether this copy may still ask or write. */
+    /** Whether no other copy has begun since, and nobody has dropped this one. */
+    holds: (copy: PendingCopy) => copy === pending,
+    /** Whether this copy may still ask or write by itself. */
     awaits: (copy: PendingCopy) =>
       copy === pending && copy.changes === native?.clipboardChanges?.(),
     /** Forgets the copy that is still loading. */

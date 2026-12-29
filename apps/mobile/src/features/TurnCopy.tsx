@@ -38,7 +38,7 @@ export function useTextCopy(turn: TurnRef, source: CopySource, noun: "message" |
         {
           text: "Copy the start",
           onPress: () => {
-            if (wanted()) void copy(source.text, `Copied the start of the ${noun}`);
+            if (clipboard.holds(started)) void copy(source.text, `Copied the start of the ${noun}`);
           },
         },
         { text: "Cancel", style: "cancel" },
