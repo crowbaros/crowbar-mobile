@@ -57,18 +57,21 @@ export function KeyboardPage({ children }: { readonly children: ReactNode }) {
 export function UnderDock({
   rest,
   onCovered,
+  onTouchStart,
   children,
 }: {
   /** Where content too short to scroll sits in the room above the dock. */
   readonly rest: "start" | "center" | "end";
   /** How much of the scroll view is covered once the dock and the keyboard have come to rest. */
   readonly onCovered?: (height: number) => void;
+  readonly onTouchStart?: () => void;
   readonly children: ReactNode;
 }) {
   return (
     <NativeUnderDock
       style={{ flex: 1 }}
       rest={rest}
+      onTouchStart={onTouchStart}
       onCoveredChange={onCovered && (({ nativeEvent }) => onCovered(nativeEvent.covered))}
     >
       {children}

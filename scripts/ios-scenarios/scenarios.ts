@@ -252,6 +252,8 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
     },
     scrollTo(selector) {
       run(["scroll", "down", "0.5", "--until", selector, "--max-passes", "12"]);
+      // It counts as visible behind the dock too, where it can't be pressed.
+      run(["scroll", "down", "0.2", "--settle"]);
     },
     swipe(x1, y1, x2, y2) {
       run([
