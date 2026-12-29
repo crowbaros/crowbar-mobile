@@ -1,5 +1,5 @@
 import type { Prompt, Thread, Turn } from "@crowbar/contracts";
-import { ago, claude, start, step, thread, turn } from "./fixtures";
+import { ago, claude, sampleOutputs, step, thread, turn } from "./fixtures";
 
 const checkCommand = `pnpm timetable check \\
   --from data/spring/weekday.csv \\
@@ -256,9 +256,12 @@ function busyThread() {
       turn("busy", 3, "Good. Now write all eight.", progress, {
         state: "running",
         rows: [
-          { type: "thought", at: 0, id: "guide-plan", preview: start("guide-plan") },
+          { type: "thought", at: 0, id: "guide-plan", preview: sampleOutputs["guide-plan"]! },
           step("guide-stops", "Read data/stops.json", "8 stops"),
-          { ...step("replay", "Replayed one week of departures", start("replay")), at: afterPlan },
+          {
+            ...step("replay", "Replayed one week of departures", sampleOutputs.replay),
+            at: afterPlan,
+          },
           { ...step("guide-photos", "Opened the photos", "2 missing", "failed"), at: afterPlan },
           { type: "steer", at: afterPlan, text: "Mention where the lifts are." },
           {
@@ -293,10 +296,6 @@ function busyThread() {
               },
             ],
           },
-        ],
-        cut: [
-          { type: "thought", id: "guide-plan" },
-          { type: "work", id: "replay" },
         ],
         queued: [
           { id: "busy-short", text: "Then make a one-page version.", state: "queued" },

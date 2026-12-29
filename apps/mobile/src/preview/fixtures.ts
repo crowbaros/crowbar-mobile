@@ -172,7 +172,7 @@ export const sampleOutputs: Record<string, string> = {
   answer: `Here is the whole list, **one stop on each line**.\n\n${stopNames(900)}`,
 };
 
-export const start = (id: string) => sampleOutputs[id]!.slice(0, 1200);
+const start = (id: string) => sampleOutputs[id]!.slice(0, 1200);
 
 export function step(id: string, title: string, preview = "", state: State = "done"): Row {
   return { type: "work", at: 0, work: { id, title, state, preview } };

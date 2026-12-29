@@ -2,6 +2,7 @@ import { Client, RevokedError, type Cache, type Registration } from "@crowbar/cl
 import {
   type Event,
   type Frame,
+  type Prompt,
   type QueuedState,
   Reply,
   type Request,
@@ -33,7 +34,8 @@ const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offli
 const choicesDelay = 900;
 const imageDelay = (image: string) => (image === "slow" ? 8000 : 400);
 const ok: Reply = { type: "ok" };
-const working: Reply = { type: "error", message: "This thread is already working on a turn." };
+const refused = (message: string): Reply => ({ type: "error", message });
+const working = refused("This thread is already working on a turn.");
 const wordsPerTick = 3;
 const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] }>> = {
   ...sceneThreads,
@@ -50,6 +52,14 @@ function settle(row: Row, state: State) {
   for (const item of row.items) {
     if (item.type === "work" && item.work.state === "running") item.work.state = state;
   }
+}
+
+function accepts(prompt: Prompt, { answer, responses }: Extract<Request, { type: "answer" }>) {
+  if (prompt.type === "permission") return prompt.answers.some((offered) => offered.id === answer);
+  if (prompt.type === "secret") return false;
+  const asked = prompt.questions.map((q) => q.id).sort();
+  const answered = Object.keys(responses).filter((id) => responses[id]!.trim());
+  return answered.sort().join() === asked.join();
 }
 
 export function sampleClient(cache: Cache, scene: Scene) {
@@ -242,7 +252,13 @@ class SampleHost {
     if (state === "done") for (const { text } of waiting) this.respond(item, text);
   }
 
+  private touch(item: Thread) {
+    const updated = String(Math.floor(Date.now() / 1000));
+    this.update(item, { updated, order: String(this.sequence) });
+  }
+
   private respond(item: Thread, message: string) {
+    this.touch(item);
     const count = this.data.turns.filter((t) => t.thread === item.id).length;
     const row = turn(
       item.id,
@@ -267,12 +283,9 @@ class SampleHost {
         : this.data.threads.find((t) => t.id === target.thread);
     if (!item || item.archived) throw new Error("Unavailable sample thread");
     if (target.type === "new") this.data.threads.push(item);
-    this.update(item, {
-      updated: String(Math.floor(Date.now() / 1000)),
-      order: String(this.sequence),
-    });
     const latest = this.data.turns.filter((t) => t.thread === item.id).at(-1);
     if (latest?.state === "running") {
+      this.touch(item);
       latest.rows.push({
         type: "steer",
         text,
@@ -364,16 +377,16 @@ class SampleHost {
         return { type: "image", cursor, ...this.image(request.image) };
       case "answer":
       case "answer_secret": {
-        if (
-          this.scene === "private-retry" &&
-          request.type === "answer_secret" &&
-          !this.refusedSecret
-        ) {
+        const prompt = item.pending.find((p) => p.id === request.prompt);
+        if (!prompt) return refused("This request is unavailable.");
+        if (request.type === "answer" && !accepts(prompt, request))
+          return refused("This request does not offer that answer.");
+        if (item.id === "private-retry" && prompt.type === "secret" && !this.refusedSecret) {
           this.refusedSecret = true;
           throw new Error("Sample answer failure");
         }
         this.update(item, {
-          pending: item.pending.filter((p) => p.id !== request.prompt),
+          pending: item.pending.filter((p) => p !== prompt),
         });
         const current = turns.at(-1);
         if (current?.state !== "running") break;
