@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 import type { TextSource } from "@crowbar/contracts";
-import { CopyControl, useCopy } from "../components/ui";
+import { clipboard, CopyControl, useCopy, type PendingCopy } from "../components/ui";
 import { useTheme } from "../design/tokens";
 import { openingWords, type TurnText } from "./content";
 import { useWholeText, type TurnRef } from "./disclosures";
@@ -16,14 +16,20 @@ export function useTextCopy(turn: TurnRef, source: CopySource, noun: "message" |
   const { mode } = useTheme();
   const { copied, copy } = useCopy();
   const readWhole = useWholeText();
-  const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState<PendingCopy | null>(null);
+  const loading = useSyncExternalStore(
+    clipboard.subscribe,
+    () => pending !== null && clipboard.awaits(pending),
+  );
 
   async function run() {
-    if (loading) return;
     if (!source.source) return copy(source.text);
-    setLoading(true);
-    const whole = await readWhole(turn, source.source, source);
-    setLoading(false);
+    const started = clipboard.begin();
+    const wanted = () => clipboard.awaits(started);
+    setPending(started);
+    const whole = await readWhole(turn, source.source, source, wanted);
+    setPending((current) => (current === started ? null : current));
+    if (!wanted()) return;
     if (whole !== undefined) return copy(whole);
     Alert.alert(
       `Could not load the whole ${noun}`,
@@ -31,7 +37,9 @@ export function useTextCopy(turn: TurnRef, source: CopySource, noun: "message" |
       [
         {
           text: "Copy the start",
-          onPress: () => void copy(source.text, `Copied the start of the ${noun}`),
+          onPress: () => {
+            if (wanted()) void copy(source.text, `Copied the start of the ${noun}`);
+          },
         },
         { text: "Cancel", style: "cancel" },
       ],

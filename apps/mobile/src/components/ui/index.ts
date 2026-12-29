@@ -1,5 +1,6 @@
 export { ActionToast } from "./ActionToast";
 export { Button, IconButton } from "./Button";
+export type { PendingCopy } from "./clipboard";
 export { ComposerBar } from "./ComposerBar";
 export { ConnectionIndicator } from "./ConnectionIndicator";
 export { CopyControl, useCopy } from "./CopyButton";
@@ -9,7 +10,7 @@ export { ImageThumbnail } from "./ImageThumbnail";
 export { ImageViewer } from "./ImageViewer";
 export { GroupedItemFrame, ListChoiceRow, ListRow, ListSection, SectionHeader } from "./List";
 export {
-  copyText,
+  clipboard,
   prepareSearchField,
   HeaderMenuButton,
   MenuPill,

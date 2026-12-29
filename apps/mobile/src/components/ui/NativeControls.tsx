@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { requireNativeView, requireOptionalNativeModule } from "expo";
 import { radius, spacing, typography, useTheme, type ThemeTokens } from "../../design/tokens";
+import { createClipboard } from "./clipboard";
 
 export type SymbolTone =
   | "primary"
@@ -72,6 +73,7 @@ const nativeUI =
     ? requireOptionalNativeModule<{
         prepareSearchField?: (placeholderColor: string) => Promise<void>;
         copyText?: (text: string) => Promise<void>;
+        clipboardChanges?: () => number;
       }>("CrowbarNativeUI")
     : null;
 
@@ -82,12 +84,7 @@ export function prepareSearchField(placeholderColor: string) {
   void nativeUI?.prepareSearchField?.(placeholderColor);
 }
 
-/** Puts text on the system clipboard, where Universal Clipboard also shares it. */
-export async function copyText(text: string) {
-  if (!nativeUI?.copyText) return false;
-  await nativeUI.copyText(text);
-  return true;
-}
+export const clipboard = createClipboard(nativeUI);
 
 const NativeSymbol = hasNativeUI
   ? requireNativeView<NativeSymbolProps>("CrowbarNativeUI", "Symbol")

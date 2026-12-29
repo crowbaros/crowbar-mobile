@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import * as Haptics from "expo-haptics";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
-import { copyText, SFSymbol } from "./NativeControls";
+import { clipboard, SFSymbol } from "./NativeControls";
 
 const confirmationMs = 2000;
 
@@ -29,7 +29,7 @@ export function useCopy() {
   }, [copies]);
 
   async function copy(text: string, spoken = "Copied") {
-    if (!(await copyText(text))) {
+    if (!(await clipboard.write(text))) {
       AccessibilityInfo.announceForAccessibility("Could not copy");
       return;
     }

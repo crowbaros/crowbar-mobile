@@ -1,6 +1,6 @@
 import type { MachineClient } from "@crowbar/client-runtime";
 import type { ChangedFile, TextSource } from "@crowbar/contracts";
-import { readOutput, sourceKey } from "./content";
+import { readOutput, sourceKey, type TurnText } from "./content";
 
 export type OutputItem = {
   readonly thread: string;
@@ -10,6 +10,11 @@ export type OutputItem = {
 
 /** What the turn record says about an item, and nothing about the rest of the turn. */
 export type OutputRevision = readonly (string | number | boolean | null)[];
+
+/** The one revision of a text, so everything that reads it shares the same copy. */
+export function textRevision({ state, cut, text }: TurnText): OutputRevision {
+  return [state, cut, text];
+}
 
 /** What the record and the host said when something was asked for. */
 type Version = { readonly revision: OutputRevision; readonly epoch: string | undefined };
@@ -285,20 +290,28 @@ export function createOutputStore(
       if (copy.next !== null && !copy.full) return read(key, entry, "next");
     },
 
-    /** Every page of a text as its record stands now, or undefined if any of it is out of reach. */
-    async whole(item: OutputItem, revision: OutputRevision): Promise<string | undefined> {
+    /**
+     * Every page of a text as its record stands now, or undefined if any of it is out of reach or it
+     * is no longer `wanted`. What was refused before is asked for once more.
+     */
+    async whole(item: OutputItem, record: TurnText, wanted: () => boolean) {
       const key = outputKey(item);
+      const revision = textRevision(record);
+      const reachable = () => wanted() && machine.getState().sync === "live";
       // Watched, so the pages already read are not dropped to make room for the next.
       const leave = this.subscribe(key, () => {});
       try {
+        const refused = entries.get(key)?.refused;
         await this.ensure(item, revision);
-        if (this.get(key).status === "failed") await this.more(item);
+        const stillRefused = refused && entries.get(key)?.refused === refused;
+        if (stillRefused && reachable()) await this.more(item);
         for (;;) {
           const { copy, status } = this.get(key);
           const entry = entries.get(key);
           if (!copy || !entry || status !== "idle" || copy.full) return undefined;
           if (!isCurrent(copy, { ...versionNow(entry), revision })) return undefined;
           if (copy.next === null) return copy.text;
+          if (!reachable()) return undefined;
           await this.more(item);
           if (this.get(key).copy === copy) return undefined;
         }

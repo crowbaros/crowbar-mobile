@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { Alert, Linking } from "react-native";
 import type { MarkdownCodeBlock, MarkdownLinkOccurrence } from "react-native-enriched-markdown";
-import { copyText, FencedCode, Prose } from "../components/ui";
+import { clipboard, FencedCode, Prose } from "../components/ui";
 import { useTheme } from "../design/tokens";
 import { useExpanded, type TurnRef } from "./disclosures";
 import { mayOpenLink, posesAsAnotherSite } from "./links";
@@ -57,7 +57,7 @@ export function Markdown({
       `${message}\n\n${url}`,
       [
         ...(onOpen ? [{ text: "Open link", onPress: onOpen }] : []),
-        { text: "Copy address", onPress: () => void copyText(url) },
+        { text: "Copy address", onPress: () => void clipboard.write(url) },
         { text: "Close", style: "cancel" },
       ],
       { userInterfaceStyle: mode === "Dark" ? "dark" : "light" },
@@ -96,7 +96,7 @@ export function Markdown({
           {
             text: "Copy address",
             icon: "doc.on.doc",
-            onPress: ({ url }) => void copyText(url),
+            onPress: ({ url }) => void clipboard.write(url),
           },
         ],
       }}

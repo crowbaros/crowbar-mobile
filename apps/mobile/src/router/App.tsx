@@ -281,7 +281,7 @@ export function Workspace({
           }}
         >
           <StatusBar style={dark ? "light" : "dark"} />
-          <DisclosureProvider>
+          <DisclosureProvider openThread={navState.hasModal ? null : navState.threadId}>
             <WorkspaceShell
               machineId={selected ?? null}
               scopeId={navState.scopeId}

@@ -13,6 +13,9 @@ public final class CrowbarNativeUIModule: Module {
       UIPasteboard.general.string = text
     }.runOnQueue(.main)
 
+    // Counts every change by any app, and unlike reading the text it asks nobody for permission.
+    Function("clipboardChanges") { UIPasteboard.general.changeCount }
+
     OnCreate { SharedImageFile.removeAll() }
 
     OnDestroy { CrowbarImageStore.shared.clear() }

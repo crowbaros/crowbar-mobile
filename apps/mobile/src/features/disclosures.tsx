@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { MachineClient } from "@crowbar/client-runtime";
 import type { TextSource, Turn } from "@crowbar/contracts";
+import { clipboard } from "../components/ui";
 import { useHost, useSession } from "../layout/session";
 import { firstShown, openedFrom, type TurnText } from "./content";
 import { createExpansion, type Opened } from "./expansion";
@@ -17,6 +18,7 @@ import {
   NOTHING,
   outputKey,
   standsFor,
+  textRevision,
   type OutputItem,
   type OutputRevision,
 } from "./outputStore";
@@ -36,18 +38,31 @@ function createScope(machine: MachineClient | undefined) {
 const DisclosureContext = createContext<ReturnType<typeof createScope> | null>(null);
 
 /** Holds what transcript rows must not lose when they unmount, for the selected machine only. */
-export function DisclosureProvider({ children }: { readonly children: ReactNode }) {
+export function DisclosureProvider({
+  openThread,
+  children,
+}: {
+  /** The thread in front, if any. A copy still loading is dropped when this changes. */
+  readonly openThread: string | null;
+  readonly children: ReactNode;
+}) {
   const { machine } = useSession();
   const [scope, setScope] = useState(() => createScope(machine));
   if (scope.machine !== machine) setScope(createScope(machine));
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- drop text read from the machine as soon as its client reports this device revoked
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- drop text read from the machine as soon as its client reports this device revoked, and a copy that is still loading also once its thread or machine is left
   useEffect(() => {
     const { machine: source, outputs } = scope;
-    return source?.subscribe(() => {
-      if (source.getState().transport === "revoked") outputs?.clear();
+    const unsubscribe = source?.subscribe(() => {
+      if (source.getState().transport !== "revoked") return;
+      outputs?.clear();
+      clipboard.drop();
     });
-  }, [scope]);
+    return () => {
+      unsubscribe?.();
+      clipboard.drop();
+    };
+  }, [scope, openThread]);
 
   return <DisclosureContext.Provider value={scope}>{children}</DisclosureContext.Provider>;
 }
@@ -136,10 +151,10 @@ function useOutput(item: OutputItem, revision: OutputRevision, whole: string | n
  * text is read. Until it arrives, what was shown before the cut stands in, or else its start.
  */
 export function useTurnText({ thread, turn }: TurnRef, source: TextSource, record: TurnText) {
-  const { text, state, cut } = record;
+  const { text, cut } = record;
   const { copy, ...output } = useOutput(
     { thread, turn, source },
-    [state, cut, text],
+    textRevision(record),
     cut ? null : text,
   );
   if (!cut) {
@@ -151,11 +166,15 @@ export function useTurnText({ thread, turn }: TurnRef, source: TextSource, recor
   return { ...output, text: copy.text, more: copy.next !== null, full: copy.full };
 }
 
-/** Reads a text to its end. Gives undefined when that did not work, never a part of it. */
+/** Reads a text to its end while it is `wanted`. Gives undefined when that did not work, never a part of it. */
 export function useWholeText() {
   const outputs = useContext(DisclosureContext)?.outputs;
-  return async ({ thread, turn }: TurnRef, source: TextSource, { text, state, cut }: TurnText) =>
-    cut ? outputs?.whole({ thread, turn, source }, [state, text]) : text;
+  return async (
+    { thread, turn }: TurnRef,
+    source: TextSource,
+    record: TurnText,
+    wanted: () => boolean,
+  ) => (record.cut ? outputs?.whole({ thread, turn, source }, record, wanted) : record.text);
 }
 
 export type ChangesRecord = Pick<Turn, "thread" | "turn" | "state" | "changes">;

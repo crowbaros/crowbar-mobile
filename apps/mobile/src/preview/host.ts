@@ -235,11 +235,10 @@ class SampleHost {
     const id = "id" in source ? source.id : source.type;
     const reads = (this.textReads.get(id) ?? 0) + (offset === 0 ? 1 : 0);
     this.textReads.set(id, reads);
-    const refusals = this.textReads.get(id + ":refused") ?? 0;
-    // Copying tries twice before it says that the rest is out of reach.
-    if (id === "export" ? offset > 0 && refusals < 1 : id === "message" && refusals < 2) {
-      this.textReads.set(id + ":refused", refusals + 1);
-      throw new Error("This sample refuses its first tries.");
+    const refuses = id === "message" || (id === "export" && offset > 0);
+    if (refuses && !this.textReads.has(id + ":refused")) {
+      this.textReads.set(id + ":refused", 1);
+      throw new Error("This sample refuses its first try.");
     }
     const text = `${sampleOutputs[id] ?? "No sample text"}\nSample read ${reads}`;
     const next = offset + textPageSize;
