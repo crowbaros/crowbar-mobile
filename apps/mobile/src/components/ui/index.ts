@@ -3,6 +3,7 @@ export { Button, IconButton } from "./Button";
 export type { PendingCopy } from "./clipboard";
 export { ComposerBar } from "./ComposerBar";
 export { ComposerDock } from "./ComposerDock";
+export { ReturnSendsContext } from "./ComposerInput";
 export { ConnectionIndicator } from "./ConnectionIndicator";
 export { CopyControl, useCopy } from "./CopyButton";
 export { DisclosureList, DisclosureRow, DisclosureStack } from "./DisclosureRow";
@@ -10,7 +11,7 @@ export { CapsuleStatus, FloatingCapsule } from "./FloatingCapsule";
 export { FencedCode } from "./FencedCode";
 export { ImageThumbnail } from "./ImageThumbnail";
 export { ImageViewer } from "./ImageViewer";
-export { KeyboardPage, useKeyboardDrag } from "./KeyboardPage";
+export { KeyboardPage, UnderDock } from "./KeyboardPage";
 export {
   GroupedItemFrame,
   ListChoiceRow,

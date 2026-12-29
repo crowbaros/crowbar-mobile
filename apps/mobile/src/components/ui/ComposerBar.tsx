@@ -73,6 +73,9 @@ export function ComposerBar({
             onFocus?.();
           }}
           onBlur={() => setFocused(false)}
+          onSubmit={() => {
+            if (!actionDisabled && !actionLoading) onAction();
+          }}
         />
         <View style={composerStyles.toolbarRow}>
           <ScrollView

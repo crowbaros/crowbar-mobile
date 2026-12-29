@@ -284,8 +284,17 @@ export function Pair({ navigation }: Screen<"Pair">) {
 }
 
 export function Settings({ navigation }: Screen<"Settings">) {
-  const { client, select, machine, appearance, setAppearance, streamHaptics, setStreamHaptics } =
-    useSession();
+  const {
+    client,
+    select,
+    machine,
+    appearance,
+    setAppearance,
+    streamHaptics,
+    setStreamHaptics,
+    returnSends,
+    setReturnSends,
+  } = useSession();
   const machines = client.list();
   const current = machine?.getState().registration.id;
   const { run, busy, error } = useAction();
@@ -359,6 +368,18 @@ export function Settings({ navigation }: Screen<"Settings">) {
           subtitle="Feel light taps as a reply arrives."
           value={streamHaptics}
           onChange={setStreamHaptics}
+        />
+      </ListSection>
+
+      <ListSection
+        title="Hardware keyboard"
+        footer="Command-Return always sends. Shift-Return always starts a new line."
+      >
+        <ListSwitchRow
+          title="Return sends"
+          subtitle="Otherwise Return starts a new line."
+          value={returnSends}
+          onChange={setReturnSends}
         />
       </ListSection>
 
