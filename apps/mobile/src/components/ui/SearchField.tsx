@@ -45,7 +45,7 @@ const searchStyles = StyleSheet.create({
   input: {
     ...typography.body,
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     fontSize: 16,
   },
 });

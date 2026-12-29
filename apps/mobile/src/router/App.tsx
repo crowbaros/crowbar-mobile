@@ -26,7 +26,7 @@ import {
   type Appearance,
   type AppearancePreference,
 } from "../design/tokens";
-import { Button, IconButton, styles } from "../components/ui";
+import { IconButton, styles } from "../components/ui";
 import { ConnectionTitle, SessionContext, useAccess, useMachineValue } from "../layout/session";
 import { PaneInsets } from "../layout/split";
 import { WorkspaceShell, useWorkspaceLayout } from "../layout/workspace";
@@ -368,10 +368,10 @@ export function Workspace({
                         options={({ navigation: sheet }) => ({
                           ...sheetRoute({ title: "Model and access", detents: [0.7, 1] }),
                           headerRight: () => (
-                            <Button
-                              title="Done"
-                              variant="ghost"
-                              size="compact"
+                            <IconButton
+                              icon="checkmark"
+                              accessibilityLabel="Done"
+                              inSheet
                               onPress={() => sheet.goBack()}
                             />
                           ),

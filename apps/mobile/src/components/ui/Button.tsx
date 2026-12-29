@@ -126,6 +126,7 @@ export function IconButton({
   variant = "plain",
   disabled = false,
   loading = false,
+  inSheet = false,
 }: {
   readonly icon: string;
   readonly accessibilityLabel: string;
@@ -133,6 +134,8 @@ export function IconButton({
   readonly variant?: "plain" | "quiet" | "tonal" | "primary" | "danger";
   readonly disabled?: boolean;
   readonly loading?: boolean;
+  /** UIKit draws a sheet that is not at full height a little smaller, and its targets with it. */
+  readonly inSheet?: boolean;
 }) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
@@ -192,6 +195,7 @@ export function IconButton({
       onPress={onPress}
       style={({ pressed }) => [
         buttonStyles.iconHitArea,
+        inSheet && buttonStyles.sheetHitArea,
         {
           outlineColor: theme.focus,
           outlineWidth: focused ? 2 : 0,
@@ -268,6 +272,7 @@ const buttonStyles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
   },
+  sheetHitArea: { width: 47, height: 47 },
   iconPlain: {
     width: 34,
     height: 34,

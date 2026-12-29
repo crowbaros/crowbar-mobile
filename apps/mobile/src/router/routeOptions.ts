@@ -36,7 +36,6 @@ export function sheetRoute(
       ? {
           presentation: "formSheet",
           sheetAllowedDetents: options.detents,
-          sheetGrabberVisible: true,
         }
       : { presentation: "modal" }),
     headerBackVisible: false,

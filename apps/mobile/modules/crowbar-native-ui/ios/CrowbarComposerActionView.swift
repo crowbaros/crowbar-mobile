@@ -36,6 +36,7 @@ final class CrowbarComposerActionView: ExpoView {
     super.init(appContext: appContext)
     disc.layer.cornerRadius = Self.discSize / 2
     disc.isUserInteractionEnabled = false
+    disc.accessibilityElementsHidden = true
     symbol.contentMode = .center
     spinner.hidesWhenStopped = true
     disc.addSubview(symbol)
