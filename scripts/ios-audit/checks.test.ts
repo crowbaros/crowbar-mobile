@@ -279,55 +279,55 @@ test("parseSnapshotEnvelope and parseAuditEnvelope fail closed on empty, truncat
   assert.deepEqual(audit, { findings: [], limitations: ["simulator contrast unavailable"] });
 });
 
-test("only a control that its scroll area says is partly scrolled away is excused from the 44pt minimum", () => {
-  const at = (label: string, y: number, height: number, width = 44): AuditFinding => ({
+test("only a control that is large enough where its scroll area hides part of it is excused from the 44pt minimum", () => {
+  const seen = (label: string, y: number, height: number): AuditFinding => ({
     kind: "small-target",
     role: "button",
     label,
-    rect: { x: 16, y, width, height },
+    rect: { x: 16, y, width: 44, height },
   });
   const findings = [
-    at("Copy above", 124, 15),
-    at("Copy below", 770, 10),
-    at("Narrow as well", 124, 15, 20),
-    at("Small inside", 300, 28),
-    at("Small in a bar", 124, 30),
-    { ...at("Copy above", 124, 15), kind: "missing-name" },
-    at("Not in the snapshot", 124, 15),
+    seen("Half under the header", 124, 15),
+    seen("Half below the edge", 770, 10),
+    seen("Small, and half under the header", 124, 15),
+    seen("Small", 300, 28),
+    seen("Half off a fixed bar", 780, 20),
+    { ...seen("Half under the header", 124, 15), kind: "missing-name" },
+    seen("Not in the snapshot", 124, 15),
   ];
-  const audit = (hidden: { hiddenContentAbove?: boolean; hiddenContentBelow?: boolean }) =>
-    withoutScrollClipped(
-      findings,
-      baseSnapshot([
-        { index: 0, kind: "application", rect: { x: 0, y: 0, width: 402, height: 874 } },
-        {
-          index: 1,
-          parentIndex: 0,
-          kind: "scroll-area",
-          rect: { x: 16, y: 124, width: 370, height: 656 },
-          ...hidden,
-        },
-        ...findings.slice(0, 5).map(({ label, rect }, i) => ({
-          index: i + 2,
-          parentIndex: label === "Small in a bar" ? 0 : 1,
-          kind: "button",
-          label,
-          rect,
-        })),
-      ]),
-    );
-  const scrolled = audit({ hiddenContentAbove: true, hiddenContentBelow: true });
-  assert.deepEqual(scrolled.clippedByScrolling, findings.slice(0, 2));
-  assert.deepEqual(scrolled.findings, findings.slice(2));
-  assert.deepEqual(audit({ hiddenContentBelow: true }).clippedByScrolling, [findings[1]]);
-  assert.deepEqual(audit({}).findings, findings, "at rest, what is small is small");
+  const whole = [
+    [95, 44],
+    [770, 44],
+    [111, 28],
+    [300, 28],
+    [780, 44],
+  ] as const;
+  const { findings: counted, clippedByScrolling } = withoutScrollClipped(
+    findings,
+    baseSnapshot([
+      { index: 0, kind: "application", rect: { x: 0, y: 0, width: 402, height: 874 } },
+      {
+        index: 1,
+        parentIndex: 0,
+        kind: "scroll-area",
+        rect: { x: 0, y: 0, width: 402, height: 874 },
+      },
+      ...whole.map(([y, height], i) => ({
+        index: i + 2,
+        parentIndex: findings[i]!.label === "Half off a fixed bar" ? 0 : 1,
+        kind: "button",
+        label: findings[i]!.label,
+        rect: { x: 16, y, width: 44, height },
+      })),
+    ]),
+  );
+  assert.deepEqual(clippedByScrolling, findings.slice(0, 2));
+  assert.deepEqual(counted, findings.slice(2));
 
   const capture = { screen: "stream", viewport: { width: 402, height: 874 }, checks: [] };
-  const report = renderMarkdownReport([
-    { ...capture, findings: [], clippedByScrolling: scrolled.clippedByScrolling },
-  ]);
+  const report = renderMarkdownReport([{ ...capture, findings: [], clippedByScrolling }]);
   assert.match(report, /\| 0 \| PASS \|/);
-  assert.match(report, /clipped by scrolling \(Copy above\)/);
+  assert.match(report, /clipped by scrolling \(Half under the header\)/);
 });
 
 test("a scene that could not be captured fails the report and a comparison", () => {

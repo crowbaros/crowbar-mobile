@@ -59,8 +59,8 @@ function runAgentDevice(bin: string, args: string[], forwarded: string[]): strin
   });
 }
 
-function takeSnapshot(bin: string, forwarded: string[]): Snapshot {
-  return parseSnapshotEnvelope(runAgentDevice(bin, ["snapshot", "--json"], forwarded));
+function takeSnapshot(bin: string, forwarded: string[], ...flags: string[]): Snapshot {
+  return parseSnapshotEnvelope(runAgentDevice(bin, ["snapshot", "--json", ...flags], forwarded));
 }
 
 async function captureScreen(input: {
@@ -84,7 +84,10 @@ async function captureScreen(input: {
 
   const checks = evaluateLayout(snapshot, APP_ID);
   const { findings: found, limitations } = parseAuditEnvelope(auditRaw);
-  const { findings, clippedByScrolling } = withoutScrollClipped(found, snapshot);
+  const { findings, clippedByScrolling } = withoutScrollClipped(
+    found,
+    takeSnapshot(input.bin, input.forwarded, "--raw"),
+  );
   const capture: AuditCapture = {
     screen: input.screen,
     viewport: snapshot.viewport,

@@ -23,8 +23,6 @@ export type SnapshotNode = {
   readonly keyboardOwned?: boolean;
   readonly bundleId?: string;
   readonly systemBar?: string;
-  readonly hiddenContentAbove?: boolean;
-  readonly hiddenContentBelow?: boolean;
 };
 
 export type Snapshot = {
@@ -193,34 +191,32 @@ function isUndersizedDueToScrollClip(node: SnapshotNode, snapshot: Snapshot): bo
   return heightShort || widthShort;
 }
 
-function sameRect(a: Rect, b: Rect): boolean {
-  return (["x", "y", "width", "height"] as const).every((side) => Math.abs(a[side] - b[side]) <= 1);
+function isInside(inner: Rect, outer: Rect): boolean {
+  return (
+    inner.x >= outer.x - 1 &&
+    inner.y >= outer.y - 1 &&
+    inner.x + inner.width <= outer.x + outer.width + 1 &&
+    inner.y + inner.height <= outer.y + outer.height + 1
+  );
 }
 
 /**
- * Whether a control is short only because its scroll area hides the rest of it: it ends at an edge
- * of the area, and the area says that it has more content past that edge. A control outside a
- * scroll area, or in one that is at rest there, is as small as it looks.
+ * Sets apart the controls that are large enough but partly scrolled out of sight. The audit
+ * measures what shows of a control. A raw snapshot has its whole frame, so a control that is small
+ * itself still counts, at whatever edge it is, and so does everything outside a scroll area.
  */
-function isScrolledPartlyAway(finding: AuditFinding, snapshot: Snapshot): boolean {
-  const rect = finding.rect;
-  if (finding.kind !== "small-target" || !rect || rect.width < MIN_TOUCH_PT - 0.5) return false;
-  const node = snapshot.nodes.find(
-    (n) => n.rect && sameRect(n.rect, rect) && n.kind === finding.role && n.label === finding.label,
-  );
-  const area =
-    node && ancestors(node, snapshot).find((p) => p.kind === "scroll-area" && p.rect !== undefined);
-  if (!area?.rect) return false;
-  const top = Math.abs(rect.y - area.rect.y);
-  const bottom = Math.abs(rect.y + rect.height - (area.rect.y + area.rect.height));
-  return (
-    (top <= SCROLL_CLIP_TOLERANCE && area.hiddenContentAbove === true) ||
-    (bottom <= SCROLL_CLIP_TOLERANCE && area.hiddenContentBelow === true)
-  );
-}
-
-export function withoutScrollClipped(findings: readonly AuditFinding[], snapshot: Snapshot) {
-  const clipped = findings.filter((finding) => isScrolledPartlyAway(finding, snapshot));
+export function withoutScrollClipped(findings: readonly AuditFinding[], raw: Snapshot) {
+  const clipped = findings.filter(({ kind, label, rect }) => {
+    if (kind !== "small-target" || !rect) return false;
+    return raw.nodes.some(
+      (node) =>
+        node.label === label &&
+        node.rect !== undefined &&
+        Math.min(node.rect.width, node.rect.height) >= MIN_TOUCH_PT - 0.5 &&
+        isInside(rect, node.rect) &&
+        ancestors(node, raw).some((parent) => parent.kind === "scroll-area"),
+    );
+  });
   return { findings: findings.filter((f) => !clipped.includes(f)), clippedByScrolling: clipped };
 }
 
