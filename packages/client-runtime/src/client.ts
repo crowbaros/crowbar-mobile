@@ -638,6 +638,7 @@ export class MachineClient {
     if (event.type === "threads" && event.removed.length) {
       this.invalidateReads();
       this.offline = this.offline.filter((turn) => !event.removed.includes(turn.thread));
+      for (const thread of event.removed) this.bridged.delete(thread);
     }
     if (event.type === "answer_delta" || event.type === "turn" || event.type === "turn_changes") {
       this.checkpoint ??= setTimeout(() => this.flush(), 350);
@@ -731,6 +732,8 @@ export class MachineClient {
     let kept: Turn[] = [];
     if (!before) {
       if (reply.more && boundary) kept = this.savedUpTo(thread, boundary);
+      // What does not lead up to this page is gone or cut off, and must not come back later.
+      this.offline = this.offline.filter((turn) => turn.thread !== thread);
       this.caughtUp.add(thread);
       this.bridged.delete(thread);
     }

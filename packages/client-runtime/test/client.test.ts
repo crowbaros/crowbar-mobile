@@ -903,9 +903,10 @@ test("a thread keeps its saved turns through a new snapshot until its newest pag
   restart("f", 11);
   assert.equal(await page([done(11)], true), "9");
 
-  restart("e", 10);
-  assert.equal(await page([done(10)], false), undefined, "the host has nothing older");
-  assert.deepEqual(shown(), [10]);
+  restart("e", 12);
+  assert.deepEqual(shown(), [9, 10, 11, 12], "turns that were dropped do not come back");
+  assert.equal(await page([done(12)], false), undefined, "the host has nothing older");
+  assert.deepEqual(shown(), [12]);
 });
 
 test("history returns the page boundary even if an older active turn is already in the snapshot", async (t) => {
