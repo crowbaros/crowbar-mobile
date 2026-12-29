@@ -54,8 +54,8 @@ final class CrowbarKeyboardPageView: ExpoView {
     let height = max(0, floor - keyboardLayoutGuide.layoutFrame.minY)
     // A keyboard that rises for a sheet or an alert is not this page's, but one that leaves is.
     if height < keyboard || (height > keyboard && ownsKeyboard) { keyboard = height }
-    let bottom = keyboard > 0 ? floor - keyboard : floor - Self.restingGap
-    var top = floor
+    let bottom = floor - max(keyboard, Self.restingGap)
+    var top = floor - keyboard
     if let dock, dock.bounds.height > 0 {
       dock.place(bottom: bottom, in: self)
       dock.fadeEdge(of: content?.scrollView)
@@ -132,7 +132,10 @@ enum UnderDockRest: String, Enumerable {
 }
 
 /// Holds the scroll view that runs behind the dock. Its insets leave out what the dock and the
-/// keyboard cover, and its offset follows them, so a reader at the end stays at the end.
+/// keyboard cover, and its offset follows them.
+///
+/// A list that follows its end stays there: whatever changes size, `fit` moves the offset to the new
+/// end in the same layout pass. Only a scroll away from the end stops that, or the list itself.
 final class CrowbarUnderDockView: ExpoView {
   let onCoveredChange = EventDispatcher()
 
@@ -140,9 +143,11 @@ final class CrowbarUnderDockView: ExpoView {
   fileprivate private(set) weak var scrollView: UIScrollView?
   private var watches: [NSKeyValueObservation] = []
   private var covered: CGFloat = 0
-  private var reported: CGFloat?
+  /// The last two heights the list was told. It scrolls to the end by the one it knows.
+  private var told: [CGFloat] = []
   private var fitted: Fit?
   private var atEnd = true
+  private var offset: CGFloat = 0
 
   private struct Fit: Equatable {
     let height: CGFloat
@@ -153,6 +158,9 @@ final class CrowbarUnderDockView: ExpoView {
 
   /// Where content that is shorter than the room for it comes to rest.
   var rest = UnderDockRest.start { didSet { if rest != oldValue { setNeedsLayout() } } }
+
+  /// The list means to stay at its end, which it doesn't while it holds a turn in place.
+  var followsEnd = false
 
   /// The finger has the scroll offset, and the keyboard with it.
   var isDragged: Bool { scrollView?.isDragging == true }
@@ -167,12 +175,23 @@ final class CrowbarUnderDockView: ExpoView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    if scrollView?.isDescendant(of: self) != true { attach() }
+    if scrollView?.isDescendant(of: self) != true {
+      detach()
+      attach()
+    }
     page?.place()
   }
 
+  override func willRemoveSubview(_ subview: UIView) {
+    super.willRemoveSubview(subview)
+    // What floats over the scroll view comes and goes too.
+    guard let scrollView, scrollView.isDescendant(of: subview) || !scrollView.isDescendant(of: self)
+    else { return }
+    detach()
+    setNeedsLayout()
+  }
+
   private func attach() {
-    watches = []
     scrollView = firstScrollView(in: self)
     guard let scrollView else { return }
     scrollView.automaticallyAdjustsScrollIndicatorInsets = false
@@ -185,6 +204,16 @@ final class CrowbarUnderDockView: ExpoView {
     scrollView.panGestureRecognizer.addTarget(self, action: #selector(dragged))
   }
 
+  /// React Native hands the scroll view to another screen later, and resets everything but these.
+  private func detach() {
+    watches = []
+    guard let scrollView else { return }
+    scrollView.panGestureRecognizer.removeTarget(self, action: #selector(dragged))
+    scrollView.automaticallyAdjustsScrollIndicatorInsets = true
+    scrollView.verticalScrollIndicatorInsets = .zero
+    self.scrollView = nil
+  }
+
   @objc private func dragged(_ pan: UIPanGestureRecognizer) {
     guard pan.state == .ended || pan.state == .cancelled else { return }
     // The pan ends just before the scroll view stops dragging.
@@ -193,14 +222,16 @@ final class CrowbarUnderDockView: ExpoView {
 
   fileprivate func cover(from line: CGFloat, in page: UIView) {
     covered = max(0, bounds.height - convert(CGPoint(x: 0, y: line), from: page).y)
-    if !isDragged, reported != covered {
-      reported = covered
+    if !isDragged, told.last != covered {
+      told = told.suffix(1) + [covered]
       onCoveredChange(["covered": covered])
     }
     fit()
   }
 
-  private var end: CGFloat {
+  private var end: CGFloat { end(above: covered) }
+
+  private func end(above covered: CGFloat) -> CGFloat {
     guard let scrollView else { return 0 }
     return scrollView.contentSize.height + covered - scrollView.bounds.height
   }
@@ -208,7 +239,17 @@ final class CrowbarUnderDockView: ExpoView {
   /// Only for the geometry it was fitted to, because content changes size before its offset follows.
   private func scrolled() {
     guard let scrollView, fitted == geometry(of: scrollView) else { return }
-    atEnd = scrollView.contentOffset.y >= end - 1
+    let before = offset
+    offset = scrollView.contentOffset.y
+    if offset >= end - 1 {
+      atEnd = true
+    } else if atEnd, followsEnd, !scrollView.isDragging, !scrollView.isDecelerating,
+      told.contains(where: { abs(offset - end(above: $0)) < 1 })
+    {
+      scrollView.contentOffset.y = end
+    } else if offset < before || scrollView.isDragging || scrollView.isDecelerating {
+      atEnd = false
+    }
   }
 
   private func geometry(of scrollView: UIScrollView) -> Fit {
@@ -222,10 +263,8 @@ final class CrowbarUnderDockView: ExpoView {
     let now = geometry(of: scrollView)
     guard now != fitted else { return }
     let before = scrollView.contentOffset.y
-    let wasAtEnd = atEnd
     let spare = max(0, -end)
     let moved = now.covered != fitted?.covered
-    let shrank = now.content < fitted?.content ?? 0
     var inset = scrollView.contentInset
     let top: CGFloat
     switch rest {
@@ -236,19 +275,22 @@ final class CrowbarUnderDockView: ExpoView {
     }
     inset.top = top
     inset.bottom = covered
+    // UIKit may move the offset to fit the insets, which is not a scroll.
+    fitted = nil
     if scrollView.contentInset != inset { scrollView.contentInset = inset }
     if scrollView.verticalScrollIndicatorInsets.bottom != covered {
       scrollView.verticalScrollIndicatorInsets.bottom = covered
     }
-    fitted = now
     // The finger, or the bounce after it, already moves toward these insets.
     if !isDragged, moved || !scrollView.isDecelerating {
       let last = max(-top, end)
-      let stays = rest == .end && wasAtEnd && (moved || shrank)
-      let offset = stays ? last : min(max(before, -top), last)
-      if scrollView.contentOffset.y != offset { scrollView.contentOffset.y = offset }
+      let stays = rest == .end && followsEnd && atEnd
+      let target = stays ? last : min(max(before, -top), last)
+      if scrollView.contentOffset.y != target { scrollView.contentOffset.y = target }
     }
-    scrolled()
+    fitted = now
+    offset = scrollView.contentOffset.y
+    if isDragged || offset >= end - 1 { atEnd = offset >= end - 1 }
   }
 }
 

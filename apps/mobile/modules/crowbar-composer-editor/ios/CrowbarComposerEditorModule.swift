@@ -48,6 +48,7 @@ public final class CrowbarComposerEditorModule: Module {
       ViewName("UnderDock")
       Events("onCoveredChange")
       Prop("rest") { (view: CrowbarUnderDockView, value: UnderDockRest) in view.rest = value }
+      Prop("followsEnd") { (view: CrowbarUnderDockView, value: Bool) in view.followsEnd = value }
     }
   }
 }
