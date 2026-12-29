@@ -217,9 +217,11 @@ export class MachineClient {
   }
 
   reconnect() {
-    if (!this.active || this.state.transport !== "offline") return;
+    const { transport } = this.state;
+    if (!this.active || (transport !== "offline" && transport !== "connecting")) return;
+    // An attempt already under way keeps going, but if it fails the next one follows soon.
     this.attempts = 0;
-    void this.connect();
+    if (transport === "offline") void this.connect();
   }
 
   discard() {

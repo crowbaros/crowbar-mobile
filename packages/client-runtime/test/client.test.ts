@@ -329,6 +329,26 @@ test("reconnect skips the backoff wait without a second attempt, socket or orpha
   t.mock.timers.tick(1000);
   assert.equal(attempts, before + 1);
   await flush();
+  for (let failed = 0; failed < 6; failed++) {
+    t.mock.timers.tick(30_000);
+    await flush();
+  }
+  let fail = () => {};
+  auth.renew = () => {
+    attempts++;
+    return new Promise((_, reject) => (fail = () => reject(new Error("asleep"))));
+  };
+  t.mock.timers.tick(30_000);
+  assert.equal(machine.getState().transport, "connecting");
+  const hanging = attempts;
+  machine.reconnect();
+  assert.equal(attempts, hanging);
+  fail();
+  await flush();
+  t.mock.timers.tick(1000);
+  assert.equal(attempts, hanging + 1);
+  fail();
+  await flush();
 
   auth.renew = async () => {
     attempts++;

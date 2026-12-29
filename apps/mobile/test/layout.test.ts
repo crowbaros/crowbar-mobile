@@ -185,7 +185,7 @@ test("offline and its Reconnect outlast automatic retries that hang until the ma
   set("connecting");
   settled.recover();
   assert.equal(settled.getState(), "connecting");
-  assert.deepEqual(calls, []);
+  assert.deepEqual(calls, ["reconnect"]);
   set("offline");
   assert.equal(settled.getState(), "offline");
   set("connecting");

@@ -115,7 +115,7 @@ export class SettledConnection {
 
   recover() {
     const kind = connectionKind(this.source);
-    if (kind === "offline") this.source.reconnect();
+    if (kind === "offline" || kind === "connecting") this.source.reconnect();
     else if (kind === "revoked" || kind === "unsupported") this.source.retryAuthentication();
     this.announced = null;
     this.show();
