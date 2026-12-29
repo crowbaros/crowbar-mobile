@@ -206,11 +206,13 @@ function isInside(inner: Rect, outer: Rect): boolean {
  * itself still counts, at whatever edge it is, and so does everything outside a scroll area.
  */
 export function withoutScrollClipped(findings: readonly AuditFinding[], raw: Snapshot) {
-  const clipped = findings.filter(({ kind, label, rect }) => {
-    if (kind !== "small-target" || !rect) return false;
+  const clipped = findings.filter(({ kind, role, label, rect }) => {
+    // Without a name, the frame could be that of a row around the control.
+    if (kind !== "small-target" || !rect || !label) return false;
     return raw.nodes.some(
       (node) =>
         node.label === label &&
+        (node.kind === role || (role === "text-field" && node.editable === true)) &&
         node.rect !== undefined &&
         Math.min(node.rect.width, node.rect.height) >= MIN_TOUCH_PT - 0.5 &&
         isInside(rect, node.rect) &&

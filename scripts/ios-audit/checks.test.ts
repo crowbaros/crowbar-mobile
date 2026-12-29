@@ -294,6 +294,7 @@ test("only a control that is large enough where its scroll area hides part of it
     seen("Half off a fixed bar", 780, 20),
     { ...seen("Half under the header", 124, 15), kind: "missing-name" },
     seen("Not in the snapshot", 124, 15),
+    seen("Icon in a row of the same name", 400, 20),
   ];
   const whole = [
     [95, 44],
@@ -319,6 +320,13 @@ test("only a control that is large enough where its scroll area hides part of it
         label: findings[i]!.label,
         rect: { x: 16, y, width: 44, height },
       })),
+      {
+        index: 9,
+        parentIndex: 1,
+        kind: "other",
+        label: "Icon in a row of the same name",
+        rect: { x: 0, y: 390, width: 402, height: 48 },
+      },
     ]),
   );
   assert.deepEqual(clippedByScrolling, findings.slice(0, 2));
