@@ -9,11 +9,38 @@ struct SwipeRowAction: Record {
   @Field var foreground: UIColor?
 }
 
+/// Draws a symbol without becoming an image element of its own inside the button.
+private final class SwipeActionGlyph: UIView {
+  private let image: UIImage?
+
+  init(symbol: String, color: UIColor) {
+    image = UIImage(
+      systemName: symbol,
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+    )?.withTintColor(color, renderingMode: .alwaysOriginal)
+    super.init(frame: .zero)
+    isOpaque = false
+    isUserInteractionEnabled = false
+    contentMode = .center
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func draw(_ rect: CGRect) {
+    guard let image else { return }
+    image.draw(
+      at: CGPoint(
+        x: (bounds.width - image.size.width) / 2, y: (bounds.height - image.size.height) / 2))
+  }
+}
+
 private final class SwipeActionButton: UIControl {
-  private let icon = UIImageView()
+  private let icon: SwipeActionGlyph
   private let label = UILabel()
 
   init(action: SwipeRowAction) {
+    let foreground = action.foreground ?? .white
+    icon = SwipeActionGlyph(symbol: action.icon, color: foreground)
     super.init(frame: .zero)
     backgroundColor = action.background ?? .systemGray
     clipsToBounds = true
@@ -21,15 +48,7 @@ private final class SwipeActionButton: UIControl {
     accessibilityTraits = .button
     accessibilityLabel = action.label
 
-    let foreground = action.foreground ?? .white
     let metrics = UIFontMetrics(forTextStyle: .caption1)
-    icon.image = UIImage(
-      systemName: action.icon,
-      withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
-    )
-    icon.tintColor = foreground
-    icon.contentMode = .center
-    icon.isAccessibilityElement = false
     label.isAccessibilityElement = false
     label.text = action.label
     label.textColor = foreground
@@ -140,6 +159,14 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
   override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
     if subview !== actionsView { bringSubviewToFront(actionsView) }
+  }
+
+  /// React recycles the row's views, so a leftover shift would reappear somewhere unrelated.
+  override func willRemoveSubview(_ subview: UIView) {
+    super.willRemoveSubview(subview)
+    guard subview !== actionsView else { return }
+    subview.layer.removeAllAnimations()
+    subview.transform = .identity
   }
 
   override func layoutSubviews() {
