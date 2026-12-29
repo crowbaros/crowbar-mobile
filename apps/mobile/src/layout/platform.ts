@@ -1,13 +1,7 @@
-import { AccessibilityInfo, Alert, Dimensions, Platform } from "react-native";
-import { classifyWidth } from "./widthClass";
+import { AccessibilityInfo, Alert, Platform } from "react-native";
 
 export function defaultDeviceName(): string {
   return Platform.OS === "ios" && Platform.isPad ? "iPad" : "iPhone";
-}
-
-// For replies that outlive the render that asked, whose layout metrics may be stale.
-export function windowIsWide(): boolean {
-  return classifyWidth(Dimensions.get("window").width) !== "compact";
 }
 
 export function announcePoliteHint(message: string): void {

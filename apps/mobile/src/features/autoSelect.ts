@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { useIsFocused } from "@react-navigation/native";
 import { useMachine, useSession } from "../layout/session";
-import { windowIsWide } from "../layout/platform";
 import { useWorkspaceLayout } from "../layout/workspace";
 import { autoSelectThread, closeAutoThread } from "../router/navigation";
 import type { Screen } from "../router/routes";
@@ -9,8 +8,9 @@ import { rootSelection, threadExit, type ExitReason } from "./threadOrder";
 
 export function useThreadExit() {
   const { machine } = useMachine();
+  const { showsSidebarNow } = useWorkspaceLayout();
   return (id: string, reason: ExitReason) =>
-    threadExit(machine.getState().snapshot, id, reason, windowIsWide());
+    threadExit(machine.getState().snapshot, id, reason, showsSidebarNow());
 }
 
 export function useAutoSelect({ navigation, route }: Screen<"Threads">) {
