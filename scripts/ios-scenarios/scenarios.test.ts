@@ -266,6 +266,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "thread-access-change",
     "copy-whole-text",
     "threads-swipe-archive",
+    "thread-rotate",
   ]) {
     const scenario = scenarios.find((s) => s.id === id);
     assert.ok(scenario, `expected scenario ${id}`);
