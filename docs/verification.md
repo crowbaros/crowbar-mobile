@@ -63,18 +63,20 @@ an item that you could not try as not tried.
 - [ ] Open the sheet from the composer. Change effort, model and mode, and
       confirm each on the desktop. Full access shows on the composer.
 - [ ] Open the sheet during a turn. It says that Lever can change this once
-      the turn ends, and nothing in it can be chosen.
+      the turn ends. You can look at other harnesses, but choose nothing.
 - [ ] Move a thread with Full access to Codex, and one from Codex back.
       Where the app asks for access, no message goes out until you choose.
 
 ### Turns
 
-- [ ] **Send** starts a turn and its text streams. Type during the turn:
-      the button says **Steer**, and the message reaches the running turn.
-      Clear the text: the button says **Stop** and ends the turn.
-- [ ] Watch the capsule above the composer. Its time counts up from the
-      start of the turn, and its Stop works too. Queue two messages on the
-      desktop and check the count. The capsule goes when the turn ends.
+- [ ] The arrow sends, a turn starts and its text streams. During the turn
+      the empty composer says **Steer…**. Type: the arrow sends the message
+      to the running turn. Clear the text: the square ends the turn.
+- [ ] Start a turn from the phone and watch the capsule above the composer.
+      Its time counts up from the start of the turn, which it shows only for
+      a turn that the app saw start. Its Stop works too. Queue two messages
+      on the desktop and check the count. The capsule goes when the last
+      queued turn ends.
 - [ ] Scroll up while text streams. The page stays where you read, and the
       button for the latest turn appears. Tap it: the page follows again.
       Load earlier turns during a turn without losing your place.
@@ -105,20 +107,24 @@ an item that you could not try as not tried.
 ### Accessibility and layout
 
 - [ ] With VoiceOver, open a thread, write and send a message, change the
-      model, answer a request, and stop a turn. Every control has a name,
-      a new request is announced once, and focus is never lost.
+      model, answer a request, and stop a turn. Every control has a name
+      (the composer’s button is **Send**, **Steer** or **Stop**), a request
+      that comes alone is announced once, and focus is never lost.
 - [ ] Use the largest accessibility text size with the keyboard up. Send
-      and the buttons of a request stay whole and in reach.
+      and the buttons of a request stay whole and in reach. A request may
+      become a chip while you write a message, and the composer may step
+      aside while you answer. Both come back.
 - [ ] Turn on Reduce Motion: the composer and the capsule change without
       morphing or shimmering. Turn on Reduce Transparency: the composer, the
-      capsule and requests get a solid background.
+      capsule and a collapsed request get a solid background. An open request
+      always has one.
 - [ ] Repeat a turn and a request in Light and in Dark.
 - [ ] Rotate with a draft and the keyboard up. The draft, the caret and your
       place in the transcript stay.
 - [ ] **iPad** Repeat the composer, sheet and request items in portrait,
       landscape and split view at each width. Resize while a turn streams:
-      the open thread, the draft and your place stay. Collapse the sidebar
-      and bring it back.
+      the open thread, the draft and your place stay. In portrait or split
+      view, hide the sidebar and bring it back.
 - [ ] If you have an iPhone Duo, fold and unfold it with a draft, with a
       request and with the sheet open. Nothing is lost.
 

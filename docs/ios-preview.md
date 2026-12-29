@@ -14,7 +14,7 @@ pnpm ios:preview show composer dark
 pnpm ios:preview show stream dark
 ```
 
-Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-dev://preview/busy/dark/held`) lets a running turn say half of its text at once and then stand still. Tap Reply to raise the keyboard. Settings changes the app theme independently of the simulator’s appearance. The preview defaults to Light. Ctrl+C in the first terminal closes Metro and its tunnel.
+Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-dev://preview/busy/dark/held`) lets a running turn say half of its text at once and then stand still, and keeps `reconnecting` from going live. Tap Reply to raise the keyboard. Settings changes the app theme independently of the simulator’s appearance. The preview defaults to Light. Ctrl+C in the first terminal closes Metro and its tunnel.
 
 | Scene                                           | What to check                                                                                       |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -44,7 +44,14 @@ pnpm ios:audit compare --before /tmp/crowbar-audit/before --after /tmp/crowbar-a
 pnpm ios:scenarios --agent-device "$AGENT_DEVICE" -- "${TARGET_ARGS[@]}"
 ```
 
-The audit verifies zero render errors, zero clipped fixed chrome, zero overlapping sibling controls, zero controls under system bars or the software keyboard, and 44pt minimum touch targets, generating `report.md` and annotated PNGs. `--scenes all` covers every scene. The sweep opens held samples, so a running turn is captured halfway, and a scene that can't be captured counts as a failure without ending the sweep. `--text-size` and `--orientation` go into the capture names, and the simulator gets its own settings back at the end. A control that is large enough, but partly out of sight in its scroll area, is listed as `clipped by scrolling` and doesn't count. Never commit generated audit output.
+The audit verifies zero render errors, zero clipped fixed chrome, zero overlapping sibling controls, zero controls under system bars or the software keyboard, and 44pt minimum touch targets, generating `report.md` and annotated PNGs. `--scenes all` covers every scene. The sweep opens held samples, so a running turn is captured halfway, and a scene that can't be captured counts as a failure without ending the sweep. `--text-size` and `--orientation` go into the capture names. At the end, or after Ctrl+C, the simulator gets its text size back and is upright or sideways as before. After a portrait sweep, a simulator that was in `landscape-right` comes back in `landscape-left`, because `agent-device` can’t tell which of the two it was. A control that is large enough, but partly out of sight in its scroll area, is listed as `clipped by scrolling` and doesn't count. Never commit generated audit output.
+
+Some findings stay in the report and need no fix, because iOS draws or measures those controls that way and they work:
+
+- iPhone Duo: `Back` and `Search` in the system's bar at the right edge count as 38×38. Taps outside that frame, but on the drawn button, work.
+- Landscape: `Threads`, `New thread` and `Settings` above the sidebar count as covered. Taps on them work.
+- Sheets: `elementDetection` without a name or a place is the text of the app behind the sheet.
+- The contrast of the system's search field, whose glass the audit can't see through, links within a sentence, which are as high as their line, and model names such as `GPT-6.3`, which are "not human-readable".
 
 Use dummy text only. Samples are held in a separate in-memory database and reset on a new scene or reload. Sends and decisions are local simulations. Pairing is disabled. Use a [physical phone](verification.md) for Secure Enclave signing, camera scans and real network checks.
 
