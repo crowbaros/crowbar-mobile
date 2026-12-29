@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppState, View } from "react-native";
-import { useHeaderHeight } from "@react-navigation/elements";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../design/tokens";
@@ -136,7 +135,6 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const transcript = useRef<TranscriptHandle>(null);
   const suppressSeenRef = useRef(false);
   const focused = useIsFocused();
-  const header = useHeaderHeight();
   const [foreground, setForeground] = useState(AppState.currentState === "active");
   const [seenError, setSeenError] = useState("");
   const visibleSeenError = thread?.unread === false ? "" : seenError;
@@ -315,7 +313,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const showComposer = Boolean(thread && operate && !thread.archived && transport !== "revoked");
 
   return (
-    <KeyboardPage headerOffset={header} active={focused}>
+    <KeyboardPage>
       <Inspector
         open={inspected !== null}
         title={inspected ? inspectorTitle(inspected) : ""}
@@ -334,8 +332,8 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         onTouch={engage}
         onInspect={setInspected}
       />
-      {!showComposer && <Notice text={error} />}
       <ComposerDock>
+        {!showComposer && <Notice text={error} />}
         <Prompts
           thread={thread ?? { id, desktop_waiting: [], pending: [] }}
           watching={focused && foreground}

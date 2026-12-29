@@ -1,52 +1,106 @@
-import { StyleSheet, TextInput } from "react-native";
-import { spacing, typography, useTheme } from "../../design/tokens";
+import { createContext, useContext, useImperativeHandle, useRef, useState, type Ref } from "react";
+import type { NativeSyntheticEvent, ViewProps } from "react-native";
+import { requireNativeView } from "expo";
+import { useTheme } from "../../design/tokens";
+import { useDockRoom } from "./ComposerDock";
+
+type NativeEditorHandle = {
+  readonly focusEditor: () => Promise<void>;
+  readonly blurEditor: () => Promise<void>;
+};
+
+type NativeEditorProps = ViewProps & {
+  ref?: Ref<NativeEditorHandle>;
+  text: string;
+  editCount: number;
+  label: string;
+  placeholder: string;
+  textColor: string;
+  placeholderColor: string;
+  caretColor: string;
+  editable: boolean;
+  maxHeight: number;
+  returnSubmits: boolean;
+  onEdit: (event: NativeSyntheticEvent<{ text: string; count: number }>) => void;
+  onEditorFocus?: () => void;
+  onEditorBlur?: () => void;
+  onEditorSubmit?: () => void;
+  onNaturalHeight?: (event: NativeSyntheticEvent<{ height: number }>) => void;
+};
+
+const NativeEditor = requireNativeView<NativeEditorProps>("CrowbarComposerEditor", "Editor");
+
+const MIN_HEIGHT = 44;
+const MAX_HEIGHT = 128;
+
+/** Whether plain Return on a hardware keyboard sends. A preference, so the app provides it. */
+export const ReturnSendsContext = createContext(false);
 
 /** The composer's text. Everything about editing belongs here, everything around it in the bar. */
 export function ComposerInput({
+  ref,
   value,
   onChangeText,
   onFocus,
   onBlur,
+  onSubmit,
+  onContentHeight,
   label,
   placeholder,
   editable = true,
+  maxHeight,
 }: {
+  readonly ref?: Ref<{ readonly focus: () => void; readonly blur: () => void }>;
   readonly value: string;
   readonly onChangeText: (text: string) => void;
   readonly onFocus?: () => void;
   readonly onBlur?: () => void;
+  /** Command-Return on a hardware keyboard, or Return for those who chose that in Settings. */
+  readonly onSubmit?: () => void;
+  /** The height all of the text needs, which can be more than `maxHeight`. */
+  readonly onContentHeight?: (height: number) => void;
   readonly label: string;
   readonly placeholder: string;
   readonly editable?: boolean;
+  /** By default a few lines, and less where the keyboard leaves little room. */
+  readonly maxHeight?: number;
 }) {
   const theme = useTheme();
+  const returnSubmits = useContext(ReturnSendsContext);
+  const editor = useRef<NativeEditorHandle>(null);
+  const room = useDockRoom();
+  const [editCount, setEditCount] = useState(0);
+
+  useImperativeHandle(ref, () => ({
+    focus: () => void editor.current?.focusEditor(),
+    blur: () => void editor.current?.blurEditor(),
+  }));
+
   return (
-    <TextInput
-      accessibilityLabel={label}
+    <NativeEditor
+      ref={editor}
+      style={{ minHeight: MIN_HEIGHT }}
+      text={value}
+      editCount={editCount}
+      label={label}
       placeholder={placeholder}
-      placeholderTextColor={theme.text.muted}
-      selectionColor={theme.accent}
-      multiline
+      textColor={theme.text.primary}
+      placeholderColor={theme.text.muted}
+      caretColor={theme.accent}
       editable={editable}
-      value={value}
-      onChangeText={onChangeText}
-      onFocus={onFocus}
-      onBlur={onBlur}
-      textAlignVertical="top"
-      style={[inputStyles.input, { color: theme.text.primary }]}
+      maxHeight={maxHeight ?? Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, room / 2))}
+      returnSubmits={returnSubmits}
+      onEdit={({ nativeEvent: { text, count } }) => {
+        // The value goes first, because the count says that the value has caught up with the edit.
+        onChangeText(text);
+        setEditCount(count);
+      }}
+      onEditorFocus={onFocus}
+      onEditorBlur={onBlur}
+      onEditorSubmit={onSubmit}
+      onNaturalHeight={
+        onContentHeight && (({ nativeEvent }) => onContentHeight(nativeEvent.height))
+      }
     />
   );
 }
-
-const inputStyles = StyleSheet.create({
-  input: {
-    ...typography.body,
-    fontSize: 16,
-    lineHeight: 22,
-    minHeight: 44,
-    maxHeight: 128,
-    paddingHorizontal: spacing.sm,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.xs,
-  },
-});

@@ -1,4 +1,11 @@
-import { createContext, useContext, useRef, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useContext,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { View } from "react-native";
 import {
   UnsupportedVersion,
@@ -7,7 +14,7 @@ import {
   type MachineState,
 } from "@crowbar/client-runtime";
 import type { AppearancePreference } from "../design/tokens";
-import { ConnectionIndicator, Notice, styles } from "../components/ui";
+import { ConnectionIndicator, Notice, ReturnSendsContext, styles } from "../components/ui";
 import { connectionCopy, SettledConnection } from "./connection";
 import { announcePoliteHint } from "./platform";
 
@@ -21,9 +28,28 @@ type Session = {
   setAppearance: (appearance: AppearancePreference) => void;
   streamHaptics: boolean;
   setStreamHaptics: (on: boolean) => void;
+  returnSends: boolean;
+  setReturnSends: (on: boolean) => void;
 };
 
-export const SessionContext = createContext<Session | null>(null);
+const SessionContext = createContext<Session | null>(null);
+
+export function SessionProvider({
+  value,
+  children,
+}: {
+  readonly value: Session;
+  readonly children: ReactNode;
+}) {
+  return (
+    <SessionContext.Provider value={value}>
+      <ReturnSendsContext.Provider value={value.returnSends}>
+        {children}
+      </ReturnSendsContext.Provider>
+    </SessionContext.Provider>
+  );
+}
+
 export function useSession() {
   const context = useContext(SessionContext);
   if (!context) throw new Error("No active session");

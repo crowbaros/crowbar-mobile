@@ -1,41 +1,38 @@
 import {
   Snapshot,
   type ChangedFile,
-  type Instance,
   type Row,
   type State,
   type Thread,
   type Turn,
 } from "@crowbar/contracts";
+import { harnesses } from "./harnesses";
 
-export const harness: Instance = {
-  id: "codex",
-  name: "Codex",
-  models: ["GPT-6.3", "GPT-6.3 Mini"].map((name) => ({
-    id: name,
-    name,
-    efforts: [
-      { id: "medium", label: "Medium" },
-      { id: "high", label: "High" },
-    ],
-  })),
-  modes: [
-    { id: "ask-first", label: "Ask first" },
-    { id: "plan", label: "Plan" },
-  ],
+const [harness] = harnesses;
+export const claude = {
+  instance: "claude-code",
+  model: "claude-opus-5-5",
+  mode: "ask-first",
 };
+
+/** The host's `updated`, in seconds. Half a unit is added, so that no age is about to change. */
+export function ago({ minutes = 0, hours = 0, days = 0 }) {
+  const seconds = ((days * 24 + hours) * 60 + minutes) * 60;
+  const extra = days ? 12 * 3600 : hours ? 1800 : 30;
+  return String(Math.floor(Date.now() / 1000) - seconds - extra);
+}
 
 export function thread(id: string, title: string, options: Partial<Thread> = {}): Thread {
   return {
     id,
     title,
     project: "app",
-    updated: "0",
+    updated: ago({}),
     order: null,
     instance: harness.id,
     model: harness.models[0].id,
     effort: "high",
-    mode: "ask-first",
+    mode: "workspace-write",
     archived: false,
     unread: false,
     working: false,
@@ -171,12 +168,13 @@ export const sampleOutputs: Record<string, string> = {
   replay: `Replaying one week of departures\n${departures(1800)}\n1800 departures replayed`,
   export: `Exporting platforms\n${departures(700)}\nExport finished`,
   message: `Rewrite these stop names so that riders can read them aloud.\n\n${stopNames(400)}`,
+  "guide-plan": `**Planning the guide**\n\nEach stop needs its exits, the walk and the lift. I should check them against the photos too.\n\n${stopNames(120)}`,
   answer: `Here is the whole list, **one stop on each line**.\n\n${stopNames(900)}`,
 };
 
 const start = (id: string) => sampleOutputs[id]!.slice(0, 1200);
 
-function step(id: string, title: string, preview = "", state: State = "done"): Row {
+export function step(id: string, title: string, preview = "", state: State = "done"): Row {
   return { type: "work", at: 0, work: { id, title, state, preview } };
 }
 
@@ -295,9 +293,16 @@ export function samples() {
       { id: "notes", name: "Field notes" },
     ],
     threads: [
-      thread("thread", "Next departure on the route card", { unread: true }),
-      thread("stream", "Compare two walking routes", { working: true }),
+      thread("thread", "Next departure on the route card", {
+        updated: ago({ minutes: 2 }),
+        unread: true,
+      }),
+      thread("stream", "Compare two walking routes", {
+        updated: ago({ hours: 1 }),
+        working: true,
+      }),
       thread("permission", "Check the offline timetable", {
+        updated: ago({ hours: 3 }),
         pending: [
           {
             type: "permission",
@@ -305,13 +310,15 @@ export function samples() {
             title: "Run the timetable tests?",
             detail: "pnpm test timetable",
             answers: [
-              { id: "yes", label: "Allow once" },
+              { id: "once", label: "Allow once" },
               { id: "no", label: "Decline" },
             ],
           },
         ],
       }),
       thread("question", "Choose a map style", {
+        updated: ago({ hours: 5 }),
+        ...claude,
         pending: [
           {
             type: "questions",
@@ -332,10 +339,14 @@ export function samples() {
       }),
       thread("desktop", "Review the station photos", {
         project: "notes",
+        updated: ago({ days: 1 }),
+        ...claude,
+        mode: "accept-edits",
         desktop_waiting: ["window_share"],
       }),
       thread("private", "Preview a private request", {
         project: "notes",
+        updated: ago({ days: 2 }),
         pending: [
           {
             type: "secret",
@@ -345,13 +356,27 @@ export function samples() {
           },
         ],
       }),
-      thread("failed", "Translate the station signs", { project: "notes" }),
+      thread("failed", "Translate the station signs", {
+        project: "notes",
+        updated: ago({ days: 4 }),
+        instance: "local",
+        mode: "ask-first",
+        model: "local/coder-14b",
+        effort: null,
+      }),
       thread("archive", "Sort the spring trip notes", {
         project: "notes",
+        updated: ago({ days: 45 }),
+        instance: "opencode",
+        mode: "ask-first",
+        model: "sample/orchard-3",
         archived: true,
       }),
-      thread("work", "Rebuild the timetable importer", { working: true }),
-    ].map((item, index) => ({ ...item, updated: String(100 - index) })),
+      thread("work", "Rebuild the timetable importer", {
+        updated: ago({ hours: 2 }),
+        working: true,
+      }),
+    ],
     turns: [
       ...turns,
       ...walks.map(([message, answer], i) => turn("stream", i + 1, message, answer)),
@@ -420,7 +445,10 @@ function outcomeThread() {
     items: [{ type: "message", role: "prompt", text: title }],
   });
   return {
-    thread: thread("outcomes", "Load the spring timetable", { project: "notes", updated: "0" }),
+    thread: thread("outcomes", "Load the spring timetable", {
+      project: "notes",
+      updated: ago({ days: 3 }),
+    }),
     turns: [
       turn(
         "outcomes",
@@ -476,7 +504,7 @@ function queuedThread() {
   return {
     thread: thread("queued", "Make the stop names readable", {
       project: "notes",
-      updated: "0",
+      updated: ago({ minutes: 8 }),
       working: true,
     }),
     turns: [
@@ -506,7 +534,10 @@ export const sceneThreads = {
 
 function imageThread() {
   return {
-    thread: thread("images", "Collect the station screens", { project: "notes", updated: "0" }),
+    thread: thread("images", "Collect the station screens", {
+      project: "notes",
+      updated: ago({ days: 6 }),
+    }),
     turns: [
       turn(
         "images",

@@ -12,7 +12,7 @@ import {
 import { View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
-import { Button, Copy, Notice, useKeyboardDrag } from "../components/ui";
+import { Button, Copy, Notice, UnderDock } from "../components/ui";
 import { useHost, useMachineValue, useSession, useTurn, useTurnIds } from "../layout/session";
 import { historyPager, type HistoryPage } from "./content";
 import type { InspectorPayload } from "./Inspector";
@@ -127,8 +127,10 @@ export function Transcript({
   const history = useHistory(id);
   const list = useRef<LegendListRef>(null);
   const scrolls = useRef(0);
-  const keyboard = useKeyboardDrag();
   const header = useRef(0);
+  /** What the dock and the keyboard cover at the bottom of the list, exactly as the list was told. */
+  const covered = useRef(0);
+  const [pillBottom, setPillBottom] = useState(0);
   const [readingBack, setReadingBack] = useState(false);
   const held = useRef<Hold | null>(null);
   const width = useRef(0);
@@ -143,9 +145,10 @@ export function Transcript({
     const last = ids.length - 1;
     // The last row of a list that doesn't fit may not have been measured yet.
     const end = state.positionAtIndex(last) + (state.sizes.get(ids[last]!) ?? Infinity);
-    const spare = state.scrollLength - 2 * PADDING - end;
+    const visible = state.scrollLength - covered.current;
+    const spare = visible - 2 * PADDING - end;
     // Sums of fractional heights, so equal is never quite equal.
-    return { ...state, ids, spare, fits: spare >= -1, top: state.sizes.get(TOP) ?? 0 };
+    return { ...state, ids, visible, spare, fits: spare >= -1, top: state.sizes.get(TOP) ?? 0 };
   }
 
   /** Keeps the held turn where it is, whatever grows around it, until the next scroll. */
@@ -193,8 +196,8 @@ export function Transcript({
     if (!state || state.isFollowingEnd || index < 0) return dropRoom();
     // A thread too short to stay where it was rests on the composer. Only that makes the room grow.
     const lowest = state.positionAtIndex(index) + state.spare;
-    const rest = Math.min(hold.rest, state.scrollLength - lowest);
-    const top = Math.min(Math.max(hold.top, lowest), state.scrollLength - rest);
+    const rest = Math.min(hold.rest, state.visible - lowest);
+    const top = Math.min(Math.max(hold.top, lowest), state.visible - rest);
     held.current = { turn, top, rest };
     const older = state.ids
       .slice(1, index)
@@ -209,9 +212,18 @@ export function Transcript({
       fitRoom();
       const state = list.current?.getState();
       if (!state) return;
+      // The list counts what is covered as part of its content.
       const below = state.contentLength - Math.max(0, state.scroll) - state.scrollLength;
       setReadingBack(!state.isFollowingEnd && below > PILL_DISTANCE);
     });
+  }
+
+  /** UIKit has already moved the turns, so this only brings the list's own arithmetic along. */
+  function cover(height: number) {
+    covered.current = height;
+    setPillBottom(height);
+    list.current?.reportContentInset({ top: 0, bottom: height });
+    showPosition();
   }
 
   /** Call before the `opened` turn grows. */
@@ -230,7 +242,7 @@ export function Transcript({
     const keep = now >= visible && (!opened || now <= ids.indexOf(opened));
     const index = keep ? now : visible;
     const top = state.positionAtIndex(index) + Math.max(0, state.spare) - scroll;
-    held.current = { turn: ids[index]!, top, rest: state.scrollLength - top };
+    held.current = { turn: ids[index]!, top, rest: state.visible - top };
     anchorTurn();
     fitRoom();
   }
@@ -332,7 +344,7 @@ export function Transcript({
   );
 
   return (
-    <View style={{ flex: 1 }} onTouchStart={onTouch} onTouchMove={keyboard.onTouchMove}>
+    <UnderDock rest={turnIds.length > 0 ? "end" : "start"} onCovered={cover} onTouchStart={onTouch}>
       <TopContext.Provider
         value={<View style={{ minHeight: room, justifyContent: "flex-end" }}>{earlier}</View>}
       >
@@ -391,9 +403,7 @@ export function Transcript({
           }}
           onScrollBeginDrag={() => {
             scrolls.current += 1;
-            keyboard.onScrollBeginDrag();
           }}
-          onScrollEndDrag={keyboard.onScrollEndDrag}
           onScrollToTop={() => {
             scrolls.current += 1;
           }}
@@ -410,7 +420,13 @@ export function Transcript({
       {readingBack && (
         <View
           pointerEvents="box-none"
-          style={{ position: "absolute", bottom: 8, left: 0, right: 0, alignItems: "center" }}
+          style={{
+            position: "absolute",
+            bottom: pillBottom + 8,
+            left: 0,
+            right: 0,
+            alignItems: "center",
+          }}
         >
           <Button
             title="Latest turn"
@@ -421,6 +437,6 @@ export function Transcript({
           />
         </View>
       )}
-    </View>
+    </UnderDock>
   );
 }
