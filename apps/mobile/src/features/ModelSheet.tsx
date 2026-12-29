@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ActivityIndicator, FlatList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { readSelection, UnsupportedVersion } from "@crowbar/client-runtime";
-import type { Instance, Thread } from "@crowbar/contracts";
+import type { Thread } from "@crowbar/contracts";
 import {
   Button,
   Copy,
@@ -19,13 +19,14 @@ import { useAccess, useLatestTurn, useMachineValue } from "../layout/session";
 import type { Screen } from "../router/routes";
 import { useChoices, useThreadChange } from "./choices";
 import { decodeOptionId, encodeOptionId, NULL_MENU_ID } from "./content";
-import { newThreadChoices } from "./firstMessage";
 import {
   applyChoice,
   changeProblem,
+  changeUnderWay,
   choiceSelection,
   isWarnedMode,
   nameChoices,
+  newThreadUse,
   offers,
   searchModels,
   type Choice,
@@ -64,7 +65,8 @@ function ThreadChoices({ thread }: { readonly thread: Thread }) {
   const choices = useChoices(thread.project, thread.id, true);
   const { changes, change } = useThreadChange(thread.id);
   const accessProblem = useAccessProblem();
-  const changing = change?.status === "asked" || change?.status === "agreed" ? change.choice : null;
+  const underWay = change?.status === "changing" ? change : null;
+  const changing = underWay?.choice ?? null;
   const running = thread.working || latest?.state === "running";
 
   return (
@@ -74,7 +76,10 @@ function ThreadChoices({ thread }: { readonly thread: Thread }) {
       changing={changing}
       error={change?.status === "failed" ? changeProblem(choices.names, thread, change.choice) : ""}
       locked={
-        accessProblem ?? (running ? "Lever can change this once the current turn ends." : undefined)
+        underWay?.step === "checking"
+          ? changeUnderWay(choices.names, thread, underWay)
+          : (accessProblem ??
+            (running ? "Lever can change this once the current turn ends." : undefined))
       }
       disabled={changing !== null || change?.status === "sending"}
       gone={choices.instances.length > 0 && Boolean(thread.instance)}
@@ -84,20 +89,6 @@ function ThreadChoices({ thread }: { readonly thread: Thread }) {
       }}
     />
   );
-}
-
-function newThreadUse(
-  projects: Parameters<typeof newThreadChoices>[0],
-  instances: readonly Instance[],
-  selection: Parameters<typeof newThreadChoices>[2],
-): InUse {
-  const { instance, model, level, activeMode } = newThreadChoices(projects, instances, selection);
-  return {
-    instance: instance?.id ?? null,
-    model: model?.id ?? null,
-    effort: level,
-    mode: activeMode ?? null,
-  };
 }
 
 function NewThreadChoices() {

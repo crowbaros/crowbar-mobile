@@ -1,20 +1,11 @@
-import { useEffect } from "react";
 import type { Thread } from "@crowbar/contracts";
 import { ComposerBar } from "../components/ui";
-import { announcePoliteHint } from "../layout/platform";
+import { useAnnounced } from "../layout/platform";
 import { useAccess, useMachineValue, type useAction, type useLatestTurn } from "../layout/session";
 import { useChoices, useThreadChange } from "./choices";
 import { composerAction, SEND, tapped } from "./composerAction";
 import { replyControls } from "./content";
 import { changeProblem, changeUnderWay, CHOOSE_ACCESS, chipState } from "./modelChoice";
-
-/** Says a message once, when it comes up or changes. */
-function useAnnounced(message: string | undefined) {
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- pass a message that came up on screen to VoiceOver
-  useEffect(() => {
-    if (message) announcePoliteHint(message);
-  }, [message]);
-}
 
 /** Writes to a thread and shows how the Agent works on it. */
 export function ThreadComposer({
@@ -81,8 +72,8 @@ export function ThreadComposer({
     else if (meant === "stop" && now.stopTurn) onStop(now.stopTurn);
   }
 
-  const underWay = change?.status === "asked" || change?.status === "agreed" ? change : null;
-  const changing = underWay ? changeUnderWay(names, thread, underWay.choice) : undefined;
+  const underWay = change?.status === "changing" ? change : null;
+  const changing = underWay ? changeUnderWay(names, thread, underWay) : undefined;
   const problem =
     change?.status === "failed" ? changeProblem(names, thread, change.choice) : error || undefined;
   const blocked = thread.mode === CHOOSE_ACCESS;
@@ -107,7 +98,7 @@ export function ThreadComposer({
       onFocus={onEngage}
       inputLabel={!live ? saved : waiting ? "Message. The request keeps waiting." : field}
       placeholder={waiting ? "Message…" : stopTurn ? "Steer…" : "Reply…"}
-      statusHint={!live ? saved : (changing ?? note)}
+      statusHint={changing ?? (live ? note : saved)}
       error={problem}
       chip={{
         ...chipState(names, thread, gone ? "Not available" : undefined),

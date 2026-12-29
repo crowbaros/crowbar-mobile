@@ -1,7 +1,8 @@
 import type { NewThreadSelection } from "@crowbar/client-runtime";
 import type { Instance, Request } from "@crowbar/contracts";
-import { pickModel } from "./firstMessage";
+import { newThreadChoices, pickModel } from "./firstMessage";
 import { idLabel } from "./stateLabels";
+import type { ThreadChange } from "./threadChanges";
 
 /** Lever gives a thread this when it moves to a harness that has no mode like the one it had. */
 export const CHOOSE_ACCESS = "choose-access";
@@ -80,6 +81,21 @@ export function offers(instances: readonly Instance[], inUse: InUse, choice: Cho
   }
 }
 
+/** A saved harness or model that is gone keeps its place, so no other one takes it unasked. */
+export function newThreadUse(
+  projects: Parameters<typeof newThreadChoices>[0],
+  instances: readonly Instance[],
+  saved: NewThreadSelection,
+): InUse {
+  const { instance, model, level, activeMode } = newThreadChoices(projects, instances, saved);
+  return {
+    instance: instance?.id ?? saved.harness,
+    model: model?.id ?? saved.model,
+    effort: level,
+    mode: activeMode ?? null,
+  };
+}
+
 export function choiceRequest(thread: string, choice: Choice): Request {
   switch (choice.type) {
     case "model":
@@ -135,8 +151,13 @@ function describeChange(instances: readonly Instance[], inUse: InUse, choice: Ch
   return { setting: settingNames[part], asked: asked[part] ?? none, now: now[part] ?? none };
 }
 
-export function changeUnderWay(instances: readonly Instance[], inUse: InUse, choice: Choice) {
+export function changeUnderWay(
+  instances: readonly Instance[],
+  inUse: InUse,
+  { step, choice }: Extract<ThreadChange, { status: "changing" }>,
+) {
   const { setting, asked } = describeChange(instances, inUse, choice);
+  if (step === "checking") return `Checking the change of ${setting} to ${asked}…`;
   return `Changing ${setting} to ${asked}…`;
 }
 
@@ -148,7 +169,7 @@ export function changeProblem(instances: readonly Instance[], inUse: InUse, choi
 export function chipState(instances: readonly Instance[], inUse: InUse, missing?: string) {
   const { harness, model = "Choose model", effort, mode } = nameChoices(instances, inUse);
   const access = inUse.mode && isWarnedMode(inUse.mode) ? mode : undefined;
-  const warning = [missing, access].filter(Boolean).join(" · ") || undefined;
+  const warning = [access, missing].filter(Boolean).join(" · ") || undefined;
   return {
     model,
     effort,

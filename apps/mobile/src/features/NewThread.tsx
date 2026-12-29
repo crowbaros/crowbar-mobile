@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from "react";
+import { useLayoutEffect } from "react";
 import { ScrollView, View } from "react-native";
 import { readSelection } from "@crowbar/client-runtime";
 import {
@@ -13,7 +13,7 @@ import {
   UnderDock,
   type MenuItem,
 } from "../components/ui";
-import { announcePoliteHint } from "../layout/platform";
+import { useAnnounced } from "../layout/platform";
 import { ConnectionTitle, StorageNotice, useAccess, useMachineValue } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import { headerActions, sidebarToggle } from "../router/headerItems";
@@ -47,10 +47,12 @@ export function New({ navigation }: Screen<"New">) {
   const likely = newThreadChoices(projects, choicesLoading ? names : instances, selection);
   const busy = newThread === "sending";
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- announce first-message access hint to VoiceOver
-  useEffect(() => {
-    if (live && operate && hint) announcePoliteHint(hint);
-  }, [hint, live, operate]);
+  const problem =
+    newThread === "unconfirmed"
+      ? "Could not confirm the new thread. Check the thread list before trying again."
+      : undefined;
+  useAnnounced(problem);
+  useAnnounced(live && operate ? hint : undefined);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync sidebar and close header actions and lock swipe-back while sending
   useLayoutEffect(() => {
@@ -210,11 +212,7 @@ export function New({ navigation }: Screen<"New">) {
           inputLabel="Message"
           placeholder="Ask Lever…"
           editable={!busy}
-          error={
-            newThread === "unconfirmed"
-              ? "Could not confirm the new thread. Check the thread list before trying again."
-              : undefined
-          }
+          error={problem}
           chip={{
             ...chipState(
               names,
