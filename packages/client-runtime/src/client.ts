@@ -32,6 +32,7 @@ import {
   mergeTurns,
   ordered,
   reached,
+  runningStarts,
   turnKey,
   type View,
 } from "./view.ts";
@@ -47,6 +48,13 @@ export interface MachineState extends View {
   drafts: ReadonlyMap<string, string>;
   unsavedDrafts: ReadonlySet<string>;
   newThread: "idle" | "sending" | "unconfirmed";
+  /** When this client saw a turn start live, keyed by thread. v1 sends no start times. */
+  runStarts: ReadonlyMap<string, RunStart>;
+}
+
+export interface RunStart {
+  readonly turn: string;
+  readonly at: number;
 }
 
 type Connection = Pick<Auth, "request" | "renew" | "socket">;
@@ -147,6 +155,7 @@ export class MachineClient {
       drafts: cache.drafts(registration.id),
       unsavedDrafts: new Set<string>(),
       newThread: "idle",
+      runStarts: new Map(),
     };
     this.visible = this.display();
   }
@@ -408,6 +417,23 @@ export class MachineClient {
     else void this.connect();
   }
 
+  /** Asks the host for a fresh snapshot now. Settles once live again or known to be unreachable. */
+  refresh(): Promise<void> {
+    if (!this.active || this.terminal()) return Promise.resolve();
+    if (this.state.transport === "offline") void this.connect();
+    else if (this.state.sync === "live") this.resync(true);
+    return new Promise((resolve) => {
+      const settle = () => {
+        const { sync, transport } = this.state;
+        if (sync !== "live" && (transport === "connecting" || transport === "online")) return;
+        unsubscribe();
+        resolve();
+      };
+      const unsubscribe = this.subscribe(settle);
+      settle();
+    });
+  }
+
   private resync(foreground = false) {
     this.probeId++;
     this.foreground = foreground;
@@ -478,7 +504,22 @@ export class MachineClient {
     } catch {
       cacheFailed = true;
     }
-    this.update({ snapshot, cursor, snapshotVersion, cacheFailed });
+    this.update({
+      snapshot,
+      cursor,
+      snapshotVersion,
+      cacheFailed,
+      runStarts: runningStarts(this.state.runStarts, snapshot),
+    });
+  }
+
+  private withRunStart({ thread, turn, state }: Turn) {
+    const { sync, snapshot, runStarts } = this.state;
+    if (sync !== "live" || state !== "running") return runStarts;
+    const known = snapshot.turns.some(
+      (row) => row.thread === thread && BigInt(row.turn) >= BigInt(turn),
+    );
+    return known ? runStarts : new Map(runStarts).set(thread, { turn, at: Date.now() });
   }
 
   private receive(frame: Frame) {
@@ -540,7 +581,13 @@ export class MachineClient {
     }
     if (event.type === "answer_delta" || event.type === "turn" || event.type === "turn_changes") {
       this.checkpoint ??= setTimeout(() => this.flush(), 350);
-      this.update({ snapshot, cursor });
+      this.update({
+        snapshot,
+        cursor,
+        ...(event.type === "turn" && {
+          runStarts: runningStarts(this.withRunStart(event.turn), snapshot),
+        }),
+      });
     } else this.save(snapshot, cursor);
     if (this.target && reached(cursor, this.target)) this.live();
   }

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AppState, FlatList, SectionList, View } from "react-native";
+import { AppState, FlatList, View } from "react-native";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -9,23 +9,15 @@ import {
   Button,
   ComposerBar,
   Copy,
-  GroupedItemFrame,
   KeyboardPage,
-  ListRow,
   MenuPill,
   Notice,
   PromptCard,
-  SectionHeader,
-  SegmentedControl,
-  StatusDot,
-  StatusPill,
-  SwipeableRow,
   styles,
   type MenuItem,
-  type SwipeAction,
 } from "../components/ui";
 import { promptForText } from "../layout/platform";
-import { ConnectionTitle, StorageNotice, useAction, useMachine } from "../layout/session";
+import { ConnectionTitle, useAction, useMachine } from "../layout/session";
 import { Inspector, useWorkspaceLayout } from "../layout/workspace";
 import { leaveThread, openNewThread, openSettings, selectThread } from "../router/navigation";
 import { headerActions, sidebarToggle, type HeaderAction } from "../router/headerItems";
@@ -33,252 +25,20 @@ import type { Screen } from "../router/routes";
 import { useAutoSelect, useThreadExit } from "./autoSelect";
 import { useChoices } from "./choices";
 import {
-  activity,
   decodeOptionId,
   encodeOptionId,
-  grouped,
   historyPager,
   type HistoryPage,
   namedOption,
   NULL_MENU_ID,
-  relativeActivity,
   replyControls,
   seenForOpenThread,
 } from "./content";
 import { InspectorView, type InspectorPayload } from "./Inspector";
+import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
 import { TurnView } from "./Turn";
 import { PromptView } from "./Prompts";
 import { promptAccess } from "./promptAccess";
-
-const THREAD_FILTER_OPTIONS = [
-  { value: "current" as const, label: "Current" },
-  { value: "archived" as const, label: "Archived" },
-];
-
-export function ThreadListContent({
-  onSelectThread,
-  onLeaveThread,
-  selectedThreadId,
-  inSidebar = false,
-}: {
-  readonly onSelectThread: (id: string) => void;
-  readonly onLeaveThread?: (id: string, reason: "archive" | "unread") => () => void;
-  readonly selectedThreadId?: string | null;
-  readonly inSidebar?: boolean;
-}) {
-  const { machine, snapshot, drafts, live, operate, transport } = useMachine();
-  const {
-    threadArchivedFilter: archived,
-    setThreadArchivedFilter: setArchived,
-    getThreadListOffset,
-    setThreadListOffset,
-  } = useWorkspaceLayout();
-  const { run, busy, error } = useAction();
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const insets = useSafeAreaInsets();
-  const listRef = useRef<SectionList<(typeof snapshot.threads)[number]>>(null);
-  const pendingRestoreRef = useRef<number | null>(null);
-  const viewportHeightRef = useRef(0);
-  const contentHeightRef = useRef(0);
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- refresh relative activity clock periodically while active and on foreground return
-  useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | null = null;
-    function start() {
-      if (timer !== null) return;
-      timer = setInterval(() => setNowMs(Date.now()), 60_000);
-    }
-    function stop() {
-      if (timer === null) return;
-      clearInterval(timer);
-      timer = null;
-    }
-    if (AppState.currentState === "active") start();
-    const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        setNowMs(Date.now());
-        start();
-      } else {
-        stop();
-      }
-    });
-    return () => {
-      stop();
-      sub.remove();
-    };
-  }, []);
-
-  function tryRestoreList() {
-    const target = pendingRestoreRef.current;
-    if (target === null) return;
-    if (contentHeightRef.current <= 0 || viewportHeightRef.current <= 0) return;
-    const maxScroll = Math.max(0, contentHeightRef.current - viewportHeightRef.current);
-    listRef.current
-      ?.getScrollResponder()
-      ?.scrollTo({ y: Math.min(target, maxScroll), animated: false });
-    if (maxScroll >= target) {
-      pendingRestoreRef.current = null;
-    }
-  }
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- restore saved list scroll offset when switching Current/Archived filters or mounting
-  useLayoutEffect(() => {
-    const target = getThreadListOffset(archived);
-    if (target <= 0) {
-      pendingRestoreRef.current = null;
-      listRef.current?.getScrollResponder()?.scrollTo({ y: 0, animated: false });
-      return;
-    }
-    pendingRestoreRef.current = target;
-    listRef.current?.getScrollResponder()?.scrollTo({ y: target, animated: false });
-  }, [archived, getThreadListOffset]);
-
-  const canOperate = live && operate && transport !== "revoked" && !busy;
-
-  return (
-    <View
-      style={{
-        flex: 1,
-        paddingTop: inSidebar ? insets.top : 0,
-        paddingLeft: insets.left,
-        paddingRight: inSidebar ? 0 : insets.right,
-      }}
-    >
-      <View style={[styles.page, { gap: 12, flex: 1, paddingTop: 12, paddingBottom: 0 }]}>
-        <StorageNotice />
-        <SegmentedControl
-          options={THREAD_FILTER_OPTIONS}
-          value={archived ? "archived" : "current"}
-          onChange={(next) => setArchived(next === "archived")}
-        />
-        <Notice text={error} />
-        <SectionList
-          ref={listRef}
-          sections={grouped(snapshot, archived)}
-          keyExtractor={(item) => item.id}
-          stickySectionHeadersEnabled={false}
-          contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
-          onLayout={(event) => {
-            viewportHeightRef.current = event.nativeEvent.layout.height;
-            tryRestoreList();
-          }}
-          onTouchStart={() => {
-            pendingRestoreRef.current = null;
-          }}
-          onScrollBeginDrag={() => {
-            pendingRestoreRef.current = null;
-          }}
-          onScrollToTop={() => {
-            pendingRestoreRef.current = null;
-          }}
-          onScroll={(event) => {
-            if (pendingRestoreRef.current === null) {
-              setThreadListOffset(archived, event.nativeEvent.contentOffset.y);
-            }
-          }}
-          scrollEventThrottle={64}
-          onContentSizeChange={(_w, contentHeight) => {
-            contentHeightRef.current = contentHeight;
-            tryRestoreList();
-          }}
-          renderSectionHeader={({ section }) => <SectionHeader title={section.title} topSpacing />}
-          renderItem={({ item, index, section }) => {
-            const hasDraft = drafts.has("thread:" + item.id);
-            const timestamp = relativeActivity(item.updated, nowMs);
-            const subtitle = [item.model, hasDraft && "Draft", timestamp]
-              .filter(Boolean)
-              .join(" · ");
-            const statusText = activity(item);
-            const needsAttention = item.pending.length > 0;
-            const waitingDesktop = !needsAttention && item.desktop_waiting.length > 0;
-            const leading = item.unread ? (
-              <StatusDot tone="unread" />
-            ) : needsAttention || waitingDesktop ? (
-              <StatusDot tone="warn" />
-            ) : item.working ? (
-              <StatusDot tone="working" />
-            ) : undefined;
-            const statusPill = needsAttention ? (
-              <StatusPill label="Needs you" tone="warn" />
-            ) : waitingDesktop ? (
-              <StatusPill label="Desktop" tone="warn" />
-            ) : item.working ? (
-              <StatusPill label="Working" tone="working" />
-            ) : undefined;
-
-            const swipeActions: SwipeAction[] = canOperate
-              ? [
-                  ...(!item.unread && !item.archived
-                    ? [
-                        {
-                          id: "mark_unread",
-                          label: "Unread",
-                          icon: "envelope.badge",
-                          tone: "accent" as const,
-                          onPress: () => {
-                            onLeaveThread?.(item.id, "unread")();
-                            void run(async () => {
-                              await machine.request({ type: "mark_unread", thread: item.id });
-                            });
-                          },
-                        },
-                      ]
-                    : []),
-                  {
-                    id: "archive",
-                    label: item.archived ? "Restore" : "Archive",
-                    icon: item.archived ? "tray.and.arrow.up" : "archivebox",
-                    tone: "neutral" as const,
-                    onPress: () => {
-                      const leave = item.archived ? undefined : onLeaveThread?.(item.id, "archive");
-                      void run(async () => {
-                        await machine.request({
-                          type: "archive",
-                          thread: item.id,
-                          archived: !item.archived,
-                        });
-                        leave?.();
-                      });
-                    },
-                  },
-                ]
-              : [];
-
-            return (
-              <GroupedItemFrame first={index === 0} last={index === section.data.length - 1}>
-                <SwipeableRow actions={swipeActions} disabled={!canOperate}>
-                  <ListRow
-                    title={item.title || "Untitled thread"}
-                    subtitle={subtitle || undefined}
-                    statusLabel={statusText || undefined}
-                    leading={leading}
-                    meta={inSidebar ? statusPill : undefined}
-                    trailing={inSidebar ? undefined : statusPill}
-                    selected={inSidebar ? selectedThreadId === item.id : undefined}
-                    selectionStyle={inSidebar ? "highlight" : "checkmark"}
-                    chevron={!inSidebar}
-                    onPress={() => onSelectThread(item.id)}
-                  />
-                </SwipeableRow>
-              </GroupedItemFrame>
-            );
-          }}
-          ListEmptyComponent={
-            <Copy kind="note" style={{ paddingHorizontal: 8, paddingTop: 12 }}>
-              {!live
-                ? "No saved threads here."
-                : archived
-                  ? "No archived threads."
-                  : operate
-                    ? "Start a thread to ask the Agent."
-                    : "Threads started on your machine will appear here."}
-            </Copy>
-          }
-        />
-      </View>
-    </View>
-  );
-}
 
 export function Threads({ navigation, route }: Screen<"Threads">) {
   const { drafts, live, operate, transport } = useMachine();
@@ -335,6 +95,8 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
     canStartNew,
     newLabel,
   ]);
+
+  useThreadSearchBar(navigation, !metrics.showSidebar);
 
   if (metrics.showSidebar) {
     if (pending) return null;

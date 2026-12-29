@@ -1,23 +1,13 @@
-import {
-  createContext,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentRef,
-  type ReactNode,
-} from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-  type AccessibilityActionEvent,
-  type AccessibilityActionInfo,
+import { createContext, type ReactNode } from "react";
+import type {
+  AccessibilityActionEvent,
+  AccessibilityActionInfo,
+  NativeSyntheticEvent,
+  ViewProps,
 } from "react-native";
-import { spacing, typography, useTheme } from "../../design/tokens";
-import { SFSymbol, type SymbolTone } from "./NativeControls";
+import { requireNativeView } from "expo";
+import { useTheme } from "../../design/tokens";
+import { hasNativeUI, type MenuItem } from "./NativeControls";
 
 export type SwipeAction = {
   readonly id: string;
@@ -27,194 +17,104 @@ export type SwipeAction = {
   readonly onPress: () => void;
 };
 
-export type SwipeAccessibilityProps = {
-  readonly accessibilityActions?: ReadonlyArray<AccessibilityActionInfo>;
-  readonly onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
+type SwipeAccessibilityProps = {
+  readonly accessibilityActions: ReadonlyArray<AccessibilityActionInfo>;
+  readonly onAccessibilityAction: (event: AccessibilityActionEvent) => void;
 };
 
 export const SwipeAccessibilityContext = createContext<SwipeAccessibilityProps | null>(null);
 
-const BASE_ACTION_WIDTH = 84;
+type NativeSwipeRowProps = ViewProps & {
+  actions: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly icon: string;
+    readonly background: string;
+    readonly foreground: string;
+  }[];
+  menuItems: readonly MenuItem[];
+  previewColor: string;
+  appearance: "light" | "dark";
+  disabled: boolean;
+  onAction: (event: NativeSyntheticEvent<{ id: string }>) => void;
+  onMenuSelect: (event: NativeSyntheticEvent<{ id: string }>) => void;
+  children?: ReactNode;
+};
 
+const NativeSwipeRow = hasNativeUI
+  ? requireNativeView<NativeSwipeRowProps>("CrowbarNativeUI", "SwipeRow")
+  : null;
+
+const NO_MENU: readonly MenuItem[] = [];
+
+/** The last action sits at the edge and is the one a full swipe performs. */
 export function SwipeableRow({
   actions,
+  menuItems = NO_MENU,
+  onMenuSelect,
   disabled = false,
   children,
 }: {
   readonly actions: readonly SwipeAction[];
+  readonly menuItems?: readonly MenuItem[];
+  readonly onMenuSelect?: (id: string) => void;
   readonly disabled?: boolean;
   readonly children: ReactNode;
 }) {
   const theme = useTheme();
-  const { fontScale } = useWindowDimensions();
-  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [rowWidth, setRowWidth] = useState(0);
-  const [revealed, setRevealed] = useState(false);
 
-  const canSwipe = !disabled && actions.length > 0;
-  const [prevCanSwipe, setPrevCanSwipe] = useState(canSwipe);
-  if (prevCanSwipe !== canSwipe) {
-    setPrevCanSwipe(canSwipe);
-    if (!canSwipe) setRevealed(false);
+  function perform(id: string) {
+    const action = actions.find((item) => item.id === id);
+    if (action) action.onPress();
+    else onMenuSelect?.(id);
   }
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- reset native horizontal ScrollView offset when swipe actions become disabled
-  useEffect(() => {
-    if (!canSwipe) {
-      scrollRef.current?.scrollTo({ x: 0, animated: false });
-    }
-  }, [canSwipe]);
-
-  const actionWidth = Math.min(
-    116,
-    Math.round(BASE_ACTION_WIDTH * Math.max(1, Math.min(fontScale, 1.35))),
+  const swipeIds = new Set(actions.map((action) => action.id));
+  const accessibility: SwipeAccessibilityProps | null = disabled
+    ? null
+    : {
+        accessibilityActions: [
+          ...actions.map(({ id, label }) => ({ name: id, label })),
+          ...menuItems
+            .filter((item) => !item.disabled && !swipeIds.has(item.id))
+            .map(({ id, title }) => ({ name: id, label: title })),
+        ],
+        onAccessibilityAction: ({ nativeEvent }) => perform(nativeEvent.actionName),
+      };
+  const content = (
+    <SwipeAccessibilityContext.Provider value={accessibility}>
+      {children}
+    </SwipeAccessibilityContext.Provider>
   );
-  const actionsWidth = actions.length * actionWidth;
 
-  function trigger(action: SwipeAction) {
-    setRevealed(false);
-    scrollRef.current?.scrollTo({ x: 0, animated: true });
-    action.onPress();
-  }
-
-  function updateRevealed(offsetX: number) {
-    const next = canSwipe && offsetX > 8;
-    if (next !== revealed) setRevealed(next);
-  }
-
-  const swipeA11y: SwipeAccessibilityProps | null = canSwipe
-    ? {
-        accessibilityActions: actions.map((action) => ({
-          name: action.id,
-          label: action.label,
-        })),
-        onAccessibilityAction: (event) => {
-          const matched = actions.find((action) => action.id === event.nativeEvent.actionName);
-          if (matched) trigger(matched);
-        },
-      }
-    : null;
-
+  if (!NativeSwipeRow) return content;
   return (
-    <View
-      onLayout={(event) => {
-        const nextWidth = event.nativeEvent.layout.width;
-        if (nextWidth > 0 && Math.abs(nextWidth - rowWidth) > 0.1) {
-          if (rowWidth > 0) {
-            setRevealed(false);
-            scrollRef.current?.scrollTo({ x: 0, animated: false });
-          }
-          setRowWidth(nextWidth);
-        }
-      }}
+    <NativeSwipeRow
+      actions={actions.map(({ id, label, icon, tone }) => ({
+        id,
+        label,
+        icon,
+        background:
+          tone === "danger"
+            ? theme.status.danger
+            : tone === "accent"
+              ? theme.accent
+              : theme.bg.pressed,
+        foreground:
+          tone === "danger"
+            ? theme.text.onDanger
+            : tone === "accent"
+              ? theme.text.onAccent
+              : theme.text.primary,
+      }))}
+      menuItems={menuItems}
+      previewColor={theme.mode === "Light" ? theme.bg.elevated : theme.bg.surface}
+      appearance={theme.mode === "Dark" ? "dark" : "light"}
+      disabled={disabled}
+      onAction={({ nativeEvent }) => perform(nativeEvent.id)}
+      onMenuSelect={({ nativeEvent }) => onMenuSelect?.(nativeEvent.id)}
     >
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        bounces={false}
-        showsHorizontalScrollIndicator={false}
-        decelerationRate="fast"
-        snapToOffsets={canSwipe ? [0, actionsWidth] : undefined}
-        keyboardShouldPersistTaps="handled"
-        scrollEnabled={canSwipe && rowWidth > 0}
-        onScroll={(event) => updateRevealed(event.nativeEvent.contentOffset.x)}
-        onScrollEndDrag={(event) => updateRevealed(event.nativeEvent.contentOffset.x)}
-        onMomentumScrollEnd={(event) => updateRevealed(event.nativeEvent.contentOffset.x)}
-        scrollEventThrottle={64}
-        contentContainerStyle={rowWidth > 0 ? undefined : swipeStyles.pendingContent}
-      >
-        <View style={rowWidth > 0 ? { width: rowWidth, flexShrink: 0 } : swipeStyles.pendingWidth}>
-          <SwipeAccessibilityContext.Provider value={swipeA11y}>
-            {children}
-          </SwipeAccessibilityContext.Provider>
-        </View>
-        {canSwipe && rowWidth > 0 ? (
-          <View
-            accessibilityElementsHidden={!revealed}
-            importantForAccessibility={revealed ? "yes" : "no-hide-descendants"}
-            style={[swipeStyles.actionsRow, { width: actionsWidth }]}
-          >
-            {actions.map((action) => {
-              const neutralBg = theme.mode === "Light" ? theme.bg.surface : theme.bg.elevated;
-              const bg =
-                action.tone === "danger"
-                  ? theme.status.danger
-                  : action.tone === "accent"
-                    ? theme.accent
-                    : neutralBg;
-              const pressedBg =
-                action.tone === "danger"
-                  ? theme.status.danger
-                  : action.tone === "accent"
-                    ? theme.accentPressed
-                    : theme.bg.pressed;
-              const fg =
-                action.tone === "danger"
-                  ? theme.text.onDanger
-                  : action.tone === "accent"
-                    ? theme.text.onAccent
-                    : theme.text.primary;
-              const iconTone: SymbolTone =
-                action.tone === "danger"
-                  ? "onDanger"
-                  : action.tone === "accent"
-                    ? "onAccent"
-                    : "primary";
-              return (
-                <Pressable
-                  key={action.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={action.label}
-                  onPress={() => trigger(action)}
-                  style={({ pressed }) => [
-                    swipeStyles.actionButton,
-                    {
-                      width: actionWidth,
-                      backgroundColor: pressed ? pressedBg : bg,
-                      opacity: pressed && action.tone === "danger" ? 0.9 : 1,
-                    },
-                  ]}
-                >
-                  <SFSymbol name={action.icon} size={16} weight="semibold" tone={iconTone} />
-                  <Text
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.35}
-                    style={[swipeStyles.actionLabel, { color: fg }]}
-                  >
-                    {action.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
-      </ScrollView>
-    </View>
+      {content}
+    </NativeSwipeRow>
   );
 }
-
-const swipeStyles = StyleSheet.create({
-  pendingContent: {
-    width: "100%",
-  },
-  pendingWidth: {
-    flex: 1,
-    width: "100%",
-  },
-  actionsRow: {
-    flexDirection: "row",
-  },
-  actionButton: {
-    minHeight: 44,
-    paddingHorizontal: spacing.xs,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-  },
-  actionLabel: {
-    ...typography.label,
-    fontSize: 12,
-    lineHeight: 16,
-    textAlign: "center",
-  },
-});

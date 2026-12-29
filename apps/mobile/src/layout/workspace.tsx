@@ -43,6 +43,8 @@ type WorkspaceLayoutValue = {
   readonly toggleSidebar: () => void;
   readonly threadArchivedFilter: boolean;
   readonly setThreadArchivedFilter: (archived: boolean) => void;
+  readonly threadQuery: string;
+  readonly setThreadQuery: (query: string) => void;
   readonly getThreadListOffset: (archived: boolean) => number;
   readonly setThreadListOffset: (archived: boolean, offset: number) => void;
   /** `keep` marks an action, such as a pairing link, that a later one must not replace. */
@@ -181,6 +183,10 @@ export function WorkspaceShell({
     readonly machineId: string | null;
     readonly archived: boolean;
   }>({ machineId, archived: false });
+  const [queryState, setQueryState] = useState<{
+    readonly machineId: string | null;
+    readonly query: string;
+  }>({ machineId, query: "" });
 
   const inspectorCacheRef = useRef<{
     machineId: string | null;
@@ -246,6 +252,7 @@ export function WorkspaceShell({
   }, [inspectorStore, inspectorHide, showInspectorColumn, metrics.width]);
 
   const threadArchivedFilter = filterState.machineId === machineId ? filterState.archived : false;
+  const threadQuery = queryState.machineId === machineId ? queryState.query : "";
 
   function ensureScopedInspectorCache() {
     if (
@@ -283,6 +290,10 @@ export function WorkspaceShell({
 
   function setThreadArchivedFilter(archived: boolean) {
     setFilterState({ machineId, archived });
+  }
+
+  function setThreadQuery(query: string) {
+    setQueryState({ machineId, query });
   }
 
   function getThreadListOffset(archived: boolean): number {
@@ -349,6 +360,8 @@ export function WorkspaceShell({
         toggleSidebar,
         threadArchivedFilter,
         setThreadArchivedFilter,
+        threadQuery,
+        setThreadQuery,
         getThreadListOffset,
         setThreadListOffset,
         closeInspectorAndRun,

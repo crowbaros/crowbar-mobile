@@ -35,6 +35,18 @@ export function mergeTurns(snapshot: Snapshot, incoming: Turn[]): Snapshot {
   return { ...snapshot, turns: Array.from(turns.values()).sort(compareTurns) };
 }
 
+/** Drops the start of every turn that is no longer running. */
+export function runningStarts<Start extends { readonly turn: string }>(
+  starts: ReadonlyMap<string, Start>,
+  { turns }: Snapshot,
+): ReadonlyMap<string, Start> {
+  const running = new Map(
+    turns.flatMap((row) => (row.state === "running" ? [[row.thread, row.turn] as const] : [])),
+  );
+  const kept = Array.from(starts).filter(([thread, { turn }]) => running.get(thread) === turn);
+  return kept.length === starts.size ? starts : new Map(kept);
+}
+
 export function apply(snapshot: Snapshot, event: Event): Snapshot | undefined {
   switch (event.type) {
     case "projects":

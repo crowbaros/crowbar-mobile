@@ -67,5 +67,25 @@ public final class CrowbarNativeUIModule: Module {
         view.accessibilityLabelText = value ?? ""
       }
     }
+
+    View(CrowbarSwipeRowView.self) {
+      ViewName("SwipeRow")
+      Events("onAction", "onMenuSelect")
+      Prop("actions") { (view: CrowbarSwipeRowView, value: [SwipeRowAction]) in
+        view.actions = value
+      }
+      Prop("menuItems") { (view: CrowbarSwipeRowView, value: [[String: Any]]) in
+        view.menuItems = value
+      }
+      Prop("previewColor") { (view: CrowbarSwipeRowView, value: UIColor) in
+        view.previewColor = value
+      }
+      Prop("appearance") { (view: CrowbarSwipeRowView, value: String) in
+        view.appearance = value
+      }
+      Prop("disabled") { (view: CrowbarSwipeRowView, value: Bool) in
+        view.disabled = value
+      }
+    }
   }
 }

@@ -11,6 +11,7 @@ import {
   type Appearance,
 } from "../design/tokens";
 import {
+  ActionToast,
   Button,
   CodeBlock,
   ComposerBar,
@@ -142,6 +143,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
   const [imageOpened, setImageOpened] = useState(false);
   const [draft, setDraft] = useState("Keep station names on a single line.");
   const [secret, setSecret] = useState("");
+  const [openedAt] = useState(() => Date.now());
   const [lastMenuAction, setLastMenuAction] = useState("None yet");
   const tokens = palettes[appearance];
   const dark = appearance === "Dark";
@@ -254,6 +256,8 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
             >
               <SwipeableRow
                 key="unread"
+                menuItems={overflowMenu}
+                onMenuSelect={setLastMenuAction}
                 actions={[
                   {
                     id: "unread",
@@ -286,8 +290,20 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 title="Compare two walking routes"
                 subtitle="GPT-6.3"
                 statusLabel="Working"
+                emphasis="quiet"
                 leading={<StatusDot tone="working" />}
-                trailing={<StatusPill label="Working" tone="working" />}
+                trailing={<StatusPill label="Working" tone="working" since={openedAt} />}
+                chevron
+                onPress={() => {}}
+              />
+              <ListRow
+                key="failed"
+                title="Translate the station signs"
+                subtitle="GPT-6.3"
+                statusLabel="Failed · Unread"
+                emphasis="strong"
+                leading={<StatusDot tone="danger" />}
+                trailing={<StatusPill label="Failed" tone="danger" />}
                 chevron
                 onPress={() => {}}
               />
@@ -313,6 +329,17 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 onPress={() => {}}
               />
             </ListSection>
+            <ActionToast
+              message="Archived “Next departure on the route card”"
+              actionLabel="Undo"
+              onAction={() => setLastMenuAction("Undo")}
+            />
+            <ActionToast
+              message="Could not undo. “Route card” is still archived."
+              tone="error"
+              actionLabel="Try again"
+              onAction={() => setLastMenuAction("Try again")}
+            />
 
             <View style={styles.group}>
               <Copy kind="label" accessibilityRole="header">

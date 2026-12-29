@@ -32,6 +32,7 @@ const OWNED_PRIMITIVES = new Set([
   "StatusDot",
   "StatusPill",
   "Surface",
+  "ActionToast",
   "SwipeableRow",
 ]);
 

@@ -159,6 +159,22 @@ function openAndVerifyPreview(
   return snapshotInPreview(driver, scene, theme);
 }
 
+/** A short leftward swipe that reveals a row's actions, or a long one that performs the last. */
+function swipeRowLeft(
+  driver: ScenarioDriver,
+  row: SnapshotNode,
+  distance: "reveal" | "full",
+): void {
+  if (!row.rect) throw new Error(`Expected a rect for row "${row.label ?? ""}"`);
+  const midY = row.rect.y + row.rect.height / 2;
+  const startX = row.rect.x + row.rect.width - 28;
+  driver.swipe(startX, midY, distance === "reveal" ? startX - 120 : row.rect.x + 16, midY);
+}
+
+function rowSelector(row: SnapshotNode): string {
+  return `label="${(row.label ?? "").replace(/"/g, '\\"')}"`;
+}
+
 export function createAgentDeviceDriver(bin: string, forwarded: string[]): ScenarioDriver {
   const run = (args: string[], timeout = 60_000) =>
     execFileSync(bin, [...args, ...forwarded], {
@@ -213,7 +229,8 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
 export const scenarios: readonly Scenario[] = [
   {
     id: "threads-filter",
-    summary: "Switch between Current and Archived threads and verify selection changes",
+    summary:
+      "Switch between Current and Archived threads, and search them where there is a search bar",
     run(driver) {
       const before = openAndVerifyPreview(driver, "threads", "light", "Sample desktop");
       assertCleanLayout(before, "threads-current");
@@ -228,6 +245,22 @@ export const scenarios: readonly Scenario[] = [
       const restored = snapshotInPreview(driver, "threads", "light");
       assertCleanLayout(restored, "threads-current-again");
       assertSelected(restored, /Current/, "threads-current-again");
+
+      const search = restored.nodes.find(
+        (n) => n.ref && isEditableNode(n) && /Search threads/i.test(`${n.label} ${n.value}`),
+      );
+      if (!search?.ref) return;
+      driver.fill(search.ref, "wayfinder map");
+      driver.waitForAbsent('label="Field notes"', 10_000);
+      const matched = snapshotInPreview(driver, "threads", "light");
+      assertTextPresent(matched, /Choose a map style/, "threads-search-match");
+      assertTextAbsent(matched, /Compare two walking routes/, "threads-search-match");
+
+      driver.press(findRef(matched, /Archived/));
+      driver.waitForText("No results", 10_000);
+      const none = snapshotInPreview(driver, "threads", "light");
+      assertSelected(none, /Archived/, "threads-search-no-results");
+      assertTextPresent(none, /No results for “wayfinder map”/, "threads-search-no-results");
     },
   },
   {
@@ -578,8 +611,9 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "threads-swipe-archive",
-    summary: "Swipe a thread to Archive, verify it in Archived, and swipe to Restore it back",
+    summary: "Swipe to Archive, Undo it, archive again, then restore with a full swipe",
     run(driver) {
+      const name = /Compare two walking routes/;
       const initial = openAndVerifyPreview(
         driver,
         "threads",
@@ -587,45 +621,37 @@ export const scenarios: readonly Scenario[] = [
         "Compare two walking routes",
       );
       assertCleanLayout(initial, "swipe-initial");
-      const row = findNode(initial, /Compare two walking routes/);
-      if (!row.rect || !row.label) throw new Error("Expected Compare two walking routes row rect");
-      const midY = row.rect.y + row.rect.height / 2;
-      driver.swipe(row.rect.x + row.rect.width - 28, midY, row.rect.x + 48, midY);
-      driver.waitForSelector('label="Archive"', 10_000);
+      const row = findNode(initial, name);
 
-      const revealed = snapshotInPreview(driver, "threads", "light");
-      driver.press(findRef(revealed, /^Archive$/));
-      driver.waitForAbsent(`label="${row.label.replace(/"/g, '\\"')}"`, 10_000);
+      swipeRowLeft(driver, row, "reveal");
+      driver.waitForSelector('label="Archive"', 10_000);
+      driver.press(findRef(snapshotInPreview(driver, "threads", "light"), /^Archive$/));
+      driver.waitForAbsent(rowSelector(row), 10_000);
 
       const afterArchive = snapshotInPreview(driver, "threads", "light");
-      assertTextAbsent(afterArchive, /Compare two walking routes/, "swipe-removed-from-current");
-      driver.press(findRef(afterArchive, /Archived/));
-      driver.waitForText("Compare two walking routes", 10_000);
+      assertCleanLayout(afterArchive, "swipe-undo-offered");
+      driver.press(findRef(afterArchive, /^Undo$/));
+      driver.waitForSelector(rowSelector(row), 10_000);
+      const undone = snapshotInPreview(driver, "threads", "light");
+      assertTextAbsent(undone, /^Undo$/, "swipe-undone");
+
+      swipeRowLeft(driver, findNode(undone, name), "full");
+      driver.waitForAbsent(rowSelector(row), 10_000);
+      const archivedAgain = snapshotInPreview(driver, "threads", "light");
+      driver.press(findRef(archivedAgain, /^(?:✓\s*)?Archived$/));
+      driver.waitForSelector(rowSelector(row), 10_000);
 
       const inArchived = snapshotInPreview(driver, "threads", "light");
       assertCleanLayout(inArchived, "swipe-in-archived");
-      const archivedRow = findNode(inArchived, /Compare two walking routes/);
-      if (!archivedRow.rect || !archivedRow.label) throw new Error("Expected archived row rect");
-      const archivedMidY = archivedRow.rect.y + archivedRow.rect.height / 2;
-      driver.swipe(
-        archivedRow.rect.x + archivedRow.rect.width - 28,
-        archivedMidY,
-        archivedRow.rect.x + 48,
-        archivedMidY,
-      );
-      driver.waitForSelector('label="Restore"', 10_000);
-
-      const restoreRevealed = snapshotInPreview(driver, "threads", "light");
-      driver.press(findRef(restoreRevealed, /^Restore$/));
-      driver.waitForAbsent(`label="${archivedRow.label.replace(/"/g, '\\"')}"`, 10_000);
+      const archivedRow = findNode(inArchived, name, (n) => n.label === row.label);
+      swipeRowLeft(driver, archivedRow, "full");
+      driver.waitForAbsent(rowSelector(archivedRow), 10_000);
 
       const afterRestore = snapshotInPreview(driver, "threads", "light");
-      assertTextAbsent(afterRestore, /Compare two walking routes/, "swipe-removed-from-archived");
-      driver.press(findRef(afterRestore, /Current/));
-      driver.waitForText("Compare two walking routes", 10_000);
+      driver.press(findRef(afterRestore, /^(?:✓\s*)?Current$/));
+      driver.waitForSelector(rowSelector(row), 10_000);
       const backInCurrent = snapshotInPreview(driver, "threads", "light");
       assertCleanLayout(backInCurrent, "swipe-restored");
-      assertTextPresent(backInCurrent, /Compare two walking routes/, "swipe-restored-present");
     },
   },
 ];

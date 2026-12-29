@@ -1,0 +1,449 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AppState, SectionList, View } from "react-native";
+import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { SearchBarCommands } from "react-native-screens";
+import type { Thread } from "@crowbar/contracts";
+import { useTheme } from "../design/tokens";
+import {
+  ActionToast,
+  Copy,
+  GroupedItemFrame,
+  IconButton,
+  ListRow,
+  Notice,
+  SectionHeader,
+  SegmentedControl,
+  StatusDot,
+  StatusPill,
+  SwipeableRow,
+  styles,
+  type MenuItem,
+  type SwipeAction,
+} from "../components/ui";
+import { announcePoliteHint, promptForText } from "../layout/platform";
+import { Status, useAction, useMachine } from "../layout/session";
+import { useWorkspaceLayout } from "../layout/workspace";
+import { failedThreads, grouped, relativeActivity, threadStatuses } from "./content";
+
+const THREAD_FILTER_OPTIONS = [
+  { value: "current" as const, label: "Current" },
+  { value: "archived" as const, label: "Archived" },
+];
+
+const STATUS_STYLE = {
+  "Needs you": { tone: "warn", label: "Needs you" },
+  "Waiting on desktop": { tone: "warn", label: "Desktop" },
+  Failed: { tone: "danger", label: "Failed" },
+  Working: { tone: "working", label: "Working" },
+  Unread: { tone: "unread", label: undefined },
+} as const;
+
+type ArchiveUndo = {
+  readonly thread: string;
+  readonly title: string;
+  readonly archived: boolean;
+  readonly failed: boolean;
+};
+
+function threadTitle(thread: Thread) {
+  return thread.title || "Untitled thread";
+}
+
+/** Puts thread search in a native navigation bar. Every bar shares the workspace's one query. */
+export function useThreadSearchBar(
+  navigation: { readonly setOptions: (options: Partial<NativeStackNavigationOptions>) => void },
+  shown: boolean,
+) {
+  const { threadQuery, setThreadQuery } = useWorkspaceLayout();
+  const theme = useTheme();
+  const bar = useRef<SearchBarCommands>(null);
+  const latestQuery = useRef(threadQuery);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- remember the query for a native bar that mounts later
+  useEffect(() => {
+    latestQuery.current = threadQuery;
+  }, [threadQuery]);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- install the native search bar and hand it a query typed in another placement
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerSearchBarOptions: shown
+        ? {
+            ref: bar,
+            placeholder: "Search threads",
+            autoCapitalize: "none",
+            hideWhenScrolling: false,
+            obscureBackground: false,
+            tintColor: theme.accent,
+            textColor: theme.text.primary,
+            onChangeText: ({ nativeEvent }) => setThreadQuery(nativeEvent.text),
+          }
+        : undefined,
+    });
+    if (!shown || !latestQuery.current) return;
+    const frame = requestAnimationFrame(() => bar.current?.setText(latestQuery.current));
+    return () => cancelAnimationFrame(frame);
+  }, [navigation, shown, setThreadQuery, theme]);
+}
+
+export function ThreadListContent({
+  onSelectThread,
+  onLeaveThread,
+  onNewThread,
+  onSettings,
+  selectedThreadId,
+  inSidebar = false,
+}: {
+  readonly onSelectThread: (id: string) => void;
+  readonly onLeaveThread?: (id: string) => void;
+  readonly onNewThread: () => void;
+  readonly onSettings?: () => void;
+  readonly selectedThreadId?: string | null;
+  readonly inSidebar?: boolean;
+}) {
+  const { machine, snapshot, drafts, runStarts, live, operate, transport } = useMachine();
+  const {
+    threadArchivedFilter: archived,
+    setThreadArchivedFilter: setArchived,
+    threadQuery,
+    getThreadListOffset,
+    setThreadListOffset,
+  } = useWorkspaceLayout();
+  const theme = useTheme();
+  const { run, busy, error } = useAction();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [refreshing, setRefreshing] = useState(false);
+  const [undo, setUndo] = useState<ArchiveUndo | null>(null);
+  const insets = useSafeAreaInsets();
+  const listRef = useRef<SectionList<Thread>>(null);
+  const pendingRestoreRef = useRef<number | null>(null);
+  const viewportHeightRef = useRef(0);
+  const contentHeightRef = useRef(0);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- refresh relative activity clock periodically while active and on foreground return
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    function start() {
+      if (timer !== null) return;
+      timer = setInterval(() => setNowMs(Date.now()), 60_000);
+    }
+    function stop() {
+      if (timer === null) return;
+      clearInterval(timer);
+      timer = null;
+    }
+    if (AppState.currentState === "active") start();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        setNowMs(Date.now());
+        start();
+      } else {
+        stop();
+      }
+    });
+    return () => {
+      stop();
+      sub.remove();
+    };
+  }, []);
+
+  function tryRestoreList() {
+    const target = pendingRestoreRef.current;
+    if (target === null) return;
+    if (contentHeightRef.current <= 0 || viewportHeightRef.current <= 0) return;
+    const maxScroll = Math.max(0, contentHeightRef.current - viewportHeightRef.current);
+    listRef.current
+      ?.getScrollResponder()
+      ?.scrollTo({ y: Math.min(target, maxScroll), animated: false });
+    if (maxScroll >= target) {
+      pendingRestoreRef.current = null;
+    }
+  }
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- restore saved list scroll offset when switching Current/Archived filters or mounting
+  useLayoutEffect(() => {
+    const target = getThreadListOffset(archived);
+    if (target <= 0) {
+      pendingRestoreRef.current = null;
+      listRef.current?.getScrollResponder()?.scrollTo({ y: 0, animated: false });
+      return;
+    }
+    pendingRestoreRef.current = target;
+    listRef.current?.getScrollResponder()?.scrollTo({ y: target, animated: false });
+  }, [archived, getThreadListOffset]);
+
+  const canOperate = live && operate && transport !== "revoked";
+  const canStartNew = operate && transport !== "revoked";
+  const query = threadQuery.trim();
+  const failed = failedThreads(snapshot);
+  const undoable =
+    undo && snapshot.threads.some((t) => t.id === undo.thread && t.archived === undo.archived)
+      ? undo
+      : null;
+
+  async function refresh() {
+    setRefreshing(true);
+    await machine.refresh();
+    setRefreshing(false);
+    if (machine.getState().sync !== "live") {
+      announcePoliteHint("Could not refresh. Showing saved threads.");
+    }
+  }
+
+  function markUnread(thread: Thread) {
+    if (selectedThreadId === thread.id) onLeaveThread?.(thread.id);
+    void run(async () => {
+      await machine.request({ type: "mark_unread", thread: thread.id });
+    });
+  }
+
+  function rename(thread: Thread) {
+    promptForText({
+      title: "Rename thread",
+      defaultValue: thread.title,
+      confirmLabel: "Rename",
+      appearance: theme.mode,
+      onConfirm: (title) => {
+        if (title === thread.title) return;
+        void run(async () => {
+          await machine.request({ type: "rename", thread: thread.id, title });
+        });
+      },
+    });
+  }
+
+  function toggleArchived(thread: Thread) {
+    const next = !thread.archived;
+    const title = threadTitle(thread);
+    void run(async () => {
+      await machine.request({ type: "archive", thread: thread.id, archived: next });
+      if (next && selectedThreadId === thread.id) onLeaveThread?.(thread.id);
+      setUndo({ thread: thread.id, title, archived: next, failed: false });
+      announcePoliteHint(`${next ? "Archived" : "Restored"} ${title}. Undo is available.`);
+    });
+  }
+
+  function undoArchive(change: ArchiveUndo) {
+    const undone = `${change.archived ? "Restored" : "Archived"} ${change.title}.`;
+    void run(async () => {
+      try {
+        await machine.request({
+          type: "archive",
+          thread: change.thread,
+          archived: !change.archived,
+        });
+        setUndo(null);
+        announcePoliteHint(undone);
+      } catch {
+        setUndo({ ...change, failed: true });
+        announcePoliteHint(`Could not confirm the undo. Check ${change.title}, then try again.`);
+      }
+    });
+  }
+
+  function threadActions(thread: Thread) {
+    const swipe: SwipeAction[] = [];
+    const menu: MenuItem[] = [{ id: "rename", title: "Rename", icon: "pencil" }];
+    if (!thread.unread && !thread.archived) {
+      swipe.push({
+        id: "mark_unread",
+        label: "Unread",
+        icon: "envelope.badge",
+        tone: "accent",
+        onPress: () => markUnread(thread),
+      });
+      menu.push({ id: "mark_unread", title: "Mark unread", icon: "envelope.badge" });
+    }
+    const label = thread.archived ? "Restore" : "Archive";
+    const icon = thread.archived ? "tray.and.arrow.up" : "archivebox";
+    swipe.push({
+      id: "archive",
+      label,
+      icon,
+      tone: "neutral",
+      onPress: () => toggleArchived(thread),
+    });
+    menu.push({ id: "archive", title: label, icon });
+    return { swipe, menu };
+  }
+
+  function selectMenu(thread: Thread, id: string) {
+    if (id === "rename") rename(thread);
+    else if (id === "mark_unread") markUnread(thread);
+    else if (id === "archive") toggleArchived(thread);
+  }
+
+  return (
+    <View
+      style={{
+        flex: 1,
+        paddingTop: inSidebar ? insets.top : 0,
+        paddingLeft: insets.left,
+        paddingRight: inSidebar ? 0 : insets.right,
+      }}
+    >
+      <View style={[styles.page, { gap: 12, flex: 1, paddingTop: 12, paddingBottom: 0 }]}>
+        {inSidebar && (
+          <View style={[styles.row, { justifyContent: "space-between", flexWrap: "nowrap" }]}>
+            <Copy
+              kind="title"
+              accessibilityRole="header"
+              numberOfLines={1}
+              style={{ flexShrink: 1 }}
+            >
+              Threads
+            </Copy>
+            <View style={[styles.row, { gap: 0, flexWrap: "nowrap", flexShrink: 0 }]}>
+              {canStartNew && (
+                <IconButton
+                  icon="square.and.pencil"
+                  accessibilityLabel={drafts.has("new") ? "Continue new thread" : "New thread"}
+                  variant="plain"
+                  onPress={onNewThread}
+                />
+              )}
+              {onSettings && (
+                <IconButton
+                  icon="gearshape"
+                  accessibilityLabel="Settings"
+                  variant="plain"
+                  onPress={onSettings}
+                />
+              )}
+            </View>
+          </View>
+        )}
+        <Status />
+        <SegmentedControl
+          options={THREAD_FILTER_OPTIONS}
+          value={archived ? "archived" : "current"}
+          onChange={(next) => setArchived(next === "archived")}
+        />
+        <Notice text={error} />
+        <SectionList
+          ref={listRef}
+          style={{ flex: 1 }}
+          sections={grouped(snapshot, archived, query)}
+          keyExtractor={(item) => item.id}
+          stickySectionHeadersEnabled={false}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
+          refreshing={refreshing}
+          onRefresh={() => void refresh()}
+          onLayout={(event) => {
+            viewportHeightRef.current = event.nativeEvent.layout.height;
+            tryRestoreList();
+          }}
+          onTouchStart={() => {
+            pendingRestoreRef.current = null;
+          }}
+          onScrollBeginDrag={() => {
+            pendingRestoreRef.current = null;
+          }}
+          onScrollToTop={() => {
+            pendingRestoreRef.current = null;
+          }}
+          onScroll={(event) => {
+            if (pendingRestoreRef.current === null && !query) {
+              setThreadListOffset(archived, event.nativeEvent.contentOffset.y);
+            }
+          }}
+          scrollEventThrottle={64}
+          onContentSizeChange={(_w, contentHeight) => {
+            contentHeightRef.current = contentHeight;
+            tryRestoreList();
+          }}
+          renderSectionHeader={({ section }) => <SectionHeader title={section.title} topSpacing />}
+          renderItem={({ item, index, section }) => {
+            const statuses = threadStatuses(item, failed.has(item.id));
+            const [status] = statuses;
+            const shown = status && STATUS_STYLE[status];
+            const subtitle = [
+              item.model,
+              drafts.has("thread:" + item.id) && "Draft",
+              relativeActivity(item.updated, nowMs),
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            const pill =
+              shown?.label === undefined ? undefined : (
+                <StatusPill
+                  label={shown.label}
+                  tone={shown.tone}
+                  since={status === "Working" ? runStarts.get(item.id)?.at : undefined}
+                />
+              );
+            const { swipe, menu } = threadActions(item);
+            return (
+              <GroupedItemFrame first={index === 0} last={index === section.data.length - 1}>
+                <SwipeableRow
+                  actions={swipe}
+                  menuItems={menu}
+                  onMenuSelect={(id) => selectMenu(item, id)}
+                  disabled={!canOperate || busy}
+                >
+                  <ListRow
+                    title={threadTitle(item)}
+                    subtitle={subtitle || undefined}
+                    statusLabel={statuses.join(" · ") || undefined}
+                    leading={shown && <StatusDot tone={shown.tone} />}
+                    meta={inSidebar ? pill : undefined}
+                    trailing={inSidebar ? undefined : pill}
+                    emphasis={item.unread ? "strong" : status === "Working" ? "quiet" : "default"}
+                    selected={inSidebar ? selectedThreadId === item.id : undefined}
+                    selectionStyle={inSidebar ? "highlight" : "checkmark"}
+                    chevron={!inSidebar}
+                    onPress={() => onSelectThread(item.id)}
+                  />
+                </SwipeableRow>
+              </GroupedItemFrame>
+            );
+          }}
+          ListEmptyComponent={
+            query ? (
+              <View style={[styles.group, { paddingHorizontal: 8, paddingTop: 12 }]}>
+                <Copy kind="label" accessibilityRole="header">
+                  {`No results for “${query}”`}
+                </Copy>
+                <Copy kind="note">
+                  {archived
+                    ? "Search looks through archived threads by title, project and model. Try Current."
+                    : "Search looks through current threads by title, project and model. Try Archived."}
+                </Copy>
+              </View>
+            ) : (
+              <Copy kind="note" style={{ paddingHorizontal: 8, paddingTop: 12 }}>
+                {!live
+                  ? "No saved threads here."
+                  : archived
+                    ? "No archived threads."
+                    : operate
+                      ? "Start a thread to ask the Agent."
+                      : "Threads started on your machine will appear here."}
+              </Copy>
+            )
+          }
+        />
+        {undoable && (
+          <View style={{ paddingBottom: insets.bottom + 8 }}>
+            <ActionToast
+              key={`${undoable.thread}:${undoable.archived}:${undoable.failed}`}
+              message={
+                undoable.failed
+                  ? `Could not undo. “${undoable.title}” is still ${undoable.archived ? "archived" : "current"}.`
+                  : `${undoable.archived ? "Archived" : "Restored"} “${undoable.title}”`
+              }
+              tone={undoable.failed ? "error" : "default"}
+              actionLabel={undoable.failed ? "Try again" : "Undo"}
+              actionDisabled={busy}
+              onAction={() => undoArchive(undoable)}
+              onExpire={() => setUndo(null)}
+            />
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}

@@ -92,12 +92,14 @@ class SampleHost {
     const socket = {
       onopen: undefined as (() => void) | undefined,
       onmessage: undefined as ((message: { data: string }) => void) | undefined,
-      send: () =>
+      send: () => {
         receive({
           type: "resync",
           cursor: this.cursor(),
           snapshot: this.snapshot(),
-        }),
+        });
+        this.startRun();
+      },
       close: () => {
         clearTimeout(open);
         if (this.emit === receive) {
@@ -126,6 +128,17 @@ class SampleHost {
   private update(item: Thread, change: Partial<Thread>) {
     Object.assign(item, change);
     this.publish({ type: "threads", threads: [item], removed: [] });
+  }
+
+  /** Starts a turn while the list is live, which is the only way the client learns a start time. */
+  private startRun() {
+    const running = this.data.turns.find((row) => row.thread === "stream");
+    if (this.scene !== "threads" || running?.state !== "running" || running.turn !== "1") return;
+    running.state = "done";
+    this.publish({ type: "turn", turn: running });
+    const next = turn("stream", 2, "Compare both walks in the rain.", "", { state: "running" });
+    this.data.turns.push(next);
+    this.publish({ type: "turn", turn: next });
   }
 
   private streamAnswer(item: Thread, row: Turn) {

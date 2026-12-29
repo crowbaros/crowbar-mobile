@@ -66,7 +66,8 @@ type NativeMenuButtonProps = ViewProps & {
   children?: ReactNode;
 };
 
-const hasNativeUI = Platform.OS === "ios" && requireOptionalNativeModule("CrowbarNativeUI") != null;
+export const hasNativeUI =
+  Platform.OS === "ios" && requireOptionalNativeModule("CrowbarNativeUI") != null;
 
 const NativeSymbol = hasNativeUI
   ? requireNativeView<NativeSymbolProps>("CrowbarNativeUI", "Symbol")

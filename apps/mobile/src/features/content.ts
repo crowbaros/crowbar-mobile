@@ -23,30 +23,61 @@ export function namedOption({ id, name }: { readonly id: string; readonly name: 
   return { id, title: name || id };
 }
 
-export function grouped({ threads, projects }: Snapshot, archived: boolean) {
+function searchable(text: string) {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+export function grouped({ threads, projects }: Snapshot, archived: boolean, query = "") {
   const titles = new Map(projects.map((p) => [p.id, p.name]));
+  const projectTitle = (project: string | null) =>
+    project === null ? "No project" : (titles.get(project) ?? project);
+  const words = searchable(query).split(/\s+/).filter(Boolean);
+  const matches = (thread: Thread) => {
+    if (words.length === 0) return true;
+    const text = searchable(
+      [thread.title, projectTitle(thread.project), thread.model ?? ""].join("\n"),
+    );
+    return words.every((word) => text.includes(word));
+  };
   const groups = new Map<string | null, Thread[]>();
-  for (const thread of threads.filter((t) => t.archived === archived).sort(compareThreads)) {
+  for (const thread of threads
+    .filter((t) => t.archived === archived && matches(t))
+    .sort(compareThreads)) {
     const group = groups.get(thread.project) ?? [];
     group.push(thread);
     groups.set(thread.project, group);
   }
   return Array.from(groups, ([project, data]) => ({
     key: JSON.stringify(project),
-    title: project === null ? "No project" : (titles.get(project) ?? project),
+    title: projectTitle(project),
     data,
   }));
 }
 
-export function activity(thread: Thread) {
+/** Threads whose latest cached turn failed. v1 threads carry no failed state of their own. */
+export function failedThreads({ turns }: Snapshot): ReadonlySet<string> {
+  const latest = new Map<string, Turn>();
+  for (const turn of turns) {
+    const current = latest.get(turn.thread);
+    if (!current || BigInt(turn.turn) > BigInt(current.turn)) latest.set(turn.thread, turn);
+  }
+  return new Set(
+    Array.from(latest.values()).flatMap((turn) => (turn.state === "failed" ? [turn.thread] : [])),
+  );
+}
+
+/** Everything true of a thread, most pressing first. Rows show the first and announce them all. */
+export function threadStatuses(thread: Thread, latestFailed: boolean) {
   return [
-    thread.pending.length > 0 && "Needs you",
-    thread.desktop_waiting.length > 0 && "Waiting on desktop",
-    thread.unread && "Unread",
-    thread.working && "Working",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+    thread.pending.length > 0 && ("Needs you" as const),
+    thread.desktop_waiting.length > 0 && ("Waiting on desktop" as const),
+    latestFailed && !thread.working && ("Failed" as const),
+    thread.working && ("Working" as const),
+    thread.unread && ("Unread" as const),
+  ].filter((status) => status !== false);
 }
 
 export function relativeActivity(updated: string, nowMs: number): string {
