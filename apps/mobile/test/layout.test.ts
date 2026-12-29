@@ -271,46 +271,106 @@ test("inspector loader recovers cleanly when cancelled mid-load and reseeded aft
   assert.equal(states.at(-1)?.text, "recovered");
 });
 
-test("inspector store holds other presentations until UIKit has dismissed the sheet", () => {
+function inspectorHarness() {
   const store = createInspectorStore<string>();
   const log: string[] = [];
-  const pane = (owner: string) => ({
-    owner,
-    title: owner,
-    content: owner,
-    onClose: () => {
-      log.push(`close ${owner}`);
-      store.retract(owner);
-    },
-  });
+  return {
+    store,
+    log,
+    open: (owner: string) =>
+      store.publish({
+        owner,
+        title: owner,
+        content: owner,
+        onClose: () => {
+          log.push(`close ${owner}`);
+          store.retract(owner);
+        },
+      }),
+    run: (name: string) => () => log.push(name),
+  };
+}
 
-  store.publish(pane("a"));
-  store.requestSheet(true);
-  store.closeAndRun(() => log.push("present"));
+test("inspector store holds other presentations until UIKit has dismissed the sheet", () => {
+  const { store, log, open, run } = inspectorHarness();
+  store.allowSheet(true);
+  open("a");
+  store.sheetWillAppear();
+  store.closeAndRun(run("present"));
   assert.deepEqual(log, ["close a"]);
   assert.equal(store.isOpen(), false);
   assert.equal(store.getShown()?.owner, "a", "content stays mounted while the sheet animates out");
   store.sheetDismissed();
   assert.deepEqual(log, ["close a", "present"]);
   assert.equal(store.getShown(), null);
+  store.sheetDismissed();
+  assert.deepEqual(log, ["close a", "present"], "a repeated dismissal runs nothing twice");
 
-  store.publish(pane("b"));
-  store.requestSheet(true);
+  open("b");
+  store.sheetWillAppear();
   store.sheetDismissedByUser();
   assert.equal(store.isOpen(), false);
+  assert.equal(store.isSheetGone(), true);
   assert.equal(log.at(-1), "close b", "a native swipe reaches the screen that owns the pane");
 
-  store.publish(pane("c"));
-  store.requestSheet(true);
-  store.retract("c");
-  store.closeAndRun(() => log.push("stale"));
-  store.publish(pane("d"));
-  store.requestSheet(true);
-  store.sheetDismissed();
-  assert.equal(store.isSheetGone(), false, "UIKit re-presents a pane reopened mid-dismissal");
-  assert.equal(log.includes("stale"), false);
+  store.allowSheet(false);
+  open("c");
+  store.closeAndRun(run("beside column"));
+  assert.deepEqual(log.slice(-2), ["close c", "beside column"]);
+});
 
-  store.close();
+test("inspector sheet reopens only after its outstanding dismissal, so one event settles it", () => {
+  const { store, log, open, run } = inspectorHarness();
+  store.allowSheet(true);
+  open("a");
+  store.sheetWillAppear();
+  store.allowSheet(false);
+  assert.equal(store.isSheetOpen(), false);
+  store.allowSheet(true);
+  assert.equal(store.isSheetOpen(), false, "UIKit is still dismissing the first sheet");
+  store.closeAndRun(run("pair"));
+  assert.deepEqual(log, ["close a"]);
+  store.sheetDismissed();
+  assert.deepEqual(log, ["close a", "pair"]);
+  assert.equal(store.isSheetOpen(), false);
+
+  open("b");
+  store.sheetWillAppear();
+  store.closeAndRun(run("stale"));
+  open("c");
+  assert.equal(store.isSheetOpen(), false);
+  store.sheetDismissed();
+  assert.equal(store.isSheetOpen(), true, "the pane wanted now opens once the old one has gone");
+  assert.equal(store.getShown()?.owner, "c");
+  assert.equal(log.includes("stale"), false);
+});
+
+test("inspector content has one host while rotation moves it between sheet and column", () => {
+  const { store, open } = inspectorHarness();
+  store.allowSheet(true);
+  open("a");
+  store.sheetWillAppear();
+  store.allowSheet(false);
+  assert.equal(store.isOpen(), true);
+  assert.equal(store.isSheetGone(), false, "the closing sheet still owns the content");
+  store.sheetDismissed();
+  assert.equal(store.isSheetGone(), true, "now the column may mount it");
+  assert.equal(store.getShown()?.owner, "a");
+  store.allowSheet(true);
+  assert.equal(store.isSheetGone(), false, "the sheet takes it back in the same step");
+});
+
+test("a sheet UIKit never presented blocks nothing, and a late one still counts as on screen", () => {
+  const { store, log, open, run } = inspectorHarness();
+  store.allowSheet(true);
+  open("a");
+  store.closeAndRun(run("pair"));
+  assert.deepEqual(log, ["close a", "pair"]);
+  assert.equal(store.isSheetGone(), true);
+
+  store.sheetWillAppear();
+  store.closeAndRun(run("settings"));
+  assert.equal(log.includes("settings"), false);
   store.sheetDismissed();
   assert.equal(log.at(-1), "settings");
 });

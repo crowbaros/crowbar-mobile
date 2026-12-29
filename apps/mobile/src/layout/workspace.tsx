@@ -95,7 +95,14 @@ export function Inspector({
   return null;
 }
 
-function InspectorPaneHost({ id }: { readonly id: string }) {
+/** Only one host may mount the content, or a rotation would load it twice. */
+function InspectorPaneHost({
+  id,
+  ownsContent,
+}: {
+  readonly id: string;
+  readonly ownsContent: boolean;
+}) {
   const store = useInspectorStore();
   const pane = useSyncExternalStore(store.subscribe, store.getShown);
   return (
@@ -113,7 +120,7 @@ function InspectorPaneHost({ id }: { readonly id: string }) {
         ),
       }}
     >
-      {pane?.content}
+      {ownsContent ? pane?.content : null}
     </PaneStack>
   );
 }
@@ -141,6 +148,7 @@ export function WorkspaceShell({
   const hasMachine = machineId !== null;
   const [inspectorStore] = useState(() => createInspectorStore<ReactNode>());
   const inspectorOpen = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isOpen);
+  const sheetOpen = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isSheetOpen);
   const sheetGone = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isSheetGone);
 
   const [sidebarState, setSidebarState] = useState<{
@@ -193,12 +201,12 @@ export function WorkspaceShell({
     sidebarState.machineId === machineId;
   const inspectorInColumn = metrics.inspectorMode === "column" && supportsInspectorColumn;
   const showInspectorColumn = inspectorOpen && inspectorInColumn;
-  const showInspectorSheet = inspectorOpen && !inspectorInColumn && !hasActiveModal;
+  const sheetAllowed = !inspectorInColumn && !hasActiveModal;
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- record that UIKit is about to present or dismiss the sheet, so other presentations wait for it
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tell the store that tracks UIKit's sheet whether this layout may present one
   useLayoutEffect(() => {
-    inspectorStore.requestSheet(showInspectorSheet);
-  }, [inspectorStore, showInspectorSheet]);
+    inspectorStore.allowSheet(sheetAllowed);
+  }, [inspectorStore, sheetAllowed]);
 
   const threadArchivedFilter = filterState.machineId === machineId ? filterState.archived : false;
 
@@ -291,6 +299,7 @@ export function WorkspaceShell({
     <WorkspaceLayoutContext.Provider
       value={{
         metrics,
+        headerActionsCollapsed: collapsesHeaderActions(metrics, showInspectorColumn),
         selectedThreadId,
         sidebarOpen: showFloatingSidebar || showPersistentSidebar,
         openSidebar,
@@ -299,7 +308,6 @@ export function WorkspaceShell({
         threadArchivedFilter,
         setThreadArchivedFilter,
         getThreadListOffset,
-        headerActionsCollapsed: collapsesHeaderActions(metrics, showInspectorColumn),
         setThreadListOffset,
         closeInspectorAndRun,
         getInspectorCache,
@@ -313,6 +321,7 @@ export function WorkspaceShell({
           <WorkspaceSplit
             metrics={metrics}
             sidebarVisible={showPersistentSidebar || showFloatingSidebar}
+            sidebarSwipeEnabled={hasMachine && metrics.canToggleSidebar}
             inspectorVisible={showInspectorColumn}
             onSidebarVisibleChange={onSidebarVisibleChange}
             onInspectorHide={() => {
@@ -327,15 +336,19 @@ export function WorkspaceShell({
               ) : null
             }
             detail={children}
-            inspector={inspectorInColumn ? <InspectorPaneHost id="inspector-column" /> : null}
+            inspector={
+              inspectorInColumn ? (
+                <InspectorPaneHost id="inspector-column" ownsContent={sheetGone} />
+              ) : null
+            }
           />
-            sidebarSwipeEnabled={hasMachine && metrics.canToggleSidebar}
           <InspectorSheet
-            open={showInspectorSheet}
+            open={sheetOpen}
+            onWillAppear={inspectorStore.sheetWillAppear}
             onDismissed={inspectorStore.sheetDismissed}
             onNativeDismiss={inspectorStore.sheetDismissedByUser}
           >
-            {showInspectorSheet || !sheetGone ? <InspectorPaneHost id="inspector-sheet" /> : null}
+            {sheetGone ? null : <InspectorPaneHost id="inspector-sheet" ownsContent />}
           </InspectorSheet>
         </View>
       </InspectorStoreContext.Provider>

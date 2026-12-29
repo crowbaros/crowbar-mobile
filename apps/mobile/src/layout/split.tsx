@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Platform, StyleSheet, View, type ViewProps } from "react-native";
 import { requireNativeView, requireOptionalNativeModule } from "expo";
 import {
@@ -169,11 +169,13 @@ export function WorkspaceSplit({
 
 export function InspectorSheet({
   open,
+  onWillAppear,
   onDismissed,
   onNativeDismiss,
   children,
 }: {
   readonly open: boolean;
+  readonly onWillAppear: () => void;
   readonly onDismissed: () => void;
   readonly onNativeDismiss: () => void;
   readonly children: ReactNode;
@@ -183,6 +185,7 @@ export function InspectorSheet({
     <FormSheet
       isOpen={open}
       nativeContainerStyle={{ backgroundColor: theme.bg.canvas }}
+      onWillAppear={onWillAppear}
       onDismiss={onDismissed}
       onNativeDismiss={onNativeDismiss}
     >

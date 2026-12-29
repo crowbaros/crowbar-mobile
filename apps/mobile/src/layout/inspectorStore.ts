@@ -6,26 +6,38 @@ type InspectorPane<Content> = {
 };
 
 /**
- * Tracks the pane a screen wants open and what UIKit still has on screen. The two differ while a
- * sheet animates away, and nothing else may be presented until it has gone.
+ * Nothing may be presented until UIKit has dismissed the sheet, and reopening waits for that too.
+ * A sheet closed before it appears settles at once, because UIKit never reports its dismissal.
  */
 export function createInspectorStore<Content>() {
   let pane: InspectorPane<Content> | null = null;
+  let paneClosing = false;
   let shown: InspectorPane<Content> | null = null;
-  let sheet: "gone" | "open" | "closing" = "gone";
+  let sheet: "gone" | "requested" | "presented" | "closing" = "gone";
+  let sheetAllowed = false;
   let afterDismiss: (() => void) | null = null;
   const listeners = new Set<() => void>();
+
+  const isOpen = () => pane !== null && !paneClosing;
 
   function notify() {
     for (const listener of listeners) listener();
   }
 
+  function reconcile() {
+    const wanted = isOpen() && sheetAllowed;
+    if (wanted && sheet === "gone") sheet = "requested";
+    else if (!wanted && sheet === "presented") sheet = "closing";
+    else if (!wanted && sheet === "requested") return settle();
+    notify();
+  }
+
   function settle() {
     sheet = "gone";
-    if (!pane) shown = null;
+    if (!isOpen()) shown = null;
     const action = afterDismiss;
     afterDismiss = null;
-    notify();
+    reconcile();
     action?.();
   }
 
@@ -36,49 +48,61 @@ export function createInspectorStore<Content>() {
         listeners.delete(listener);
       };
     },
-    isOpen: () => pane !== null,
+    isOpen,
+    isSheetOpen: () => sheet === "requested" || sheet === "presented",
+    /** The sheet owns the pane's content until it has gone, so the column must not mount it. */
     isSheetGone: () => sheet === "gone",
     getShown: () => shown,
     publish(next: InspectorPane<Content>) {
       const previous = pane;
       pane = next;
-      shown = next;
       if (previous?.owner !== next.owner) {
+        paneClosing = false;
         afterDismiss = null;
         previous?.onClose();
       }
+      // A screen can render once more with its pane open before its own close commits.
+      if (paneClosing) return;
+      shown = next;
       if (
         previous?.owner !== next.owner ||
         previous.title !== next.title ||
         previous.content !== next.content
       ) {
-        notify();
+        reconcile();
       }
     },
     retract(owner: string) {
       if (pane?.owner !== owner) return;
       pane = null;
-      if (sheet === "open") sheet = "closing";
-      notify();
+      paneClosing = false;
+      reconcile();
     },
-    requestSheet(open: boolean) {
-      const next = open ? "open" : sheet === "open" ? "closing" : sheet;
-      if (next === sheet) return;
-      sheet = next;
+    allowSheet(allowed: boolean) {
+      if (sheetAllowed === allowed) return;
+      sheetAllowed = allowed;
+      reconcile();
+    },
+    sheetWillAppear() {
+      if (sheet === "requested") sheet = "presented";
+      // Given up on while UIKit was already presenting it: UIKit dismisses it next.
+      else if (sheet === "gone") sheet = "closing";
+      else return;
       notify();
     },
     sheetDismissed() {
-      // Reopened while it was animating away: UIKit presents it again without another event.
-      if (sheet !== "open") settle();
+      if (sheet === "closing") settle();
     },
     sheetDismissedByUser() {
-      const closing = pane;
-      pane = null;
+      if (sheet === "gone") return;
+      if (sheet === "closing") return settle();
+      const dismissed = pane;
+      paneClosing = dismissed !== null;
       settle();
-      closing?.onClose();
+      dismissed?.onClose();
     },
     columnHidden() {
-      if (pane || sheet !== "gone") return;
+      if (isOpen() || sheet !== "gone") return;
       shown = null;
       notify();
     },
@@ -86,13 +110,17 @@ export function createInspectorStore<Content>() {
       pane?.onClose();
     },
     closeAndRun(action: () => void) {
+      const closing = pane;
+      paneClosing = closing !== null;
       if (sheet === "gone") {
-        pane?.onClose();
+        notify();
+        closing?.onClose();
         action();
         return;
       }
       afterDismiss = action;
-      pane?.onClose();
+      closing?.onClose();
+      reconcile();
     },
   };
 }
