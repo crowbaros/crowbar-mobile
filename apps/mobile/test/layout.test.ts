@@ -11,9 +11,11 @@ import { createInspectorStore } from "../src/layout/inspectorStore.ts";
 import { createSidebarSwipe } from "../src/layout/sidebarSwipe.ts";
 import {
   classifyWidth,
+  collapsesHeaderActions,
   deriveWorkspaceMetrics,
   EXPANDED_MIN_WIDTH,
   MEDIUM_MIN_WIDTH,
+  MIN_DETAIL_WIDTH,
 } from "../src/layout/widthClass.ts";
 import {
   activeThreadFromState,
@@ -71,6 +73,12 @@ test("workspace metrics respect safe-area insets and keep detail column readable
   assert.equal(wideExpanded.inspectorMode, "column");
   assert.ok(wideExpanded.inspectorWidth >= 260 && wideExpanded.inspectorWidth <= 320);
   assert.ok(1194 - wideExpanded.sidebarWidth - wideExpanded.inspectorWidth >= 360);
+
+  for (let width = 960; width <= 1000; width += 0.5) {
+    const { inspectorMode, sidebarWidth, inspectorWidth } = deriveWorkspaceMetrics(width, 800);
+    assert.equal(inspectorMode, "column");
+    assert.ok(width - sidebarWidth - inspectorWidth >= MIN_DETAIL_WIDTH, `columns fit ${width}pt`);
+  }
 
   const fractionalBoundary = deriveWorkspaceMetrics(885.5, 800);
   assert.equal(fractionalBoundary.inspectorMode, "sheet");

@@ -409,7 +409,8 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     registration,
     transport,
   } = useMachine();
-  const { metrics, toggleSidebar, closeInspectorAndRun } = useWorkspaceLayout();
+  const { metrics, headerActionsCollapsed, toggleSidebar, closeInspectorAndRun } =
+    useWorkspaceLayout();
   const [inspected, setInspected] = useState<InspectorPayload | null>(null);
   const theme = useTheme();
   const thread = snapshot.threads.find((t) => t.id === id);
@@ -531,7 +532,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       gestureEnabled: !metrics.showSidebar,
       ...sidebarToggle(metrics.canToggleSidebar ? toggleSidebar : undefined),
       ...headerActions(actions, {
-        collapsed: metrics.widthClass === "compact",
+        collapsed: headerActionsCollapsed,
         menuLabel: "Thread actions",
       }),
     });
@@ -548,7 +549,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     menuDisabled,
     metrics.showSidebar,
     metrics.canToggleSidebar,
-    metrics.widthClass,
+    headerActionsCollapsed,
     toggleSidebar,
     closeInspectorAndRun,
     run,

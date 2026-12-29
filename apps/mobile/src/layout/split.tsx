@@ -128,6 +128,7 @@ export function WorkspaceSplit({
         minimumPrimaryColumnWidth: metrics.sidebarWidth,
         maximumPrimaryColumnWidth: metrics.sidebarWidth,
         preferredPrimaryColumnWidthOrFraction: metrics.sidebarWidth,
+        minimumSecondaryColumnWidth: Math.min(MIN_DETAIL_WIDTH, metrics.detailWidth),
         minimumInspectorColumnWidth: metrics.inspectorWidth,
         maximumInspectorColumnWidth: metrics.inspectorWidth,
         preferredInspectorColumnWidthOrFraction: metrics.inspectorWidth,

@@ -9,6 +9,8 @@ export type WorkspaceMetrics = {
   readonly persistentSidebar: boolean;
   readonly canToggleSidebar: boolean;
   readonly sidebarWidth: number;
+  /** What the safe area and a persistent sidebar leave, before an inspector column takes its share. */
+  readonly detailWidth: number;
   readonly inspectorMode: "sheet" | "column";
   readonly inspectorWidth: number;
 };
@@ -16,7 +18,8 @@ export type WorkspaceMetrics = {
 export const MEDIUM_MIN_WIDTH = 600;
 export const EXPANDED_MIN_WIDTH = 840;
 
-const MIN_DETAIL_WIDTH = 360;
+export const MIN_DETAIL_WIDTH = 360;
+const MIN_WIDTH_FOR_HEADER_BUTTONS = 480;
 const MEDIUM_SIDEBAR_IDEAL = 300;
 const EXPANDED_SIDEBAR_IDEAL = 310;
 const EXPANDED_INSPECTOR_IDEAL = 320;
@@ -28,6 +31,15 @@ export function classifyWidth(width: number): WidthClass {
   return "compact";
 }
 
+/** Whether the detail's bar has too little room for one button per action. */
+export function collapsesHeaderActions(
+  metrics: WorkspaceMetrics,
+  inspectorColumnOpen: boolean,
+): boolean {
+  const width = metrics.detailWidth - (inspectorColumnOpen ? metrics.inspectorWidth : 0);
+  return width < MIN_WIDTH_FOR_HEADER_BUTTONS;
+}
+
 export function deriveWorkspaceMetrics(
   width: number,
   height: number,
@@ -36,6 +48,7 @@ export function deriveWorkspaceMetrics(
   const safeWidth = Math.max(0, width);
   const safeHeight = Math.max(0, height);
   const safeInset = Math.max(0, horizontalInset);
+  const usableWidth = Math.max(0, Math.floor(safeWidth - safeInset));
   const widthClass = classifyWidth(safeWidth);
 
   if (widthClass === "compact") {
@@ -47,6 +60,7 @@ export function deriveWorkspaceMetrics(
       persistentSidebar: false,
       canToggleSidebar: false,
       sidebarWidth: MEDIUM_SIDEBAR_IDEAL,
+      detailWidth: usableWidth,
       inspectorMode: "sheet",
       inspectorWidth: EXPANDED_INSPECTOR_IDEAL,
     };
@@ -55,7 +69,7 @@ export function deriveWorkspaceMetrics(
   if (widthClass === "medium") {
     const sidebarWidth = Math.min(
       MEDIUM_SIDEBAR_IDEAL,
-      Math.max(260, Math.floor((safeWidth - safeInset) * 0.45)),
+      Math.max(260, Math.floor(usableWidth * 0.45)),
     );
     return {
       width: Math.floor(safeWidth),
@@ -65,12 +79,12 @@ export function deriveWorkspaceMetrics(
       persistentSidebar: false,
       canToggleSidebar: true,
       sidebarWidth,
+      detailWidth: usableWidth,
       inspectorMode: "sheet",
       inspectorWidth: EXPANDED_INSPECTOR_IDEAL,
     };
   }
 
-  const usableWidth = Math.max(0, Math.floor(safeWidth - safeInset));
   const maxAuxTotal = Math.max(0, usableWidth - MIN_DETAIL_WIDTH);
   const sidebarWidth = Math.min(
     EXPANDED_SIDEBAR_IDEAL,
@@ -91,6 +105,7 @@ export function deriveWorkspaceMetrics(
     persistentSidebar: true,
     canToggleSidebar: false,
     sidebarWidth,
+    detailWidth: usableWidth - sidebarWidth,
     inspectorMode: canDockInspector ? "column" : "sheet",
     inspectorWidth,
   };

@@ -20,12 +20,19 @@ import {
   WorkspaceSplit,
   type PaneHeader,
 } from "./split";
-import { deriveWorkspaceMetrics, type WidthClass, type WorkspaceMetrics } from "./widthClass";
+import {
+  collapsesHeaderActions,
+  deriveWorkspaceMetrics,
+  type WidthClass,
+  type WorkspaceMetrics,
+} from "./widthClass";
 
 type InspectorStore = ReturnType<typeof createInspectorStore<ReactNode>>;
 
 type WorkspaceLayoutValue = {
   readonly metrics: WorkspaceMetrics;
+  /** The detail's bar is too narrow for one button per action beside its title. */
+  readonly headerActionsCollapsed: boolean;
   readonly selectedThreadId: string | null;
   readonly sidebarOpen: boolean;
   readonly openSidebar: () => void;
@@ -292,6 +299,7 @@ export function WorkspaceShell({
         threadArchivedFilter,
         setThreadArchivedFilter,
         getThreadListOffset,
+        headerActionsCollapsed: collapsesHeaderActions(metrics, showInspectorColumn),
         setThreadListOffset,
         closeInspectorAndRun,
         getInspectorCache,
