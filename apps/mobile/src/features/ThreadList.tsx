@@ -439,7 +439,7 @@ export function ThreadListContent({
                 <StatusPill
                   label={shown.label}
                   tone={shown.tone}
-                  since={status === "Working" ? runStarts.get(item.id)?.at : undefined}
+                  since={live && status === "Working" ? runStarts.get(item.id)?.at : undefined}
                 />
               );
             const { swipe, menu } = threadActions(item);
@@ -496,11 +496,13 @@ export function ThreadListContent({
         {undo && undo.phase !== "requested" && (
           <AboveToolbar>
             <ActionToast
-              key={`${undo.thread}:${undo.archived}:${undo.phase === "unconfirmed"}`}
+              key={`${undo.thread}:${undo.archived}`}
               message={
                 undo.phase === "unconfirmed"
                   ? `Could not confirm the undo of “${undo.title}”.`
-                  : `${undo.archived ? "Archived" : "Restored"} “${undo.title}”`
+                  : undo.phase === "undoing"
+                    ? `${undo.archived ? "Restoring" : "Archiving"} “${undo.title}”…`
+                    : `${undo.archived ? "Archived" : "Restored"} “${undo.title}”`
               }
               tone={undo.phase === "unconfirmed" ? "error" : "default"}
               actionLabel={undo.phase === "unconfirmed" ? "Try again" : "Undo"}

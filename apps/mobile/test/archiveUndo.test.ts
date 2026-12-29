@@ -80,6 +80,8 @@ test("undo ends at its deadline, and an unconfirmed undo can be retried until th
   assert.equal(followArchive(undoing, state(true), EXPIRES), undoing);
   assert.equal(requestUndo(undoing, state(true), 1), null);
   const unconfirmed = undoUnconfirmed(undoing, EXPIRES * 2);
-  assert.equal(requestUndo(unconfirmed, state(true), EXPIRES)?.phase, "undoing");
+  const retrying = requestUndo(unconfirmed, state(true), EXPIRES);
+  assert.equal(followArchive(retrying, state(true), EXPIRES * 9), retrying);
+  assert.equal(undoUnconfirmed(retrying, EXPIRES * 10)?.expiresAt, EXPIRES * 10);
   assert.equal(undoUnconfirmed(follow(undoing, state(false)), EXPIRES * 2), null);
 });
