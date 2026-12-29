@@ -82,29 +82,29 @@ export function languageLabel(fence: string): string {
   return languageFor(fence)?.[0] ?? (fence || "Code");
 }
 
+// The names the modes above return, which are not all CodeMirror tag names.
 const kinds: Readonly<Record<string, SyntaxKind>> = {
   keyword: "keyword",
-  modifier: "keyword",
   self: "keyword",
+  // Decorators, attributes and preprocessor lines.
+  meta: "keyword",
   string: "string",
   character: "string",
-  regexp: "string",
+  quote: "string",
   inserted: "string",
   number: "number",
-  bool: "number",
   atom: "number",
-  null: "number",
-  literal: "number",
-  unit: "number",
-  color: "number",
   comment: "comment",
-  meta: "comment",
+  def: "function",
+  builtin: "function",
+  property: "function",
   propertyName: "function",
-  attributeName: "function",
-  typeName: "type",
-  className: "type",
-  tagName: "type",
-  namespace: "type",
+  attribute: "function",
+  macroName: "function",
+  tag: "type",
+  type: "type",
+  qualifier: "type",
+  header: "type",
   deleted: "type",
 };
 

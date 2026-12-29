@@ -81,6 +81,17 @@ test("code in a list moves to the top level exactly as written, and the list car
   );
 });
 
+test("code in a list keeps its own tabs and loses only the list's indentation", () => {
+  assert.equal(
+    liftListCode("- a\n\n  ```make\n  all:\n  \tgo build\n  ```\n"),
+    "- a\n\n\n```make\nall:\n\tgo build\n```\n\n",
+  );
+  assert.equal(
+    liftListCode("1. a\n\t```make\n\tall:\n\t\tgo\tbuild\n\t```"),
+    "1. a\n\n```make\nall:\n\tgo\tbuild\n```\n",
+  );
+});
+
 test("lists without code, and list-like lines inside top-level code, are left alone", () => {
   const text =
     "3. First\n   - detail\n     1) nested\n1. final\n\n```md\n- item\n  ```sh\n  x\n```\n\n> - quote\n>   ```\n>   y\n>   ```";
@@ -116,6 +127,20 @@ test("highlighting a code block as it streams matches highlighting it whole and 
     }
     assert.deepEqual(streamed(code), createHighlighter(language)(code), language);
   }
+});
+
+test("tags, types, functions and decorators get their own colors", () => {
+  const kindOf = (language: string, code: string, text: string) =>
+    createHighlighter(language)(code)
+      .flat()
+      .find((span) => span.text.trim() === text)?.kind;
+  assert.equal(kindOf("html", '<td class="late">8:16</td>', "td"), "type");
+  assert.equal(kindOf("html", '<td class="late">8:16</td>', "class"), "function");
+  assert.equal(kindOf("ts", "const gate: Gate = open();", "Gate"), "type");
+  assert.equal(kindOf("ts", "function open() {}", "open"), "function");
+  assert.equal(kindOf("python", "print(1)", "print"), "function");
+  assert.equal(kindOf("sh", "echo hi", "echo"), "function");
+  assert.equal(kindOf("python", "@dataclass", "@dataclass"), "keyword");
 });
 
 test("finished parts of a streaming code block keep their identity", () => {
