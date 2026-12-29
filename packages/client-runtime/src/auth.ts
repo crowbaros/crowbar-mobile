@@ -36,6 +36,7 @@ export interface AuthPlatform {
     headers: Headers,
     body?: string,
     timeoutMs?: number,
+    signal?: AbortSignal,
   ): Promise<{ status: number; text: string }>;
   socket(url: string, headers: Headers): WebSocket;
 }
@@ -53,15 +54,18 @@ type Fetch = (
 ) => Promise<{ status: number; text(): Promise<string> }>;
 
 export function postTransport(fetch: Fetch): AuthPlatform["post"] {
-  return async (url, headers, body, timeoutMs = 15_000) => {
+  return async (url, headers, body, timeoutMs = 15_000, signal) => {
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
+    let stop = () => {};
+    const stopped = new Promise<never>((_, reject) => {
+      stop = () => {
         reject(new AuthError(0));
         controller.abort();
-      }, timeoutMs);
+      };
     });
+    const timer = setTimeout(stop, timeoutMs);
+    signal?.addEventListener("abort", stop);
+    if (signal?.aborted) stop();
     try {
       const response = await Promise.race([
         fetch(url, {
@@ -72,12 +76,13 @@ export function postTransport(fetch: Fetch): AuthPlatform["post"] {
           redirect: "error",
           credentials: "omit",
         }),
-        deadline,
+        stopped,
       ]);
-      const text = response.status === 200 ? await Promise.race([response.text(), deadline]) : "";
+      const text = response.status === 200 ? await Promise.race([response.text(), stopped]) : "";
       return { status: response.status, text };
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
     }
   };
 }
@@ -180,13 +185,14 @@ export class Auth {
     path: string,
     body?: object,
     timeoutMs?: number,
+    signal?: AbortSignal,
   ): Promise<unknown> {
     const url = origin + "/api/v1/" + path;
     const headers = await this.headers(key, "POST", url, session?.access_token);
     headers["Cache-Control"] = "no-store";
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const response = await this.platform
-      .post(url, headers, JSON.stringify(body), timeoutMs)
+      .post(url, headers, JSON.stringify(body), timeoutMs, signal)
       .catch(() => {
         throw new AuthError(0);
       });
@@ -271,7 +277,11 @@ export class Auth {
     return refreshed;
   }
 
-  async request(registration: Registration, request: Request): Promise<Reply> {
+  async request(
+    registration: Registration,
+    request: Request,
+    signal?: AbortSignal,
+  ): Promise<Reply> {
     const creds = await this.credentials(registration);
     const operation = Request.safeParse(request);
     if (!operation.success) return invalid();
@@ -279,7 +289,13 @@ export class Auth {
     if (!creds.session.scopes.includes(scope) || !registration.scopes.includes(scope))
       throw new AuthError(403);
     const reply = Reply.safeParse(
-      await this.post(creds, "lever/request", operation.data, timeouts[operation.data.type]),
+      await this.post(
+        creds,
+        "lever/request",
+        operation.data,
+        timeouts[operation.data.type],
+        signal,
+      ),
     );
     if (!reply.success || (operation.data.type === "answer_secret" && reply.data.type !== "ok"))
       return invalid();

@@ -11,16 +11,16 @@ const caches = new WeakMap<MachineClient, ImageCache<string>>();
 export function imagesOf(machine: MachineClient) {
   const known = caches.get(machine);
   if (known) return known;
-  const cache = new ImageCache((request) => machine.request(request), imageStore);
+  const cache = new ImageCache((request, signal) => machine.request(request, signal), imageStore);
   caches.set(machine, cache);
   return cache;
 }
 
-/** Rendering an image asks for it and keeps it in memory until the row is gone. */
-export function useTurnImage(thread: string, image: string) {
+/** Rendering an image asks for it and keeps its thumbnail until the row is gone. */
+export function useTurnImage(thread: string, turn: string, image: string) {
   const images = imagesOf(useSession().machine!);
   const state = useSyncExternalStore(
-    (listener) => images.watch(thread, image, listener),
+    (listener) => images.watch(thread, image, listener, { group: turn }),
     () => images.getState(thread, image),
   );
   return { state, retry: () => images.retry(thread, image) };

@@ -6,7 +6,7 @@ Crowbar mobile talks directly to a user's CrowbarOS machine over Tailscale HTTPS
 
 - **Keychain / Secure Enclave (`apps/mobile/modules/crowbar-signing`, `apps/mobile/src/native/auth.ts`):** Holds device-only session credentials and wrapped P-256 signing keys for DPoP proofs.
 - **SQLite cache (`apps/mobile/src/native/cache.ts`, `packages/client-runtime/src/cache.ts`):** Stores machine metadata, projects, threads, recent turns, replay cursors, and unsent drafts inside the app sandbox. Treat all cached content as private.
-- **Turn images:** Held in memory only, within a fixed budget, and dropped when the machine is forgotten, revoked, or switched. Treat their bytes as hostile: check the real type and pixel size before decoding. Sharing writes one copy with complete file protection and deletes it when the share sheet closes.
+- **Turn images:** Held in memory only and dropped when the machine is forgotten, revoked, or switched. A 64 MB budget covers originals and thumbnails, except what is in use: the thumbnails of mounted rows and the originals of the open full-screen page and its neighbours. Treat their bytes as hostile: check the real type and pixel size before decoding. Sharing writes one copy with complete file protection and deletes it when the share sheet closes.
 - **Origin pinning:** Every registration is pinned to its `machineId` and HTTPS origin. A changed origin must trigger `OriginChangedError` and require explicit forgetting and fresh pairing—never silently follow a redirect or new host.
 - **No offline action queue:** While offline, users may browse cached turns and edit local drafts, but mutations (`send`, `stop`, `answer`, `answer_secret`, `archive`, etc.) are never queued silently for later replay.
 

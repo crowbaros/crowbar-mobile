@@ -67,11 +67,15 @@ final class CrowbarImagePage: UIView, UIScrollViewDelegate {
     model = next
     if let id = next.image, let image = CrowbarImageStore.shared[id], image !== stored {
       stopDecoding()
+      // The same image again, now with its original, must not undo a zoom.
+      let isNew = stored?.size != image.size
       stored = image
-      isFull = false
-      imageView.backgroundColor = image.hasAlpha ? .transparencyGrid : nil
-      imageView.image = image.thumbnail
-      laidOutSize = .zero
+      if isNew {
+        isFull = false
+        imageView.backgroundColor = image.hasAlpha ? .transparencyGrid : nil
+        imageView.image = image.thumbnail
+        laidOutSize = .zero
+      }
     }
     let waiting = stored == nil && next.message == nil
     message.isHidden = stored != nil || next.message == nil
@@ -106,9 +110,10 @@ final class CrowbarImagePage: UIView, UIScrollViewDelegate {
 
   // MARK: Decoding
 
-  /// Only pages at or beside the current one hold a full-size bitmap.
+  /// Only pages at or beside the current one hold a full-size bitmap. Without the original, the page
+  /// shows the thumbnail until JS has asked for the image again.
   func sharpen() {
-    guard let stored, !isFull, decoding == nil else { return }
+    guard let stored, stored.original != nil, !isFull, decoding == nil else { return }
     let animated = !UIAccessibility.isReduceMotionEnabled
     decodes += 1
     let decode = decodes

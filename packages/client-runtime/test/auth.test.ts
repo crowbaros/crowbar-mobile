@@ -250,6 +250,12 @@ test("an empty signed POST refuses redirects and times out even after receiving 
   t.mock.timers.tick(15_000);
   await assert.rejects(response, { status: 0 });
   assert.ok(signal?.aborted);
+
+  const caller = new AbortController();
+  const abandoned = post(origin + "/api/v1/lever/request", {}, undefined, 60_000, caller.signal);
+  caller.abort();
+  await assert.rejects(abandoned, { status: 0 });
+  assert.ok(signal.aborted, "a caller can give up sooner");
 });
 
 test("a negotiated unsupported version stops retries, including on foreground", async (t) => {

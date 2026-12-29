@@ -5,13 +5,15 @@ import UniformTypeIdentifiers
 /// An image from the machine. Its bytes are untrusted, so nothing decodes it past a fixed budget.
 final class StoredImage {
   let id = UUID().uuidString
-  let data: Data
   let type: UTType
   /// Upright size in pixels.
   let size: CGSize
   let hasAlpha: Bool
   let thumbnail: UIImage
+  let thumbnailBytes: Int
   private let frameCount: Int
+  private let lock = NSLock()
+  private var data: Data?
 
   /// The largest image the host makes is 20 MB.
   private static let maxBytes = 32 * 1024 * 1024
@@ -51,15 +53,18 @@ final class StoredImage {
     self.size = size
     self.hasAlpha = properties[kCGImagePropertyHasAlpha] as? Bool ?? false
     self.thumbnail = UIImage(cgImage: thumbnail)
+    self.thumbnailBytes = thumbnail.bytesPerRow * thumbnail.height
     self.frameCount = CGImageSourceGetCount(source)
-    bytes = data.count + thumbnail.bytesPerRow * thumbnail.height
   }
 
-  let bytes: Int
+  /// The file as the machine sent it, until JS drops it to save memory.
+  var original: Data? { lock.withLock { data } }
+
+  func dropOriginal() { lock.withLock { data = nil } }
 
   /// The image at full-screen quality, animated when its frames fit in memory.
   func decoded(animated: Bool) -> UIImage? {
-    guard let source = Self.source(data) else { return nil }
+    guard let source = original.flatMap(Self.source) else { return nil }
     if animated, let animation = animation(source) { return animation }
     return Self.render(source, size: size, scale: 1, maxPixels: 12_000_000).map(UIImage.init)
   }
@@ -85,13 +90,29 @@ final class StoredImage {
 
   /// ImageIO draws a PNG or JPEG that ends early and fills in the rest, and reports no error.
   private static func isWhole(_ data: Data, _ type: UTType) -> Bool {
-    let end: Data
     switch type {
-    case .png: end = Data("IEND".utf8)
-    case .jpeg: end = Data([0xFF, 0xD9])
+    case .png: return data.range(of: Data("IEND".utf8), options: .backwards) != nil
+    case .jpeg:
+      let pixels = data.startIndex + jpegHeaderLength(data)
+      return data.range(of: Data([0xFF, 0xD9]), in: pixels..<data.endIndex) != nil
     default: return true
     }
-    return data.range(of: end, options: .backwards) != nil
+  }
+
+  /// Where a JPEG's pixels start. Its header can hold a camera thumbnail with an end marker of its own.
+  private static func jpegHeaderLength(_ data: Data) -> Int {
+    let bytes = [UInt8](data.prefix(1024 * 1024))
+    var offset = 2
+    while offset + 3 < bytes.count, bytes[offset] == 0xFF {
+      if bytes[offset + 1] == 0xFF {
+        offset += 1
+        continue
+      }
+      let isScan = bytes[offset + 1] == 0xDA
+      offset += 2 + Int(bytes[offset + 2]) << 8 + Int(bytes[offset + 3])
+      if isScan { break }
+    }
+    return min(offset, data.count)
   }
 
   private static func source(_ data: Data) -> CGImageSource? {
@@ -159,8 +180,11 @@ final class CrowbarImageStore {
     return image
   }
 
+  func dropOriginal(_ id: String) { self[id]?.dropOriginal() }
+
+  /// A view may still show the thumbnail for a moment, but must not keep the original with it.
   func release(_ id: String) {
-    lock.withLock { _ = images.removeValue(forKey: id) }
+    lock.withLock { images.removeValue(forKey: id) }?.dropOriginal()
   }
 
   func clear() {

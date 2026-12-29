@@ -14,8 +14,12 @@ public final class CrowbarNativeUIModule: Module {
     OnDestroy { CrowbarImageStore.shared.clear() }
 
     AsyncFunction("openImage") { (base64: String) -> [String: Any]? in
-      CrowbarImageStore.shared.open(base64: base64).map { ["id": $0.id, "bytes": $0.bytes] }
+      CrowbarImageStore.shared.open(base64: base64).map {
+        ["id": $0.id, "thumbnail": $0.thumbnailBytes, "original": $0.original?.count ?? 0]
+      }
     }.runOnQueue(CrowbarImageStore.shared.queue)
+
+    Function("dropImageOriginal") { (id: String) in CrowbarImageStore.shared.dropOriginal(id) }
 
     Function("releaseImage") { (id: String) in CrowbarImageStore.shared.release(id) }
 

@@ -45,13 +45,13 @@ export function createImageViewer() {
     if (!view || !cache) return;
     const { images, thread } = view.gallery;
     const next = new Map<string, () => void>();
-    // The cache loads the last one asked for first, so the page being looked at goes last.
-    for (const index of [current - 1, current + 1, current]) {
+    const watch = { group: {}, original: true };
+    for (const index of [current, current + 1, current - 1]) {
       const image = images[index];
       if (image !== undefined)
         next.set(
           image,
-          cache.watch(thread, image, () => refresh()),
+          cache.watch(thread, image, () => refresh(), watch),
         );
     }
     for (const stop of watches.values()) stop();

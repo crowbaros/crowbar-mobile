@@ -6,17 +6,19 @@ import { useWorkspaceLayout } from "../layout/workspace";
 
 function TurnImage({
   thread,
+  turn,
   image,
   ...props
 }: {
   readonly thread: string;
+  readonly turn: string;
   readonly image: string;
   readonly label: string;
   readonly size: "preview" | "strip";
   readonly source: string;
   readonly onOpen: () => void;
 }) {
-  const { state, retry } = useTurnImage(thread, image);
+  const { state, retry } = useTurnImage(thread, turn, image);
   return (
     <ImageThumbnail
       {...props}
@@ -40,6 +42,7 @@ export function TurnImages({ turn }: { readonly turn: Turn }) {
         <TurnImage
           key={image}
           thread={thread}
+          turn={turn.turn}
           image={image}
           label={images.length > 1 ? `Image ${index + 1} of ${images.length}` : "Image"}
           size={images.length > 1 ? "strip" : "preview"}
