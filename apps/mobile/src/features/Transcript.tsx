@@ -13,7 +13,7 @@ import { View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import type { Thread } from "@crowbar/contracts";
-import { Button, Copy, Notice, PromptCard, useKeyboardDrag } from "../components/ui";
+import { Button, Copy, Notice, PromptCard, UnderDock } from "../components/ui";
 import {
   useAccess,
   useHost,
@@ -141,9 +141,11 @@ export function Transcript({
   const history = useHistory(id);
   const list = useRef<LegendListRef>(null);
   const scrolls = useRef(0);
-  const keyboard = useKeyboardDrag();
   const header = useRef(0);
   const footer = useRef(0);
+  /** What the dock and the keyboard cover at the bottom of the list, exactly as the list was told. */
+  const covered = useRef(0);
+  const [pillBottom, setPillBottom] = useState(0);
   const [readingBack, setReadingBack] = useState(false);
   const held = useRef<Hold | null>(null);
   const width = useRef(0);
@@ -158,9 +160,10 @@ export function Transcript({
     const last = ids.length - 1;
     // The last row of a list that doesn't fit may not have been measured yet.
     const end = state.positionAtIndex(last) + (state.sizes.get(ids[last]!) ?? Infinity);
-    const spare = state.scrollLength - 2 * PADDING - footer.current - end;
+    const visible = state.scrollLength - covered.current;
+    const spare = visible - 2 * PADDING - footer.current - end;
     // Sums of fractional heights, so equal is never quite equal.
-    return { ...state, ids, spare, fits: spare >= -1, top: state.sizes.get(TOP) ?? 0 };
+    return { ...state, ids, visible, spare, fits: spare >= -1, top: state.sizes.get(TOP) ?? 0 };
   }
 
   /** Keeps the held turn where it is, whatever grows around it, until the next scroll. */
@@ -208,8 +211,8 @@ export function Transcript({
     if (!state || state.isFollowingEnd || index < 0) return dropRoom();
     // A thread too short to stay where it was rests on the composer. Only that makes the room grow.
     const lowest = state.positionAtIndex(index) + state.spare;
-    const rest = Math.min(hold.rest, state.scrollLength - lowest);
-    const top = Math.min(Math.max(hold.top, lowest), state.scrollLength - rest);
+    const rest = Math.min(hold.rest, state.visible - lowest);
+    const top = Math.min(Math.max(hold.top, lowest), state.visible - rest);
     held.current = { turn, top, rest };
     const older = state.ids
       .slice(1, index)
@@ -224,9 +227,18 @@ export function Transcript({
       fitRoom();
       const state = list.current?.getState();
       if (!state) return;
+      // The list counts what is covered as part of its content.
       const below = state.contentLength - Math.max(0, state.scroll) - state.scrollLength;
       setReadingBack(!state.isFollowingEnd && below > PILL_DISTANCE);
     });
+  }
+
+  /** UIKit has already moved the turns, so this only brings the list's own arithmetic along. */
+  function cover(height: number) {
+    covered.current = height;
+    setPillBottom(height);
+    list.current?.reportContentInset({ top: 0, bottom: height });
+    showPosition();
   }
 
   /** Call before the `opened` turn grows. */
@@ -245,7 +257,7 @@ export function Transcript({
     const keep = now >= visible && (!opened || now <= ids.indexOf(opened));
     const index = keep ? now : visible;
     const top = state.positionAtIndex(index) + Math.max(0, state.spare) - scroll;
-    held.current = { turn: ids[index]!, top, rest: state.scrollLength - top };
+    held.current = { turn: ids[index]!, top, rest: state.visible - top };
     anchorTurn();
     fitRoom();
   }
@@ -347,111 +359,117 @@ export function Transcript({
   );
 
   return (
-    <View style={{ flex: 1 }} onTouchStart={onTouch} onTouchMove={keyboard.onTouchMove}>
+    <View style={{ flex: 1 }} onTouchStart={onTouch}>
       <TopContext.Provider
         value={<View style={{ minHeight: room, justifyContent: "flex-end" }}>{earlier}</View>}
       >
-        <LegendList
-          ref={list}
-          style={{ flex: 1 }}
-          data={turnIds.length > 0 ? [TOP, ...turnIds] : []}
-          keyExtractor={(item) => item}
-          getItemType={(item) => (item === TOP ? TOP : "turn")}
-          renderItem={({ item }) =>
-            item === TOP ? (
-              <TopRow />
-            ) : (
-              <TurnRow
-                thread={id}
-                turn={item}
-                onInspect={onInspect}
-                onExpandDisclosure={hold}
-                onShortenMessage={holdBelow}
-              />
-            )
-          }
-          // A list doesn't lay itself out again for a row it has not drawn.
-          alwaysRender={{ top: 1 }}
-          estimatedItemSize={240}
-          drawDistance={500}
-          recycleItems={false}
-          alignItemsAtEnd
-          initialScrollAtEnd
-          maintainScrollAtEnd
-          // Anything above zero pulls a short drag up straight back to the end.
-          maintainScrollAtEndThreshold={0}
-          maintainVisibleContentPosition={{
-            data: true,
-            size: true,
-            // Below a room, older turns appear on screen above the turn being read.
-            anchor: room > 0 ? "end" : "start",
-            shouldRestorePosition: (item) => item !== TOP,
-          }}
-          keyboardDismissMode="interactive"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingVertical: PADDING }}
-          onMetricsChange={({ footerSize }) => {
-            footer.current = footerSize;
-            showPosition();
-          }}
-          onLayout={({ nativeEvent: { layout } }) => {
-            // Every turn wraps anew at another width, so there is no place left to hold. The first
-            // layout has none yet, and the list is about to scroll to the end.
-            if (width.current && layout.width !== width.current) dropRoom();
-            width.current = layout.width;
-            showPosition();
-          }}
-          onScroll={showPosition}
-          onContentSizeChange={() => {
-            const lostTurns = drawn.current.some((turn) => !turnIds.includes(turn));
-            drawn.current = turnIds;
-            requestAnimationFrame(() => settle(lostTurns));
-          }}
-          onScrollBeginDrag={() => {
-            scrolls.current += 1;
-            keyboard.onScrollBeginDrag();
-          }}
-          onScrollEndDrag={keyboard.onScrollEndDrag}
-          onScrollToTop={() => {
-            scrolls.current += 1;
-          }}
-          ListEmptyComponent={
-            <>
-              {earlier}
-              {!history.loading && !history.failed && (
-                <Copy kind="note">{live ? "No turns yet." : "No saved turns."}</Copy>
-              )}
-            </>
-          }
-          ListFooterComponent={
-            waits.length > 0 || prompts.length > 0 ? (
-              <View style={{ gap: 16, paddingTop: 28 }}>
-                {waits.map((wait) => (
-                  <PromptCard
-                    key={wait}
-                    kind="desktop-wait"
-                    eyebrow="Waiting on desktop"
-                    title={desktopWaits[wait]}
-                    subtitle="Approve or cancel this request on your CrowbarOS machine."
-                  />
-                ))}
-                {prompts.map((prompt) => (
-                  <PromptView
-                    key={JSON.stringify([epoch, prompt.id])}
-                    prompt={prompt}
-                    thread={id}
-                    access={promptAccess(prompt.type, scopes, transport, live && watching)}
-                  />
-                ))}
-              </View>
-            ) : undefined
-          }
-        />
+        <UnderDock rest={turnIds.length > 0 ? "end" : "start"} onCovered={cover}>
+          <LegendList
+            ref={list}
+            style={{ flex: 1 }}
+            data={turnIds.length > 0 ? [TOP, ...turnIds] : []}
+            keyExtractor={(item) => item}
+            getItemType={(item) => (item === TOP ? TOP : "turn")}
+            renderItem={({ item }) =>
+              item === TOP ? (
+                <TopRow />
+              ) : (
+                <TurnRow
+                  thread={id}
+                  turn={item}
+                  onInspect={onInspect}
+                  onExpandDisclosure={hold}
+                  onShortenMessage={holdBelow}
+                />
+              )
+            }
+            // A list doesn't lay itself out again for a row it has not drawn.
+            alwaysRender={{ top: 1 }}
+            estimatedItemSize={240}
+            drawDistance={500}
+            recycleItems={false}
+            alignItemsAtEnd
+            initialScrollAtEnd
+            maintainScrollAtEnd
+            // Anything above zero pulls a short drag up straight back to the end.
+            maintainScrollAtEndThreshold={0}
+            maintainVisibleContentPosition={{
+              data: true,
+              size: true,
+              // Below a room, older turns appear on screen above the turn being read.
+              anchor: room > 0 ? "end" : "start",
+              shouldRestorePosition: (item) => item !== TOP,
+            }}
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingVertical: PADDING }}
+            onMetricsChange={({ footerSize }) => {
+              footer.current = footerSize;
+              showPosition();
+            }}
+            onLayout={({ nativeEvent: { layout } }) => {
+              // Every turn wraps anew at another width, so there is no place left to hold. The first
+              // layout has none yet, and the list is about to scroll to the end.
+              if (width.current && layout.width !== width.current) dropRoom();
+              width.current = layout.width;
+              showPosition();
+            }}
+            onScroll={showPosition}
+            onContentSizeChange={() => {
+              const lostTurns = drawn.current.some((turn) => !turnIds.includes(turn));
+              drawn.current = turnIds;
+              requestAnimationFrame(() => settle(lostTurns));
+            }}
+            onScrollBeginDrag={() => {
+              scrolls.current += 1;
+            }}
+            onScrollToTop={() => {
+              scrolls.current += 1;
+            }}
+            ListEmptyComponent={
+              <>
+                {earlier}
+                {!history.loading && !history.failed && (
+                  <Copy kind="note">{live ? "No turns yet." : "No saved turns."}</Copy>
+                )}
+              </>
+            }
+            ListFooterComponent={
+              waits.length > 0 || prompts.length > 0 ? (
+                <View style={{ gap: 16, paddingTop: 28 }}>
+                  {waits.map((wait) => (
+                    <PromptCard
+                      key={wait}
+                      kind="desktop-wait"
+                      eyebrow="Waiting on desktop"
+                      title={desktopWaits[wait]}
+                      subtitle="Approve or cancel this request on your CrowbarOS machine."
+                    />
+                  ))}
+                  {prompts.map((prompt) => (
+                    <PromptView
+                      key={JSON.stringify([epoch, prompt.id])}
+                      prompt={prompt}
+                      thread={id}
+                      access={promptAccess(prompt.type, scopes, transport, live && watching)}
+                    />
+                  ))}
+                </View>
+              ) : undefined
+            }
+          />
+        </UnderDock>
       </TopContext.Provider>
       {readingBack && (
         <View
           pointerEvents="box-none"
-          style={{ position: "absolute", bottom: 8, left: 0, right: 0, alignItems: "center" }}
+          style={{
+            position: "absolute",
+            bottom: pillBottom + 8,
+            left: 0,
+            right: 0,
+            alignItems: "center",
+          }}
         >
           <Button
             title="Latest turn"

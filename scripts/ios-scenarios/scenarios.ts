@@ -183,6 +183,9 @@ function topOf(snapshot: Snapshot, pattern: RegExp, context: string): number {
 
 const READING_TOLERANCE = 1;
 
+/** What the composer itself may leave below its Send button. */
+const COMPOSER_PADDING = 12;
+
 /** The reading position holds: this turn has not moved since `before`. */
 function assertHeld(before: number, snapshot: Snapshot, pattern: RegExp, context: string): void {
   const after = topOf(snapshot, pattern, context);
@@ -378,6 +381,12 @@ export const scenarios: readonly Scenario[] = [
         sendBtn.rect.y + sendBtn.rect.height > kb.y + 1
       ) {
         throw new Error("Expected Send button to remain hittable and above the software keyboard");
+      }
+      // The keyboard's own rect leaves out the suggestions on top of it.
+      const suggestions = focused.nodes.find((n) => n.label === "Typing Predictions")?.rect;
+      const gap = (suggestions?.y ?? kb.y) - (sendBtn.rect.y + sendBtn.rect.height);
+      if (gap < 0 || gap > COMPOSER_PADDING) {
+        throw new Error(`Expected the composer to rest on the software keyboard, found ${gap}pt`);
       }
     },
   },

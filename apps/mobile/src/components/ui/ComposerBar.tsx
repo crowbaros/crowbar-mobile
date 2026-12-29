@@ -81,6 +81,7 @@ export function ComposerBar({
   chip,
   action,
   onAction,
+  onSubmit,
   error,
 }: {
   readonly value: string;
@@ -94,6 +95,8 @@ export function ComposerBar({
   readonly action: ComposerActionState;
   /** Gets the `id` of the action or menu item that was chosen. */
   readonly onAction: (id: string) => void;
+  /** A hardware keyboard sends. The draft may be newer than the one this was rendered with. */
+  readonly onSubmit: () => void;
   readonly error?: string;
 }) {
   const theme = useTheme();
@@ -201,6 +204,7 @@ export function ComposerBar({
               onFocus?.();
             }}
             onBlur={() => setFocused(false)}
+            onSubmit={onSubmit}
           />
         </View>
         <View collapsable={false} style={[composerStyles.trailing, { height: toolbar }]}>

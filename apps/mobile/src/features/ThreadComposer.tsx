@@ -87,6 +87,9 @@ export function ThreadComposer({
         if (meant === "send") send();
         else if (meant === "stop") onStop?.();
       }}
+      onSubmit={() => {
+        if (live && !busy && !blocked && text.trim()) send();
+      }}
     />
   );
 }

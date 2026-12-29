@@ -688,6 +688,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   busy: loadingDemo,
                 })}
                 onAction={() => setStreamingComposer(!streamingComposer)}
+                onSubmit={() => setDraft("")}
               />
               <ComposerBar
                 value="A saved draft that needs the whole width of the composer"
@@ -712,6 +713,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   busy: false,
                 })}
                 onAction={() => {}}
+                onSubmit={() => {}}
               />
             </View>
 

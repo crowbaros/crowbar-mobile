@@ -1,16 +1,16 @@
 import { useEffect, useLayoutEffect } from "react";
 import { ScrollView, View } from "react-native";
-import { useHeaderHeight } from "@react-navigation/elements";
-import { useIsFocused } from "@react-navigation/native";
 import { readSelection } from "@crowbar/client-runtime";
 import {
   Button,
   ComposerBar,
+  ComposerDock,
   Copy,
   KeyboardPage,
   MenuPill,
   Notice,
   styles,
+  UnderDock,
   type MenuItem,
 } from "../components/ui";
 import { announcePoliteHint } from "../layout/platform";
@@ -46,8 +46,6 @@ export function New({ navigation }: Screen<"New">) {
   );
   // What another project offered keeps the chip in place until this one's choices arrive.
   const likely = newThreadChoices(projects, names, selection);
-  const header = useHeaderHeight();
-  const focused = useIsFocused();
   const busy = newThread === "sending";
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- announce first-message access hint to VoiceOver
@@ -137,98 +135,99 @@ export function New({ navigation }: Screen<"New">) {
       : "No project";
 
   return (
-    <KeyboardPage headerOffset={header} active={focused}>
+    <KeyboardPage>
       <StorageNotice />
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          flexGrow: 1,
-          justifyContent: "center",
-          gap: 12,
-          paddingVertical: 16,
-        }}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.group}>
-          <Copy kind="title" accessibilityRole="header">
-            Start a thread
-          </Copy>
-          <Copy kind="note">
-            Choose a project, model, and access level below, then send your first message.
-          </Copy>
-          {choicesLoading && <Copy kind="note">Loading Models…</Copy>}
-          {choicesFailed && (
-            <Notice
-              tone="warn"
-              text="No Models available. Check Lever Settings on your machine."
-              action={
-                <Button title="Try again" variant="secondary" size="compact" onPress={retry} />
-              }
-            />
-          )}
-          {live && operate && hint ? (
-            <View accessibilityLiveRegion="polite">
-              <Notice tone="info" text={hint} />
-            </View>
-          ) : null}
+      <UnderDock rest="center">
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingVertical: 16 }}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.group}>
+            <Copy kind="title" accessibilityRole="header">
+              Start a thread
+            </Copy>
+            <Copy kind="note">
+              Choose a project, model, and access level below, then send your first message.
+            </Copy>
+            {choicesLoading && <Copy kind="note">Loading Models…</Copy>}
+            {choicesFailed && (
+              <Notice
+                tone="warn"
+                text="No Models available. Check Lever Settings on your machine."
+                action={
+                  <Button title="Try again" variant="secondary" size="compact" onPress={retry} />
+                }
+              />
+            )}
+            {live && operate && hint ? (
+              <View accessibilityLiveRegion="polite">
+                <Notice tone="info" text={hint} />
+              </View>
+            ) : null}
+          </View>
+        </ScrollView>
+      </UnderDock>
+      <ComposerDock>
+        <View style={{ flexDirection: "row" }}>
+          <MenuPill
+            label={activeProjectLabel}
+            icon="folder"
+            menuTitle="Project"
+            tone={projectGone ? "warn" : "default"}
+            disabled={busy}
+            items={projectItems}
+            onSelect={(selected) => {
+              const nextProject = decodeOptionId(selected);
+              if (nextProject === selection.project) return;
+              machine.chooseNewThread({
+                project: nextProject,
+                harness: null,
+                model: null,
+                effort: null,
+                mode: null,
+              });
+            }}
+          />
         </View>
-      </ScrollView>
-      <View style={{ flexDirection: "row" }}>
-        <MenuPill
-          label={activeProjectLabel}
-          icon="folder"
-          menuTitle="Project"
-          tone={projectGone ? "warn" : "default"}
-          disabled={busy}
-          items={projectItems}
-          onSelect={(selected) => {
-            const nextProject = decodeOptionId(selected);
-            if (nextProject === selection.project) return;
-            machine.chooseNewThread({
-              project: nextProject,
-              harness: null,
-              model: null,
-              effort: null,
-              mode: null,
-            });
+        <ComposerBar
+          value={text}
+          onChangeText={(value) => machine.draft("new", value)}
+          inputLabel="Message"
+          placeholder="Ask Lever…"
+          editable={!busy}
+          error={
+            newThread === "unconfirmed"
+              ? "Could not confirm the new thread. Check the thread list before trying again."
+              : undefined
+          }
+          chip={{
+            ...chipState(
+              names,
+              {
+                instance: likely.instance?.id ?? selection.harness,
+                model: likely.model?.id ?? selection.model,
+                effort: likely.level,
+                mode: likely.activeMode ?? null,
+              },
+              instance && !activeMode ? "Choose access" : undefined,
+            ),
+            disabled: busy || !live,
+            onPress: () => closeInspectorAndRun(() => openModelSheet(navigation, null)),
           }}
+          action={{
+            id: "send",
+            icon: "arrow.up",
+            label: busy ? "Sending…" : "Send",
+            tone: "accent",
+            disabled: !canSend,
+            loading: busy,
+          }}
+          onAction={send}
+          onSubmit={send}
         />
-      </View>
-      <ComposerBar
-        value={text}
-        onChangeText={(value) => machine.draft("new", value)}
-        inputLabel="Message"
-        placeholder="Ask Lever…"
-        editable={!busy}
-        error={
-          newThread === "unconfirmed"
-            ? "Could not confirm the new thread. Check the thread list before trying again."
-            : undefined
-        }
-        chip={{
-          ...chipState(
-            names,
-            {
-              instance: likely.instance?.id ?? selection.harness,
-              model: likely.model?.id ?? selection.model,
-              effort: likely.level,
-              mode: likely.activeMode ?? null,
-            },
-            instance && !activeMode ? "Choose access" : undefined,
-          ),
-          disabled: busy || !live,
-          onPress: () => closeInspectorAndRun(() => openModelSheet(navigation, null)),
-        }}
-        action={{
-          id: "send",
-          icon: "arrow.up",
-          label: busy ? "Sending…" : "Send",
-          tone: "accent",
-          disabled: !canSend,
-          loading: busy,
-        }}
-        onAction={send}
-      />
+      </ComposerDock>
     </KeyboardPage>
   );
 }
