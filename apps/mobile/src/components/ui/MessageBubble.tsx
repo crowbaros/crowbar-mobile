@@ -18,6 +18,7 @@ export function MessageBubble({
   /** Leave out for a message short enough to always show in full. */
   readonly expanded?: boolean;
   readonly onExpandedChange: (expanded: boolean) => void;
+  /** More about this message. It waits until a long one is expanded, so there is one way to see more at a time. */
   readonly children?: ReactNode;
 }) {
   const theme = useTheme();
@@ -35,6 +36,18 @@ export function MessageBubble({
             expanded === undefined ? bubbleStyles.text : { ...bubbleStyles.text, paddingBottom: 0 }
           }
         />
+        {expanded === false ? (
+          <View
+            pointerEvents="none"
+            style={[
+              bubbleStyles.fade,
+              {
+                height: 2 * styles.body.lineHeight * fontScale,
+                backgroundImage: `linear-gradient(to bottom, ${theme.bg.surface}00, ${theme.bg.surface})`,
+              },
+            ]}
+          />
+        ) : null}
       </View>
       {expanded !== undefined ? (
         <View style={bubbleStyles.more}>
@@ -46,7 +59,7 @@ export function MessageBubble({
           />
         </View>
       ) : null}
-      {children ? <View style={bubbleStyles.details}>{children}</View> : null}
+      {children && expanded !== false ? <View style={bubbleStyles.details}>{children}</View> : null}
     </View>
   );
 }
@@ -66,6 +79,7 @@ const bubbleStyles = StyleSheet.create({
     paddingTop: spacing.sm + 2,
     paddingBottom: spacing.sm + 2,
   },
+  fade: { position: "absolute", left: 0, right: 0, bottom: 0 },
   more: { alignSelf: "flex-start", marginLeft: spacing.xs },
   details: { paddingHorizontal: spacing.sm, paddingBottom: spacing.sm },
 });

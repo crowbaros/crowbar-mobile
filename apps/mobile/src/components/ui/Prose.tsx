@@ -33,6 +33,13 @@ function proseStyle(theme: ThemeTokens, fontScale: number): MarkdownStyle {
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.border.subtle,
   };
+  // Bullets, numbers and checkboxes share one column. It grows with the text, up to a point: at the
+  // largest sizes the words need the width more.
+  const markerColumn = 24 * Math.min(fontScale, 1.5);
+  // About as wide as "99.", which a numbered list always reserves.
+  const numberColumn = 26 * fontScale;
+  // The largest mark that still fits the column.
+  const markScale = Math.min(fontScale, 2.4);
   return {
     paragraph: body,
     h1: heading(24, 30),
@@ -61,13 +68,16 @@ function proseStyle(theme: ThemeTokens, fontScale: number): MarkdownStyle {
       ...body,
       bulletColor: theme.text.muted,
       markerColor: theme.text.muted,
-      // Bullets, numbers and checkboxes share one column. It grows with the text, up to a point: at the
-      // largest sizes the words need the width more.
-      markerMinWidth: 24 * Math.min(fontScale, 1.5),
-      gapWidth: spacing.sm * Math.min(fontScale, 1.5),
+      bulletSize: 6 * markScale,
+      markerMinWidth: markerColumn,
+      // Bullets under a numbered item start to the right of its text at every size.
+      marginLeft: Math.max(24, numberColumn - markerColumn + spacing.sm),
+      gapWidth: spacing.sm * Math.min(fontScale, 2),
       itemSpacing: spacing.xs,
     },
     taskList: {
+      checkboxSize: 15 * markScale,
+      checkboxBorderRadius: 3 * markScale,
       checkedColor: theme.accent,
       checkmarkColor: theme.text.onAccent,
       checkedTextColor: theme.text.primary,
@@ -110,8 +120,8 @@ function proseStyle(theme: ThemeTokens, fontScale: number): MarkdownStyle {
 }
 
 /**
- * Agent Markdown as native text: one selection runs across every paragraph between two code blocks
- * or tables. It never opens a link or loads anything itself; `onLinkPress` decides.
+ * Agent Markdown as native text. One selection runs across neighboring paragraphs, headings and lists,
+ * and ends at a code block, table, quote or note box. It never opens a link or loads anything itself; `onLinkPress` decides.
  */
 export function Prose({
   markdown,

@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
-import { CopyButton } from "./CopyButton";
+import { CopyButton, maxControlScale } from "./CopyButton";
 import { createHighlighter, languageLabel, type CodeChunk } from "./highlight";
 import { SFSymbol } from "./NativeControls";
 import { Copy } from "./primitives";
@@ -39,6 +39,7 @@ export function FencedCode({
   readonly onWrappedChange: (wrapped: boolean) => void;
 }) {
   const theme = useTheme();
+  const { fontScale } = useWindowDimensions();
   const [highlight] = useState(() => createHighlighter(language));
   const label = languageLabel(language);
   // The closing fence arrives a character at a time and is not part of the code.
@@ -62,7 +63,11 @@ export function FencedCode({
       ]}
     >
       <View style={[codeStyles.header, { borderBottomColor: theme.border.subtle }]}>
-        <Text numberOfLines={1} style={[codeStyles.label, { color: theme.text.muted }]}>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={maxControlScale}
+          style={[codeStyles.label, { color: theme.text.muted }]}
+        >
           {label}
         </Text>
         <Pressable
@@ -77,7 +82,7 @@ export function FencedCode({
         >
           <SFSymbol
             name="arrow.turn.down.left"
-            size={15}
+            size={15 * Math.min(fontScale, maxControlScale)}
             weight={wrapped ? "semibold" : "regular"}
             tone={wrapped ? "accent" : "muted"}
           />

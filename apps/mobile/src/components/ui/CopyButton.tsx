@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, Text } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, Text, useWindowDimensions } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
@@ -7,9 +7,13 @@ import { SFSymbol } from "./NativeControls";
 
 const confirmationMs = 2000;
 
+/** Text and icons in a code block's header grow together up to here, so the language and controls still fit. */
+export const maxControlScale = 1.6;
+
 /** Copies `text` exactly as given and says so in place. */
 export function CopyButton({ text, label }: { readonly text: string; readonly label: string }) {
   const theme = useTheme();
+  const { fontScale } = useWindowDimensions();
   const [copied, setCopied] = useState(false);
   const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -34,7 +38,7 @@ export function CopyButton({ text, label }: { readonly text: string; readonly la
     >
       {copied ? (
         <Text
-          maxFontSizeMultiplier={1.6}
+          maxFontSizeMultiplier={maxControlScale}
           style={[copyStyles.confirmation, { color: theme.text.primary }]}
         >
           Copied
@@ -42,7 +46,7 @@ export function CopyButton({ text, label }: { readonly text: string; readonly la
       ) : null}
       <SFSymbol
         name={copied ? "checkmark" : "doc.on.doc"}
-        size={15}
+        size={15 * Math.min(fontScale, maxControlScale)}
         weight={copied ? "semibold" : "regular"}
         tone={copied ? "primary" : "muted"}
       />
