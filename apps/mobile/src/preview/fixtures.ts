@@ -1,4 +1,12 @@
-import { Snapshot, type Instance, type Thread, type Turn } from "@crowbar/contracts";
+import {
+  Snapshot,
+  type ChangedFile,
+  type Instance,
+  type Row,
+  type State,
+  type Thread,
+  type Turn,
+} from "@crowbar/contracts";
 
 export const harness: Instance = {
   id: "codex",
@@ -102,6 +110,132 @@ export function history() {
   return exchanges.map(([message, answer], i) => turn("thread", i + 1, message, answer));
 }
 
+const importFiles = ["calendar", "routes", "stops", "transfers", "platforms", "holidays", "fares"];
+
+/** The files each thread's changed turn lists, by thread. */
+export const sampleChanges: Record<string, ChangedFile[]> = {
+  thread: [
+    { path: "src/RouteCard.tsx", kind: "modified" },
+    { path: "test/RouteCard.test.ts", kind: "added" },
+  ],
+  work: importFiles.map((name) => ({ path: `src/import/${name}.ts`, kind: "modified" })),
+};
+
+const stations = ["Central Station", "Lake Street", "Union Square", "Harbour East", "Mill Lane"];
+
+function departures(count: number) {
+  return Array.from({ length: count }, (_, i) => {
+    const minute = 300 + i * 2;
+    const time = `${Math.floor(minute / 60) % 24}:${String(minute % 60).padStart(2, "0")}`;
+    return `${String(i + 1).padStart(4, "0")}  ${time.padStart(5)}  track ${(i % 9) + 1}  ${stations[i % stations.length]}`;
+  }).join("\n");
+}
+
+/** Whole texts by the ID that names them. The turn records below carry only the start of these. */
+export const sampleOutputs: Record<string, string> = {
+  card: "6 checks passed\nShort and long names fit at both sizes.\nNo overlap at the platform label.",
+  replay: `Replaying one week of departures\n${departures(1800)}\n1800 departures replayed`,
+  export: `Exporting platforms\n${departures(700)}\nExport finished`,
+};
+
+const start = (id: string) => sampleOutputs[id]!.slice(0, 1200);
+
+function step(id: string, title: string, preview = "", state: State = "done"): Row {
+  return { type: "work", at: 0, work: { id, title, state, preview } };
+}
+
+function workTurns() {
+  const suite = importFiles.map((name) => `ok   ${name}.test.ts`).join("\n");
+  const burst: Row[] = [
+    {
+      type: "thought",
+      at: 0,
+      id: "plan",
+      preview:
+        "**Finding the slow part**\n\nThe importer reads each file twice. I should measure one full run first, then look at how trips are grouped.",
+    },
+    ...importFiles.flatMap((name, i) => [
+      step(`read-${i}`, `Read src/import/${name}.ts`, `export function import_${name}() {}`),
+      step(`search-${i}`, `Searched for ${name} rows`, `src/import/${name}.ts:${i * 7 + 3}`),
+    ]),
+    step(
+      "suite-1",
+      "Ran the importer tests",
+      `${suite}\nFAIL holidays.test.ts\n1 failed`,
+      "failed",
+    ),
+    ...importFiles.map((name, i) =>
+      step(`edit-${i}`, `Edited src/import/${name}.ts`, `+${i + 2} -${i}`),
+    ),
+    step("replay", "Replayed one week of departures", start("replay")),
+    step("export", "Exported the platform list", start("export")),
+    step("suite-2", "Ran the importer tests", `${suite}\n7 passed`),
+  ];
+  const summary =
+    "The importer now reads each timetable file once. A full week loads in 1.8 seconds, down from 6.4.";
+  return [
+    turn("work", 1, "Find out why the timetable import is slow and fix it.", summary, {
+      rows: burst,
+      cut: ["replay", "export"].map((id) => ({ type: "work", id })),
+      changes: { files: 7, incomplete: true, with_others: 2 },
+    }),
+    turn(
+      "work",
+      2,
+      "Now check the holiday timetables, and have someone review the change.",
+      "I’ll replay the holidays and ask for a review at the same time.",
+      {
+        state: "running",
+        rows: [
+          {
+            type: "subagent",
+            at: 0,
+            id: "review",
+            title: "Review the importer change",
+            state: "done",
+            items: [
+              { type: "message", role: "prompt", text: "Review the importer for missed trips." },
+              ...importFiles.slice(0, 4).map((name, i) => ({
+                type: "work" as const,
+                work: {
+                  id: `review-${i}`,
+                  title: `Read src/import/${name}.ts`,
+                  state: i === 2 ? ("failed" as const) : ("done" as const),
+                  preview: i === 2 ? "No such file" : `export function import_${name}() {}`,
+                },
+              })),
+              {
+                type: "message",
+                role: "answer",
+                text: "The grouping is right. **Trips after midnight** still belong to the day before, so keep that test.",
+              },
+            ],
+          },
+          {
+            type: "thought",
+            at: 66,
+            id: "holidays",
+            preview: "The holiday calendar overrides the weekday one, so I need both loaded.",
+          },
+          ...["May Day", "Midsummer", "Christmas Eve"].map((day, i) => ({
+            ...step(`day-${i}`, `Replayed ${day}`, "All departures match"),
+            at: 66,
+          })),
+          {
+            ...step(
+              "live",
+              "Replaying New Year’s Eve",
+              `Replaying New Year’s Eve\n${departures(60)}`,
+              "running",
+            ),
+            at: 66,
+          },
+        ],
+      },
+    ),
+  ];
+}
+
 export function samples() {
   const turns = history();
   const last = turns.at(-1)!;
@@ -117,6 +251,7 @@ export function samples() {
       },
     },
   ];
+  last.cut = [{ type: "work", id: "card" }];
   last.changes = { files: 2, incomplete: false, with_others: 0 };
   return Snapshot.parse({
     projects: [
@@ -179,6 +314,7 @@ export function samples() {
         project: "notes",
         archived: true,
       }),
+      thread("work", "Rebuild the timetable importer", { working: true }),
     ].map((item, index) => ({ ...item, updated: String(100 - index) })),
     turns: [
       ...turns,
@@ -223,6 +359,7 @@ export function samples() {
         "Group the trip notes by city.",
         "I grouped the notes by city and sorted each group by date.",
       ),
+      ...workTurns(),
     ],
   });
 }

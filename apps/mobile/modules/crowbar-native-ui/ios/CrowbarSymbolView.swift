@@ -15,6 +15,21 @@ final class CrowbarSymbolView: ExpoView {
     }
   }
 
+  /// Degrees. A change turns the symbol in place, as a disclosure chevron does.
+  var rotation: CGFloat = 0 {
+    didSet {
+      guard rotation != oldValue else { return }
+      let turned = CGAffineTransform(rotationAngle: rotation * .pi / 180)
+      guard window != nil, !UIAccessibility.isReduceMotionEnabled else {
+        imageView.transform = turned
+        return
+      }
+      UIView.animate(
+        withDuration: 0.22, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]
+      ) { self.imageView.transform = turned }
+    }
+  }
+
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     isUserInteractionEnabled = false
@@ -28,8 +43,8 @@ final class CrowbarSymbolView: ExpoView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    guard imageView.frame != bounds else { return }
-    imageView.frame = bounds
+    imageView.bounds = CGRect(origin: .zero, size: bounds.size)
+    imageView.center = CGPoint(x: bounds.midX, y: bounds.midY)
   }
 
   private func symbolWeight() -> UIImage.SymbolWeight {

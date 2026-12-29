@@ -31,6 +31,16 @@ export function useMachine() {
   return { machine, ...state, live, operate };
 }
 
+/** For transcript rows: unlike `useMachine`, does not re-render on every streamed token. */
+export function useHost() {
+  const machine = useSession().machine!;
+  const live = useSyncExternalStore(machine.subscribe, () => {
+    const { sync, transport } = machine.getState();
+    return sync === "live" && transport === "online";
+  });
+  return { machine, live };
+}
+
 const connections = new WeakMap<MachineClient, SettledConnection>();
 
 function connectionFor(machine: MachineClient) {

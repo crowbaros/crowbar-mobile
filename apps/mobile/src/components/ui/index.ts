@@ -2,12 +2,13 @@ export { ActionToast } from "./ActionToast";
 export { Button, IconButton } from "./Button";
 export { ComposerBar } from "./ComposerBar";
 export { ConnectionIndicator } from "./ConnectionIndicator";
-export { DisclosureRow } from "./DisclosureRow";
+export { DisclosureList, DisclosureRow, DisclosureStack } from "./DisclosureRow";
 export { FencedCode } from "./FencedCode";
 export { ImageThumbnail } from "./ImageThumbnail";
 export { ImageViewer } from "./ImageViewer";
 export { GroupedItemFrame, ListChoiceRow, ListRow, ListSection, SectionHeader } from "./List";
 export {
+  copyText,
   prepareSearchField,
   HeaderMenuButton,
   MenuPill,
@@ -16,6 +17,7 @@ export {
   type MenuItem,
 } from "./NativeControls";
 export { MessageBubble } from "./MessageBubble";
+export { OutputText, OutputHeading, OutputWell, TextPane } from "./Output";
 export { PromptCard } from "./PromptCard";
 export { Prose } from "./Prose";
 export { SwipeableRow, type SwipeAction } from "./SwipeableRow";

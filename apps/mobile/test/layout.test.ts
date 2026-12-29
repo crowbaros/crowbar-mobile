@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ChangedFile, Snapshot, Thread } from "@crowbar/contracts";
+import { setImmediate as flush } from "node:timers/promises";
+import type { MachineClient } from "@crowbar/client-runtime";
+import type { ChangedFile, Reply, Request, Snapshot, Thread } from "@crowbar/contracts";
+import { createExpansion } from "../src/features/expansion.ts";
 import {
-  createChangesLoader,
-  createTextLoader,
-  type InspectorChangesState,
-  type InspectorTextState,
-} from "../src/features/inspectorLoader.ts";
+  createOutputStore,
+  isCurrent,
+  outputKey,
+  standsFor,
+  type OutputItem,
+} from "../src/features/outputStore.ts";
 import { rootSelection, threadExit } from "../src/features/threadOrder.ts";
 import { createColumnChange } from "../src/layout/columnChange.ts";
 import { connectionCopy, SettledConnection } from "../src/layout/connection.ts";
@@ -401,107 +405,261 @@ test("wide layouts fill the detail pane in the order the list shows", () => {
   assert.deepEqual(leave("unread")?.at(-1), { name: "Thread", params: { id: "a2", auto: true } });
 });
 
-test("inspector text loader rejects stale page-0 responses and preserves pages across reconnect", async () => {
-  const pending: Array<ReturnType<typeof deferred<{ text: string; next_offset: number | null }>>> =
-    [];
-  const states: InspectorTextState[] = [];
-  const loader = createTextLoader(
-    () => {
-      const next = deferred<{ text: string; next_offset: number | null }>();
-      pending.push(next);
+function outputHarness(limits?: Parameters<typeof createOutputStore>[1]) {
+  const asked: Request[] = [];
+  const waiting: ReturnType<typeof deferred<Reply>>[] = [];
+  let state = {
+    sync: "live",
+    transport: "online",
+    liveGeneration: 1,
+    cursor: { epoch: "one", sequence: "1" },
+  };
+  const machine = {
+    getState: () => state,
+    request(request: Request) {
+      asked.push(request);
+      const next = deferred<Reply>();
+      waiting.push(next);
       return next.promise;
     },
-    (state) => states.push(state),
-  );
+  } as unknown as Pick<MachineClient, "getState" | "request">;
+  const store = createOutputStore(machine, limits);
+  const settle = async (act: () => void) => {
+    act();
+    await flush();
+  };
+  return {
+    store,
+    /** What a reader sees while the record says `said`. */
+    shown(said: string) {
+      const { copy, status } = store.get(outputKey(output()));
+      const current = copy && isCurrent(copy, { revision: [said], epoch: state.cursor.epoch });
+      return [copy?.text, copy?.next, current ? "current" : "outdated", status];
+    },
+    offsets: () => asked.map((request) => (request.type === "read_text" ? request.offset : -1)),
+    change: (next: Partial<typeof state>) => {
+      state = { ...state, ...next };
+    },
+    answer: (text: string, next_offset: number | null = null, at = waiting.length - 1) =>
+      settle(() => waiting[at]!.resolve({ type: "text", cursor: state.cursor, text, next_offset })),
+    list: (files: ChangedFile[]) =>
+      settle(() =>
+        waiting.at(-1)!.resolve({
+          type: "turn_changes",
+          cursor: state.cursor,
+          summary: { files: files.length, incomplete: false, with_others: 0 },
+          files,
+        }),
+      ),
+    fail: (at = waiting.length - 1) => settle(() => waiting[at]!.reject(new Error("refused"))),
+  };
+}
 
-  const auto = loader.ensureLoaded();
-  assert.equal(states.at(-1)?.status, "loading");
-
-  const manualFirst = loader.loadMoreOrRefresh();
-  pending[1]!.resolve({ text: "first", next_offset: 5 });
-  await manualFirst;
-  assert.equal(states.at(-1)?.text, "first");
-  assert.equal(states.at(-1)?.nextOffset, 5);
-
-  const manualSecond = loader.loadMoreOrRefresh();
-  pending[2]!.resolve({ text: "second", next_offset: null });
-  await manualSecond;
-  assert.equal(states.at(-1)?.text, "firstsecond");
-  assert.equal(states.at(-1)?.nextOffset, null);
-
-  pending[0]!.resolve({ text: "stale", next_offset: 5 });
-  await auto;
-  assert.equal(states.at(-1)?.text, "firstsecond");
-  assert.equal(states.at(-1)?.nextOffset, null);
-
-  const countBeforeReconnect = pending.length;
-  await loader.ensureLoaded();
-  assert.equal(pending.length, countBeforeReconnect);
+const output = (id = "w"): OutputItem => ({
+  thread: "t",
+  turn: "1",
+  source: { type: "work", id },
 });
 
-test("inspector changes loader exposes loading and error states instead of empty results", async () => {
-  const states: InspectorChangesState[] = [];
-  let fail = true;
-  const loader = createChangesLoader(
-    async (): Promise<readonly ChangedFile[]> => {
-      if (fail) throw new Error("offline");
-      return [{ path: "src/RouteCard.tsx", kind: "modified" }];
-    },
-    (state) => states.push(state),
-  );
+test("a row and the Inspector share one loader, so no page is ever requested twice", async () => {
+  const { store, offsets, shown, answer, fail } = outputHarness();
+  const row = store.ensure(output(), ["done"]);
+  const inspector = store.ensure(output(), ["done"]);
+  assert.deepEqual(offsets(), [0]);
+  await answer("first ", 6);
+  await Promise.all([row, inspector]);
 
-  await loader.ensureLoaded();
-  assert.equal(states[0]?.status, "loading");
-  assert.equal(states.at(-1)?.status, "error");
-  assert.match(states.at(-1)?.error ?? "", /Could not read the changed files/);
+  await store.ensure(output(), ["done"]);
+  void store.more(output());
+  void store.more(output());
+  assert.deepEqual(offsets(), [0, 6]);
+  await fail();
+  assert.deepEqual(shown("done"), ["first ", 6, "current", "failed"]);
 
-  fail = false;
-  await loader.refresh();
-  assert.equal(states.at(-1)?.status, "ready");
-  assert.equal(states.at(-1)?.files?.length, 1);
+  void store.more(output());
+  await answer("second");
+  await store.more(output());
+  await store.ensure(output(), ["done"]);
+  assert.deepEqual(shown("done"), ["first second", null, "current", "idle"]);
+  assert.deepEqual(offsets(), [0, 6, 6]);
 });
 
-test("inspector loader recovers cleanly when cancelled mid-load and reseeded after remount", async () => {
-  const pending: Array<ReturnType<typeof deferred<{ text: string; next_offset: number | null }>>> =
-    [];
-  let cached: InspectorTextState | undefined;
-  const first = createTextLoader(
-    () => {
-      const next = deferred<{ text: string; next_offset: number | null }>();
-      pending.push(next);
-      return next.promise;
-    },
-    (next) => {
-      if (next.status === "ready") cached = next;
-    },
+test("output is read again from the start once its record moves on, and outdated until then", async () => {
+  const { store, offsets, shown, answer, fail, change } = outputHarness();
+  void store.ensure(output(), ["running"]);
+  void store.ensure(output(), ["done"]);
+  assert.deepEqual(offsets(), [0]);
+  await answer("half", 4);
+  assert.deepEqual(shown("done"), ["half", 4, "outdated", "loading"]);
+  await answer("whole ", 6);
+  assert.deepEqual(shown("done"), ["whole ", 6, "current", "idle"]);
+
+  // The record changes while a page is on its way, and the connection drops before it arrives.
+  void store.more(output());
+  void store.ensure(output(), ["failed"]);
+  change({ liveGeneration: 2 });
+  void store.ensure(output(), ["failed"]);
+  assert.deepEqual(shown("failed"), ["whole ", 6, "outdated", "loading"]);
+  await answer("");
+  assert.deepEqual(shown("failed"), ["", null, "current", "idle"]);
+
+  void store.ensure(output(), ["stopped"]);
+  await fail();
+  assert.deepEqual(shown("stopped"), ["", null, "outdated", "failed"]);
+  await store.ensure(output(), ["stopped"]);
+  void store.more(output());
+  await answer("back");
+  assert.deepEqual(shown("stopped"), ["back", null, "current", "idle"]);
+  assert.deepEqual(offsets(), [0, 0, 6, 0, 0, 0]);
+});
+
+test("a host restart checks the last page, and keeps the pages before it if that still fits", async () => {
+  const { store, offsets, shown, answer, change } = outputHarness();
+  void store.ensure(output(), ["done"]);
+  await answer("one ", 4);
+  void store.more(output());
+  await answer("two");
+  assert.deepEqual(shown("done"), ["one two", null, "current", "idle"]);
+
+  change({ cursor: { epoch: "two", sequence: "0" } });
+  assert.deepEqual(shown("done"), ["one two", null, "outdated", "idle"]);
+  void store.ensure(output(), ["done"]);
+  await answer("two and ", 12);
+  assert.deepEqual(shown("done"), ["one two and ", 12, "current", "idle"]);
+
+  change({ cursor: { epoch: "three", sequence: "0" } });
+  void store.ensure(output(), ["done"]);
+  await answer("other");
+  await answer("one other", 9);
+  void store.more(output());
+  await answer("");
+  assert.deepEqual(shown("done"), ["one other", null, "current", "idle"]);
+
+  change({ cursor: { epoch: "four", sequence: "0" } });
+  void store.ensure(output(), ["done"]);
+  await answer("new", 3);
+  assert.deepEqual(shown("done"), ["new", 3, "current", "idle"], "an empty page proves nothing");
+  assert.deepEqual(offsets(), [0, 4, 4, 4, 0, 9, 0]);
+});
+
+test("a text the host cuts once its turn ends stays in full until as much of it is read", async () => {
+  const { store, offsets, shown, answer, change } = outputHarness();
+  store.keep(output(), ["running"], "one two three");
+  void store.ensure(output(), ["done"]);
+  await answer("one ", 4);
+  assert.deepEqual(shown("done"), ["one two three", null, "outdated", "loading"]);
+  const { copy } = store.get(outputKey(output()));
+  const standsIn = (start: string) => standsFor(copy!, start, false);
+  assert.deepEqual(["one two", "one two three four", "two"].map(standsIn), [true, false, false]);
+  await answer("two three four", 18);
+  assert.deepEqual(shown("done"), ["one two three four", 18, "current", "idle"]);
+  assert.deepEqual(offsets(), [0, 4]);
+
+  store.keep(output(), ["running"], "one two three four five");
+  void store.ensure(output(), ["failed"]);
+  store.keep(output(), ["running"], "one two three four five six");
+  await answer("one ", 4);
+  assert.deepEqual(offsets(), [0, 4, 0], "a read nobody needs any more goes no further");
+  void store.ensure(output(), ["stopped"]);
+  await answer("stopped early", 13);
+  assert.deepEqual(shown("stopped"), ["stopped early", 13, "current", "idle"]);
+
+  store.clear();
+  change({ transport: "revoked" });
+  store.keep(output(), ["running"], "still in the record");
+  assert.equal(shown("running")[0], undefined);
+});
+
+test("a read cut off by the connection resumes by itself, while a refused one waits for a retry", async () => {
+  const { store, offsets, shown, answer, fail, change } = outputHarness();
+  void store.ensure(output(), ["done"]);
+  change({ sync: "cached" });
+  await fail();
+  assert.equal(shown("done").at(-1), "idle");
+  change({ sync: "live" });
+  void store.ensure(output(), ["done"]);
+  await fail();
+  assert.equal(shown("done").at(-1), "failed");
+  await store.ensure(output(), ["done"]);
+  assert.equal(offsets().length, 2);
+  void store.more(output());
+  await answer("read", 4);
+
+  void store.more(output());
+  change({ sync: "cached" });
+  await fail();
+  assert.deepEqual(shown("done"), ["read", 4, "current", "idle"]);
+  change({ sync: "live", liveGeneration: 2 });
+  void store.ensure(output(), ["done"]);
+  change({ liveGeneration: 3 });
+  void store.ensure(output(), ["done"]);
+  assert.deepEqual(offsets().slice(3), [4, 4, 4]);
+  await fail(4);
+  assert.equal(shown("done").at(-1), "loading");
+  await answer(" on");
+  assert.deepEqual(shown("done"), ["read on", null, "current", "idle"]);
+});
+
+test("stored output stays within its limits, keeps what is on screen, and is dropped on request", async () => {
+  const { store, answer, list } = outputHarness({
+    maxEntries: 3,
+    maxBytes: 400,
+    maxItemBytes: 200,
+  });
+  const copy = (item: OutputItem) => store.get(outputKey(item)).copy;
+  const text = (id: string) => copy(output(id))?.text ?? "";
+  const load = async (id: string, size = 10, next: number | null = null) => {
+    void store.ensure(output(id), []);
+    await answer("x".repeat(size), next);
+  };
+  await load("seen");
+  let notices = 0;
+  const leave = store.subscribe(outputKey(output("seen")), () => notices++);
+  for (const id of ["b", "c", "d"]) await load(id);
+  assert.deepEqual(
+    ["seen", "b", "c", "d"].map((id) => text(id).length),
+    [10, 0, 10, 10],
   );
-
-  const interrupted = first.ensureLoaded();
-  first.cancel();
-  pending[0]!.resolve({ text: "dropped", next_offset: null });
-  await interrupted;
-  assert.equal(cached, undefined);
-
-  const states: InspectorTextState[] = [];
-  const second = createTextLoader(
-    () => {
-      const next = deferred<{ text: string; next_offset: number | null }>();
-      pending.push(next);
-      return next.promise;
-    },
-    (next) => {
-      if (next.status === "ready") cached = next;
-      states.push(next);
-    },
-    cached,
+  await load("large", 150, 150);
+  assert.deepEqual(
+    ["seen", "d", "large"].map((id) => text(id).length),
+    [10, 10, 150],
   );
+  assert.equal(copy(output("large"))?.full, true);
 
-  const resumed = second.ensureLoaded();
-  assert.equal(pending.length, 2);
-  pending[1]!.resolve({ text: "recovered", next_offset: null });
-  await resumed;
-  assert.equal(states.at(-1)?.status, "ready");
-  assert.equal(states.at(-1)?.text, "recovered");
+  const changes: OutputItem = { thread: "t", turn: "1", source: "changes" };
+  void store.ensure(changes, []);
+  await list([{ path: "src/RouteCard.tsx", kind: "modified" }]);
+  assert.equal(copy(changes)?.files?.length, 1);
+  void store.ensure(output("late"), []);
+  store.clear();
+  await answer("arrived after the machine was revoked");
+  assert.deepEqual([text("seen"), text("late"), notices], ["", "", 1]);
+  assert.equal(copy(changes), null);
+
+  leave();
+  const readers = ["a", "b", "c", "d", "e"].map((id) =>
+    store.subscribe(outputKey(output(id)), () => {}),
+  );
+  for (const id of ["a", "b", "c", "d", "e"]) await load(id);
+  assert.equal(text("a").length, 10);
+  for (const stop of readers) stop();
+  assert.deepEqual(
+    ["a", "b", "c"].map((id) => text(id).length),
+    [0, 0, 10],
+  );
+});
+
+test("open rows are remembered per turn and forgotten oldest first", () => {
+  const expansion = createExpansion();
+  const at = (turn: number) => ({ thread: "t", turn: String(turn) });
+  expansion.set(at(0), "row", true);
+  expansion.set(at(1), "row", false);
+  assert.deepEqual([expansion.get(at(0), "row"), expansion.get(at(1), "row")], [true, false]);
+  assert.equal(expansion.get({ thread: "other", turn: "0" }, "row"), undefined);
+  for (let turn = 2; turn <= 100; turn++) expansion.set(at(turn), "row", true);
+  assert.equal(expansion.get(at(0), "row"), undefined);
+  assert.equal(expansion.get(at(1), "row"), false);
 });
 
 function inspectorHarness() {
