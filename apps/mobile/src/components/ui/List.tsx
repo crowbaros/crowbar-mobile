@@ -202,7 +202,7 @@ export function ListRow({
             emphasis === "strong" && listStyles.rowTitleStrong,
             { color: titleColor },
           ]}
-          numberOfLines={2}
+          numberOfLines={stackDetail ? 4 : 2}
         >
           {title}
         </Text>

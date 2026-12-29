@@ -363,10 +363,13 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
 
   override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
     guard recognizer === pan else { return super.gestureRecognizerShouldBegin(recognizer) }
-    guard canSwipe, !menuVisible else { return false }
+    guard !menuVisible else { return false }
     let velocity = pan.velocity(in: self)
     guard abs(velocity.x) > abs(velocity.y) * 1.2 else { return false }
-    return velocity.x < 0 || revealed > 0
+    if canSwipe && (velocity.x < 0 || revealed > 0) { return true }
+    // A sideways drag this row cannot use is still not a tap that should open the thread.
+    cancelReactTouches()
+    return false
   }
 
   func gestureRecognizer(
