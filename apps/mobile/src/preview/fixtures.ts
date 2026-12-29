@@ -453,22 +453,16 @@ function queuedThread() {
       turn("queued", 1, start("message"), start("answer"), {
         cut: [{ type: "message" }, { type: "answer" }],
       }),
-      turn(
-        "queued",
-        2,
-        "Now do the same for all of the bus stops in the city.",
-        "I’ll start with the city lines.",
-        {
-          state: "running",
-          rows: [{ type: "steer", at: 0, text: "Leave out the ferry stops." }],
-          queued: [
-            { id: "g", text: "Use the short names.", state: "steering" },
-            { id: "c", text: "Keep the platform numbers.", state: "confirming" },
-            { id: "n", text: "When you’re done, print the list.", state: "going" },
-            { id: "q", text: "Then check the spelling of every name.", state: "queued" },
-          ],
-        },
-      ),
+      turn("queued", 2, "Now do the same for the buses.", "I’ll start with the city lines.", {
+        state: "running",
+        rows: [{ type: "steer", at: 0, text: "Leave out the ferry stops." }],
+        queued: [
+          { id: "g", text: "Use the short names.", state: "steering" },
+          { id: "c", text: "Keep the platform numbers.", state: "confirming" },
+          { id: "n", text: "When you’re done, print the list.", state: "going" },
+          { id: "q", text: "Then check the spelling of every name.", state: "queued" },
+        ],
+      }),
     ],
   };
 }
