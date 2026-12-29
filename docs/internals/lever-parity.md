@@ -30,7 +30,7 @@ This describes where Wave 1 ends up, not what is built today.
   - Auto-growing multiline input with iOS dictation support and preserved per-thread drafts across navigation, rotation, and reconnects.
   - One compact **Model · Effort trigger** opening a native sheet for **Harness, Model, Effort, and Mode** (calling `set_model`, `set_effort`, `set_mode` in place, without leaving the thread). `Full access` stays visible on the composer whenever it is active.
   - Clear single primary icon action on the trailing edge: **Send** when idle, **Steer** when a turn is running and the composer has text, plus a crisp **Stop** control while running.
-- Loading **Earlier turns** (`turns` pagination) preserves the visible turn's reading position; scrolling up while streaming disengages auto-follow and shows a quiet jump-to-latest pill.
+- Loading **Earlier turns** (`turns` pagination) preserves the visible turn's reading position; scrolling up while streaming disengages auto-follow, and a round button back to the latest turn parts from the run capsule.
 
 ### New thread flow
 

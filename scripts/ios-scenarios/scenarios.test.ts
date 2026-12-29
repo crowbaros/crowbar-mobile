@@ -77,6 +77,15 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         rect: { x: 16, y: 690, width: 100, height: 44 },
       },
       {
+        index: 10,
+        parentIndex: 0,
+        ref: "e10",
+        kind: "button",
+        label: "Stop turn",
+        hittable: true,
+        rect: { x: 116, y: 690, width: 80, height: 44 },
+      },
+      {
         index: 5,
         parentIndex: 0,
         ref: "e5",
@@ -272,7 +281,7 @@ test("stream-stop fails if Stop disappears naturally without a stopped state", (
       if (calls === 1) return base;
       return {
         ...base,
-        nodes: base.nodes.filter((n) => n.label !== "Stop" && n.label !== "Working"),
+        nodes: base.nodes.filter((n) => !/^(Stop|Stop turn|Working)$/.test(n.label ?? "")),
       };
     },
     press() {},

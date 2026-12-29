@@ -10,7 +10,8 @@ import { UserMessage } from "./UserMessage";
 
 /**
  * Under the answer's last passage and nearer to it than to what follows, so it cannot seem to copy a
- * notice or the changed files. As tall as the Working pill's line, so a turn does not move as it ends.
+ * notice or the changed files. With the gap above it, it takes about the height that the run capsule
+ * gives up, so the text hardly moves as a turn ends.
  */
 export function AnswerCopy({ children }: { readonly children: ReactNode }) {
   return <View style={{ flexDirection: "row", minHeight: 44, marginTop: -10 }}>{children}</View>;

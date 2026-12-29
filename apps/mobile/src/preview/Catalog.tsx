@@ -170,8 +170,9 @@ function RunCapsules({ since }: { readonly since: number }) {
         <Button title="Start" size="compact" disabled={running} onPress={() => setRunning(true)} />
         <Button title="Scroll away" size="compact" disabled={away} onPress={() => setAway(true)} />
       </View>
-      <View style={{ height: 52, justifyContent: "flex-end" }}>
-        <View>
+      {/* The gap and the empty view stand in for the dock and its composer. */}
+      <View style={{ height: 60, justifyContent: "flex-end" }}>
+        <View style={{ gap: spacing.sm }}>
           <FloatingCapsule onLatest={away ? () => setAway(false) : undefined}>
             {running ? (
               <CapsuleStatus
@@ -182,6 +183,7 @@ function RunCapsules({ since }: { readonly since: number }) {
               />
             ) : null}
           </FloatingCapsule>
+          <View />
         </View>
       </View>
       <Copy kind="note">Unknown start, queued, sending Stop, busy, not connected</Copy>

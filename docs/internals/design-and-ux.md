@@ -18,6 +18,7 @@ Crowbar mobile supports **System, Light, and Dark** appearances. (Warm Paper is 
 - Prefer the glass UIKit gives standard bars, sidebars, and sheets. Do not paint an opaque or tinted background over them. For custom chrome use a native glass effect, never a JS blur or a translucent view posing as glass.
 - The `glass` tokens are tints and edges for that native effect, not a material by themselves. Never stack glass on glass.
 - Text and icons that carry meaning on glass use `text.primary` (or `text.onAccent` on `glass.prominent`). `text.muted` falls below 4.5:1, and the accent, agent, and status colors can fall below 3:1, when bright content passes behind them in Dark or dark content in Light. Never let color on glass be the only signal: pair it with a label in `text.primary`, or give it an opaque surface.
+- Draw custom glass with `GlassSurface`, and put pieces that part or merge in one `GlassGroup`. Dissolve a piece with `visible`, never with opacity: UIKit stops drawing glass inside a faded view. Do not clip interactive glass, because its highlight grows past its edge.
 - When Reduce Transparency is on, custom glass falls back to an opaque pair: `glass.solid` with `text.primary`, and for prominent controls `accent` with `text.onAccent`. Never put `text.onAccent` on `glass.solid`. System chrome handles this itself.
 
 ## Typography
@@ -41,6 +42,7 @@ Crowbar mobile supports **System, Light, and Dark** appearances. (Warm Paper is 
 - Code inside a list item is moved out to the top level, since the renderer can only draw plain text inside a list. The numbering carries on after it. The patched parser does this on its finished tree: do not rewrite Markdown source in JS, because every rule such a rewrite gets wrong corrupts code.
 - Keep what a reader opened in a transcript row outside the row, because rows unmount when they scroll away. `features/expansion.ts` holds it per turn for every kind of row.
 - **Copy gives the source of the whole message or answer.** When the host cut it, the rest is read first. If that fails, the reader is asked before a part is copied. The newest copy wins, and one that is still loading is dropped when its thread, machine or access goes. There is no separate "Copy as Markdown", because the source is Markdown.
+- **Only the run capsule above the composer says that a turn is working.** The transcript says how a turn ended. Time is shown only when this device saw the turn start, and without a live connection the capsule says `Last seen working`, with no time and no Stop.
 - A long press on text belongs to selection, so whole-text Copy joins the selection's own menu. Do not put a context menu interaction over a message or an answer.
 - A state from the protocol reaches the screen only through the typed records in `features/stateLabels.ts` (connection states: `layout/connection.ts`).
 

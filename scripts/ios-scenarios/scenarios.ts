@@ -391,11 +391,11 @@ export const scenarios: readonly Scenario[] = [
         // The sample turn was already running, so there is no honest time to show.
         assertTextPresent(streaming, /^Working$/, "stream-running");
 
-        driver.press(findRef(streaming, /^Stop$/));
-        driver.waitForAbsent('label="Stop"', 10_000);
+        driver.press(findRef(streaming, /^Stop turn$/));
+        driver.waitForAbsent('label="Stop turn"', 10_000);
         const stopped = snapshotInPreview(driver, "stream", theme);
         assertCleanLayout(stopped, "stream-stopped");
-        assertTextAbsent(stopped, /^(Stop|Working|Latest turn)$/, "stream-stopped");
+        assertTextAbsent(stopped, /^(Stop|Stop turn|Working|Latest turn)$/, "stream-stopped");
         assertTextPresent(stopped, /^Stopped$/, "stream-stopped");
         assertTextPresent(stopped, /Reply/i, "stream-stopped-thread");
       }
@@ -554,11 +554,11 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForText("Latest turn", 10_000);
       const paused = snapshotInPreview(driver, "stream", "dark");
       assertCleanLayout(paused, "read-back-paused");
-      assertTextPresent(paused, /^Stop$/, "read-back-still-streaming");
+      assertTextPresent(paused, /^Stop turn$/, "read-back-still-streaming");
       const before = topOf(paused, reading, "read-back-paused");
 
       assertHeld(before, snapshotInPreview(driver, "stream", "dark"), reading, "read-back-deltas");
-      driver.waitForAbsent('label="Stop"', 60_000);
+      driver.waitForAbsent('label="Stop turn"', 60_000);
       const finished = snapshotInPreview(driver, "stream", "dark");
       assertHeld(before, finished, reading, "read-back-finished");
       assertTextAbsent(finished, /^Working$/, "read-back-finished");
@@ -580,9 +580,9 @@ export const scenarios: readonly Scenario[] = [
       const before = pageEarlierTurns(driver, "stream", reading, "stream-paging-last-page");
       const paged = snapshotInPreview(driver, "stream", "light");
       assertTextAbsent(paged, /^Earlier turns$/, "stream-paging-no-more");
-      assertTextPresent(paged, /^Stop$/, "stream-paging-still-streaming");
+      assertTextPresent(paged, /^Stop turn$/, "stream-paging-still-streaming");
 
-      driver.waitForAbsent('label="Stop"', 60_000);
+      driver.waitForAbsent('label="Stop turn"', 60_000);
       const finished = snapshotInPreview(driver, "stream", "light");
       assertHeld(before, finished, reading, "stream-paging-finished");
 

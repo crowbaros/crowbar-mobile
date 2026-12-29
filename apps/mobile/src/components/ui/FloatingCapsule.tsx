@@ -178,7 +178,7 @@ export function CapsuleStatus({
   const divider = <View style={[capsuleStyles.divider, { backgroundColor: theme.glass.edge }]} />;
   return (
     <View style={capsuleStyles.content}>
-      <View accessible style={capsuleStyles.status}>
+      <View accessible style={[capsuleStyles.status, stop && capsuleStyles.beforeStop]}>
         <StatusDot tone={live ? "working" : "muted"} size={7} />
         <Shimmer active={live} style={capsuleStyles.label}>
           <Text
@@ -199,7 +199,7 @@ export function CapsuleStatus({
         ) : null}
         {waiting > 0 ? (
           <>
-            {divider}
+            <View style={capsuleStyles.divide}>{divider}</View>
             <Text
               accessibilityLabel={`${waiting} ${waiting === 1 ? "message" : "messages"} queued`}
               numberOfLines={1}
@@ -216,7 +216,7 @@ export function CapsuleStatus({
           {divider}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Stop"
+            accessibilityLabel="Stop turn"
             accessibilityState={{ disabled: stop.disabled, busy: stop.loading }}
             disabled={stop.disabled}
             onPress={stop.onPress}
@@ -256,6 +256,7 @@ const capsuleStyles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: "100%",
+    // The gap in the dock, so that a capsule on its way out stays where it was.
     paddingBottom: spacing.sm,
   },
   group: {
@@ -309,6 +310,9 @@ const capsuleStyles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     flexShrink: 1,
   },
+  beforeStop: {
+    paddingRight: spacing.md,
+  },
   label: {
     flexShrink: 1,
   },
@@ -319,6 +323,9 @@ const capsuleStyles = StyleSheet.create({
   },
   count: {
     fontVariant: ["tabular-nums"],
+  },
+  divide: {
+    paddingHorizontal: spacing.xs,
   },
   divider: {
     width: StyleSheet.hairlineWidth,
