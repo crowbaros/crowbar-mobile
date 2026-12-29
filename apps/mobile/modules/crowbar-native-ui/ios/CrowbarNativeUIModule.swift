@@ -41,6 +41,7 @@ public final class CrowbarNativeUIModule: Module {
       Prop("fontSize") { (view: CrowbarTextPaneView, value: Double) in
         view.fontSize = CGFloat(value)
       }
+      Prop("live") { (view: CrowbarTextPaneView, value: Bool) in view.live = value }
       Prop("startAtEnd") { (view: CrowbarTextPaneView, value: Bool) in view.startAtEnd = value }
       Prop("initialOffset") { (view: CrowbarTextPaneView, value: Double) in
         view.initialOffset = CGFloat(value)

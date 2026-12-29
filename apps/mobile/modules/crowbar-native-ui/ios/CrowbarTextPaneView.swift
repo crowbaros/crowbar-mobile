@@ -10,13 +10,16 @@ final class CrowbarTextPaneView: ExpoView, UITextViewDelegate {
 
   private let textView = UITextView(usingTextLayoutManager: true)
   private var laidOut = false
+  /// New text keeps the end in view. Only text that is still growing starts this by being read to
+  /// its end. In finished text the next page belongs below what is being read.
   private var following = false
   private var reported: (atEnd: Bool, nearEnd: Bool)?
 
-  var text = "" { didSet { if text != oldValue { show(from: oldValue) } } }
+  var text = "" { didSet { show(from: oldValue) } }
   var textColor: UIColor = .label { didSet { if textColor != oldValue { restyle() } } }
   var monospaced = true { didSet { if monospaced != oldValue { restyle() } } }
   var fontSize: CGFloat = 13 { didSet { if fontSize != oldValue { restyle() } } }
+  var live = false
   var startAtEnd = false
   var initialOffset: CGFloat = 0
   var bottomInset: CGFloat = 0 {
@@ -64,27 +67,35 @@ final class CrowbarTextPaneView: ExpoView, UITextViewDelegate {
     ) { self.settleAtEnd() }
   }
 
-  /// TextKit only estimates the height of text it has not laid out, and corrects the estimate as the
-  /// end comes into view, so approach it until it holds still.
+  /// Puts the end of the text at the bottom. Laying out what comes into view can move that end, so
+  /// this approaches it until it holds still.
   private func settleAtEnd() {
-    guard let manager = textView.textLayoutManager else { return }
     UIView.performWithoutAnimation {
       for _ in 0..<8 {
-        manager.enumerateTextLayoutFragments(
-          from: manager.documentRange.endLocation, options: [.reverse, .ensuresLayout]
-        ) { _ in false }
         let end = maxOffset
         textView.setContentOffset(CGPoint(x: 0, y: end), animated: false)
         textView.layoutIfNeeded()
-        manager.textViewportLayoutController.layoutViewport()
-        if abs(maxOffset - end) < 1 { break }
+        textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        if abs(maxOffset - end) < 1, abs(textView.contentOffset.y - end) < 1 { break }
       }
     }
     report()
   }
 
+  /// Where scrolling ends. TextKit only estimates the height of text it has not laid out, and the
+  /// text view's content size can lag far behind, so this asks where the last line is.
   private var maxOffset: CGFloat {
-    max(0, textView.contentSize.height + bottomInset - textView.bounds.height)
+    var height = textView.contentSize.height
+    if let manager = textView.textLayoutManager {
+      manager.enumerateTextLayoutFragments(
+        from: manager.documentRange.endLocation, options: [.reverse, .ensuresLayout]
+      ) { last in
+        let inset = textView.textContainerInset
+        height = last.layoutFragmentFrame.maxY + inset.top + inset.bottom
+        return false
+      }
+    }
+    return max(0, height + bottomInset - textView.bounds.height)
   }
 
   private var attributes: [NSAttributedString.Key: Any] {
@@ -112,14 +123,28 @@ final class CrowbarTextPaneView: ExpoView, UITextViewDelegate {
       textView.layoutIfNeeded()
       textView.contentOffset = CGPoint(x: 0, y: min(initialOffset, maxOffset))
     } else if startAtEnd {
-      scrollToEnd(animated: false)
+      following = live
+      settleAtEnd()
     }
+  }
+
+  /// What `text` adds after `old`, or nil if it starts differently. Compares bytes, since comparing
+  /// characters is slow for megabytes and fails where a page ends inside one, as in a split "\r\n".
+  private static func addition(to old: String, in text: String) -> String? {
+    var old = old
+    var text = text
+    let length = old.utf8.count
+    guard text.utf8.count >= length else { return nil }
+    let continues = old.withUTF8 { old in
+      text.withUTF8 { text in length == 0 || memcmp(old.baseAddress!, text.baseAddress!, length) == 0 }
+    }
+    return continues ? String(decoding: text.utf8.dropFirst(length), as: UTF8.self) : nil
   }
 
   private func show(from old: String) {
     let storage = textView.textStorage
-    if !old.isEmpty, text.hasPrefix(old) {
-      let added = (text as NSString).substring(from: (old as NSString).length)
+    if let added = Self.addition(to: old, in: text) {
+      if added.isEmpty { return }
       storage.append(NSAttributedString(string: added, attributes: attributes))
     } else {
       let offset = textView.contentOffset
@@ -136,7 +161,7 @@ final class CrowbarTextPaneView: ExpoView, UITextViewDelegate {
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     if scrollView.isDragging || scrollView.isDecelerating {
-      following = scrollView.contentOffset.y >= maxOffset - Self.edgeTolerance
+      following = live && scrollView.contentOffset.y >= maxOffset - Self.edgeTolerance
     }
     report()
   }

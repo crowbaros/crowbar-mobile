@@ -13,9 +13,15 @@ final class CrowbarShimmerView: ExpoView {
   private let content = UIView()
   private let gradient = CAGradientLayer()
   private var scrollObservations: [NSKeyValueObservation] = []
-  private var scrollViews: [UIScrollView] = []
+  private let scrollViews = NSHashTable<UIScrollView>.weakObjects()
 
-  var active = false { didSet { if active != oldValue { update() } } }
+  var active = false {
+    didSet {
+      guard active != oldValue else { return }
+      observeScrolling()
+      update()
+    }
+  }
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -65,12 +71,12 @@ final class CrowbarShimmerView: ExpoView {
 
   private func observeScrolling() {
     scrollObservations = []
-    scrollViews = []
-    guard window != nil else { return }
+    scrollViews.removeAllObjects()
+    guard active, window != nil else { return }
     var ancestor = superview
     while let view = ancestor {
       if let scrollView = view as? UIScrollView {
-        scrollViews.append(scrollView)
+        scrollViews.add(scrollView)
         scrollObservations.append(
           scrollView.observe(\.contentOffset) { [weak self] _, _ in self?.update() })
         scrollObservations.append(
@@ -82,7 +88,7 @@ final class CrowbarShimmerView: ExpoView {
 
   private var onScreen: Bool {
     guard window != nil, !bounds.isEmpty else { return false }
-    return scrollViews.allSatisfy { $0.bounds.intersects(convert(bounds, to: $0)) }
+    return scrollViews.allObjects.allSatisfy { $0.bounds.intersects(convert(bounds, to: $0)) }
   }
 
   private func update() {
