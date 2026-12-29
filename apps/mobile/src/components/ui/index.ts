@@ -6,6 +6,7 @@ export { ComposerDock } from "./ComposerDock";
 export { ConnectionIndicator } from "./ConnectionIndicator";
 export { CopyControl, useCopy } from "./CopyButton";
 export { DisclosureList, DisclosureRow, DisclosureStack } from "./DisclosureRow";
+export { CapsuleStatus, FloatingCapsule } from "./FloatingCapsule";
 export { FencedCode } from "./FencedCode";
 export { ImageThumbnail } from "./ImageThumbnail";
 export { ImageViewer } from "./ImageViewer";

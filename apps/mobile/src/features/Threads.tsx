@@ -22,6 +22,7 @@ import { useAutoSelect, useThreadExit } from "./autoSelect";
 import { replyControls, seenForOpenThread } from "./content";
 import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
+import { RunCapsule } from "./RunCapsule";
 import { ThreadComposer } from "./ThreadComposer";
 import { Transcript, type TranscriptHandle } from "./Transcript";
 
@@ -133,6 +134,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const action = useAction();
   const { run, busy, error } = action;
   const transcript = useRef<TranscriptHandle>(null);
+  const [readingBack, setReadingBack] = useState(false);
   const suppressSeenRef = useRef(false);
   const focused = useIsFocused();
   const header = useHeaderHeight();
@@ -332,10 +334,18 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         watching={focused && foreground}
         onTouch={engage}
         onInspect={setInspected}
+        onReadingBack={setReadingBack}
       />
       {!showComposer && <Notice text={error} />}
-      {showComposer && thread && (
-        <ComposerDock>
+      <ComposerDock>
+        <RunCapsule
+          thread={id}
+          latest={latest}
+          action={action}
+          onStop={showComposer && stopTurn ? stopCurrentTurn : undefined}
+          onLatest={readingBack ? () => transcript.current?.goToEnd() : undefined}
+        />
+        {showComposer && thread && (
           <ThreadComposer
             thread={thread}
             latest={latest}
@@ -344,8 +354,8 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
             onStop={stopTurn ? stopCurrentTurn : undefined}
             followSend={() => transcript.current?.followSend()}
           />
-        </ComposerDock>
-      )}
+        )}
+      </ComposerDock>
     </KeyboardPage>
   );
 }

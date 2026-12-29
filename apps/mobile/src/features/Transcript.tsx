@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useEffectEvent,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -30,7 +31,8 @@ import { desktopWaits } from "./stateLabels";
 import { followStream } from "./streamHaptics";
 import { TurnView } from "./Turn";
 
-const PILL_DISTANCE = 64;
+/** Closer to the end than this, there is nothing worth going back to. */
+const AWAY_DISTANCE = 64;
 const PADDING = 12;
 const TURN_GAP = 24;
 
@@ -58,6 +60,8 @@ interface Hold {
 export interface TranscriptHandle {
   /** Call the result once the message is sent. It goes to the end unless the reader has scrolled. */
   readonly followSend: () => () => void;
+  /** Scrolls to the end and follows what comes in from there. */
+  readonly goToEnd: () => void;
 }
 
 function TurnRow({
@@ -124,6 +128,7 @@ export function Transcript({
   watching,
   onTouch,
   onInspect,
+  onReadingBack,
 }: {
   readonly ref: Ref<TranscriptHandle>;
   readonly thread: Pick<Thread, "id" | "desktop_waiting" | "pending">;
@@ -131,6 +136,8 @@ export function Transcript({
   readonly watching: boolean;
   readonly onTouch: () => void;
   readonly onInspect: (payload: InspectorPayload) => void;
+  /** Whether the reader has gone away from the end. Reported with every scroll. */
+  readonly onReadingBack: (away: boolean) => void;
 }) {
   const { id, desktop_waiting: waits, pending: prompts } = thread;
   const { machine, live, transport } = useAccess();
@@ -144,7 +151,6 @@ export function Transcript({
   const keyboard = useKeyboardDrag();
   const header = useRef(0);
   const footer = useRef(0);
-  const [readingBack, setReadingBack] = useState(false);
   const held = useRef<Hold | null>(null);
   const width = useRef(0);
   const drawn = useRef(turnIds);
@@ -225,7 +231,7 @@ export function Transcript({
       const state = list.current?.getState();
       if (!state) return;
       const below = state.contentLength - Math.max(0, state.scroll) - state.scrollLength;
-      setReadingBack(!state.isFollowingEnd && below > PILL_DISTANCE);
+      onReadingBack(!state.isFollowingEnd && below > AWAY_DISTANCE);
     });
   }
 
@@ -298,6 +304,7 @@ export function Transcript({
   }
 
   useImperativeHandle(ref, () => ({
+    goToEnd,
     followSend() {
       const before = scrolls.current;
       return () => {
@@ -308,12 +315,14 @@ export function Transcript({
     },
   }));
 
+  const positionChanged = useEffectEvent(showPosition);
+
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- follow the list's own scroll position, which also changes as text streams in
   useLayoutEffect(() => {
     const state = list.current?.getState();
     const stops = [
-      state?.listen("isFollowingEnd", showPosition),
-      state?.listen("totalSize", showPosition),
+      state?.listen("isFollowingEnd", positionChanged),
+      state?.listen("totalSize", positionChanged),
     ];
     return () => stops.forEach((stop) => stop?.());
   }, []);
@@ -448,20 +457,6 @@ export function Transcript({
           }
         />
       </TopContext.Provider>
-      {readingBack && (
-        <View
-          pointerEvents="box-none"
-          style={{ position: "absolute", bottom: 8, left: 0, right: 0, alignItems: "center" }}
-        >
-          <Button
-            title="Latest turn"
-            icon="arrow.down"
-            variant="secondary"
-            size="compact"
-            onPress={goToEnd}
-          />
-        </View>
-      )}
     </View>
   );
 }

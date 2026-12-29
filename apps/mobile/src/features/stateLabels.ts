@@ -37,14 +37,15 @@ export function stepState(state: StepState) {
 
 type TurnLabel = {
   readonly label: string;
-  readonly tone: "working" | "neutral" | "warn" | "error";
+  readonly tone: "neutral" | "warn" | "error";
   readonly icon?: string;
   /** Said when the host gives no reason. A state without one needs none. */
   readonly reason?: string;
 };
 
 const turnStates: Record<State, TurnLabel | null> = {
-  running: { label: "Working…", tone: "working" },
+  // The capsule above the composer says it.
+  running: null,
   // The answer says it.
   done: null,
   stopped: { label: "Stopped", tone: "neutral", icon: "stop.circle" },
@@ -95,6 +96,11 @@ const queuedStates: Record<QueuedState, QueuedLabel | null> = {
 /** Whether the message still belongs with its turn. */
 export function isLeftOver({ state }: Queued) {
   return queuedStates[state] !== null;
+}
+
+/** Messages that go out once the turn is over. The Agent already has the others, or never will. */
+export function waitingCount(queued: readonly Queued[] = []) {
+  return queued.filter(({ state }) => state === "queued").length;
 }
 
 /**
