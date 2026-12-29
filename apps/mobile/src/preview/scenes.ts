@@ -35,15 +35,20 @@ export const scenes = [
 ] as const;
 
 export type Scene = (typeof scenes)[number];
-export type PreviewSpec = { scene: Scene; appearance: Appearance };
+export type PreviewSpec = {
+  scene: Scene;
+  appearance: Appearance;
+  /** A running turn says half of its text at once and then stays there, for a capture. */
+  held?: true;
+};
 
 export function previewSpec(url: string): PreviewSpec | undefined {
-  const match = /^crowbar-dev:\/\/preview\/([a-z-]+)(?:\/(light|dark))?\/?$/.exec(url);
+  const match = /^crowbar-dev:\/\/preview\/([a-z-]+)(?:\/(light|dark)(\/held)?)?\/?$/.exec(url);
   if (!match) return;
   const scene = scenes.find((name) => name === match[1]);
   if (!scene) return;
   const appearance: Appearance = match[2] === "dark" ? "Dark" : "Light";
-  return { scene, appearance };
+  return { scene, appearance, ...(match[3] && { held: true as const }) };
 }
 
 type Route = {

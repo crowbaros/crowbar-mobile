@@ -8,7 +8,7 @@ import { harnesses } from "../src/preview/harnesses";
 import { sampleClient } from "../src/preview/host";
 import { previewRoutes, previewSpec, scenes, type Scene } from "../src/preview/scenes";
 
-function setup(t: TestContext, scene: Scene) {
+function setup(t: TestContext, scene: Scene, held = false) {
   const db = new DatabaseSync(":memory:");
   const cache = new Cache({
     run: (sql, ...args) => {
@@ -16,7 +16,7 @@ function setup(t: TestContext, scene: Scene) {
     },
     all: (sql, ...args) => db.prepare(sql).all(...args),
   });
-  const client = sampleClient(cache, scene);
+  const client = sampleClient(cache, scene, held);
   const [registration] = client.list();
   const machine = registration && client.machine(registration.id);
   t.after(() => {
@@ -72,12 +72,18 @@ test("every sample route opens with only its own data, and only preview links se
       assert.ok(snapshot.threads.some((row) => row.id === id));
     }
   }
+  assert.deepEqual(previewSpec("crowbar-dev://preview/busy/dark/held"), {
+    scene: "busy",
+    appearance: "Dark",
+    held: true,
+  });
   for (const link of [
     "crowbar://preview/stream",
     "crowbar-dev://pair?code=example",
     "crowbar-dev://preview/other",
     "crowbar-dev://preview/thread/red",
     "crowbar-dev://preview/thread?host=example.org",
+    "crowbar-dev://preview/stream/held",
   ]) {
     assert.equal(previewSpec(link), undefined);
   }
@@ -120,6 +126,29 @@ test("streaming preserves earlier snapshots and each observed answer is a prefix
   }
   assert.equal(current().answer, expected);
   assert.equal(current().state, "done");
+});
+
+test("a held sample says part of its answer once and then stays as it is", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  for (const scene of ["stream", "busy", "markdown-stream"] as const) {
+    const thread = scene === "markdown-stream" ? "markdown" : scene;
+    const { machine } = setup(t, scene, true);
+    const current = () =>
+      machine
+        .getState()
+        .snapshot.turns.filter((row) => row.thread === thread)
+        .at(-1)!;
+    machine.start();
+    await tick(t);
+    const before = current().answer;
+    await machine.history(thread);
+    await tick(t, 400);
+    const { answer } = current();
+    assert.ok(answer.length > before.length, scene);
+    await tick(t, 60_000);
+    assert.equal(current().answer, answer, scene);
+    assert.equal(current().state, "running", scene);
+  }
 });
 
 test("drafts, paging, sends and prompt responses use the real client and reset with the sample", async (t) => {
