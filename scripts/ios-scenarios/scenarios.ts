@@ -773,6 +773,7 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForAbsent('label="Image 2 of 4, could not load"', 10_000);
 
       const loaded = snapshotInPreview(driver, "images", "light");
+      assertTextPresent(loaded, /Reply to Lever/, "images-composer-before-viewer");
       driver.press(findRef(loaded, /^Image 2 of 5$/));
       driver.waitForSelector('label="Share"', 10_000);
       const opened = driver.snapshot();
