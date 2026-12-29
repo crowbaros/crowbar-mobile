@@ -1,5 +1,5 @@
 import type { NewThreadSelection } from "@crowbar/client-runtime";
-import type { Instance, Snapshot } from "@crowbar/contracts";
+import type { Instance, Snapshot, Target } from "@crowbar/contracts";
 import { newThreadMode } from "./content";
 
 export function newThreadChoices(
@@ -20,6 +20,29 @@ export function newThreadChoices(
       ? "Your saved harness is no longer available. Choose a harness before sending."
       : choices.hint;
   return { ...choices, project, projectGone, instance, harnessGone, level, hint };
+}
+
+/** Where a first message would go, or null while something still has to be chosen. */
+export function newThreadTarget({
+  project,
+  projectGone,
+  instance,
+  model,
+  activeMode,
+  level,
+}: Pick<
+  ReturnType<typeof newThreadChoices>,
+  "project" | "projectGone" | "instance" | "model" | "activeMode" | "level"
+>): Extract<Target, { type: "new" }> | null {
+  if (projectGone || !instance || !model || !activeMode) return null;
+  return {
+    type: "new",
+    project: project ? project.id : null,
+    instance: instance.id,
+    model: model.id,
+    effort: level,
+    mode: activeMode,
+  };
 }
 
 /** Effort belongs to a model and access to a harness, so neither follows to another one. */

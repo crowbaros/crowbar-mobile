@@ -33,10 +33,15 @@ export type Choice =
   | { readonly type: "effort"; readonly effort: string | null }
   | { readonly type: "mode"; readonly mode: string };
 
+/** Only the host knows which effort and access a thread has after a move to another harness. */
 export function applyChoice(inUse: InUse, choice: Choice | null): InUse {
   switch (choice?.type) {
-    case "model":
-      return { ...inUse, instance: choice.instance, model: choice.model };
+    case "model": {
+      const { instance, model } = choice;
+      return instance === inUse.instance
+        ? { ...inUse, model }
+        : { instance, model, effort: null, mode: null };
+    }
     case "effort":
       return { ...inUse, effort: choice.effort };
     case "mode":
@@ -46,14 +51,36 @@ export function applyChoice(inUse: InUse, choice: Choice | null): InUse {
   }
 }
 
-function changes(inUse: InUse, choice: Choice) {
-  const next = applyChoice(inUse, choice);
-  return (["instance", "model", "effort", "mode"] as const).some((key) => next[key] !== inUse[key]);
+export function inUseAlready(inUse: InUse, choice: Choice) {
+  switch (choice.type) {
+    case "model":
+      return inUse.instance === choice.instance && inUse.model === choice.model;
+    case "effort":
+      return inUse.effort === choice.effort;
+    case "mode":
+      return inUse.mode === choice.mode;
+  }
 }
 
-/** Nothing is sent for what the thread already uses. */
-export function choiceRequest(thread: string, inUse: InUse, choice: Choice): Request | null {
-  if (!changes(inUse, choice)) return null;
+/** Whether a choice is still there to be made. A menu can stay open while the list behind it changes. */
+export function offers(instances: readonly Instance[], inUse: InUse, choice: Choice) {
+  const instance = instances.find(
+    (i) => i.id === (choice.type === "model" ? choice.instance : inUse.instance),
+  );
+  switch (choice.type) {
+    case "model":
+      return Boolean(instance?.models.some((m) => m.id === choice.model));
+    case "effort": {
+      const model = instance?.models.find((m) => m.id === inUse.model);
+      const { effort } = choice;
+      return model !== undefined && (effort === null || model.efforts.some((e) => e.id === effort));
+    }
+    case "mode":
+      return Boolean(instance?.modes.some((m) => m.id === choice.mode));
+  }
+}
+
+export function choiceRequest(thread: string, choice: Choice): Request {
   switch (choice.type) {
     case "model":
       return { type: "set_model", thread, instance: choice.instance, model: choice.model };
@@ -73,7 +100,7 @@ export function choiceSelection(inUse: InUse, choice: Choice): Partial<NewThread
     case "effort":
       return { harness, model, effort: choice.effort };
     case "mode":
-      return { harness, mode: choice.mode };
+      return { harness, model, mode: choice.mode };
   }
 }
 
@@ -97,21 +124,36 @@ export function nameChoices(instances: readonly Instance[], inUse: InUse) {
   };
 }
 
+const settingNames = { model: "model", effort: "effort", mode: "access" } as const;
+
+/** What a change is about, what was asked for, and what the thread has. */
+function describeChange(instances: readonly Instance[], inUse: InUse, choice: Choice) {
+  const part = choice.type;
+  const now = nameChoices(instances, inUse);
+  const asked = nameChoices(instances, applyChoice(inUse, choice));
+  const none = part === "effort" ? "Default" : "not chosen";
+  return { setting: settingNames[part], asked: asked[part] ?? none, now: now[part] ?? none };
+}
+
+export function changeUnderWay(instances: readonly Instance[], inUse: InUse, choice: Choice) {
+  const { setting, asked } = describeChange(instances, inUse, choice);
+  return `Changing ${setting} to ${asked}…`;
+}
+
+export function changeProblem(instances: readonly Instance[], inUse: InUse, choice: Choice) {
+  const { setting, asked, now } = describeChange(instances, inUse, choice);
+  return `Could not confirm the change of ${setting} to ${asked}. This thread shows ${now}.`;
+}
+
 export function chipState(instances: readonly Instance[], inUse: InUse, missing?: string) {
   const { harness, model = "Choose model", effort, mode } = nameChoices(instances, inUse);
-  const warning = missing ?? (inUse.mode && isWarnedMode(inUse.mode) ? mode : undefined);
+  const access = inUse.mode && isWarnedMode(inUse.mode) ? mode : undefined;
+  const warning = [missing, access].filter(Boolean).join(" · ") || undefined;
   return {
     model,
     effort,
     warning,
-    accessibilityLabel: [
-      "Model and access",
-      harness,
-      model,
-      effort,
-      mode,
-      missing === mode ? undefined : missing,
-    ]
+    accessibilityLabel: ["Model and access", harness, model, effort, mode, missing]
       .filter(Boolean)
       .join(", "),
   };

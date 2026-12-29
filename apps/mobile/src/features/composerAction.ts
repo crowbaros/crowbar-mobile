@@ -1,47 +1,56 @@
 import type { ComposerActionState } from "../components/ui";
 
-const SEND = "send";
+export const SEND = "send";
 const STEER = "steer";
-const stopId = (turn: string) => `stop:${turn}`;
+/** Turns are counted per thread, so a turn alone would also name one of another thread. */
+const stopId = (thread: string, turn: string) => `stop:${thread}:${turn}`;
 
 type Moment = {
   /** The turn that is running, if one is. */
   readonly stopTurn: string | undefined;
+  /** Connected, and allowed to change threads. */
   readonly live: boolean;
   readonly busy: boolean;
-  /** The host would refuse the next turn until something else is chosen. */
-  readonly blocked?: boolean;
+  /** The model, effort or access is changing, so nobody knows yet what a message would run with. */
+  readonly changing: boolean;
+  /** The host takes no message until access is chosen. */
+  readonly blocked: boolean;
 };
 
 /** Whether a message can go out now, to start a turn or to steer the one that is running. */
-export function takesMessage({ stopTurn, live, busy, blocked = false }: Moment): boolean {
-  return live && !busy && !(blocked && stopTurn === undefined);
+function takesMessage({ live, busy, changing, blocked }: Moment): boolean {
+  return live && !busy && !changing && !blocked;
 }
+
+const loadingLabels: Readonly<Record<string, string>> = { send: "Sending…", stop: "Stopping…" };
 
 /** The one thing the composer's button does now. Steering needs a draft and stopping needs none. */
 export function composerAction({
+  thread,
   draft,
   pending,
   ...moment
 }: Moment & {
+  readonly thread: string;
   readonly draft: string;
   readonly pending: string | null;
 }): ComposerActionState {
   const { stopTurn, live, busy } = moment;
   const hasDraft = draft.trim() !== "";
-  const loading = pending === "send" || pending === "stop";
+  const loadingLabel = pending === null ? undefined : loadingLabels[pending];
+  const loading = loadingLabel !== undefined;
   if (stopTurn === undefined) {
     return {
       id: SEND,
       icon: "arrow.up",
-      label: loading ? "Sending…" : "Send",
+      label: loadingLabel ?? "Send",
       tone: "accent",
       disabled: !hasDraft || !takesMessage(moment),
       loading,
     };
   }
   const stop = {
-    id: stopId(stopTurn),
+    id: stopId(thread, stopTurn),
     title: "Stop turn",
     icon: "stop.fill",
     destructive: true,
@@ -50,7 +59,7 @@ export function composerAction({
     return {
       id: STEER,
       icon: "arrow.turn.up.right",
-      label: loading ? "Sending…" : "Steer",
+      label: loadingLabel ?? "Steer",
       tone: "accent",
       disabled: !takesMessage(moment),
       loading,
@@ -60,7 +69,7 @@ export function composerAction({
   return {
     id: stop.id,
     icon: stop.icon,
-    label: loading ? "Stopping…" : "Stop",
+    label: loadingLabel ?? "Stop",
     tone: "quiet",
     disabled: !live || busy,
     loading,
@@ -70,10 +79,13 @@ export function composerAction({
 }
 
 /**
- * What a tap still means by the time it arrives. The text is wanted by the Agent whether or not the
- * turn has ended since, but a Stop is only ever for the turn it was shown for.
+ * What a tap still means by the time it arrives, which can be after the button was disabled or while
+ * its menu is still open. The text is wanted by the Agent whether or not the turn has ended since,
+ * but a Stop is only ever for the turn it was shown for.
  */
-export function tapped(id: string, stopTurn: string | undefined): "send" | "stop" | null {
-  if (id === SEND || id === STEER) return "send";
-  return stopTurn !== undefined && id === stopId(stopTurn) ? "stop" : null;
+export function tapped(id: string, thread: string, moment: Moment): "send" | "stop" | null {
+  const { live, busy, stopTurn } = moment;
+  if (id === SEND || id === STEER) return takesMessage(moment) ? "send" : null;
+  const stops = live && !busy && stopTurn !== undefined && id === stopId(thread, stopTurn);
+  return stops ? "stop" : null;
 }

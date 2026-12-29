@@ -787,6 +787,46 @@ export const scenarios: readonly Scenario[] = [
     },
   },
   {
+    id: "thread-access-change",
+    summary:
+      "Send nothing while access changes, and hear of a refused change with the sheet closed",
+    run(driver) {
+      const chip = /^Model and access, /;
+      const underWay = "Changing access to Read only…";
+      const isSend = ({ kind }: SnapshotNode) => kind === "button";
+      const chooseReadOnly = () => {
+        driver.press(findRef(snapshotInPreview(driver, "full-access", "dark"), chip));
+        driver.waitForSelector('label="Mode, Full access"', 10_000);
+        driver.press(findRef(driver.snapshot(), /^Mode, Full access$/));
+        driver.waitForSelector('label="Read only"', 10_000);
+        driver.press(findRef(driver.snapshot(), /^Read only$/));
+        driver.press(findRef(driver.snapshot(), /^Done$/));
+        driver.waitForAbsent('label="Done"', 10_000);
+      };
+
+      openAndVerifyPreview(driver, "full-access", "dark", "Model and access");
+      chooseReadOnly();
+      driver.waitForText("Could not confirm the change of access to Read only", 30_000);
+      const refused = snapshotInPreview(driver, "full-access", "dark");
+      assertCleanLayout(refused, "access-refused");
+      assertTextPresent(refused, /^Model and access, .*Full access$/, "access-refused");
+
+      chooseReadOnly();
+      driver.fill(findRef(driver.snapshot(), /^Reply$/, isEditableNode), "List what is left");
+      const changing = snapshotInPreview(driver, "full-access", "dark");
+      assertTextPresent(changing, new RegExp(underWay), "access-changing");
+      assertTextAbsent(changing, /Could not confirm/, "access-changing");
+      if (findNode(changing, /^Send$/, isSend).enabled !== false)
+        throw new Error("Expected Send to wait for the change of access");
+
+      driver.waitForAbsent(`label="${underWay}"`, 30_000);
+      const changed = snapshotInPreview(driver, "full-access", "dark");
+      assertTextPresent(changed, /^Model and access, .*Read only$/, "access-changed");
+      driver.press(findRef(changed, /^Send$/, isSend));
+      driver.waitForText("This reply stays in the preview", 10_000);
+    },
+  },
+  {
     id: "turn-images",
     summary: "Retry a failed turn image, open the full-screen viewer, page, and close it again",
     run(driver) {

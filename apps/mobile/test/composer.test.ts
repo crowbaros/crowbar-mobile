@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { composerForm, type ComposerForm } from "../src/components/ui/composerForm";
-import { composerAction, takesMessage, tapped } from "../src/features/composerAction";
+import { composerAction, tapped } from "../src/features/composerAction";
 
 const capsule = { row: 350, chip: 130, padding: 16, breaks: false, fontScale: 1 };
 
@@ -35,7 +35,8 @@ test("a line break, large text or a long model name gives the text the full widt
   assert.equal(at({ row: 220 }), "stacked");
 });
 
-const idle = { draft: "", stopTurn: undefined, live: true, pending: null, busy: false };
+const settled = { stopTurn: undefined, live: true, busy: false, changing: false, blocked: false };
+const idle = { ...settled, thread: "t", draft: "", pending: null };
 
 test("the button is Send, Steer or Stop, and never two of them", () => {
   const running = { ...idle, stopTurn: "7" };
@@ -50,20 +51,34 @@ test("the button is Send, Steer or Stop, and never two of them", () => {
   }
 });
 
+test("the button says what is under way, whatever the draft has become since", () => {
+  const running = { ...idle, stopTurn: "7", busy: true };
+  assert.equal(composerAction({ ...running, draft: "Hi", pending: "stop" }).label, "Stopping…");
+  assert.equal(composerAction({ ...running, pending: "send" }).label, "Sending…");
+});
+
 test("a tap that arrives as the turn ends or changes never does another button's work", () => {
   const stop = composerAction({ ...idle, stopTurn: "7" }).id;
   const steer = composerAction({ ...idle, stopTurn: "7", draft: "Hi" }).id;
-  assert.equal(tapped(stop, "7"), "stop");
-  assert.equal(tapped(stop, undefined), null);
-  assert.equal(tapped(stop, "8"), null);
-  assert.equal(tapped(steer, undefined), "send");
+  assert.equal(tapped(stop, "t", { ...settled, stopTurn: "7" }), "stop");
+  assert.equal(tapped(stop, "t", settled), null);
+  assert.equal(tapped(stop, "t", { ...settled, stopTurn: "8" }), null);
+  assert.equal(tapped(stop, "other", { ...settled, stopTurn: "7" }), null);
+  assert.equal(tapped(steer, "t", settled), "send");
 });
 
-test("a message waits for a connection, for the last action, and for access unless it steers", () => {
-  const { live, busy, stopTurn } = idle;
-  assert.equal(takesMessage({ live, busy, stopTurn }), true);
-  assert.equal(takesMessage({ live: false, busy, stopTurn }), false);
-  assert.equal(takesMessage({ live, busy: true, stopTurn }), false);
-  assert.equal(takesMessage({ live, busy, stopTurn, blocked: true }), false);
-  assert.equal(takesMessage({ live, busy, stopTurn: "7", blocked: true }), true);
+test("a message waits for a connection, the last action, a change under way and access", () => {
+  for (const stopTurn of [undefined, "7"]) {
+    const moment = { ...settled, stopTurn };
+    const { id } = composerAction({ ...idle, stopTurn, draft: "Hi" });
+    assert.equal(tapped(id, "t", moment), "send");
+    for (const change of [{ live: false }, { busy: true }, { changing: true }, { blocked: true }]) {
+      assert.equal(tapped(id, "t", { ...moment, ...change }), null);
+      assert.equal(composerAction({ ...idle, stopTurn, draft: "Hi", ...change }).disabled, true);
+    }
+  }
+  const running = { ...settled, stopTurn: "7" };
+  const { id } = composerAction({ ...idle, stopTurn: "7" });
+  assert.equal(tapped(id, "t", { ...running, changing: true, blocked: true }), "stop");
+  assert.equal(tapped(id, "t", { ...running, live: false }), null);
 });

@@ -21,7 +21,7 @@ import { openModelSheet, openSettings, replaceNewWithThread } from "../router/na
 import type { Screen } from "../router/routes";
 import { useChoices } from "./choices";
 import { decodeOptionId, encodeOptionId, NULL_MENU_ID } from "./content";
-import { newThreadChoices } from "./firstMessage";
+import { newThreadChoices, newThreadTarget } from "./firstMessage";
 import { chipState } from "./modelChoice";
 
 export function New({ navigation }: Screen<"New">) {
@@ -37,15 +37,14 @@ export function New({ navigation }: Screen<"New">) {
     names,
     loading: choicesLoading,
     failed: choicesFailed,
+    asking,
     retry,
+    now: choicesNow,
   } = useChoices(savedProject, null);
-  const { project, projectGone, instance, model, activeMode, level, hint } = newThreadChoices(
-    projects,
-    instances,
-    selection,
-  );
-  // What another project offered keeps the chip in place until this one's choices arrive.
-  const likely = newThreadChoices(projects, names, selection);
+  const { project, projectGone, harnessGone, instance, model, activeMode, level, hint } =
+    newThreadChoices(projects, instances, selection);
+  // What was offered before keeps the chip in place while the choices arrive, and only then.
+  const likely = newThreadChoices(projects, choicesLoading ? names : instances, selection);
   const busy = newThread === "sending";
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- announce first-message access hint to VoiceOver
@@ -94,23 +93,30 @@ export function New({ navigation }: Screen<"New">) {
   ]);
 
   const text = drafts.get("new") ?? "";
-  const ready = live && operate && !busy && !projectGone && !!instance && !!model && !!activeMode;
+  const ready =
+    live &&
+    operate &&
+    !busy &&
+    newThreadTarget({ project, projectGone, instance, model, activeMode, level }) !== null;
+
+  /** What a message would be sent with now, unless that is no longer what is on screen. */
+  function target() {
+    const { drafts: saved, snapshot, newThread: sending } = machine.getState();
+    const now = newThreadChoices(snapshot.projects, choicesNow(), readSelection(saved));
+    const chosen = newThreadTarget(now);
+    const shown = newThreadTarget({ project, projectGone, instance, model, activeMode, level });
+    const same = JSON.stringify(chosen) === JSON.stringify(shown);
+    return sending !== "sending" && same ? chosen : null;
+  }
 
   function send() {
     // An edit reaches the store at once, but this screen only with its next render.
-    if (!ready || !machine.getState().drafts.get("new")?.trim()) return;
-    void machine
-      .sendNewThread({
-        type: "new",
-        project: project?.id ?? null,
-        instance: instance.id,
-        model: model.id,
-        effort: level,
-        mode: activeMode,
-      })
-      .then((thread) => {
-        if (thread) replaceNewWithThread(navigation, thread);
-      });
+    if (!machine.getState().drafts.get("new")?.trim()) return;
+    const chosen = target();
+    if (!chosen) return;
+    void machine.sendNewThread(chosen).then((thread) => {
+      if (thread) replaceNewWithThread(navigation, thread);
+    });
   }
 
   const projectItems: MenuItem[] = [
@@ -156,7 +162,21 @@ export function New({ navigation }: Screen<"New">) {
             )}
             {live && operate && hint ? (
               <View accessibilityLiveRegion="polite">
-                <Notice tone="info" text={hint} />
+                <Notice
+                  tone="info"
+                  text={hint}
+                  action={
+                    harnessGone ? (
+                      <Button
+                        title="Look again"
+                        variant="secondary"
+                        size="compact"
+                        loading={asking}
+                        onPress={retry}
+                      />
+                    ) : undefined
+                  }
+                />
               </View>
             ) : null}
           </View>
@@ -202,7 +222,7 @@ export function New({ navigation }: Screen<"New">) {
                 instance: likely.instance?.id ?? selection.harness,
                 model: likely.model?.id ?? selection.model,
                 effort: likely.level,
-                mode: likely.activeMode ?? null,
+                mode: likely.activeMode ?? (likely.instance ? null : selection.mode),
               },
               instance && !activeMode ? "Choose access" : undefined,
             ),

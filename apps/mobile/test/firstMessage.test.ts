@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { firstMessageChoices, newThreadChoices } from "../src/features/firstMessage";
-import {
-  chipState,
-  choiceRequest,
-  choiceSelection,
-  type Choice,
-} from "../src/features/modelChoice";
+import { chipState, choiceSelection } from "../src/features/modelChoice";
 
 const harness = {
   id: "h",
@@ -76,8 +71,10 @@ test("a choice for a new thread keeps what was shown, and drops what belonged to
   };
 
   const kept = { ...chosen, ...choiceSelection(inUse, { type: "mode", mode: "plan" }) };
-  assert.deepEqual(kept, { ...chosen, harness: "h", mode: "plan" });
+  assert.deepEqual(kept, { ...chosen, harness: "h", model: "m", mode: "plan" });
   assert.equal(newThreadChoices([], [b, harness], kept).instance?.id, "h");
+  const reordered = { ...harness, models: [...b.models, ...harness.models] };
+  assert.equal(newThreadChoices([], [reordered], kept).model?.id, "m");
 
   const pick = (instance: string, model: string) => ({
     ...chosen,
@@ -86,25 +83,6 @@ test("a choice for a new thread keeps what was shown, and drops what belonged to
   assert.deepEqual(pick("h", "m"), { ...chosen, harness: "h", model: "m" });
   assert.deepEqual(pick("h", "other"), { ...chosen, harness: "h", model: "other", effort: null });
   assert.deepEqual(pick("b", "m2"), { ...none, harness: "b", model: "m2" });
-});
-
-test("a choice for a thread sends its one request, and nothing when it is already in use", () => {
-  const inUse = { instance: "h", model: "m", effort: "high", mode: "full-access" };
-  const sent = (choice: Choice) => choiceRequest("t", inUse, choice);
-  assert.deepEqual(sent({ type: "model", instance: "b", model: "m" }), {
-    type: "set_model",
-    thread: "t",
-    instance: "b",
-    model: "m",
-  });
-  assert.deepEqual(sent({ type: "effort", effort: null }), {
-    type: "set_effort",
-    thread: "t",
-    effort: null,
-  });
-  assert.equal(sent({ type: "model", instance: "h", model: "m" }), null);
-  assert.equal(sent({ type: "effort", effort: "high" }), null);
-  assert.equal(sent({ type: "mode", mode: "full-access" }), null);
 });
 
 test("full access and a missing choice of access are pointed out, whatever the harness calls them", () => {
@@ -116,6 +94,8 @@ test("full access and a missing choice of access are pointed out, whatever the h
   assert.equal(warning("unrestricted"), "Full access");
   assert.ok(warning("unrestricted+on-request"));
   assert.equal(warning("choose-access"), "Choose access");
+  const inUse = { instance: "gone", model: "m", effort: null, mode: "full-access" };
+  assert.equal(chipState([], inUse, "Not available").warning, "Not available · Full access");
   for (const mode of ["ask-first", "plan", "read-only", "workspace-write+network"]) {
     assert.equal(warning(mode), undefined);
   }
