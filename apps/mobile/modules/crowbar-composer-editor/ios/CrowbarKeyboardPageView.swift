@@ -78,7 +78,7 @@ final class CrowbarKeyboardPageView: ExpoView {
   }
 
   private var isEditing: Bool {
-    FirstResponder.current(from: self)?.isDescendant(of: self) == true
+    FirstResponder.current()?.isDescendant(of: self) == true
   }
 }
 
@@ -258,10 +258,11 @@ extension UIView {
 private enum FirstResponder {
   fileprivate static weak var found: UIView?
 
-  static func current(from sender: UIView) -> UIView? {
+  static func current() -> UIView? {
     found = nil
+    // Naming a sender would find that instead while nothing has focus.
     UIApplication.shared.sendAction(
-      #selector(UIView.crowbarReportFirstResponder), to: nil, from: sender, for: nil)
+      #selector(UIView.crowbarReportFirstResponder), to: nil, from: nil, for: nil)
     return found
   }
 }
