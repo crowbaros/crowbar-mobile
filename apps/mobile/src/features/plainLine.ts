@@ -54,13 +54,13 @@ function plainText(text: string): string {
 
   for (let at = 0; at < text.length;) {
     const char = text[at]!;
-    const length = runLength(text, at);
     if (char === "\\" && PUNCTUATION.test(text[at + 1] ?? "")) {
       parts.push(text[at + 1]!);
       at += 2;
       continue;
     }
     if (char === "`") {
+      const length = runLength(text, at);
       const end = codeEnd(text, at + length, length);
       if (end >= 0) parts.push(text.slice(at + length, end));
       at = end >= 0 ? end + length : at + length;
@@ -75,7 +75,8 @@ function plainText(text: string): string {
         continue;
       }
     }
-    if (char === "*" || char === "_" || (char === "~" && length > 1)) {
+    if (char === "*" || char === "_" || (char === "~" && text[at + 1] === "~")) {
+      const length = runLength(text, at);
       emphasis(at, length);
       at += length;
       continue;
@@ -84,9 +85,9 @@ function plainText(text: string): string {
     at++;
   }
 
-  // The end of a bold opening can be cut off.
+  // The end of a bold opening can be cut off. `**/*.ts` is not one.
   const [first] = open;
-  if (first && first.left > 1 && first.at === 0) parts[0] = "";
+  if (first && first.left > 1 && first.at === 0 && WORD.test(parts[1] ?? "")) parts[0] = "";
   return parts.join("");
 }
 

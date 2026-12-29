@@ -1,5 +1,6 @@
 type NativeClipboard = {
-  readonly copyText?: (text: string) => Promise<void>;
+  /** Writes unless the clipboard has changed since `expectedChanges`. Says whether it did. */
+  readonly copyText?: (text: string, expectedChanges: number | null) => Promise<boolean>;
   readonly clipboardChanges?: () => number;
 };
 
@@ -40,14 +41,14 @@ export function createClipboard(native: NativeClipboard | null) {
       copy === pending && copy.changes === native?.clipboardChanges?.(),
     /** Forgets the copy that is still loading. */
     drop: () => hold(null),
-    async write(text: string) {
+    /** `after` is the pending copy this text was loaded for, which gives way to a newer one. */
+    async write(text: string, after?: PendingCopy): Promise<"copied" | "outdated" | "failed"> {
       hold(null);
-      if (!native?.copyText) return false;
+      if (!native?.copyText) return "failed";
       try {
-        await native.copyText(text);
-        return true;
+        return (await native.copyText(text, after?.changes ?? null)) ? "copied" : "outdated";
       } catch {
-        return false;
+        return "failed";
       }
     },
   };

@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import * as Haptics from "expo-haptics";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
+import type { PendingCopy } from "./clipboard";
 import { clipboard, SFSymbol } from "./NativeControls";
 
 const confirmationMs = 2000;
@@ -28,11 +29,10 @@ export function useCopy() {
     return () => clearTimeout(timer);
   }, [copies]);
 
-  async function copy(text: string, spoken = "Copied") {
-    if (!(await clipboard.write(text))) {
-      AccessibilityInfo.announceForAccessibility("Could not copy");
-      return;
-    }
+  async function copy(text: string, spoken = "Copied", after?: PendingCopy) {
+    const outcome = await clipboard.write(text, after);
+    if (outcome === "failed") AccessibilityInfo.announceForAccessibility("Could not copy");
+    if (outcome !== "copied") return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     AccessibilityInfo.announceForAccessibility(spoken);
     setCopies((count) => count + 1);

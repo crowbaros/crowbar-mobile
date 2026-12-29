@@ -30,7 +30,7 @@ export function useTextCopy(turn: TurnRef, source: CopySource, noun: "message" |
     const whole = await readWhole(turn, source.source, source, wanted);
     setPending((current) => (current === started ? null : current));
     if (!wanted()) return;
-    if (whole !== undefined) return copy(whole);
+    if (whole !== undefined) return copy(whole, undefined, started);
     Alert.alert(
       `Could not load the whole ${noun}`,
       "Only the start of it is on this device. The rest is on your desktop.",

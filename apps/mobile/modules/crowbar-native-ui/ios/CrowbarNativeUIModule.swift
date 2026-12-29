@@ -9,8 +9,11 @@ public final class CrowbarNativeUIModule: Module {
       SearchFieldSetup.shared.apply(placeholderColor)
     }.runOnQueue(.main)
 
-    AsyncFunction("copyText") { (text: String) in
+    // The person can copy something else while this waits for the main queue.
+    AsyncFunction("copyText") { (text: String, expectedChanges: Int?) -> Bool in
+      if let expectedChanges, expectedChanges != UIPasteboard.general.changeCount { return false }
       UIPasteboard.general.string = text
+      return true
     }.runOnQueue(.main)
 
     // Counts every change by any app, and unlike reading the text it asks nobody for permission.
