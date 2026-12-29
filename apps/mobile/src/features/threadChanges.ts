@@ -1,26 +1,27 @@
-import type { MachineClient } from "@crowbar/client-runtime";
+import { RefusedError, type MachineClient } from "@crowbar/client-runtime";
 import { canOperate } from "./choiceStore";
 import { CHOOSE_ACCESS, choiceRequest, inUseAlready, type Choice } from "./modelChoice";
 
-/** How long after the host agreed to a change its event may take to show it. */
+/** How long the thread may take to show a change the host agreed to, before this asks for a fresh one. */
 const SHOWN_WITHIN = 5000;
 
 export type ThreadChange =
   | {
-      /** `agreed` is the host's answer. The change is over only once the thread shows it. */
-      readonly status: "asked" | "agreed" | "failed";
+      readonly status: "changing";
+      /** `agreed` is the host's answer. While `checking` nobody knows whether the change was made. */
+      readonly step: "asked" | "agreed" | "checking";
       readonly choice: Choice;
     }
+  | { readonly status: "failed"; readonly choice: Choice }
   | { readonly status: "sending" };
 
 /**
- * The one record of what is on its way to each thread of a machine, so no screen can send a message
- * under access that is still changing, or change access under a message. It outlives the sheet a
- * change was made in, and a failed change stays until the person acts on the thread again or the
- * thread shows it after all.
+ * What is on its way to each thread, so no screen sends a message under access that is still changing
+ * or changes access under a message. Only a refusal, an event or a fresh copy of the thread ends a
+ * change, never time or an old copy. A failed one stays until the next action or until it shows.
  */
 export function createThreadChanges(
-  machine: Pick<MachineClient, "request" | "getState" | "subscribe" | "threadTurns">,
+  machine: Pick<MachineClient, "request" | "refresh" | "getState" | "subscribe" | "threadTurns">,
 ) {
   const changes = new Map<string, ThreadChange>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -47,17 +48,30 @@ export function createThreadChanges(
     return latest?.state === "running" ? latest.turn : undefined;
   }
 
-  machine.subscribe(() => {
+  function settle() {
     if (!changes.size) return;
-    const revoked = machine.getState().transport === "revoked";
+    const { sync, transport } = machine.getState();
     for (const [id, change] of changes) {
       const thread = find(id);
-      if (revoked || !thread || thread.archived) set(id, null);
-      else if (change.status === "agreed" || change.status === "failed") {
+      if (transport === "revoked" || !thread || thread.archived) set(id, null);
+      else if (change.status === "sending") continue;
+      else if (change.status === "changing" && change.step === "asked") continue;
+      else if (change.status === "failed" || change.step === "agreed") {
         if (inUseAlready(thread, change.choice)) set(id, null);
+      } else if (sync === "live") {
+        const { choice } = change;
+        set(id, inUseAlready(thread, choice) ? null : { status: "failed", choice });
       }
     }
-  });
+  }
+  machine.subscribe(settle);
+
+  /** From here on the machine is not live until its copy is fresh, so `settle` waits for that. */
+  function check(id: string, choice: Choice) {
+    void machine.refresh();
+    set(id, { status: "changing", step: "checking", choice });
+    settle();
+  }
 
   return {
     subscribe(listener: () => void) {
@@ -75,7 +89,7 @@ export function createThreadChanges(
         live: canOperate(machine.getState()),
         stopTurn: runningTurn(id),
         busy: change?.status === "sending",
-        changing: change?.status === "asked" || change?.status === "agreed",
+        changing: change?.status === "changing",
         blocked: find(id)?.mode === CHOOSE_ACCESS,
       };
     },
@@ -88,22 +102,23 @@ export function createThreadChanges(
       if (!thread || thread.archived || thread.working) return;
       // After a change that failed, nobody knows that the thread still is what it shows.
       if (!changes.has(id) && inUseAlready(thread, choice)) return;
-      const asked: ThreadChange = { status: "asked", choice };
+      // To undo a change that failed, what the thread shows already proves nothing.
+      const undoes = inUseAlready(thread, choice);
+      const asked: ThreadChange = { status: "changing", step: "asked", choice };
       set(id, asked);
-      const failed: ThreadChange = { status: "failed", choice };
-      try {
-        await machine.request(choiceRequest(id, choice));
-      } catch {
-        if (changes.get(id) === asked) set(id, shows(id, choice) ? null : failed);
-        return;
-      }
+      const answer = await machine.request(choiceRequest(id, choice)).then(
+        () => "agreed" as const,
+        (error) => (error instanceof RefusedError ? ("refused" as const) : ("lost" as const)),
+      );
       if (changes.get(id) !== asked) return;
+      if (undoes) return check(id, choice);
       if (shows(id, choice)) return set(id, null);
-      const agreed: ThreadChange = { status: "agreed", choice };
-      set(id, agreed);
+      if (answer === "lost") return check(id, choice);
+      if (answer === "refused") return set(id, { status: "failed", choice });
+      set(id, { status: "changing", step: "agreed", choice });
       timers.set(
         id,
-        setTimeout(() => set(id, failed), SHOWN_WITHIN),
+        setTimeout(() => check(id, choice), SHOWN_WITHIN),
       );
     },
 

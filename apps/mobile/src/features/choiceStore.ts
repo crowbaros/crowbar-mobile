@@ -100,8 +100,12 @@ export function createChoiceStore(
       void machine
         .request({ type: "choices", project, thread })
         .then((reply) => {
-          if (reply.type !== "choices" || !reply.instances.length) throw new Error();
+          if (reply.type !== "choices") throw new Error();
           if (entries.get(key) !== asked) return;
+          // Every harness was slow or is gone, so what it offered before is no longer offered.
+          if (!reply.instances.length) {
+            return set(key, { ...asked, status: "failed", asking: false });
+          }
           names = reply.instances;
           set(key, { version, status: "ready", instances: names, asking: false });
         })

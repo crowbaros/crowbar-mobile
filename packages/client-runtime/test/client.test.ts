@@ -16,6 +16,7 @@ import {
   AuthError,
   Cache,
   Client,
+  RefusedError,
   RevokedError,
   backoff,
   readSelection,
@@ -883,7 +884,7 @@ test("a thread keeps its saved turns through a new snapshot until its newest pag
   assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6]);
   assert.equal(machine.threadTurns(thread.id), machine.threadTurns(thread.id));
   auth.request = async () => ({ type: "error", message: "Busy" });
-  await assert.rejects(machine.history(thread.id));
+  await assert.rejects(machine.history(thread.id), RefusedError);
   assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6]);
 
   const summary = { files: 3, incomplete: false, with_others: 0 };
