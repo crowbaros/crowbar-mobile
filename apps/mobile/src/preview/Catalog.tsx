@@ -26,6 +26,7 @@ import {
   ImageThumbnail,
   ListChoiceRow,
   ListRow,
+  ListRows,
   ListSection,
   ListSwitchRow,
   MenuPill,
@@ -35,6 +36,8 @@ import {
   OutputWell,
   Page,
   PromptCard,
+  PromptChip,
+  PromptInset,
   SegmentedControl,
   SFSymbol,
   StatusDot,
@@ -549,40 +552,38 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
 
             <View style={styles.group}>
               <Copy kind="label" accessibilityRole="header">
-                Inline prompt cards
+                Prompts above the composer
               </Copy>
               <PromptCard
                 kind="permission"
-                eyebrow="Permission request"
+                label="Permission"
+                position={{ at: 1, of: 3, onNext: () => {} }}
+                onCollapse={() => {}}
                 title="Run the timetable tests?"
+                notes={["Always allow: The Agent may do this again without asking."]}
                 detail="pnpm test timetable"
-                actions={
-                  <>
-                    <Button title="Decline" variant="secondary" size="compact" onPress={() => {}} />
-                    <Button
-                      title="Allow once"
-                      variant="primary"
-                      size="compact"
-                      onPress={() => {}}
-                    />
-                  </>
-                }
+                actions={[
+                  <Button key="no" title="Refuse" onPress={() => {}} />,
+                  <Button key="always" title="Always allow" onPress={() => {}} />,
+                  <Button key="once" title="Allow once" variant="primary" onPress={() => {}} />,
+                ]}
               />
               <PromptCard
                 kind="question"
-                eyebrow="Question"
+                label="Question"
+                onCollapse={() => {}}
                 title="Which map should open first?"
                 error="Sample validation notice on a prompt card."
-                actions={
+                actions={[
                   <Button
+                    key="submit"
                     title="Submit answer"
                     variant="primary"
-                    size="compact"
                     onPress={() => {}}
-                  />
-                }
+                  />,
+                ]}
               >
-                <ListSection>
+                <ListRows>
                   <ListChoiceRow
                     key="street"
                     title="Street map"
@@ -596,8 +597,11 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                     selected={selectedChoice === "transit"}
                     onPress={() => setSelectedChoice("transit")}
                   />
-                </ListSection>
-                <ListSection title="Multi-select options">
+                </ListRows>
+                <PromptInset>
+                  <Copy kind="note">Choose all that apply.</Copy>
+                </PromptInset>
+                <ListRows>
                   <ListChoiceRow
                     key="offline"
                     title="Keep saved timetables offline"
@@ -612,44 +616,59 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                     selected={multiChoice.includes("walk")}
                     onPress={() => toggleMulti("walk")}
                   />
-                </ListSection>
+                </ListRows>
               </PromptCard>
+              <PromptChip
+                kind="question"
+                label="2 questions"
+                waiting={3}
+                arrived={0}
+                onExpand={() => {}}
+              />
+              <PromptChip
+                kind="permission"
+                label="Permission: Run the timetable tests?"
+                waiting={2}
+                arrived={1}
+                onExpand={() => {}}
+              />
               <PromptCard
                 kind="secret"
-                eyebrow="Private request"
+                label="Private request"
                 title="Provide a sample token"
                 subtitle="Never enter your CrowbarOS login or administrator password."
-                actions={
-                  <>
-                    <Button title="Decline" variant="secondary" size="compact" onPress={() => {}} />
-                    <Button
-                      title="Send privately"
-                      variant="primary"
-                      size="compact"
-                      disabled={!secret}
-                      onPress={() => setSecret("")}
-                    />
-                  </>
-                }
+                status="Reconnect to answer."
+                actions={[
+                  <Button key="decline" title="Decline" onPress={() => {}} />,
+                  <Button
+                    key="provide"
+                    title="Send privately"
+                    variant="primary"
+                    disabled={!secret}
+                    onPress={() => setSecret("")}
+                  />,
+                ]}
               >
-                <Field
-                  label="Sample token"
-                  secureTextEntry
-                  autoCorrect={false}
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  autoComplete="off"
-                  textContentType="none"
-                  value={secret}
-                  placeholder="Dummy token only"
-                  onChangeText={setSecret}
-                />
+                <PromptInset>
+                  <Field
+                    label="Sample token"
+                    secureTextEntry
+                    autoCorrect={false}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    autoComplete="off"
+                    textContentType="none"
+                    value={secret}
+                    placeholder="Dummy token only"
+                    onChangeText={setSecret}
+                  />
+                </PromptInset>
               </PromptCard>
               {DesktopWait.options.map((wait) => (
                 <PromptCard
                   key={wait}
                   kind="desktop-wait"
-                  eyebrow="Waiting on desktop"
+                  label="Waiting on desktop"
                   title={desktopWaits[wait]}
                   subtitle="Approve or cancel this request on your CrowbarOS machine."
                 />

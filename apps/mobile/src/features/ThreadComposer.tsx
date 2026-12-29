@@ -133,9 +133,11 @@ export function ThreadComposer({
       inputLabel={live ? field : unsaved ? "Unsaved draft" : "Draft saved on this device"}
       placeholder={
         live
-          ? verb === "Steer"
-            ? "Steer this turn…"
-            : "Reply to Lever…"
+          ? thread.pending.length > 0
+            ? "Add a message. The request keeps waiting."
+            : verb === "Steer"
+              ? "Steer this turn…"
+              : "Reply to Lever…"
           : "Draft saved on this device"
       }
       statusHint={

@@ -217,6 +217,35 @@ function pageEarlierTurns(
   return before;
 }
 
+/** The prompt's button is in the dock: whole, and above the composer. */
+function assertDocked(snapshot: Snapshot, button: RegExp, context: string): void {
+  const { rect } = findNode(snapshot, button, (n) => n.kind === "button");
+  // Its placeholder, which is an element of its own.
+  const composer = snapshot.nodes.find((n) => /The request keeps waiting/.test(n.label ?? ""));
+  if (!rect || !composer?.rect) {
+    throw new Error(`Expected ${button} and the composer to have a rect (${context})`);
+  }
+  if (rect.height < 44 || rect.y + rect.height > composer.rect.y) {
+    throw new Error(`Expected ${button} to be whole and above the composer (${context})`);
+  }
+}
+
+/** Collapses the open prompt, and gives the chip that opens it again. */
+function collapsePrompt(
+  driver: ScenarioDriver,
+  scene: string,
+  theme: "light" | "dark",
+  chip: RegExp,
+  gone: RegExp,
+): string {
+  driver.press(findRef(snapshotInPreview(driver, scene, theme), /^Collapse$/));
+  driver.waitForAbsent('label="Collapse"', 10_000);
+  const collapsed = snapshotInPreview(driver, scene, theme);
+  assertCleanLayout(collapsed, `${scene}-collapsed`);
+  assertTextAbsent(collapsed, gone, `${scene}-collapsed`);
+  return findRef(collapsed, chip, (n) => n.kind === "button");
+}
+
 function rowSelector(row: SnapshotNode): string {
   return `label="${(row.label ?? "").replace(/"/g, '\\"')}"`;
 }
@@ -411,54 +440,137 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "prompts-permission",
-    summary: "Answer a permission request and verify the prompt clears while staying in the thread",
+    summary:
+      "Collapse and expand a permission above the composer, answer it, and stay in the thread",
     run(driver) {
       const initial = openAndVerifyPreview(driver, "permission", "dark", "Allow once");
       assertCleanLayout(initial, "permission-initial");
-      assertTextPresent(initial, /^Allow once$/, "permission-initial");
+      assertDocked(initial, /^Allow once$/, "permission-initial");
+      assertDocked(initial, /^Decline$/, "permission-initial");
 
-      driver.press(findRef(initial, /^Allow once$/));
+      const chip = collapsePrompt(
+        driver,
+        "permission",
+        "dark",
+        /^Permission: Run the timetable tests\?$/,
+        /^(Allow once|Decline)$/,
+      );
+      driver.press(chip);
+      driver.waitForSelector('label="Allow once"', 10_000);
+
+      driver.press(findRef(snapshotInPreview(driver, "permission", "dark"), /^Allow once$/));
       driver.waitForAbsent('label="Allow once"', 10_000);
       const resolved = snapshotInPreview(driver, "permission", "dark");
       assertCleanLayout(resolved, "permission-resolved");
-      assertTextAbsent(resolved, /^Allow once$/, "permission-resolved");
+      assertTextAbsent(resolved, /^Permission/, "permission-resolved");
       assertTextPresent(resolved, /Reply/i, "permission-resolved-thread");
     },
   },
   {
     id: "prompts-question",
-    summary: "Select an option, submit a question prompt, and verify it clears in the thread",
+    summary: "Keep a chosen option through collapsing, submit it, and verify the question clears",
     run(driver) {
       const initial = openAndVerifyPreview(driver, "question", "light", "Submit answer");
       assertCleanLayout(initial, "question-initial");
-      const choice = initial.nodes.find(
-        (n) =>
-          n.ref &&
-          n.hittable === true &&
-          n.kind === "button" &&
-          n.label &&
-          !/^(.*, Sample desktop, .*|Options|Thread actions|Submit answer|Send|Back|Copy message.*|Copy answer.*|Earlier turns|Latest turn|Model,.*|Effort,.*|Mode,.*|Harness,.*)$/i.test(
-            n.label,
-          ),
-      );
-      if (!choice?.ref || !choice.label) {
-        throw new Error("Could not find a selectable question option");
-      }
-      const choiceLabel = choice.label.replace(/^✓\s*/, "");
-      driver.press(choice.ref);
-      const selected = snapshotInPreview(driver, "question", "light");
-      assertSelected(
-        selected,
-        new RegExp(choiceLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
-        "question-selected",
-      );
+      assertTextAbsent(initial, /^Your answer$/, "question-no-open-field");
 
-      driver.press(findRef(selected, /^Submit answer$/));
+      driver.press(findRef(initial, /^Transit lines$/));
+      const selected = snapshotInPreview(driver, "question", "light");
+      assertSelected(selected, /^Transit lines$/, "question-selected");
+      assertDocked(selected, /^Submit answer$/, "question-selected");
+
+      const chip = collapsePrompt(
+        driver,
+        "question",
+        "light",
+        /^Question: Which map should open first\?$/,
+        /^(Transit lines|Submit answer)$/,
+      );
+      driver.press(chip);
+      driver.waitForSelector('label="Submit answer"', 10_000);
+      const expanded = snapshotInPreview(driver, "question", "light");
+      assertSelected(expanded, /^Transit lines$/, "question-selection-kept");
+
+      driver.press(findRef(expanded, /^Submit answer$/));
       driver.waitForAbsent('label="Submit answer"', 10_000);
       const resolved = snapshotInPreview(driver, "question", "light");
       assertCleanLayout(resolved, "question-resolved");
       assertTextAbsent(resolved, /^Submit answer$/, "question-resolved");
       assertTextPresent(resolved, /Reply/i, "question-resolved-thread");
+    },
+  },
+  {
+    id: "prompts-collapse",
+    summary:
+      "Read back past several collapsed questions, and find the choice, the written answer and the place again",
+    run(driver) {
+      const initial = openAndVerifyPreview(driver, "questions", "light", "Submit answers");
+      assertCleanLayout(initial, "collapse-initial");
+      driver.press(findRef(initial, /^The one with the shorter walk to its platform$/));
+
+      // The scroll driver takes the transcript, so this drags inside the card.
+      const { rect: top } = findNode(initial, /^4 questions$/);
+      const { rect: end } = findNode(initial, /^0 of 4 answered$/);
+      if (!top || !end) throw new Error("Expected the card to have a header and a footer");
+      for (let drags = 0; drags < 4; drags++) {
+        driver.swipe(end.x + 160, end.y - 24, end.x + 160, top.y + top.height + 24);
+      }
+      const field = () =>
+        findRef(snapshotInPreview(driver, "questions", "light"), /^Your answer$/, isEditableNode);
+      // The card moves up with the keyboard, and `fill` doesn't follow it.
+      driver.press(field());
+      driver.fill(field(), "Show the way");
+      const written = snapshotInPreview(driver, "questions", "light");
+      assertEditableValue(written, /^Your answer$/, /Show the way/, "collapse-written");
+      // No layout check here, because the iPad keyboard has a narrow Undo key of its own.
+      const keyboard = keyboardRect(written);
+      const submit = findNode(written, /^Submit answers$/);
+      if (keyboard && (!submit.rect || submit.rect.y + submit.rect.height > keyboard.y + 1)) {
+        throw new Error("Expected Submit answers above the keyboard (collapse-written)");
+      }
+
+      collapsePrompt(
+        driver,
+        "questions",
+        "light",
+        /^4 questions$/,
+        /^(Your answer|Submit answers)$/,
+      );
+      driver.scroll("top");
+      driver.waitForText("What do riders ask for most?", 10_000);
+      driver.press(findRef(snapshotInPreview(driver, "questions", "light"), /^4 questions$/));
+      driver.waitForSelector('label="Submit answers"', 10_000);
+      const expanded = snapshotInPreview(driver, "questions", "light");
+      assertCleanLayout(expanded, "collapse-expanded");
+      assertDocked(expanded, /^Submit answers$/, "collapse-expanded");
+      assertTextPresent(expanded, /^2 of 4 answered$/, "collapse-progress-kept");
+      assertEditableValue(expanded, /^Your answer$/, /Show the way/, "collapse-answer-kept");
+    },
+  },
+  {
+    id: "prompts-queue",
+    summary:
+      "Step through several requests one at a time, and answer one without moving the others",
+    run(driver) {
+      const first = openAndVerifyPreview(driver, "prompts", "dark", "Allow once");
+      assertCleanLayout(first, "queue-first");
+      assertDocked(first, /^Allow once$/, "queue-first");
+      assertDocked(first, /^Always allow$/, "queue-first");
+      assertDocked(first, /^Refuse$/, "queue-first");
+
+      driver.press(findRef(first, /^1 of 3$/));
+      driver.waitForSelector('label="2 of 3"', 10_000);
+      const second = snapshotInPreview(driver, "prompts", "dark");
+      assertTextPresent(second, /^4 questions$/, "queue-second");
+      assertTextAbsent(second, /^Allow once$/, "queue-one-at-a-time");
+
+      driver.press(findRef(second, /^2 of 3$/));
+      driver.waitForSelector('label="3 of 3"', 10_000);
+      driver.press(findRef(snapshotInPreview(driver, "prompts", "dark"), /^Allow once$/));
+      driver.waitForSelector('label="1 of 2"', 10_000);
+      const left = snapshotInPreview(driver, "prompts", "dark");
+      assertCleanLayout(left, "queue-left");
+      assertTextPresent(left, /^Check the spring timetable against winter/, "queue-left");
     },
   },
   {
@@ -673,6 +785,45 @@ export const scenarios: readonly Scenario[] = [
       assertTextAbsent(resolved, /Sample value/i, "private-resolved-field-cleared");
       assertTextAbsent(resolved, /sample-dummy-token/, "private-resolved-no-leak");
       assertTextPresent(resolved, /Reply/i, "private-resolved-thread");
+    },
+  },
+  {
+    id: "prompts-private-retry",
+    summary: "Keep a dummy private value through collapsing and a failed send, then send it again",
+    run(driver) {
+      const secret = /sample-dummy-token/;
+      const initial = openAndVerifyPreview(driver, "private-retry", "light", "Send privately");
+      assertCleanLayout(initial, "retry-initial");
+      driver.fill(findRef(initial, /^Sample key$/, isEditableNode), "sample-dummy-token");
+      assertTextAbsent(snapshotInPreview(driver, "private-retry", "light"), secret, "retry-masked");
+
+      const chip = collapsePrompt(
+        driver,
+        "private-retry",
+        "light",
+        /^Private request: /,
+        /^(Sample key|Send privately)$/,
+      );
+      driver.press(chip);
+      driver.waitForSelector('label="Send privately"', 10_000);
+      driver.press(
+        findRef(
+          snapshotInPreview(driver, "private-retry", "light"),
+          /^Send privately$/,
+          (n) => n.enabled !== false,
+        ),
+      );
+      driver.waitForText("Could not confirm that this arrived", 10_000);
+      const failed = snapshotInPreview(driver, "private-retry", "light");
+      assertCleanLayout(failed, "retry-failed");
+      assertTextAbsent(failed, secret, "retry-failed-no-leak");
+
+      driver.press(findRef(failed, /^Send privately$/, (n) => n.enabled !== false));
+      driver.waitForAbsent('label="Send privately"', 10_000);
+      const resolved = snapshotInPreview(driver, "private-retry", "light");
+      assertCleanLayout(resolved, "retry-resolved");
+      assertTextAbsent(resolved, /^Private request/, "retry-resolved");
+      assertTextAbsent(resolved, secret, "retry-resolved-no-leak");
     },
   },
   {

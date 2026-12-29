@@ -1,0 +1,73 @@
+import { spacing } from "../../design/tokens";
+
+/** Who has the keyboard. */
+export type DockFocus = "composer" | "prompt" | null;
+
+export const DOCK_GAP = spacing.sm;
+export const CHIP_HEIGHT = 44;
+export const CARD_HEADER = 44;
+/** Around a card's buttons, above and below. */
+const FOOTER_PADDING = spacing.md + spacing.lg;
+
+/** At larger text the buttons of a card stand on top of each other. */
+export const stacksButtons = (fontScale: number) => fontScale >= 1.4;
+
+/** A line of the text that says what a card is about. */
+export const leastText = (fontScale: number) => Math.max(44, 23 * fontScale);
+
+/** The status line of a card with the gap below it. Its text grows to twice its size at most. */
+export const statusHeight = (fontScale: number) => 20 * Math.min(fontScale, 2) + 12;
+
+/** The header, a line of text and one whole button. A card with less than this isn't worth showing. */
+export function leastCard(fontScale: number) {
+  // Large text breaks most labels in two.
+  const lines = fontScale >= 2 ? 2 : 1;
+  const button = Math.max(44, 20 * fontScale * lines + 16);
+  return CARD_HEADER + leastText(fontScale) + FOOTER_PADDING + button;
+}
+
+/** Up to this height the dock may take all the room there is, as it must above a keyboard. */
+const ALWAYS = 420;
+const SHARE = 0.7;
+
+/**
+ * Who gets the room between the bars and the keyboard. The composer never goes from under someone
+ * typing in it, so a card that doesn't fit beside it is a chip until the keyboard goes. In every
+ * other case an open card comes first, and the composer steps aside when both don't fit.
+ */
+export function arrangeDock({
+  room,
+  composer: composerHeight,
+  fontScale,
+  focus,
+  collapsed,
+}: {
+  readonly room: number;
+  /** The height of the rest of the dock, or 0 when there is none. */
+  readonly composer: number;
+  readonly fontScale: number;
+  readonly focus: DockFocus;
+  /** The person put the card away. */
+  readonly collapsed: boolean;
+}) {
+  const taken = composerHeight > 0 ? composerHeight + DOCK_GAP : 0;
+  const left = room - taken;
+  const least = leastCard(fontScale);
+  // A field needs room for what it asks, not just for itself.
+  const together = left >= (focus === "prompt" ? Math.max(least, ALWAYS) : least);
+  const card = !collapsed && (together || focus !== "composer");
+  const composer = !card || together;
+  // Part of the conversation stays in view wherever there is room for it.
+  const cap = stacksButtons(fontScale) ? room : Math.max(room * SHARE, Math.min(room, ALWAYS));
+  const height = composer ? Math.max(cap - taken, Math.min(least, left)) : cap;
+  return {
+    card,
+    composer,
+    /** What the card may take. */
+    height,
+    /** The buttons stay put under the text. Without room for that, they scroll with it. */
+    pinned: height >= least,
+    /** The chip goes above the composer, or next to it where a keyboard leaves room for no more. */
+    chip: left >= CHIP_HEIGHT ? ("above" as const) : ("beside" as const),
+  };
+}

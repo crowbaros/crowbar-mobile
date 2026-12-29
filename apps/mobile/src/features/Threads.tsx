@@ -20,6 +20,7 @@ import type { Screen } from "../router/routes";
 import { useAutoSelect, useThreadExit } from "./autoSelect";
 import { replyControls, seenForOpenThread } from "./content";
 import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
+import { Prompts } from "./Prompts";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
 import { ThreadComposer } from "./ThreadComposer";
 import { Transcript, type TranscriptHandle } from "./Transcript";
@@ -326,23 +327,29 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       <Transcript
         key={id}
         ref={transcript}
-        thread={thread ?? { id, desktop_waiting: [], pending: [] }}
+        thread={id}
         watching={focused && foreground}
         onTouch={engage}
         onInspect={setInspected}
       />
       <ComposerDock>
         {!showComposer && <Notice text={error} />}
-        {showComposer && thread && (
-          <ThreadComposer
-            thread={thread}
-            latest={latest}
-            action={action}
-            onEngage={engage}
-            onStop={stopTurn ? stopCurrentTurn : undefined}
-            followSend={() => transcript.current?.followSend()}
-          />
-        )}
+        <Prompts
+          thread={thread ?? { id, desktop_waiting: [], pending: [] }}
+          watching={focused && foreground}
+          onEngage={engage}
+        >
+          {showComposer && thread && (
+            <ThreadComposer
+              thread={thread}
+              latest={latest}
+              action={action}
+              onEngage={engage}
+              onStop={stopTurn ? stopCurrentTurn : undefined}
+              followSend={() => transcript.current?.followSend()}
+            />
+          )}
+        </Prompts>
       </ComposerDock>
     </KeyboardPage>
   );
