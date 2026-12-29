@@ -21,8 +21,8 @@ import {
   type AppearancePreference,
 } from "../design/tokens";
 import { SessionContext } from "../layout/session";
+import { PaneInsets } from "../layout/split";
 import { WorkspaceShell, useWorkspaceLayout } from "../layout/workspace";
-import { InspectorView } from "../features/Inspector";
 import { Pair, Settings } from "../features/Pair";
 import { ThreadListContent, Threads, Thread } from "../features/Threads";
 import { New } from "../features/NewThread";
@@ -92,7 +92,7 @@ function IncomingPairCoordinator({
     }
     if (ready && hasMachine && handledIncomingRef.current !== incoming) {
       handledIncomingRef.current = incoming;
-      closeInspectorAndRun(openPairRoute);
+      closeInspectorAndRun(openPairRoute, { keep: true });
     }
   }, [incoming, ready, hasMachine, closeInspectorAndRun, openPairRoute]);
 
@@ -232,9 +232,6 @@ export function Workspace({
                 />
               ) : null
             }
-            renderInspector={(payload, cacheKey) =>
-              machine ? <InspectorView payload={payload} cacheKey={cacheKey} /> : null
-            }
           >
             <IncomingPairCoordinator
               incoming={incoming}
@@ -272,6 +269,7 @@ export function Workspace({
                     <Stack.Screen
                       name="Settings"
                       component={Settings}
+                      layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
                       options={sheetRoute({ title: "Settings" })}
                     />
                   </Stack.Group>
@@ -279,6 +277,7 @@ export function Workspace({
                 <Stack.Screen
                   name="Pair"
                   component={Pair}
+                  layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
                   options={modalRoute({
                     title: "Pair a machine",
                     dismissible: Boolean(machine),

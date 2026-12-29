@@ -40,6 +40,13 @@ public final class CrowbarNativeUIModule: Module {
       }
     }
 
+    View(CrowbarSplitContainerView.self) {
+      ViewName("SplitContainer")
+      Prop("compactContent") { (view: CrowbarSplitContainerView, value: Bool) in
+        view.compactContent = value
+      }
+    }
+
     View(CrowbarMenuButtonView.self) {
       ViewName("MenuButton")
       Events("onSelect")

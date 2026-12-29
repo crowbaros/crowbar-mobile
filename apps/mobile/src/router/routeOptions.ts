@@ -10,7 +10,7 @@ export function baseHeaderOptions(tokens: ThemeTokens): NativeStackNavigationOpt
     headerTintColor: tokens.accent,
     headerShadowVisible: false,
     headerBackButtonDisplayMode: "minimal",
-    headerStyle: { backgroundColor: tokens.bg.surface },
+    headerStyle: { backgroundColor: "transparent" },
   };
 }
 

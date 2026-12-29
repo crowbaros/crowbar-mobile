@@ -7,11 +7,15 @@ import {
   type InspectorChangesState,
   type InspectorTextState,
 } from "../src/features/inspectorLoader.ts";
+import { createColumnChange } from "../src/layout/columnChange.ts";
+import { createInspectorStore } from "../src/layout/inspectorStore.ts";
 import {
   classifyWidth,
+  collapsesHeaderActions,
   deriveWorkspaceMetrics,
   EXPANDED_MIN_WIDTH,
   MEDIUM_MIN_WIDTH,
+  MIN_DETAIL_WIDTH,
 } from "../src/layout/widthClass.ts";
 import {
   activeThreadFromState,
@@ -41,37 +45,44 @@ test("width classes partition Compact, Medium, and Expanded at exact fractional 
   assert.equal(classifyWidth(EXPANDED_MIN_WIDTH), "expanded");
   assert.equal(classifyWidth(1194), "expanded");
 
-  assert.equal(deriveWorkspaceMetrics(599.5, 844, true).widthClass, "compact");
-  assert.equal(deriveWorkspaceMetrics(839.5, 844, true).widthClass, "medium");
+  assert.equal(deriveWorkspaceMetrics(599.5, 844).widthClass, "compact");
+  assert.equal(deriveWorkspaceMetrics(839.5, 844).widthClass, "medium");
 });
 
 test("workspace metrics respect safe-area insets and keep detail column readable", () => {
-  const compact = deriveWorkspaceMetrics(390, 844, true);
+  const compact = deriveWorkspaceMetrics(390, 844);
   assert.equal(compact.widthClass, "compact");
   assert.equal(compact.showSidebar, false);
   assert.equal(compact.inspectorMode, "sheet");
 
-  const medium = deriveWorkspaceMetrics(700, 820, true);
+  const medium = deriveWorkspaceMetrics(700, 820);
   assert.equal(medium.widthClass, "medium");
   assert.equal(medium.showSidebar, true);
   assert.equal(medium.persistentSidebar, false);
   assert.equal(medium.canToggleSidebar, true);
   assert.equal(medium.inspectorMode, "sheet");
 
-  const landscapeIphone = deriveWorkspaceMetrics(956, 440, true, 124);
+  const landscapeIphone = deriveWorkspaceMetrics(956, 440, 124);
   assert.equal(landscapeIphone.widthClass, "expanded");
   assert.equal(landscapeIphone.persistentSidebar, true);
   assert.equal(landscapeIphone.inspectorMode, "sheet");
   assert.ok(956 - 124 - landscapeIphone.sidebarWidth >= 360);
 
-  const wideExpanded = deriveWorkspaceMetrics(1194, 834, true, 0);
+  const wideExpanded = deriveWorkspaceMetrics(1194, 834);
   assert.equal(wideExpanded.widthClass, "expanded");
   assert.equal(wideExpanded.inspectorMode, "column");
   assert.ok(wideExpanded.inspectorWidth >= 260 && wideExpanded.inspectorWidth <= 320);
   assert.ok(1194 - wideExpanded.sidebarWidth - wideExpanded.inspectorWidth >= 360);
 
-  const fractionalBoundary = deriveWorkspaceMetrics(885.5, 800, true, 0);
-  assert.ok(885.5 - fractionalBoundary.sidebarWidth - fractionalBoundary.inspectorWidth >= 360);
+  for (let width = 960; width <= 1000; width += 0.5) {
+    const { inspectorMode, sidebarWidth, inspectorWidth } = deriveWorkspaceMetrics(width, 800);
+    assert.equal(inspectorMode, "column");
+    assert.ok(width - sidebarWidth - inspectorWidth >= MIN_DETAIL_WIDTH, `columns fit ${width}pt`);
+  }
+
+  const fractionalBoundary = deriveWorkspaceMetrics(885.5, 800);
+  assert.equal(fractionalBoundary.inspectorMode, "sheet");
+  assert.ok(885.5 - fractionalBoundary.sidebarWidth >= 360);
 });
 
 test("router state helpers detect active thread, modal presence, and normalize thread resets", () => {
@@ -258,4 +269,246 @@ test("inspector loader recovers cleanly when cancelled mid-load and reseeded aft
   await resumed;
   assert.equal(states.at(-1)?.status, "ready");
   assert.equal(states.at(-1)?.text, "recovered");
+});
+
+function inspectorHarness() {
+  const store = createInspectorStore<string>();
+  const log: string[] = [];
+  return {
+    store,
+    log,
+    open: (owner: string) =>
+      store.publish({
+        owner,
+        title: owner,
+        content: owner,
+        onClose: () => {
+          log.push(`close ${owner}`);
+          store.retract(owner);
+        },
+      }),
+    run: (name: string) => () => log.push(name),
+  };
+}
+
+test("inspector store holds other presentations until UIKit has dismissed the sheet", () => {
+  const { store, log, open, run } = inspectorHarness();
+  store.setHost("sheet");
+  open("a");
+  store.sheetWillAppear();
+  store.closeAndRun(run("present"));
+  assert.deepEqual(log, ["close a"]);
+  assert.equal(store.isOpen(), false);
+  assert.equal(store.getShown()?.owner, "a", "content stays mounted while the sheet animates out");
+  store.sheetDismissed();
+  assert.deepEqual(log, ["close a", "present"]);
+  assert.equal(store.getShown(), null);
+  store.sheetDismissed();
+  assert.deepEqual(log, ["close a", "present"], "a repeated dismissal runs nothing twice");
+
+  open("b");
+  store.sheetWillAppear();
+  store.sheetDismissedByUser();
+  assert.equal(store.isOpen(), false);
+  assert.equal(store.isSheetGone(), true);
+  assert.equal(log.at(-1), "close b", "a native swipe reaches the screen that owns the pane");
+
+  store.setHost("column");
+  open("c");
+  store.closeAndRun(run("beside column"));
+  assert.deepEqual(log.slice(-2), ["close c", "beside column"]);
+});
+
+test("inspector sheet reopens only after its outstanding dismissal, so one event settles it", () => {
+  const { store, log, open, run } = inspectorHarness();
+  store.setHost("sheet");
+  open("a");
+  store.sheetWillAppear();
+  store.setHost("column");
+  assert.equal(store.isSheetOpen(), false);
+  store.setHost("sheet");
+  assert.equal(store.isSheetOpen(), false, "UIKit is still dismissing the first sheet");
+  store.closeAndRun(run("pair"));
+  assert.deepEqual(log, ["close a"]);
+  store.sheetDismissed();
+  assert.deepEqual(log, ["close a", "pair"]);
+  assert.equal(store.isSheetOpen(), false);
+
+  open("b");
+  store.sheetWillAppear();
+  store.closeAndRun(run("stale"));
+  open("c");
+  assert.equal(store.isSheetOpen(), false);
+  store.sheetDismissed();
+  assert.equal(store.isSheetOpen(), true, "the pane wanted now opens once the old one has gone");
+  assert.equal(store.getShown()?.owner, "c");
+  assert.equal(log.includes("stale"), false);
+});
+
+test("inspector content has one host while rotation moves it between sheet and column", () => {
+  const { store, open } = inspectorHarness();
+  store.setHost("sheet");
+  open("a");
+  store.sheetWillAppear();
+  store.setHost("column");
+  assert.equal(store.isOpen(), true);
+  assert.equal(store.isSheetGone(), false, "the closing sheet still owns the content");
+  store.sheetDismissed();
+  assert.equal(store.isSheetGone(), true, "now the column may mount it");
+  assert.equal(store.getShown()?.owner, "a");
+  store.setHost("sheet");
+  assert.equal(store.isSheetGone(), false, "the sheet takes it back in the same step");
+});
+
+test("a sheet UIKit never presented blocks nothing, and a late one still counts as on screen", () => {
+  const { store, log, open, run } = inspectorHarness();
+  store.setHost("sheet");
+  open("a");
+  store.closeAndRun(run("pair"));
+  assert.deepEqual(log, ["close a", "pair"]);
+  assert.equal(store.isSheetGone(), true);
+
+  store.sheetWillAppear();
+  store.closeAndRun(run("settings"));
+  assert.equal(log.includes("settings"), false);
+  store.sheetDismissed();
+  assert.equal(log.at(-1), "settings");
+});
+
+test("one waiting action runs: the newest, except that nothing replaces a pairing link", () => {
+  const { store, log, open, run } = inspectorHarness();
+  const closing = (owner: string) => {
+    open(owner);
+    store.sheetWillAppear();
+    store.closeAndRun(run("settings"));
+  };
+  store.setHost("sheet");
+  closing("a");
+  store.closeAndRun(run("rename"));
+  store.sheetDismissed();
+  assert.deepEqual(log, ["close a", "rename"]);
+
+  log.length = 0;
+  closing("b");
+  store.closeAndRun(run("pair"), { keep: true });
+  store.closeAndRun(run("new"));
+  open("c");
+  assert.equal(store.isOpen(), false, "no pane may open before the pairing link");
+  store.sheetDismissed();
+  assert.deepEqual(log, ["close b", "close c", "pair"]);
+  assert.equal(store.isSheetOpen(), false);
+});
+
+test("a swipe that lands on a closing sheet closes the pane once, then runs the action", () => {
+  const store = createInspectorStore<string>();
+  const log: string[] = [];
+  store.setHost("sheet");
+  store.publish({ owner: "a", title: "a", content: "a", onClose: () => log.push("close") });
+  store.sheetWillAppear();
+  store.closeAndRun(() => log.push("pair"));
+  store.sheetDismissedByUser();
+  assert.deepEqual(log, ["close", "pair"]);
+});
+
+test("a screen that renders again before its close commits does not reopen the inspector", () => {
+  const store = createInspectorStore<string>();
+  const log: string[] = [];
+  const pane = (content: string) => ({
+    owner: "a",
+    title: "a",
+    content,
+    onClose: () => log.push("close"),
+  });
+  store.setHost("sheet");
+  store.publish(pane("one"));
+  store.closeAndRun(() => log.push("pair"));
+  store.publish(pane("two"));
+  assert.equal(store.isSheetOpen(), false);
+  store.retract("a");
+  assert.deepEqual(log, ["close", "pair"]);
+
+  store.publish(pane("three"));
+  assert.equal(store.isSheetOpen(), true, "opening it again later still works");
+});
+
+test("the column reopens only after its hide is reported, however late, so B survives A's hide", () => {
+  const { store, log, open } = inspectorHarness();
+  store.setHost("column");
+  open("a");
+  assert.equal(store.isColumnOpen(), true);
+  store.columnWillAppear();
+  store.close();
+  assert.equal(store.getShown()?.owner, "a", "content stays mounted while the column slides out");
+  open("b");
+  assert.equal(store.isColumnOpen(), false, "UIKit is still hiding A, so it cannot merge the two");
+  assert.equal(store.columnHidden(), false, "A's hide is the app's");
+  assert.equal(store.isColumnOpen(), true);
+  assert.equal(store.getShown()?.owner, "b");
+  assert.deepEqual(log, ["close a"]);
+
+  store.columnWillAppear();
+  assert.equal(store.columnHidden(), true, "nothing is left over to swallow the user's next hide");
+  store.columnClosedByUser();
+  assert.deepEqual(log, ["close a", "close b"]);
+  assert.equal(store.getShown(), null, "a hidden column keeps no content");
+});
+
+test("a column closed before it appears blocks nothing, and a late appearance still waits", () => {
+  const { store, open } = inspectorHarness();
+  store.setHost("column");
+  open("a");
+  store.close();
+  assert.equal(store.getShown(), null);
+  open("b");
+  assert.equal(store.isColumnOpen(), true);
+  store.close();
+  store.columnWillAppear();
+  open("c");
+  assert.equal(store.isColumnOpen(), false);
+  assert.equal(store.columnHidden(), false);
+  assert.equal(store.isColumnOpen(), true);
+});
+
+test("a column UIKit hides while a window narrows hands its pane to the sheet", () => {
+  const { store, log, open } = inspectorHarness();
+  store.setHost("column");
+  open("a");
+  store.columnWillAppear();
+  assert.equal(store.columnHidden(), true);
+  store.setHost("sheet");
+  assert.equal(store.isSheetOpen(), true);
+  assert.equal(store.getShown()?.owner, "a");
+  assert.deepEqual(log, []);
+});
+
+test("a column change counts only when the user finished it", () => {
+  const swipe = createColumnChange();
+  swipe.willChange(true, false);
+  assert.equal(swipe.didChange(true), true);
+
+  swipe.willChange(true, false);
+  swipe.willChange(false, false);
+  assert.equal(swipe.didChange(false), false, "cancelled while opening");
+
+  swipe.willChange(false, true);
+  swipe.willChange(true, true);
+  assert.equal(swipe.didChange(true), false, "cancelled while closing");
+
+  swipe.willChange(false, false);
+  swipe.willChange(true, true);
+  assert.equal(swipe.didChange(false), false, "a late hide cannot close a column reopened since");
+
+  swipe.willChange(true, true);
+  assert.equal(swipe.didChange(true), false, "a late appearance cannot reopen what the app closed");
+});
+
+test("header actions collapse by the width the detail really has", () => {
+  const collapsed = (width: number, inspectorOpen: boolean, inset = 0) =>
+    collapsesHeaderActions(deriveWorkspaceMetrics(width, 800, inset), inspectorOpen);
+  assert.equal(collapsed(390, false), true);
+  assert.equal(collapsed(700, false), false);
+  assert.equal(collapsed(956, false, 124), false);
+  assert.equal(collapsed(980, false), false);
+  assert.equal(collapsed(980, true), true, "a 360pt detail beside the inspector");
+  assert.equal(collapsed(1376, true), true, "any bar beside an inspector column");
 });

@@ -1,5 +1,6 @@
 export type WidthClass = "compact" | "medium" | "expanded";
 
+/** Column widths are always positive, because UIKit reads a zero column width as a fraction. */
 export type WorkspaceMetrics = {
   readonly width: number;
   readonly height: number;
@@ -8,6 +9,8 @@ export type WorkspaceMetrics = {
   readonly persistentSidebar: boolean;
   readonly canToggleSidebar: boolean;
   readonly sidebarWidth: number;
+  /** What the safe area and a persistent sidebar leave, before an inspector column takes its share. */
+  readonly detailWidth: number;
   readonly inspectorMode: "sheet" | "column";
   readonly inspectorWidth: number;
 };
@@ -15,7 +18,8 @@ export type WorkspaceMetrics = {
 export const MEDIUM_MIN_WIDTH = 600;
 export const EXPANDED_MIN_WIDTH = 840;
 
-const MIN_DETAIL_WIDTH = 360;
+export const MIN_DETAIL_WIDTH = 360;
+const MIN_WIDTH_FOR_HEADER_BUTTONS = 480;
 const MEDIUM_SIDEBAR_IDEAL = 300;
 const EXPANDED_SIDEBAR_IDEAL = 310;
 const EXPANDED_INSPECTOR_IDEAL = 320;
@@ -27,15 +31,26 @@ export function classifyWidth(width: number): WidthClass {
   return "compact";
 }
 
+/**
+ * Whether the detail's bar has too little room for one button per action. Beside an inspector column
+ * it never has: react-native-screens subtracts both side columns twice when it sizes a bar view.
+ */
+export function collapsesHeaderActions(
+  metrics: WorkspaceMetrics,
+  inspectorColumnOpen: boolean,
+): boolean {
+  return inspectorColumnOpen || metrics.detailWidth < MIN_WIDTH_FOR_HEADER_BUTTONS;
+}
+
 export function deriveWorkspaceMetrics(
   width: number,
   height: number,
-  inspectorOpen: boolean,
   horizontalInset = 0,
 ): WorkspaceMetrics {
   const safeWidth = Math.max(0, width);
   const safeHeight = Math.max(0, height);
   const safeInset = Math.max(0, horizontalInset);
+  const usableWidth = Math.max(0, Math.floor(safeWidth - safeInset));
   const widthClass = classifyWidth(safeWidth);
 
   if (widthClass === "compact") {
@@ -46,16 +61,17 @@ export function deriveWorkspaceMetrics(
       showSidebar: false,
       persistentSidebar: false,
       canToggleSidebar: false,
-      sidebarWidth: 0,
+      sidebarWidth: MEDIUM_SIDEBAR_IDEAL,
+      detailWidth: usableWidth,
       inspectorMode: "sheet",
-      inspectorWidth: 0,
+      inspectorWidth: EXPANDED_INSPECTOR_IDEAL,
     };
   }
 
   if (widthClass === "medium") {
     const sidebarWidth = Math.min(
       MEDIUM_SIDEBAR_IDEAL,
-      Math.max(260, Math.floor((safeWidth - safeInset) * 0.45)),
+      Math.max(260, Math.floor(usableWidth * 0.45)),
     );
     return {
       width: Math.floor(safeWidth),
@@ -65,12 +81,12 @@ export function deriveWorkspaceMetrics(
       persistentSidebar: false,
       canToggleSidebar: true,
       sidebarWidth,
+      detailWidth: usableWidth,
       inspectorMode: "sheet",
-      inspectorWidth: 0,
+      inspectorWidth: EXPANDED_INSPECTOR_IDEAL,
     };
   }
 
-  const usableWidth = Math.max(0, Math.floor(safeWidth - safeInset));
   const maxAuxTotal = Math.max(0, usableWidth - MIN_DETAIL_WIDTH);
   const sidebarWidth = Math.min(
     EXPANDED_SIDEBAR_IDEAL,
@@ -79,10 +95,9 @@ export function deriveWorkspaceMetrics(
   );
   const remainingForInspector = Math.max(0, maxAuxTotal - sidebarWidth);
   const canDockInspector = remainingForInspector >= MIN_INSPECTOR_COLUMN_WIDTH;
-  const inspectorWidth =
-    inspectorOpen && canDockInspector
-      ? Math.min(EXPANDED_INSPECTOR_IDEAL, remainingForInspector)
-      : 0;
+  const inspectorWidth = canDockInspector
+    ? Math.min(EXPANDED_INSPECTOR_IDEAL, remainingForInspector)
+    : EXPANDED_INSPECTOR_IDEAL;
 
   return {
     width: Math.floor(safeWidth),
@@ -92,6 +107,7 @@ export function deriveWorkspaceMetrics(
     persistentSidebar: true,
     canToggleSidebar: false,
     sidebarWidth,
+    detailWidth: usableWidth - sidebarWidth,
     inspectorMode: canDockInspector ? "column" : "sheet",
     inspectorWidth,
   };

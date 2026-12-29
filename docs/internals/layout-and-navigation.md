@@ -2,7 +2,7 @@
 
 Crowbar mobile targets **iPhone, iPhone Duo (foldable), and iPad**. Keeping one codebase clean across compact phones, unfolding screens, and wide tablets depends on one rule: **each layer makes one layout decision, and no layer makes another's.**
 
-The decided shell is a **native three-column `UISplitViewController`** (sidebar, detail, trailing inspector) with system Liquid Glass bars. [#24](https://github.com/crowbaros/crowbar-mobile/issues/24) moves the shell onto it; until that lands, the shell draws its columns in JS. The placement rules below hold for both. Do not extend the JS columns with behavior UIKit provides.
+The shell is a **native three-column `UISplitViewController`** (sidebar, detail, trailing inspector) with system Liquid Glass bars. Our width class, not UIKit's size class, decides the layout, so the split never collapses on its own: the shell shows and hides columns by props. `layout/split.tsx` is the only file that touches the library's split and sheet APIs.
 
 ## The five layers
 
@@ -26,7 +26,7 @@ Use the explicit navigation helpers in `apps/mobile/src/router/navigation.ts`. D
 
 ## Traps
 
-- **A split view collapses and expands on its own.** UIKit moves columns when the width class changes. The router stays the source of truth: reconcile UIKit's columns to it, never the reverse, so selection and an open inspector survive a fold.
+- **UIKit reports column changes late, or not at all.** Trust a column's own appear and disappear events, never the split host's inspector-hide event, which is dropped while the column is still in a window. The router stays the source of truth: reconcile UIKit's columns to it, so selection and an open inspector survive a fold.
 - **Folding and rotation must preserve state.** Never key the entire workspace on width class or orientation; keep `MachineClient`, unsent drafts, and scroll anchors stable across Compact ↔ Medium ↔ Expanded transitions.
 - **Scroll position while streaming and paging.** Following the bottom of a streaming turn must stop the moment the user scrolls up to read earlier content, and loading `Earlier turns` must preserve the visible turn's viewport offset (`maintainVisibleContentPosition`).
 - **Keyboard reachability.** Every screen with a composer or text input must keep the input and its primary submit/stop action visible above the iOS software keyboard without obscuring the active prompt or draft.
