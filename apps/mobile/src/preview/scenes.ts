@@ -11,10 +11,16 @@ export const scenes = [
   "images",
   "outcomes",
   "queued",
+  "busy",
+  "full-access",
   "permission",
   "question",
   "private",
   "desktop",
+  "prompts",
+  "questions",
+  "approval",
+  "private-retry",
   "composer",
   "model",
   "offline",
@@ -73,6 +79,12 @@ export function previewRoutes(scene: Scene): Route[] {
     case "question":
     case "private":
     case "desktop":
+    case "busy":
+    case "full-access":
+    case "prompts":
+    case "questions":
+    case "approval":
+    case "private-retry":
       return [list, thread(scene)];
     default:
       return [list];
