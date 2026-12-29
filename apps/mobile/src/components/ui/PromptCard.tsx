@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ComponentRef,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { useEffect, useState, type ComponentRef, type ReactElement, type ReactNode } from "react";
 import {
   Animated,
   Keyboard,
@@ -66,53 +59,56 @@ function useArrival(hidden: boolean) {
   return { opacity, armed };
 }
 
-/** Scrolls to the field that is being edited, if it is in this scroll view. */
-function reveal(
-  scroller: ComponentRef<typeof ScrollView> | null,
-  { offset, height: viewport, editing }: { offset: number; height: number; editing: boolean },
-) {
-  const input = TextInput.State.currentlyFocusedInput();
-  const content = scroller?.getInnerViewRef();
-  if (!editing || !input || !content) return;
-  input.measureLayout(content, (_x, y, _width, height) => {
-    const bottom = y + height + spacing.md;
-    if (y >= offset && bottom <= offset + viewport) return;
-    scroller?.scrollTo({ y: Math.max(0, Math.min(y, bottom - viewport)) });
-  });
+/** Keeps the field that is being edited in view, whatever the keyboard leaves of the card. */
+function createFieldKeeper() {
+  let scroller: ComponentRef<typeof ScrollView> | null = null;
+  let editing = false;
+  let offset = 0;
+  let viewport = 0;
+
+  function reveal() {
+    const input = TextInput.State.currentlyFocusedInput();
+    const content = scroller?.getInnerViewRef();
+    if (!editing || !input || !content) return;
+    input.measureLayout(content, (_x, y, _width, height) => {
+      const bottom = y + height + spacing.md;
+      if (y >= offset && bottom <= offset + viewport) return;
+      scroller?.scrollTo({ y: Math.max(0, Math.min(y, bottom - viewport)) });
+    });
+  }
+
+  return {
+    attach(view: ComponentRef<typeof ScrollView> | null) {
+      scroller = view;
+    },
+    reveal,
+    focus() {
+      editing = true;
+      reveal();
+    },
+    blur() {
+      editing = false;
+    },
+    scrolled(to: number) {
+      offset = to;
+    },
+    resized(height: number) {
+      viewport = height;
+      reveal();
+    },
+  };
 }
 
-/** Keeps the field being edited in view, whatever the keyboard leaves of the card. */
-function useFieldInView() {
-  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
-  const place = useRef({ offset: 0, height: 0, editing: false });
-  const show = () => reveal(scroller.current, place.current);
+function useFieldKeeper() {
+  const [keeper] = useState(createFieldKeeper);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- a scroll that starts while the keyboard still moves the card is cut short, so scroll once it has settled
   useEffect(() => {
-    const listener = Keyboard.addListener("keyboardDidChangeFrame", () =>
-      reveal(scroller.current, place.current),
-    );
+    const listener = Keyboard.addListener("keyboardDidChangeFrame", keeper.reveal);
     return () => listener.remove();
-  }, []);
+  }, [keeper]);
 
-  return {
-    ref: scroller,
-    reveal: show,
-    onFocus() {
-      place.current.editing = true;
-      show();
-    },
-    onBlur() {
-      place.current.editing = false;
-    },
-    onScroll(offset: number) {
-      place.current.offset = offset;
-    },
-    onResize(height: number) {
-      place.current.height = height;
-      show();
-    },
-  };
+  return keeper;
 }
 
 /**
@@ -162,7 +158,7 @@ export function PromptCard({
   const { fontScale } = useWindowDimensions();
   const { opacity, armed } = useArrival(hidden);
   const room = usePromptRoom();
-  const fields = useFieldInView();
+  const fields = useFieldKeeper();
   const [viewport, setViewport] = useState(0);
   const [content, setContent] = useState(0);
   const stacked = fontScale >= 1.4;
@@ -213,7 +209,7 @@ export function PromptCard({
         ) : null}
       </View>
       <ScrollView
-        ref={fields.ref}
+        ref={(view) => fields.attach(view)}
         keyboardShouldPersistTaps="handled"
         // The card may cover the conversation, whose drag is the other way to put the keyboard away.
         keyboardDismissMode="on-drag"
@@ -221,12 +217,12 @@ export function PromptCard({
         scrollEventThrottle={16}
         style={promptStyles.scroller}
         contentContainerStyle={[promptStyles.body, !footer && promptStyles.bodyAlone]}
-        onFocus={fields.onFocus}
-        onBlur={fields.onBlur}
-        onScroll={({ nativeEvent }) => fields.onScroll(nativeEvent.contentOffset.y)}
+        onFocus={fields.focus}
+        onBlur={fields.blur}
+        onScroll={({ nativeEvent }) => fields.scrolled(nativeEvent.contentOffset.y)}
         onLayout={({ nativeEvent }) => {
           setViewport(nativeEvent.layout.height);
-          fields.onResize(nativeEvent.layout.height);
+          fields.resized(nativeEvent.layout.height);
         }}
         onContentSizeChange={(_width, height) => {
           setContent(height);
