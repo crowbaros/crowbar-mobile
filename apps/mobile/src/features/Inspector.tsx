@@ -18,16 +18,17 @@ import {
 } from "../components/ui";
 import { announcePoliteHint } from "../layout/platform";
 import { useWorkspaceLayout } from "../layout/workspace";
+import { ChangesStanding } from "./Changes";
 import { turnText, type TurnText } from "./content";
-import {
-  changesRecord,
-  useChangedFiles,
-  useTurnRecord,
-  useTurnText,
-  type ChangesRecord,
-} from "./disclosures";
+import { useChangedFiles, useTurnRecord, useTurnText, type ChangesRecord } from "./disclosures";
 import { outputKey } from "./outputStore";
-import { changeKinds, changesLabel, unfinishedLabel } from "./stateLabels";
+import {
+  changeKinds,
+  changesLabel,
+  emptyLabel,
+  missingLabel,
+  unfinishedLabel,
+} from "./stateLabels";
 import { ReadFailure } from "./TextDetail";
 
 type TextPayload = {
@@ -38,7 +39,7 @@ type TextPayload = {
   /** What produced the text. The bar has no room for a long one, so it heads the pane. */
   readonly command?: string;
   readonly source: TextSource;
-  /** Stands in if the turn leaves the snapshot while the pane is open. */
+  /** Stands in if the turn had left the snapshot before the pane opened. */
   readonly record: TurnText;
 };
 
@@ -50,6 +51,11 @@ type ChangesPayload = {
 
 export type InspectorPayload = TextPayload | ChangesPayload;
 
+/** Kept in place of an offset, so running output that was followed opens at its end again. */
+const AT_END = Infinity;
+
+const OUTDATED = "Your desktop has a newer version";
+
 function useInspectedText(payload: TextPayload) {
   const turn = useTurnRecord(payload);
   const record = (turn && turnText(turn, payload.source)) ?? payload.record;
@@ -57,17 +63,17 @@ function useInspectedText(payload: TextPayload) {
 }
 
 function useInspectedChanges(payload: ChangesPayload) {
-  const turn = useTurnRecord(payload.record);
-  const record = turn ? changesRecord(turn) : payload.record;
-  return { record, output: useChangedFiles(record, true) };
+  const record = useTurnRecord(payload.record) ?? payload.record;
+  return { record, output: useChangedFiles(record) };
 }
 
 function CopyButton({
   text,
-  partial = false,
+  partial,
 }: {
   readonly text: string;
-  readonly partial?: boolean;
+  /** Why the text is not all of it. */
+  readonly partial?: string;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -83,7 +89,7 @@ function CopyButton({
     setTimeout(() => setCopied(false), 1500);
   }
 
-  if (copied || !partial) {
+  if (copied || !partial || !text) {
     return (
       <IconButton
         icon={copied ? "checkmark" : "doc.on.doc"}
@@ -101,7 +107,7 @@ function CopyButton({
         {
           id: "loaded",
           title: "Copy loaded text",
-          subtitle: "More remains on your desktop",
+          subtitle: partial,
           icon: "doc.on.doc",
         },
       ]}
@@ -112,21 +118,28 @@ function CopyButton({
 
 function CopyTextAction({ payload }: { readonly payload: TextPayload }) {
   const { output } = useInspectedText(payload);
-  return <CopyButton text={output.text} partial={output.more} />;
+  const { text, outdated, more } = output;
+  const partial = outdated ? OUTDATED : more ? "More remains on your desktop" : undefined;
+  return <CopyButton text={text} partial={partial} />;
 }
 
 function CopyPathsAction({ payload }: { readonly payload: ChangesPayload }) {
-  const { files } = useInspectedChanges(payload).output;
-  return <CopyButton text={(files ?? []).map((file) => file.path).join("\n")} />;
+  const { files, outdated } = useInspectedChanges(payload).output;
+  const paths = (files ?? []).map((file) => file.path).join("\n");
+  return <CopyButton text={paths} partial={outdated ? OUTDATED : undefined} />;
 }
 
 /** Sits in the pane's navigation bar. */
 export function InspectorActions({ payload }: { readonly payload: InspectorPayload }) {
   return payload.kind === "text" ? (
-    <CopyTextAction payload={payload} />
+    <CopyTextAction key={outputKey(payload)} payload={payload} />
   ) : (
-    <CopyPathsAction payload={payload} />
+    <CopyPathsAction key={changesKey(payload)} payload={payload} />
   );
+}
+
+function changesKey({ record: { thread, turn } }: ChangesPayload) {
+  return outputKey({ thread, turn, source: "changes" });
 }
 
 function TextInspector({
@@ -138,10 +151,9 @@ function TextInspector({
 }) {
   const { getInspectorScrollOffset, setInspectorScrollOffset } = useWorkspaceLayout();
   const { record, output } = useInspectedText(payload);
-  const [startAtEnd] = useState(record.state === "running");
-  const [initialOffset] = useState(() => getInspectorScrollOffset(offsetKey));
-  const { text, status, more, full, live, readMore } = output;
-  const loading = status === "loading";
+  const running = record.state === "running";
+  const [start] = useState(() => getInspectorScrollOffset(offsetKey) ?? (running ? AT_END : 0));
+  const { text, failed, readMore } = output;
   const heading = payload.command ? <OutputHeading>{payload.command}</OutputHeading> : null;
 
   if (!text) {
@@ -149,18 +161,10 @@ function TextInspector({
       <View style={{ flex: 1 }}>
         {heading}
         <Page>
-          {status === "failed" ? (
+          {failed ? (
             <ReadFailure onRetry={readMore} />
           ) : (
-            <Copy kind="note">
-              {loading
-                ? "Loading…"
-                : record.cut
-                  ? "Connect to load this output."
-                  : record.state === "running"
-                    ? "No output yet."
-                    : "No output."}
-            </Copy>
+            <Copy kind="note">{emptyLabel(output, record.state)}</Copy>
           )}
         </Page>
       </View>
@@ -169,7 +173,7 @@ function TextInspector({
   return (
     <View style={{ flex: 1 }}>
       {heading}
-      {status === "failed" ? (
+      {failed ? (
         <View style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.sm }}>
           <ReadFailure onRetry={readMore} />
         </View>
@@ -177,22 +181,16 @@ function TextInspector({
       <TextPane
         text={text}
         mono={payload.source.type === "work" || payload.source.type === "subagent_work"}
-        startAtEnd={startAtEnd}
-        initialOffset={initialOffset}
-        status={
-          loading
-            ? "Loading more…"
-            : !more
-              ? unfinishedLabel(record.state)
-              : full
-                ? "Read the rest on your desktop"
-                : live
-                  ? "Scroll for more"
-                  : "Connect to load the rest"
+        live={running}
+        startAtEnd={start === AT_END}
+        initialOffset={start === AT_END ? 0 : start}
+        status={missingLabel(output) ?? unfinishedLabel(record.state)}
+        onPosition={(offset, atEnd) =>
+          setInspectorScrollOffset(offsetKey, running && atEnd ? AT_END : offset)
         }
-        onOffset={(offset) => setInspectorScrollOffset(offsetKey, offset)}
         onNearEnd={() => {
-          if (more && !full && live && status === "ready") readMore();
+          const { live, loading, outdated, more, full } = output;
+          if (live && more && !(full || outdated || loading || failed)) readMore();
         }}
       />
     </View>
@@ -208,11 +206,12 @@ function ChangesInspector({
 }) {
   const { getInspectorScrollOffset, setInspectorScrollOffset } = useWorkspaceLayout();
   const { record, output } = useInspectedChanges(payload);
-  const { files, status, live, readMore } = output;
+  const { files, live, failed, loading, outdated, readMore } = output;
   const label = record.changes && changesLabel(record.changes);
 
   return (
     <Page
+      jumpToEnd
       initialScrollOffset={getInspectorScrollOffset(offsetKey)}
       onScrollOffset={(offset) => setInspectorScrollOffset(offsetKey, offset)}
     >
@@ -232,7 +231,7 @@ function ChangesInspector({
               );
             })}
           </ListSection>
-        ) : status === "failed" ? null : (
+        ) : failed ? null : (
           <Copy kind="note">
             {files
               ? "No file list returned."
@@ -241,9 +240,7 @@ function ChangesInspector({
                 : "Connect to load changed files."}
           </Copy>
         )}
-        {status === "failed" ? (
-          <ReadFailure text="Could not load the changed files." onRetry={readMore} />
-        ) : null}
+        <ChangesStanding failed={failed} loading={loading} outdated={outdated} onRetry={readMore} />
       </View>
     </Page>
   );
@@ -254,7 +251,6 @@ export function InspectorView({ payload }: { readonly payload: InspectorPayload 
     const key = outputKey(payload);
     return <TextInspector key={key} payload={payload} offsetKey={key} />;
   }
-  const { thread, turn } = payload.record;
-  const key = outputKey({ thread, turn, source: "changes" });
+  const key = changesKey(payload);
   return <ChangesInspector key={key} payload={payload} offsetKey={key} />;
 }

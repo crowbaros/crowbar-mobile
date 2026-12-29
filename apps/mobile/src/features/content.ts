@@ -177,12 +177,10 @@ export function sourceKey(source: TextSource) {
 
 export type TurnText = {
   readonly text: string;
+  /** Prose has no state of its own. It is running for as long as the Agent can still add to it. */
   readonly state: State | null;
   /** The host sent only the start of this text. The rest has to be read. */
   readonly cut: boolean;
-  /** Changes with the turn around the text, so a read made before then is not trusted after. */
-  readonly turnState: State;
-  readonly rows: number;
 };
 
 /** A text as the turn record carries it. The host sends it whole unless the turn's `cut` names it. */
@@ -190,27 +188,24 @@ export function turnText(turn: Turn, source: TextSource): TurnText | undefined {
   const found = findText(turn, source);
   if (!found) return undefined;
   const key = sourceKey(source);
-  return {
-    ...found,
-    cut: turn.cut.some((cut) => sourceKey(cut) === key),
-    turnState: turn.state,
-    rows: turn.rows.length,
-  };
+  return { ...found, cut: turn.cut.some((cut) => sourceKey(cut) === key) };
 }
 
-function findText(turn: Turn, source: TextSource): Pick<TurnText, "text" | "state"> | undefined {
-  if (source.type === "message") return { text: turn.message, state: null };
-  if (source.type === "answer") return { text: turn.answer, state: null };
+function findText(turn: Turn, source: TextSource): Omit<TurnText, "cut"> | undefined {
+  const prose = (text: string, growing: boolean) =>
+    ({ text, state: growing ? "running" : null }) as const;
+  if (source.type === "message") return prose(turn.message, false);
+  if (source.type === "answer") return prose(turn.answer, turn.state === "running");
   for (const row of turn.rows) {
     if (source.type === "work" && row.type === "work" && row.work.id === source.id)
       return { text: row.work.preview, state: row.work.state };
     if (source.type === "thought" && row.type === "thought" && row.id === source.id)
-      return { text: row.preview, state: null };
+      return prose(row.preview, turn.state === "running" && interleave(turn).at(-1) === row);
     if (row.type !== "subagent" || !("subagent" in source) || row.id !== source.subagent) continue;
     for (const { item, index } of subagentItems(row.items)) {
       if (item.type === "message") {
         if (source.type === "subagent_message" && index === source.index)
-          return { text: item.text, state: null };
+          return prose(item.text, row.state === "running" && row.items.at(-1) === item);
       } else if (source.type === "subagent_work" && item.work.id === source.id)
         return { text: item.work.preview, state: item.work.state };
     }
@@ -357,11 +352,14 @@ export function textWindow(text: string, limit: number, fromEnd: boolean) {
 
 /** One line for a closed row. Tools report progress and failures last, and everything else first. */
 export function telling(preview: string, fromEnd: boolean): string | undefined {
-  const nearby = fromEnd ? preview.slice(-2000).split("\n").reverse() : preview.split("\n", 20);
-  return nearby
-    .map((line) => line.trim())
-    .find(Boolean)
-    ?.slice(0, 200);
+  const nearby = fromEnd
+    ? preview
+        .slice(beforePair(preview, Math.max(0, preview.length - 2000)))
+        .split("\n")
+        .reverse()
+    : preview.split("\n", 20);
+  const line = nearby.map((text) => text.trim()).find(Boolean);
+  return line?.slice(0, beforePair(line, 200));
 }
 
 /** An opened group starts at its newest items, so it never pushes the conversation far away. */
@@ -378,6 +376,13 @@ export function firstShown(items: readonly Keyed[], opened: boolean | string) {
   if (typeof opened === "boolean") return 0;
   const at = items.findIndex(({ key }) => key === opened);
   return at >= 0 ? at : Math.max(0, items.length - SHOWN_ON_OPENING);
+}
+
+/** What the Agent is on now. Work says so itself, a thought only while nothing follows it. */
+export function currentStep(steps: readonly Step[], live: boolean) {
+  const last = steps.at(-1);
+  const thinking = live && last?.kind === "thought" ? last : undefined;
+  return lastStep(steps, ({ state }) => state === "running") ?? thinking;
 }
 
 export function lastStep(steps: readonly Step[], matches: (step: Step) => boolean) {

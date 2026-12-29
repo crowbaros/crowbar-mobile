@@ -26,6 +26,7 @@ type NativeTextPaneProps = ViewProps & {
   textColor: string;
   monospaced: boolean;
   fontSize: number;
+  live: boolean;
   startAtEnd: boolean;
   initialOffset: number;
   bottomInset: number;
@@ -136,31 +137,64 @@ export function OutputHeading({ children }: { readonly children: string }) {
   );
 }
 
+/** Sits below a pane that scrolls. Says where its content stands and jumps to the end of it. */
+export function PaneBar({
+  status,
+  atEnd,
+  onJump,
+}: {
+  readonly status?: string;
+  readonly atEnd: boolean;
+  readonly onJump: () => void;
+}) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      style={[
+        outputStyles.bar,
+        { borderTopColor: theme.border.subtle, paddingBottom: insets.bottom },
+      ]}
+    >
+      <Text style={[outputStyles.status, { color: theme.text.muted }]}>{status}</Text>
+      <IconButton
+        icon="arrow.down.to.line"
+        accessibilityLabel="Jump to bottom"
+        disabled={atEnd}
+        onPress={onJump}
+      />
+    </View>
+  );
+}
+
 /**
- * A whole screen of selectable text of any length. The bar below it says where the text stands and
- * jumps to its end. It shows once there is something to say or to scroll to.
+ * A whole screen of selectable text of any length. Its bar shows once there is something to say or
+ * to scroll to.
  */
 export function TextPane({
   text,
   mono = true,
+  live = false,
   startAtEnd = false,
   initialOffset = 0,
   status,
-  onOffset,
+  onPosition,
   onNearEnd,
 }: {
   readonly text: string;
   readonly mono?: boolean;
+  /** Still growing. While the reader is at the end, new text keeps them there. */
+  readonly live?: boolean;
   readonly startAtEnd?: boolean;
   readonly initialOffset?: number;
   readonly status?: string;
-  readonly onOffset?: (offset: number) => void;
+  readonly onPosition?: (offset: number, atEnd: boolean) => void;
   readonly onNearEnd?: () => void;
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const pane = useRef<{ scrollToEnd: () => Promise<void> }>(null);
-  const [atEnd, setAtEnd] = useState(true);
+  const [atEnd, setAtEnd] = useState(initialOffset === 0);
   const [scrolls, setScrolls] = useState(startAtEnd || initialOffset > 0);
   const bar = scrolls || status !== undefined;
 
@@ -179,34 +213,24 @@ export function TextPane({
         textColor={theme.text.primary}
         monospaced={mono}
         fontSize={mono ? 13 : 16}
+        live={live}
         startAtEnd={startAtEnd}
         initialOffset={initialOffset}
         bottomInset={bar ? 0 : insets.bottom}
         onPosition={({ nativeEvent }) => {
           setAtEnd(nativeEvent.atEnd);
           if (!nativeEvent.atEnd) setScrolls(true);
-          onOffset?.(nativeEvent.offset);
+          onPosition?.(nativeEvent.offset, nativeEvent.atEnd);
           if (nativeEvent.nearEnd) onNearEnd?.();
         }}
         style={outputStyles.pane}
       />
       {bar ? (
-        <View
-          style={[
-            outputStyles.bar,
-            { borderTopColor: theme.border.subtle, paddingBottom: insets.bottom },
-          ]}
-        >
-          <Text style={[outputStyles.status, { color: theme.text.muted }]}>
-            {status ?? "End of output"}
-          </Text>
-          <IconButton
-            icon="arrow.down.to.line"
-            accessibilityLabel="Jump to bottom"
-            disabled={atEnd}
-            onPress={() => void pane.current?.scrollToEnd()}
-          />
-        </View>
+        <PaneBar
+          status={status ?? (atEnd ? "End of output" : undefined)}
+          atEnd={atEnd}
+          onJump={() => void pane.current?.scrollToEnd()}
+        />
       ) : null}
     </View>
   );

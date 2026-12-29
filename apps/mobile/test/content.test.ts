@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { type Row, type TextSource, type Thread } from "@crowbar/contracts";
+import type { Row, State, TextSource, Thread } from "@crowbar/contracts";
 import {
   decodeOptionId,
   encodeOptionId,
@@ -17,6 +17,9 @@ import {
   subagentItems,
   firstShown,
   openedFrom,
+  currentStep,
+  sourceKey,
+  telling,
   textWindow,
   turnParts,
   turnText,
@@ -231,11 +234,8 @@ test("the next output read appends a page or refreshes a completed command from 
   await assert.rejects(readOutput(first, async () => ({ text: "", next_offset: 2 })));
 });
 
-const running = (id: string, at = 0): Row => ({
-  type: "work",
-  at,
-  work: { id, title: id, preview: "", state: "running" },
-});
+const work = (id: string) => ({ id, title: id, preview: "", state: "running" as const });
+const running = (id: string, at = 0): Row => ({ type: "work", at, work: work(id) });
 
 test("open rows keep their identity as text and other work arrive around them", () => {
   const thought: Row = { type: "thought", id: "same", preview: "", at: 0 };
@@ -306,6 +306,53 @@ test("a turn text is whole unless the host names it as cut, for every kind of so
   assert.deepEqual(read({ type: "subagent_message", subagent: "s", index: 1 }), ["second", true]);
   assert.deepEqual(read({ type: "subagent_work", subagent: "s", id: "w" }), ["child", false]);
   assert.equal(turnText(turn, { type: "work", id: "gone" }), undefined);
+});
+
+test("only text the Agent can still add to counts as running, whatever else the turn does", () => {
+  const items = ["first", "second"].map((text) => ({ type: "message" as const, role: "a", text }));
+  const rows: Row[] = [
+    { type: "work", at: 0, work: { id: "w", title: "w", preview: "", state: "done" } },
+    { type: "subagent", at: 0, id: "s", title: "s", state: "running", items },
+    { type: "thought", at: 0, id: "t", preview: "why" },
+  ];
+  const states = (answer: string, more: Row[] = [], state: State = "running") => {
+    const turn = sampleTurn("t", 1, "ask", answer, { state, rows: [...rows, ...more] });
+    const sources: TextSource[] = [
+      { type: "message" },
+      { type: "answer" },
+      { type: "work", id: "w" },
+      { type: "thought", id: "t" },
+      { type: "subagent_message", subagent: "s", index: 0 },
+      { type: "subagent_message", subagent: "s", index: 1 },
+    ];
+    return sources.map((source) => turnText(turn, source)?.state);
+  };
+  assert.deepEqual(states(""), [null, "running", "done", "running", null, "running"]);
+  const passed = [null, "running", "done", null, null, "running"];
+  assert.deepEqual(states("", [running("next")]), passed);
+  assert.deepEqual(states("so"), passed);
+  assert.deepEqual(states("so", [], "done"), [null, null, "done", null, null, "running"]);
+});
+
+test("a burst is on its running step, or on a thought that nothing follows yet", () => {
+  const thought: Row = { type: "thought", at: 0, id: "t", preview: "" };
+  const failed: Row = { type: "work", at: 0, work: { ...work("f"), state: "failed" } };
+  const current = (rows: Row[], live = true) => {
+    const [part] = turnParts({ answer: "", rows });
+    const item = typeof part === "object" && part.type === "activity" ? part.items[0] : undefined;
+    return item?.type === "steps" ? currentStep(item.steps, live)?.key : undefined;
+  };
+  assert.equal(current([thought, failed]), undefined);
+  assert.equal(current([failed, thought]), sourceKey({ type: "thought", id: "t" }));
+  assert.equal(current([failed, thought], false), undefined);
+  assert.equal(current([running("w"), failed]), sourceKey({ type: "work", id: "w" }));
+});
+
+test("a closed row's line never ends or starts inside a character", () => {
+  const emoji = "\u{1f600}";
+  for (const text of [emoji.repeat(1500), "x" + emoji.repeat(1500)])
+    for (const fromEnd of [true, false])
+      assert.doesNotMatch(telling(text, fromEnd) ?? "", /\p{Surrogate}/u);
 });
 
 test("inline output keeps every character, and earlier pieces hold still as more arrives", () => {

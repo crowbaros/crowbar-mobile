@@ -53,7 +53,7 @@ type WorkspaceLayoutValue = {
     action: () => void,
     options?: { readonly keep?: boolean },
   ) => void;
-  readonly getInspectorScrollOffset: (key: string) => number;
+  readonly getInspectorScrollOffset: (key: string) => number | undefined;
   readonly setInspectorScrollOffset: (key: string, offset: number) => void;
 };
 
@@ -313,14 +313,14 @@ export function WorkspaceShell({
     listOffsetRef.current.offsets.set(archived, offset);
   }
 
-  function getInspectorScrollOffset(key: string): number {
+  function getInspectorScrollOffset(key: string): number | undefined {
     if (
       inspectorScrollRef.current.machineId !== machineId ||
       inspectorScrollRef.current.scopeId !== scopeId
     ) {
-      return 0;
+      return undefined;
     }
-    return inspectorScrollRef.current.scrollOffsets.get(key) ?? 0;
+    return inspectorScrollRef.current.scrollOffsets.get(key);
   }
 
   function setInspectorScrollOffset(key: string, offset: number) {

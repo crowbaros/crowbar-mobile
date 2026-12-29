@@ -11,7 +11,13 @@ import type { TextSource, Turn } from "@crowbar/contracts";
 import { useHost, useSession } from "../layout/session";
 import { firstShown, openedFrom, type TurnText } from "./content";
 import { createExpansion, type Opened } from "./expansion";
-import { createOutputStore, outputKey, type OutputItem, type OutputRevision } from "./outputStore";
+import {
+  createOutputStore,
+  isCurrent,
+  outputKey,
+  type OutputItem,
+  type OutputRevision,
+} from "./outputStore";
 
 type TurnRef = Pick<Turn, "thread" | "turn">;
 
@@ -86,25 +92,30 @@ export function useOpenGroup<Item extends { readonly key: string }>(
   };
 }
 
-function useOutput(item: OutputItem, revision: OutputRevision, wanted: boolean) {
+function useOutput(item: OutputItem, revision: OutputRevision, wanted = true) {
   const { outputs } = useScope();
-  const { live } = useHost();
+  const { machine, live } = useHost();
   const key = outputKey(item);
-  const state = useSyncExternalStore(
+  const { copy, status } = useSyncExternalStore(
     (watcher) => outputs.subscribe(key, watcher),
     () => outputs.get(key),
   );
+  const epoch = useSyncExternalStore(machine.subscribe, () => machine.getState().cursor?.epoch);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- read this item from the desktop while it is on screen and the connection is live
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- read this item from the desktop while it is on screen and the connection is live, and again after the host restarts
   useEffect(() => {
     if (wanted && live) void outputs.ensure(item, revision);
-  }, [outputs, item, revision, wanted, live]);
+  }, [outputs, item, revision, wanted, live, epoch]);
 
-  const waiting = live && (state.status === "idle" || state.outdated);
+  const current = copy !== null && isCurrent(copy, { revision, epoch });
+  const failed = status === "failed";
   return {
-    ...state,
+    copy,
     live,
-    status: waiting && state.status !== "failed" ? ("loading" as const) : state.status,
+    failed,
+    loading: live && !failed && (status === "loading" || !current),
+    /** The item changed after this was read, and the newer copy has not arrived. */
+    outdated: copy !== null && !current,
     readMore: () => void outputs.more(item),
   };
 }
@@ -114,39 +125,42 @@ function useOutput(item: OutputItem, revision: OutputRevision, wanted: boolean) 
  * text is read, and until it arrives the start of it stands in.
  */
 export function useTurnText({ thread, turn }: TurnRef, source: TextSource, record: TurnText) {
-  const { text, state, cut, turnState, rows } = record;
-  const output = useOutput({ thread, turn, source }, [state, text, turnState, rows], cut);
-  if (!cut) return { ...output, status: "ready" as const, text, more: false, full: false };
-  return { ...output, text: output.text || text, more: output.next !== null };
+  const { text, state, cut } = record;
+  const { copy, ...output } = useOutput({ thread, turn, source }, [state, text], cut);
+  if (!cut) {
+    const whole = { failed: false, loading: false, outdated: false, more: false, full: false };
+    return { ...output, ...whole, text };
+  }
+  return {
+    ...output,
+    text: copy?.text ?? text,
+    more: !copy || copy.next !== null,
+    full: Boolean(copy?.full),
+  };
 }
 
-export type ChangesRecord = Pick<Turn, "thread" | "turn" | "state" | "changes"> & {
-  readonly rows: number;
-};
+export type ChangesRecord = Pick<Turn, "thread" | "turn" | "state" | "changes">;
 
-export function changesRecord({ thread, turn, state, changes, rows }: Turn): ChangesRecord {
-  return { thread, turn, state, changes, rows: rows.length };
+export function useChangedFiles({ thread, turn, state, changes }: ChangesRecord) {
+  const { copy, ...output } = useOutput({ thread, turn, source: "changes" }, [
+    state,
+    changes?.files ?? null,
+    changes?.incomplete ?? null,
+    changes?.with_others ?? null,
+  ]);
+  return { ...output, files: copy?.files };
 }
 
-export function useChangedFiles(record: ChangesRecord, wanted: boolean) {
-  const { thread, turn, state, changes, rows } = record;
-  return useOutput(
-    { thread, turn, source: "changes" },
-    [
-      state,
-      rows,
-      changes?.files ?? null,
-      changes?.incomplete ?? null,
-      changes?.with_others ?? null,
-    ],
-    wanted,
-  );
-}
-
-/** The turn as it is now, for a pane that outlives the row it was opened from. */
+/**
+ * The turn as it is now, for a pane that outlives the row it was opened from. Once the turn leaves
+ * the snapshot, this stays as the pane last saw it.
+ */
 export function useTurnRecord({ thread, turn }: TurnRef) {
   const { machine } = useHost();
-  return useSyncExternalStore(machine.subscribe, () =>
+  const found = useSyncExternalStore(machine.subscribe, () =>
     machine.getState().snapshot.turns.find((row) => row.thread === thread && row.turn === turn),
   );
+  const [seen, setSeen] = useState(found);
+  if (found && found !== seen) setSeen(found);
+  return found ?? seen;
 }

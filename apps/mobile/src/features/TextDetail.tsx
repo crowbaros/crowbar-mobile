@@ -6,7 +6,7 @@ import { textWindow, telling, turnText, type Step } from "./content";
 import { useExpanded, useTurnText } from "./disclosures";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
-import { stepState } from "./stateLabels";
+import { emptyLabel, missingLabel, stepState } from "./stateLabels";
 
 const PAGE = 8000;
 /** Past this the Inspector reads better, and it lays out any length without slowing the list. */
@@ -65,37 +65,25 @@ function StepOutput({
     text: step.preview,
     state: step.state,
     cut: false,
-    turnState: turn.state,
-    rows: turn.rows.length,
   };
   const output = useTurnText(turn, step.source, record);
   const [fromEnd] = useState(live);
   const [limit, setLimit] = useState(PAGE);
   const { shown, pieces, hidden } = textWindow(output.text, limit, fromEnd);
   const prose = step.kind === "thought";
-  const failed = output.status === "failed";
-  const loading = output.status === "loading";
+  const { failed, loading, readMore } = output;
+  const missing = missingLabel(output);
+  const canLoad = output.live && output.more && !output.full && !output.outdated;
 
   if (!output.text) {
-    if (failed) return <ReadFailure onRetry={output.readMore} />;
-    return (
-      <Copy kind="note">
-        {loading
-          ? "Loading…"
-          : live
-            ? "No output yet."
-            : record.cut
-              ? "Connect to load this output."
-              : "No output."}
-      </Copy>
-    );
+    if (failed) return <ReadFailure onRetry={readMore} />;
+    return <Copy kind="note">{emptyLabel(output, record.state)}</Copy>;
   }
 
   function advance() {
     if (fromEnd) return;
     if (hidden) setLimit(Math.min(limit + PAGE, INLINE_LIMIT));
-    else if (output.more && !output.full && output.live && output.status === "ready")
-      output.readMore();
+    else if (canLoad && !loading && !failed) readMore();
   }
 
   return (
@@ -118,8 +106,8 @@ function StepOutput({
             ))}
           </View>
         )}
-        {hidden ? (
-          !fromEnd && limit >= INLINE_LIMIT ? (
+        {hidden && !fromEnd ? (
+          limit >= INLINE_LIMIT ? (
             <Button
               title="Keep reading in inspector"
               variant="ghost"
@@ -127,23 +115,19 @@ function StepOutput({
               onPress={onInspect}
             />
           ) : null
-        ) : output.more && !failed ? (
-          output.full ? (
-            <Copy kind="note">Read the rest on your desktop.</Copy>
-          ) : output.live ? (
-            <Button
-              title={loading ? "Loading more…" : "Load more"}
-              variant="ghost"
-              size="compact"
-              loading={loading}
-              onPress={output.readMore}
-            />
-          ) : (
-            <Copy kind="note">Connect to load the rest.</Copy>
-          )
-        ) : null}
+        ) : failed || !missing ? null : loading || canLoad ? (
+          <Button
+            title={loading ? missing : "Load more"}
+            variant="ghost"
+            size="compact"
+            loading={loading}
+            onPress={readMore}
+          />
+        ) : (
+          <Copy kind="note">{missing}.</Copy>
+        )}
       </OutputWell>
-      {failed ? <ReadFailure onRetry={output.readMore} /> : null}
+      {failed ? <ReadFailure onRetry={readMore} /> : null}
     </>
   );
 }

@@ -25,6 +25,32 @@ export function unfinishedLabel(state: StepState) {
   return state === "running" ? "Still running" : undefined;
 }
 
+type OutputStanding = {
+  readonly live: boolean;
+  readonly loading: boolean;
+  readonly failed: boolean;
+  readonly outdated: boolean;
+  readonly more: boolean;
+  readonly full: boolean;
+};
+
+/** What the shown text still lacks, or undefined when it is all there is. */
+export function missingLabel({ live, loading, failed, outdated, more, full }: OutputStanding) {
+  if (loading) return outdated ? "Loading the latest output…" : "Loading more…";
+  if (outdated) return live ? "Newer output is not loaded" : "Connect to load the latest output";
+  if (!more) return undefined;
+  if (full) return "Read the rest on your desktop";
+  if (failed) return "The rest is not loaded";
+  return live ? "Scroll for more" : "Connect to load the rest";
+}
+
+/** Stands where there is no text to show. */
+export function emptyLabel({ loading, outdated, more }: OutputStanding, state: StepState) {
+  if (loading) return "Loading…";
+  if (outdated || more) return "Connect to load this output.";
+  return state === "running" ? "No output yet." : "No output.";
+}
+
 export function failureLabel(failures: number) {
   return failures > 0 ? `${failures} failed` : undefined;
 }

@@ -13,6 +13,7 @@ import {
 } from "../components/ui";
 import {
   countFailures,
+  currentStep,
   lastStep,
   subagentParts,
   turnText,
@@ -69,8 +70,7 @@ function Burst({
 }: RowProps & { readonly steps: readonly Step[] }) {
   const group = useOpenGroup(turn, "burst:" + steps[0]!.key, steps);
   const { expanded, earlier, shown } = group;
-  const running = lastStep(steps, (step) => step.state === "running");
-  const current = running ?? (live ? steps.at(-1) : undefined);
+  const current = currentStep(steps, live);
   const count = countSteps(steps.length);
   const failures = countFailures(steps);
   // Next to "1 failed", the name of the last step would read as the one that did.

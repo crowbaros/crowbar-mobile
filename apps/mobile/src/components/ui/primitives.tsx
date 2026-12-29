@@ -16,6 +16,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { SFSymbol } from "./NativeControls";
+import { PaneBar } from "./Output";
 
 export const styles = StyleSheet.create({
   row: {
@@ -200,16 +201,28 @@ export function Page({
   children,
   initialScrollOffset,
   onScrollOffset,
+  jumpToEnd = false,
 }: {
   children: ReactNode;
   initialScrollOffset?: number;
   onScrollOffset?: (offset: number) => void;
+  /** Offers a way to the end of content that is longer than the page. */
+  jumpToEnd?: boolean;
 }) {
   const insets = useSafeAreaInsets();
+  const [end, setEnd] = useState<"fits" | "below" | "shown">("fits");
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const restored = useRef(false);
   const viewportHeight = useRef(0);
   const contentHeightRef = useRef(0);
+  const offsetRef = useRef(0);
+
+  function findEnd() {
+    if (!jumpToEnd || contentHeightRef.current <= 0 || viewportHeight.current <= 0) return;
+    const remaining = contentHeightRef.current - viewportHeight.current - offsetRef.current;
+    if (remaining > spacing.xl) setEnd("below");
+    else setEnd((before) => (before === "fits" ? before : "shown"));
+  }
 
   function tryRestore() {
     if (restored.current) return;
@@ -230,7 +243,7 @@ export function Page({
     <View
       style={{
         flex: 1,
-        paddingBottom: insets.bottom,
+        paddingBottom: end === "fits" ? insets.bottom : 0,
         paddingLeft: insets.left,
         paddingRight: insets.right,
       }}
@@ -244,16 +257,13 @@ export function Page({
         onLayout={(event) => {
           viewportHeight.current = event.nativeEvent.layout.height;
           tryRestore();
+          findEnd();
         }}
-        onScroll={
-          onScrollOffset
-            ? (event) => {
-                if (restored.current || !initialScrollOffset) {
-                  onScrollOffset(event.nativeEvent.contentOffset.y);
-                }
-              }
-            : undefined
-        }
+        onScroll={(event) => {
+          offsetRef.current = event.nativeEvent.contentOffset.y;
+          findEnd();
+          if (restored.current || !initialScrollOffset) onScrollOffset?.(offsetRef.current);
+        }}
         onTouchStart={() => {
           restored.current = true;
         }}
@@ -266,10 +276,20 @@ export function Page({
         onContentSizeChange={(_w, contentHeight) => {
           contentHeightRef.current = contentHeight;
           tryRestore();
+          findEnd();
         }}
       >
         {children}
       </ScrollView>
+      {end === "fits" ? null : (
+        <PaneBar
+          atEnd={end === "shown"}
+          onJump={() => {
+            restored.current = true;
+            scrollRef.current?.scrollToEnd();
+          }}
+        />
+      )}
     </View>
   );
 }

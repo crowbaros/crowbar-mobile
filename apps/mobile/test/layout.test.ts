@@ -4,7 +4,12 @@ import { setImmediate as flush } from "node:timers/promises";
 import type { MachineClient } from "@crowbar/client-runtime";
 import type { ChangedFile, Reply, Request, Snapshot, Thread } from "@crowbar/contracts";
 import { createExpansion } from "../src/features/expansion.ts";
-import { createOutputStore, outputKey, type OutputItem } from "../src/features/outputStore.ts";
+import {
+  createOutputStore,
+  isCurrent,
+  outputKey,
+  type OutputItem,
+} from "../src/features/outputStore.ts";
 import { rootSelection, threadExit } from "../src/features/threadOrder.ts";
 import { createColumnChange } from "../src/layout/columnChange.ts";
 import { connectionCopy, SettledConnection } from "../src/layout/connection.ts";
@@ -417,6 +422,12 @@ function outputHarness(limits?: Parameters<typeof createOutputStore>[1]) {
   };
   return {
     store,
+    /** What a reader sees while the record says `said`. */
+    shown(said: string) {
+      const { copy, status } = store.get(outputKey(output()));
+      const current = copy && isCurrent(copy, { revision: [said], epoch: state.cursor.epoch });
+      return [copy?.text, copy?.next, current ? "current" : "outdated", status];
+    },
     offsets: () => asked.map((request) => (request.type === "read_text" ? request.offset : -1)),
     change: (next: Partial<typeof state>) => {
       state = { ...state, ...next };
@@ -443,7 +454,7 @@ const output = (id = "w"): OutputItem => ({
 });
 
 test("a row and the Inspector share one loader, so no page is ever requested twice", async () => {
-  const { store, offsets, answer, fail } = outputHarness();
+  const { store, offsets, shown, answer, fail } = outputHarness();
   const row = store.ensure(output(), ["done"]);
   const inspector = store.ensure(output(), ["done"]);
   assert.deepEqual(offsets(), [0]);
@@ -451,94 +462,99 @@ test("a row and the Inspector share one loader, so no page is ever requested twi
   await Promise.all([row, inspector]);
 
   await store.ensure(output(), ["done"]);
-  assert.equal(store.get(outputKey(output())).text, "first ");
   void store.more(output());
   void store.more(output());
   assert.deepEqual(offsets(), [0, 6]);
   await fail();
-  const failed = store.get(outputKey(output()));
-  assert.deepEqual([failed.status, failed.text, failed.next], ["failed", "first ", 6]);
+  assert.deepEqual(shown("done"), ["first ", 6, "current", "failed"]);
 
   void store.more(output());
   await answer("second");
   await store.more(output());
   await store.ensure(output(), ["done"]);
-  const whole = store.get(outputKey(output()));
-  assert.deepEqual([whole.status, whole.text, whole.next], ["ready", "first second", null]);
+  assert.deepEqual(shown("done"), ["first second", null, "current", "idle"]);
   assert.deepEqual(offsets(), [0, 6, 6]);
 });
 
-test("output is read again once its record or the host's epoch moves on, and marked until then", async () => {
-  const { store, offsets, answer, change } = outputHarness();
-  const state = () => store.get(outputKey(output()));
+test("output is read again from the start once its record moves on, and outdated until then", async () => {
+  const { store, offsets, shown, answer, fail, change } = outputHarness();
   void store.ensure(output(), ["running"]);
   void store.ensure(output(), ["done"]);
   assert.deepEqual(offsets(), [0]);
-  await answer("half");
-  assert.deepEqual([state().text, state().outdated, offsets().length], ["half", true, 2]);
-  await answer("whole");
-  assert.deepEqual([state().text, state().outdated], ["whole", false]);
+  await answer("half", 4);
+  assert.deepEqual(shown("done"), ["half", 4, "outdated", "loading"]);
+  await answer("whole ", 6);
+  assert.deepEqual(shown("done"), ["whole ", 6, "current", "idle"]);
 
-  change({ sync: "syncing", cursor: { epoch: "two", sequence: "0" } });
-  change({ sync: "live" });
-  void store.ensure(output(), ["done"]);
-  assert.equal(state().outdated, true);
-  await answer("after restart");
-  assert.deepEqual([state().text, offsets()], ["after restart", [0, 0, 0]]);
+  // The record changes while a page is on its way, and the connection drops before it arrives.
+  void store.more(output());
+  void store.ensure(output(), ["failed"]);
+  change({ liveGeneration: 2 });
+  void store.ensure(output(), ["failed"]);
+  assert.deepEqual(shown("failed"), ["whole ", 6, "outdated", "loading"]);
+  await answer("");
+  assert.deepEqual(shown("failed"), ["", null, "current", "idle"]);
+
+  void store.ensure(output(), ["stopped"]);
+  await fail();
+  assert.deepEqual(shown("stopped"), ["", null, "outdated", "failed"]);
+  await store.ensure(output(), ["stopped"]);
+  void store.more(output());
+  await answer("back");
+  assert.deepEqual(shown("stopped"), ["back", null, "current", "idle"]);
+  assert.deepEqual(offsets(), [0, 0, 6, 0, 0, 0]);
 });
 
-test("a host restart keeps the loaded pages when the output still starts the same", async () => {
-  const { store, offsets, answer, fail, change } = outputHarness();
-  const state = () => store.get(outputKey(output()));
+test("a host restart checks the last page, and keeps the pages before it if that still fits", async () => {
+  const { store, offsets, shown, answer, change } = outputHarness();
   void store.ensure(output(), ["done"]);
   await answer("one ", 4);
   void store.more(output());
-  await answer("two ", 8);
+  await answer("two");
+  assert.deepEqual(shown("done"), ["one two", null, "current", "idle"]);
 
-  change({ liveGeneration: 2, cursor: { epoch: "two", sequence: "0" } });
+  change({ cursor: { epoch: "two", sequence: "0" } });
+  assert.deepEqual(shown("done"), ["one two", null, "outdated", "idle"]);
   void store.ensure(output(), ["done"]);
-  await fail();
-  void store.more(output());
-  await answer("one ", 4);
-  assert.deepEqual([state().text, state().next, state().outdated], ["one two ", 8, false]);
-  void store.more(output());
-  await answer("three");
-  assert.deepEqual(offsets(), [0, 4, 0, 0, 8]);
+  await answer("two and ", 12);
+  assert.deepEqual(shown("done"), ["one two and ", 12, "current", "idle"]);
 
-  void store.ensure(output(), ["failed"]);
-  await answer("one ", 4);
-  assert.deepEqual([state().text, state().next], ["one ", 4]);
+  change({ cursor: { epoch: "three", sequence: "0" } });
+  void store.ensure(output(), ["done"]);
+  await answer("other");
+  await answer("one other");
+  assert.deepEqual(shown("done"), ["one other", null, "current", "idle"]);
+  assert.deepEqual(offsets(), [0, 4, 4, 4, 0]);
 });
 
 test("a read cut off by the connection resumes by itself, while a refused one waits for a retry", async () => {
-  const { store, offsets, answer, fail, change } = outputHarness();
-  const status = () => store.get(outputKey(output())).status;
+  const { store, offsets, shown, answer, fail, change } = outputHarness();
   void store.ensure(output(), ["done"]);
   change({ sync: "cached" });
   await fail();
-  assert.equal(status(), "idle");
+  assert.equal(shown("done").at(-1), "idle");
   change({ sync: "live" });
   void store.ensure(output(), ["done"]);
   await fail();
-  assert.equal(status(), "failed");
+  assert.equal(shown("done").at(-1), "failed");
   await store.ensure(output(), ["done"]);
   assert.equal(offsets().length, 2);
   void store.more(output());
   await answer("read", 4);
-  assert.equal(status(), "ready");
 
   void store.more(output());
-  change({ liveGeneration: 2 });
+  change({ sync: "cached" });
   await fail();
-  assert.equal(status(), "ready");
+  assert.deepEqual(shown("done"), ["read", 4, "current", "idle"]);
+  change({ sync: "live", liveGeneration: 2 });
   void store.ensure(output(), ["done"]);
   change({ liveGeneration: 3 });
   void store.ensure(output(), ["done"]);
   assert.deepEqual(offsets().slice(3), [4, 4, 4]);
   await fail(4);
-  assert.equal(status(), "loading");
+  assert.equal(shown("done").at(-1), "loading");
   await answer(" on");
-  assert.equal(store.get(outputKey(output())).text, "read on");
+  assert.deepEqual(shown("done"), ["read on", null, "current", "idle"]);
 });
 
 test("stored output stays within its limits, keeps what is on screen, and is dropped on request", async () => {
@@ -547,14 +563,15 @@ test("stored output stays within its limits, keeps what is on screen, and is dro
     maxBytes: 400,
     maxItemBytes: 200,
   });
-  const text = (id: string) => store.get(outputKey(output(id))).text;
+  const copy = (item: OutputItem) => store.get(outputKey(item)).copy;
+  const text = (id: string) => copy(output(id))?.text ?? "";
   const load = async (id: string, size = 10, next: number | null = null) => {
     void store.ensure(output(id), []);
     await answer("x".repeat(size), next);
   };
   await load("seen");
   let notices = 0;
-  store.subscribe(outputKey(output("seen")), () => notices++);
+  const leave = store.subscribe(outputKey(output("seen")), () => notices++);
   for (const id of ["b", "c", "d"]) await load(id);
   assert.deepEqual(
     ["seen", "b", "c", "d"].map((id) => text(id).length),
@@ -565,17 +582,29 @@ test("stored output stays within its limits, keeps what is on screen, and is dro
     ["seen", "d", "large"].map((id) => text(id).length),
     [10, 10, 150],
   );
-  assert.equal(store.get(outputKey(output("large"))).full, true);
+  assert.equal(copy(output("large"))?.full, true);
 
   const changes: OutputItem = { thread: "t", turn: "1", source: "changes" };
   void store.ensure(changes, []);
   await list([{ path: "src/RouteCard.tsx", kind: "modified" }]);
-  assert.equal(store.get(outputKey(changes)).files?.length, 1);
+  assert.equal(copy(changes)?.files?.length, 1);
   void store.ensure(output("late"), []);
   store.clear();
   await answer("arrived after the machine was revoked");
   assert.deepEqual([text("seen"), text("late"), notices], ["", "", 1]);
-  assert.equal(store.get(outputKey(changes)).files, null);
+  assert.equal(copy(changes), null);
+
+  leave();
+  const readers = ["a", "b", "c", "d", "e"].map((id) =>
+    store.subscribe(outputKey(output(id)), () => {}),
+  );
+  for (const id of ["a", "b", "c", "d", "e"]) await load(id);
+  assert.equal(text("a").length, 10);
+  for (const stop of readers) stop();
+  assert.deepEqual(
+    ["a", "b", "c"].map((id) => text(id).length),
+    [0, 0, 10],
+  );
 });
 
 test("open rows are remembered per turn and forgotten oldest first", () => {
