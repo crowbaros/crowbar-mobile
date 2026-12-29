@@ -16,7 +16,7 @@ Private credential prompts have strict invariants enforced in code review and li
 
 - Values live only in memory, in the `privateValues` that the prompt's own card holds, and in its native fields—never in shared state, SQLite, `expo-sqlite/kv-store`, drafts, navigation params, error strings, or `console.*` output.
 - Fields must use `secureTextEntry`, `autoCorrect={false}`, `autoCapitalize="none"`, `spellCheck={false}`, `autoComplete="off"`, and `textContentType="none"`.
-- Values must clear at once when the host confirms them, on decline (before the request goes out), and on unmount. Clearing takes them from the native fields too, which hold a copy of their own.
+- Values must clear at once when the host confirms them, on decline (before the request goes out), and on unmount. Clearing takes them from the native fields at once and also mounts new fields, because React Native's input state and the saved view state keep copies that `clear()` doesn't reach, least of all while the card is hidden.
 - A send that is not confirmed keeps the values, so the person can try again, and says that it could not be confirmed. The host may have taken them and only the reply was lost: the prompt then goes away by event, and its card takes the values with it.
 - A private card may be collapsed or out of turn, but it stays mounted, because nothing else holds what was typed. It unmounts, and so clears, when this device loses the right to answer.
 - Desktop-only approvals (`root_ask`, `window_share`) are never answerable from the phone; UI renders passive status only.
