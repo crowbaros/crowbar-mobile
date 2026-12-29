@@ -15,13 +15,14 @@ Verify behavior at the lowest deterministic layer that catches real regressions�
 ### Tier 2 — Deterministic simulator layout & accessibility audit (`pnpm ios:audit`, local / SSH Mac / agents)
 
 - Runs against PR #3's in-memory sample desktop (`pnpm ios:preview`) and `agent-device`.
-- Sweeps affected scenes (or the full matrix including `catalog`) across **`Light` + `Dark`** and **Compact (iPhone) + Wide (iPhone Duo / iPad)** viewports.
+- Sweeps affected scenes (or the full matrix with `--scenes all`) across **`Light` + `Dark`** and **Compact (iPhone) + Wide (iPhone Duo / iPad)** viewports, and with `--text-size` and `--orientation` at other text sizes and sideways.
+- Running turns are held still by the sample instead of waited for. A sheet hides the preview's marker, so a sheet scene counts as open only when its title is up and the plain list was seen just before it.
 - Asserts deterministic invariants from the native accessibility tree:
   - Foreground app has no JS/RedBox/syntax error screen.
   - Zero clipped fixed-chrome controls at viewport edges.
   - Zero overlapping sibling interactive controls.
   - Zero interactive controls hidden under system bars or the active software keyboard.
-  - Interactive touch targets meet the `44×44pt` minimum.
+  - Interactive touch targets meet the `44×44pt` minimum. One that its scroll area hides in part is reported as `clipped by scrolling` instead.
 - Outputs `report.md` and annotated PNGs; `compare --before <dir> --after <dir> --fail-on-regression` gates regressions cleanly. Never commit generated audit artifacts.
 
 ### Tier 3 — Deterministic scripted simulator scenarios (`pnpm ios:scenarios`, local / SSH Mac / agents)

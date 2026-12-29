@@ -26,6 +26,11 @@ pnpm ios:audit sweep --scenes threads,thread,composer,catalog --themes light,dar
   --out /tmp/crowbar-audit/after --agent-device "$agent_device_command" \
   -- "${agent_device_target_args[@]}"
 
+# Every scene, at a larger text size and sideways (the sweep restores both settings):
+pnpm ios:audit sweep --scenes all --text-size accessibility-large --orientation landscape \
+  --out /tmp/crowbar-audit/large --agent-device "$agent_device_command" \
+  -- "${agent_device_target_args[@]}"
+
 # Compare against a baseline capture (exits non-zero on regressions):
 pnpm ios:audit compare --before /tmp/crowbar-audit/before \
   --after /tmp/crowbar-audit/after --out /tmp/crowbar-audit/diff \

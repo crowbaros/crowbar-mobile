@@ -2,14 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assertAnyPreviewMarker,
+  assertPreviewSheetLoaded,
   assertSafeScreenName,
   diffCaptures,
   evaluateLayout,
+  failedCapture,
   parseAuditEnvelope,
   parseSnapshotEnvelope,
   renderDiffReport,
   renderMarkdownReport,
+  withoutScrollClipped,
   type AuditCapture,
+  type AuditFinding,
   type Snapshot,
 } from "./checks.ts";
 
@@ -275,6 +279,81 @@ test("parseSnapshotEnvelope and parseAuditEnvelope fail closed on empty, truncat
   assert.deepEqual(audit, { findings: [], limitations: ["simulator contrast unavailable"] });
 });
 
+test("only a control that its scroll area says is partly scrolled away is excused from the 44pt minimum", () => {
+  const at = (label: string, y: number, height: number, width = 44): AuditFinding => ({
+    kind: "small-target",
+    role: "button",
+    label,
+    rect: { x: 16, y, width, height },
+  });
+  const findings = [
+    at("Copy above", 124, 15),
+    at("Copy below", 770, 10),
+    at("Narrow as well", 124, 15, 20),
+    at("Small inside", 300, 28),
+    at("Small in a bar", 124, 30),
+    { ...at("Copy above", 124, 15), kind: "missing-name" },
+    at("Not in the snapshot", 124, 15),
+  ];
+  const audit = (hidden: { hiddenContentAbove?: boolean; hiddenContentBelow?: boolean }) =>
+    withoutScrollClipped(
+      findings,
+      baseSnapshot([
+        { index: 0, kind: "application", rect: { x: 0, y: 0, width: 402, height: 874 } },
+        {
+          index: 1,
+          parentIndex: 0,
+          kind: "scroll-area",
+          rect: { x: 16, y: 124, width: 370, height: 656 },
+          ...hidden,
+        },
+        ...findings.slice(0, 5).map(({ label, rect }, i) => ({
+          index: i + 2,
+          parentIndex: label === "Small in a bar" ? 0 : 1,
+          kind: "button",
+          label,
+          rect,
+        })),
+      ]),
+    );
+  const scrolled = audit({ hiddenContentAbove: true, hiddenContentBelow: true });
+  assert.deepEqual(scrolled.clippedByScrolling, findings.slice(0, 2));
+  assert.deepEqual(scrolled.findings, findings.slice(2));
+  assert.deepEqual(audit({ hiddenContentBelow: true }).clippedByScrolling, [findings[1]]);
+  assert.deepEqual(audit({}).findings, findings, "at rest, what is small is small");
+
+  const capture = { screen: "stream", viewport: { width: 402, height: 874 }, checks: [] };
+  const report = renderMarkdownReport([
+    { ...capture, findings: [], clippedByScrolling: scrolled.clippedByScrolling },
+  ]);
+  assert.match(report, /\| 0 \| PASS \|/);
+  assert.match(report, /clipped by scrolling \(Copy above\)/);
+});
+
+test("a scene that could not be captured fails the report and a comparison", () => {
+  const good = { ...failedCapture("busy-light", ""), checks: [] };
+  const failed = failedCapture("busy-light", "Command failed:\n  wait stable");
+  assert.match(
+    renderMarkdownReport([failed]),
+    /FAIL\*\* scene captured: Command failed: wait stable/,
+  );
+  assert.deepEqual(diffCaptures(good, failed).regressions, ["layout:not-captured"]);
+});
+
+test("a sheet scene needs the sheet itself, not a control that shares its title", () => {
+  const screen = (identifier: string) =>
+    baseSnapshot([
+      { index: 0, kind: "application", label: "Crowbar Dev" },
+      { index: 1, parentIndex: 0, kind: "navigation-bar", identifier },
+      { index: 2, parentIndex: 1, kind: "button", label: "Settings", identifier: "Settings" },
+    ]);
+  assert.doesNotThrow(() => assertPreviewSheetLoaded(screen("Settings"), "settings", "Settings"));
+  assert.throws(
+    () => assertPreviewSheetLoaded(screen("Threads"), "settings", "Settings"),
+    /"Settings" sheet/,
+  );
+});
+
 test("assertAnyPreviewMarker requires a recognized scene and light/dark theme", () => {
   const withMarker = (identifier: string) =>
     baseSnapshot([
@@ -300,9 +379,8 @@ test("assertAnyPreviewMarker requires a recognized scene and light/dark theme", 
   assert.throws(() =>
     assertAnyPreviewMarker(withMarker("crowbar-preview:threads:sepia"), ["threads"]),
   );
-  assert.doesNotThrow(() =>
-    assertAnyPreviewMarker(withMarker("crowbar-preview:threads:light"), ["threads"]),
-  );
+  for (const marker of ["crowbar-preview:threads:light", "crowbar-preview:threads:light:held"])
+    assert.doesNotThrow(() => assertAnyPreviewMarker(withMarker(marker), ["threads"]));
 });
 
 test("assertSafeScreenName rejects path traversal and accepts plain screen names", () => {

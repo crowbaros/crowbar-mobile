@@ -23,6 +23,8 @@ export type SnapshotNode = {
   readonly keyboardOwned?: boolean;
   readonly bundleId?: string;
   readonly systemBar?: string;
+  readonly hiddenContentAbove?: boolean;
+  readonly hiddenContentBelow?: boolean;
 };
 
 export type Snapshot = {
@@ -67,6 +69,8 @@ export type AuditCapture = {
   readonly viewport: { readonly width: number; readonly height: number };
   readonly checks: readonly LayoutCheck[];
   readonly findings: readonly AuditFinding[];
+  /** Controls that look small only because they are partly scrolled away. Not failures. */
+  readonly clippedByScrolling?: readonly AuditFinding[];
   readonly limitations?: readonly string[];
 };
 
@@ -187,6 +191,37 @@ function isUndersizedDueToScrollClip(node: SnapshotNode, snapshot: Snapshot): bo
   if (heightShort && !touchesVerticalEdge) return false;
   if (widthShort && !touchesHorizontalEdge) return false;
   return heightShort || widthShort;
+}
+
+function sameRect(a: Rect, b: Rect): boolean {
+  return (["x", "y", "width", "height"] as const).every((side) => Math.abs(a[side] - b[side]) <= 1);
+}
+
+/**
+ * Whether a control is short only because its scroll area hides the rest of it: it ends at an edge
+ * of the area, and the area says that it has more content past that edge. A control outside a
+ * scroll area, or in one that is at rest there, is as small as it looks.
+ */
+function isScrolledPartlyAway(finding: AuditFinding, snapshot: Snapshot): boolean {
+  const rect = finding.rect;
+  if (finding.kind !== "small-target" || !rect || rect.width < MIN_TOUCH_PT - 0.5) return false;
+  const node = snapshot.nodes.find(
+    (n) => n.rect && sameRect(n.rect, rect) && n.kind === finding.role && n.label === finding.label,
+  );
+  const area =
+    node && ancestors(node, snapshot).find((p) => p.kind === "scroll-area" && p.rect !== undefined);
+  if (!area?.rect) return false;
+  const top = Math.abs(rect.y - area.rect.y);
+  const bottom = Math.abs(rect.y + rect.height - (area.rect.y + area.rect.height));
+  return (
+    (top <= SCROLL_CLIP_TOLERANCE && area.hiddenContentAbove === true) ||
+    (bottom <= SCROLL_CLIP_TOLERANCE && area.hiddenContentBelow === true)
+  );
+}
+
+export function withoutScrollClipped(findings: readonly AuditFinding[], snapshot: Snapshot) {
+  const clipped = findings.filter((finding) => isScrolledPartlyAway(finding, snapshot));
+  return { findings: findings.filter((f) => !clipped.includes(f)), clippedByScrolling: clipped };
 }
 
 export function keyboardRect(snapshot: Snapshot): Rect | undefined {
@@ -461,7 +496,8 @@ export function renderMarkdownReport(captures: readonly AuditCapture[]): string 
   for (const c of captures) {
     const failed = c.checks.filter((item) => !item.pass);
     const limitations = c.limitations ?? [];
-    if (failed.length === 0 && c.findings.length === 0 && limitations.length === 0) continue;
+    const clipped = c.clippedByScrolling ?? [];
+    if (failed.length + c.findings.length + limitations.length + clipped.length === 0) continue;
     lines.push("", `## ${c.screen}`);
     for (const item of failed) {
       lines.push(`- **FAIL** ${item.name}: ${item.detail}`);
@@ -472,6 +508,9 @@ export function renderMarkdownReport(captures: readonly AuditCapture[]): string 
       lines.push(
         `- **A11Y** ${tag} (${finding.label ?? finding.identifier ?? finding.role ?? "node"}) ${describeRect(finding.rect)}${desc}`,
       );
+    }
+    for (const { label, role, rect } of clipped) {
+      lines.push(`- clipped by scrolling (${label ?? role ?? "node"}) ${describeRect(rect)}`);
     }
     for (const limitation of limitations) {
       lines.push(`- **LIMITATION** ${limitation}`);
@@ -569,12 +608,42 @@ export function parseAuditEnvelope(raw: string): {
   return { findings: payload.findings, limitations };
 }
 
-export function previewMarkerId(scene: string, theme: string): string {
-  return `crowbar-preview:${scene}:${theme.toLowerCase()}`;
+export function parseTextSize(raw: string): string {
+  const { data } = JSON.parse(raw) as { data?: { category?: string } };
+  if (!data?.category) throw new Error("agent-device did not say which text size is set");
+  return data.category;
 }
 
-export function assertPreviewSceneLoaded(snapshot: Snapshot, scene: string, theme: string): void {
-  const expected = previewMarkerId(scene, theme);
+/** Stands in for a scene that could not be captured, so that the report counts it. */
+export function failedCapture(screen: string, reason: string): AuditCapture {
+  return {
+    screen,
+    viewport: { width: 0, height: 0 },
+    checks: [
+      {
+        name: "scene captured",
+        pass: false,
+        detail: reason.trim().replace(/\s+/g, " ").slice(0, 400) || "unknown error",
+        keys: ["not-captured"],
+        boxes: [],
+      },
+    ],
+    findings: [],
+  };
+}
+
+/** `held` is a scene whose running turns stand still. */
+export function previewMarkerId(scene: string, theme: string, held = false): string {
+  return `crowbar-preview:${scene}:${theme.toLowerCase()}${held ? ":held" : ""}`;
+}
+
+export function assertPreviewSceneLoaded(
+  snapshot: Snapshot,
+  scene: string,
+  theme: string,
+  held = false,
+): void {
+  const expected = previewMarkerId(scene, theme, held);
   const found = snapshot.nodes.some((n) => n.identifier === expected);
   if (!found) {
     throw new Error(
@@ -583,10 +652,16 @@ export function assertPreviewSceneLoaded(snapshot: Snapshot, scene: string, them
   }
 }
 
+export function assertPreviewSheetLoaded(snapshot: Snapshot, scene: string, title: string): void {
+  // UIKit names a navigation bar after the screen it shows.
+  const found = snapshot.nodes.some((n) => n.kind === "navigation-bar" && n.identifier === title);
+  if (!found) throw new Error(`Expected the "${title}" sheet of the ${scene} scene to be open`);
+}
+
 export function assertAnyPreviewMarker(snapshot: Snapshot, validScenes?: readonly string[]): void {
   const found = snapshot.nodes.some((n) => {
     if (typeof n.identifier !== "string") return false;
-    const match = /^crowbar-preview:([a-z-]+):(light|dark)$/.exec(n.identifier);
+    const match = /^crowbar-preview:([a-z-]+):(light|dark)(:held)?$/.exec(n.identifier);
     if (!match) return false;
     return !validScenes || validScenes.includes(match[1]!);
   });

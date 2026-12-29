@@ -1,34 +1,44 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { scenes as allScenes } from "../apps/mobile/src/preview/scenes.ts";
 import { renderAnnotatedImage, renderComparisonImage } from "./ios-audit/annotate.ts";
 import {
   assertAnyPreviewMarker,
   assertPreviewSceneLoaded,
+  assertPreviewSheetLoaded,
   assertSafeScreenName,
   capturePassed,
   collectOverlayBoxes,
   diffCaptures,
   evaluateLayout,
+  failedCapture,
   parseAuditEnvelope,
   parseSnapshotEnvelope,
+  parseTextSize,
   renderDiffReport,
   renderMarkdownReport,
+  withoutScrollClipped,
   type AuditCapture,
   type ScreenDiff,
+  type Snapshot,
 } from "./ios-audit/checks.ts";
 
 const APP_ID = "org.crowbaros.crowbar.dev";
 const VALID_THEMES = new Set(["light", "dark"]);
+/** A sheet hides the app behind it, and the preview's marker with it. Its title says that it is up. */
+const SHEET_TITLES: Record<string, string> = { settings: "Settings", model: "Model and access" };
+const ORIENTATIONS: Record<string, string> = { portrait: "portrait", landscape: "landscape-left" };
 
 const usage = `pnpm ios:audit <capture|sweep|compare|report> [options] [-- <agent-device target args...>]
 
 capture   Capture screenshot + snapshot + audit for the current screen.
           --screen <name> --out <dir> --agent-device <bin> -- <targetArgs...>
 sweep     Open preview scenes across themes, capture, and run layout/a11y checks.
-          [--scenes threads,thread,composer,catalog] [--themes light,dark]
+          [--scenes all|threads,thread,composer,catalog] [--themes light,dark]
+          [--text-size <category>] [--orientation portrait|landscape]
           --out <dir> --agent-device <bin> -- <targetArgs...>
 compare   Compare before/after capture directories and render annotated diffs.
           --before <dir> --after <dir> --out <dir> [--fail-on-regression]
@@ -49,40 +59,38 @@ function runAgentDevice(bin: string, args: string[], forwarded: string[]): strin
   });
 }
 
+function takeSnapshot(bin: string, forwarded: string[]): Snapshot {
+  return parseSnapshotEnvelope(runAgentDevice(bin, ["snapshot", "--json"], forwarded));
+}
+
 async function captureScreen(input: {
   bin: string;
   forwarded: string[];
   screen: string;
   outDir: string;
-  expectedPreview?: { readonly scene: string; readonly theme: string };
+  /** Throws unless the snapshot shows what this capture is for. */
+  expect: (snapshot: Snapshot) => void;
 }): Promise<AuditCapture> {
   assertSafeScreenName(input.screen);
-  const snapshotRaw = runAgentDevice(input.bin, ["snapshot", "--json"], input.forwarded);
-  const snapshot = parseSnapshotEnvelope(snapshotRaw);
-  if (input.expectedPreview) {
-    assertPreviewSceneLoaded(snapshot, input.expectedPreview.scene, input.expectedPreview.theme);
-  } else {
-    assertAnyPreviewMarker(snapshot, allScenes);
-  }
+  const snapshot = takeSnapshot(input.bin, input.forwarded);
+  input.expect(snapshot);
 
   fs.mkdirSync(input.outDir, { recursive: true });
   const pngPath = path.join(input.outDir, `${input.screen}.png`);
   const jsonPath = path.join(input.outDir, `${input.screen}.json`);
   const annotatedPath = path.join(input.outDir, `${input.screen}-annotated.png`);
-  for (const stale of [pngPath, jsonPath, annotatedPath]) {
-    if (fs.existsSync(stale)) fs.rmSync(stale, { force: true });
-  }
-
   runAgentDevice(input.bin, ["screenshot", pngPath], input.forwarded);
   const auditRaw = runAgentDevice(input.bin, ["audit", "--json"], input.forwarded);
 
   const checks = evaluateLayout(snapshot, APP_ID);
-  const { findings, limitations } = parseAuditEnvelope(auditRaw);
+  const { findings: found, limitations } = parseAuditEnvelope(auditRaw);
+  const { findings, clippedByScrolling } = withoutScrollClipped(found, snapshot);
   const capture: AuditCapture = {
     screen: input.screen,
     viewport: snapshot.viewport,
     checks,
     findings,
+    ...(clippedByScrolling.length > 0 ? { clippedByScrolling } : {}),
     ...(limitations.length > 0 ? { limitations } : {}),
   };
 
@@ -96,6 +104,98 @@ async function captureScreen(input: {
     viewport: capture.viewport,
   });
   return capture;
+}
+
+/** A scene that fails is a failure in the report, and the next one still gets its turn. */
+async function captureScene(input: {
+  bin: string;
+  forwarded: string[];
+  scene: string;
+  theme: string;
+  screen: string;
+  outDir: string;
+}): Promise<AuditCapture> {
+  const { bin, forwarded, scene, theme, screen, outDir } = input;
+  const sheetTitle = SHEET_TITLES[scene];
+  function show(name: string) {
+    // Held, because a turn that keeps writing never settles.
+    const url = `crowbar-dev://preview/${name}/${theme}/held`;
+    runAgentDevice(bin, ["open", APP_ID, url], forwarded);
+    runAgentDevice(bin, ["wait", "stable", "400", "10000"], forwarded);
+  }
+  assertSafeScreenName(screen);
+  for (const suffix of [".png", ".json", "-annotated.png"]) {
+    fs.rmSync(path.join(outDir, screen + suffix), { force: true });
+  }
+  try {
+    if (sheetTitle) {
+      // Proves that no earlier sheet is up, so the one that follows came from this link.
+      show("threads");
+      assertPreviewSceneLoaded(takeSnapshot(bin, forwarded), "threads", theme, true);
+    }
+    show(scene);
+    return await captureScreen({
+      bin,
+      forwarded,
+      screen,
+      outDir,
+      expect: (snapshot) =>
+        sheetTitle
+          ? assertPreviewSheetLoaded(snapshot, scene, sheetTitle)
+          : assertPreviewSceneLoaded(snapshot, scene, theme, true),
+    });
+  } catch (error) {
+    const capture = failedCapture(screen, error instanceof Error ? error.message : String(error));
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(outDir, `${screen}.json`),
+      JSON.stringify(capture, null, 2) + "\n",
+      "utf8",
+    );
+    console.error(`FAILED ${screen}: ${capture.checks[0]!.detail}`);
+    return capture;
+  }
+}
+
+/** Sets the simulator up for a sweep, and puts back what it found, whatever happens in between. */
+async function withDeviceSettings(
+  input: { bin: string; forwarded: string[]; textSize?: string; orientation?: string },
+  scenes: readonly (() => Promise<void>)[],
+) {
+  const { bin, forwarded, textSize, orientation } = input;
+  const undo: string[][] = [];
+  function set(args: string[], previous: string[]) {
+    undo.push(previous);
+    runAgentDevice(bin, args, forwarded);
+  }
+  // Ctrl+C reaches agent-device too, which ends the command under way. The sweep then stops itself.
+  let interrupted = false;
+  process.on("SIGINT", () => (interrupted = true));
+  try {
+    if (textSize) {
+      const raw = runAgentDevice(bin, ["settings", "text-size", "--json"], forwarded);
+      set(["settings", "text-size", textSize], ["settings", "text-size", parseTextSize(raw)]);
+    }
+    if (orientation) {
+      const { width, height } = takeSnapshot(bin, forwarded).viewport;
+      const before = width > height ? "landscape" : "portrait";
+      set(["orientation", ORIENTATIONS[orientation]!], ["orientation", ORIENTATIONS[before]!]);
+    }
+    for (const scene of scenes) {
+      await scene();
+      await setImmediate();
+      if (interrupted) throw new Error("The sweep was interrupted.");
+    }
+  } finally {
+    for (const args of undo.reverse()) {
+      try {
+        runAgentDevice(bin, args, forwarded);
+      } catch (error) {
+        process.exitCode = 1;
+        console.error(`Could not restore "${args.join(" ")}": ${String(error)}`);
+      }
+    }
+  }
 }
 
 function loadCaptures(dir: string, label: string): Map<string, AuditCapture> {
@@ -123,6 +223,8 @@ async function main() {
       screen: { type: "string" },
       scenes: { type: "string" },
       themes: { type: "string", default: "light,dark" },
+      "text-size": { type: "string" },
+      orientation: { type: "string" },
       out: { type: "string" },
       dir: { type: "string" },
       before: { type: "string" },
@@ -149,6 +251,7 @@ async function main() {
       forwarded,
       screen: values.screen,
       outDir: path.resolve(values.out),
+      expect: (snapshot) => assertAnyPreviewMarker(snapshot, allScenes),
     });
     const reportPath = path.join(path.resolve(values.out), "report.md");
     fs.writeFileSync(reportPath, renderMarkdownReport([capture]), "utf8");
@@ -161,12 +264,15 @@ async function main() {
   if (command === "sweep") {
     if (!values.out) throw new Error("sweep requires --out.");
     const outDir = path.resolve(values.out);
-    const chosenScenes = values.scenes
-      ? values.scenes
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : ["threads", "thread", "composer", "permission", "question", "offline", "catalog"];
+    const chosenScenes =
+      values.scenes === "all"
+        ? [...allScenes]
+        : values.scenes
+          ? values.scenes
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : ["threads", "thread", "composer", "permission", "question", "offline", "catalog"];
     if (chosenScenes.length === 0) throw new Error("sweep requires at least one scene.");
     for (const s of chosenScenes) {
       if (!(allScenes as readonly string[]).includes(s)) {
@@ -183,23 +289,22 @@ async function main() {
         throw new Error(`Unknown theme "${theme}". Expected: light, dark.`);
       }
     }
+    const { orientation } = values;
+    if (orientation !== undefined && !(orientation in ORIENTATIONS)) {
+      throw new Error(`Unknown orientation "${orientation}". Expected: portrait, landscape.`);
+    }
+    const textSize = values["text-size"];
     const captures: AuditCapture[] = [];
 
-    for (const scene of chosenScenes) {
-      for (const theme of themes) {
-        const url = `crowbar-dev://preview/${scene}/${theme}`;
-        runAgentDevice(bin, ["open", APP_ID, url], forwarded);
-        runAgentDevice(bin, ["wait", "stable", "400", "10000"], forwarded);
-        const capture = await captureScreen({
-          bin,
-          forwarded,
-          screen: `${scene}-${theme}`,
-          outDir,
-          expectedPreview: { scene, theme },
-        });
-        captures.push(capture);
-      }
-    }
+    await withDeviceSettings(
+      { bin, forwarded, textSize, orientation },
+      chosenScenes.flatMap((scene) =>
+        themes.map((theme) => async () => {
+          const screen = [scene, theme, textSize, orientation].filter(Boolean).join("-");
+          captures.push(await captureScene({ bin, forwarded, scene, theme, screen, outDir }));
+        }),
+      ),
+    );
 
     const reportPath = path.join(outDir, "report.md");
     fs.writeFileSync(reportPath, renderMarkdownReport(captures), "utf8");
