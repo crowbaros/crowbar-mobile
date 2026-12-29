@@ -32,7 +32,9 @@ function searchable(text: string) {
     .toLowerCase();
 }
 
-export function grouped({ threads, projects }: Snapshot, archived: boolean, query = "") {
+export type ThreadIndex = Pick<Snapshot, "threads" | "projects">;
+
+export function grouped({ threads, projects }: ThreadIndex, archived: boolean, query = "") {
   const titles = new Map(projects.map((p) => [p.id, p.name]));
   const projectTitle = (project: string | null) =>
     project === null ? "No project" : (titles.get(project) ?? project);

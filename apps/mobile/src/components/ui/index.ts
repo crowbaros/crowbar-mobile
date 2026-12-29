@@ -6,7 +6,15 @@ export { DisclosureList, DisclosureRow, DisclosureStack } from "./DisclosureRow"
 export { FencedCode } from "./FencedCode";
 export { ImageThumbnail } from "./ImageThumbnail";
 export { ImageViewer } from "./ImageViewer";
-export { GroupedItemFrame, ListChoiceRow, ListRow, ListSection, SectionHeader } from "./List";
+export { KeyboardPage, useKeyboardDrag } from "./KeyboardPage";
+export {
+  GroupedItemFrame,
+  ListChoiceRow,
+  ListRow,
+  ListSection,
+  ListSwitchRow,
+  SectionHeader,
+} from "./List";
 export {
   copyText,
   prepareSearchField,
@@ -21,5 +29,5 @@ export { OutputText, OutputHeading, OutputWell, TextPane } from "./Output";
 export { PromptCard } from "./PromptCard";
 export { Prose } from "./Prose";
 export { SwipeableRow, type SwipeAction } from "./SwipeableRow";
-export { CodeBlock, Copy, Field, KeyboardPage, Notice, Page, Surface, styles } from "./primitives";
+export { CodeBlock, Copy, Field, Notice, Page, Surface, styles } from "./primitives";
 export { StatusDot, StatusPill } from "./StatusBadge";

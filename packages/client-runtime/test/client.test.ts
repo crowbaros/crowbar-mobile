@@ -802,6 +802,33 @@ test("stream bursts share a checkpoint and backgrounding flushes the view and cu
   assert.equal(saved.snapshot.turns[0].answer, "a".repeat(20) + "b");
 });
 
+test("streamed text changes only its own turn, so nothing else on screen has to render again", async (t) => {
+  const { start, machine } = setup(t);
+  const settled: Turn = { ...turn, turn: String(BigInt(turn.turn) - 1n), state: "failed" };
+  const other: Turn = { ...turn, thread: "other", state: "failed" };
+  const socket = await start();
+  socket.receive(initial(0, { ...snapshot, turns: [settled, turn, other] }));
+  const before = machine.threadTurns(turn.thread);
+  const { failedThreads, snapshot: old } = machine.getState();
+  assert.deepEqual(before.ids, [settled.turn, turn.turn]);
+
+  socket.receive(delta(1, "more"));
+  machine.flush();
+  const after = machine.threadTurns(turn.thread);
+  assert.equal(after.byId.get(turn.turn)?.answer, turn.answer + "more");
+  assert.equal(after.ids, before.ids);
+  assert.equal(after.byId.get(settled.turn), before.byId.get(settled.turn));
+  assert.equal(machine.getState().snapshot.threads, old.threads);
+  assert.equal(machine.getState().failedThreads, failedThreads);
+
+  socket.receive({
+    type: "event",
+    cursor: cursor(2),
+    event: { type: "turn", turn: { ...turn, turn: String(BigInt(turn.turn) + 1n) } },
+  });
+  assert.equal(machine.threadTurns(turn.thread).ids.length, 3);
+});
+
 test("offline history survives a host epoch but never fills the live view or revives removed threads", async (t) => {
   const { start, machine, cache, auth } = setup(t);
   const socket = await start();
@@ -823,6 +850,63 @@ test("offline history survives a host epoch but never fills the live view or rev
   });
   machine.stop();
   assert.deepEqual(new Client(cache, auth).machine(registration.id).getState().snapshot.turns, []);
+});
+
+test("a thread keeps its saved turns through a new snapshot until its newest page connects to them", async (t) => {
+  const { start, machine, auth } = setup(t);
+  const socket = await start();
+  const done = (n: number, answer = "") => ({
+    ...turn,
+    turn: String(n),
+    state: "done" as const,
+    answer,
+  });
+  const shown = () => machine.threadTurns(thread.id).ids.map(Number);
+  const page = (turns: Turn[], more: boolean) => {
+    auth.request = async () => ({
+      type: "turns",
+      cursor: machine.getState().cursor!,
+      turns,
+      more,
+    });
+    return machine.history(thread.id);
+  };
+  const restart = (epoch: string, latest: number) =>
+    socket.receive({
+      type: "resync",
+      cursor: cursor(0, epoch.repeat(32)),
+      snapshot: { ...snapshot, turns: [done(latest)] },
+    });
+  socket.receive(initial(0, { ...snapshot, turns: [1, 2, 3, 4, 5].map((n) => done(n)) }));
+
+  restart("c", 6);
+  assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6]);
+  assert.equal(machine.threadTurns(thread.id), machine.threadTurns(thread.id));
+  auth.request = async () => ({ type: "error", message: "Busy" });
+  await assert.rejects(machine.history(thread.id));
+  assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6]);
+
+  const summary = { files: 3, incomplete: false, with_others: 0 };
+  socket.receive({
+    type: "event",
+    cursor: cursor(1, "c".repeat(32)),
+    event: { type: "turn_changes", thread: thread.id, turn: "2", summary },
+  });
+  assert.equal(await page([done(4, "new"), done(5, "new"), done(6)], true), undefined);
+  assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6]);
+  assert.equal(machine.threadTurns(thread.id).byId.get("4")!.answer, "new");
+  assert.deepEqual(machine.threadTurns(thread.id).byId.get("2")!.changes, summary);
+
+  restart("d", 10);
+  assert.equal(await page([done(9), done(10)], true), "9");
+  assert.deepEqual(shown(), [9, 10]);
+  restart("f", 11);
+  assert.equal(await page([done(11)], true), "9");
+
+  restart("e", 12);
+  assert.deepEqual(shown(), [9, 10, 11, 12], "turns that were dropped do not come back");
+  assert.equal(await page([done(12)], false), undefined, "the host has nothing older");
+  assert.deepEqual(shown(), [12]);
 });
 
 test("history returns the page boundary even if an older active turn is already in the snapshot", async (t) => {

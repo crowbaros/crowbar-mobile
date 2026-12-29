@@ -29,6 +29,32 @@ export function turnKey({ thread, turn }: Pick<Turn, "thread" | "turn">) {
   return JSON.stringify([thread, turn]);
 }
 
+/** `ids` keeps its identity until the thread gains or loses a turn, however its turns change. */
+export interface ThreadTurns {
+  readonly ids: readonly string[];
+  readonly byId: ReadonlyMap<string, Turn>;
+}
+
+export function turnsByThread(
+  turns: readonly Turn[],
+  previous?: ReadonlyMap<string, ThreadTurns>,
+): ReadonlyMap<string, ThreadTurns> {
+  const threads = new Map<string, Map<string, Turn>>();
+  for (const turn of turns) {
+    const known = threads.get(turn.thread);
+    if (known) known.set(turn.turn, turn);
+    else threads.set(turn.thread, new Map([[turn.turn, turn]]));
+  }
+  return new Map(
+    Array.from(threads, ([thread, byId]) => {
+      const ids = Array.from(byId.keys());
+      const old = previous?.get(thread)?.ids;
+      const same = old?.length === ids.length && old.every((id, i) => id === ids[i]);
+      return [thread, { ids: same ? old : ids, byId }];
+    }),
+  );
+}
+
 export function mergeTurns(snapshot: Snapshot, incoming: Turn[]): Snapshot {
   const turns = new Map(snapshot.turns.map((turn) => [turnKey(turn), turn]));
   for (const turn of incoming) turns.set(turnKey(turn), turn);

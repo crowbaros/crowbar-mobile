@@ -17,7 +17,7 @@ export type ScenarioDriver = {
     options?: { readonly waitText?: string },
   ) => void;
   readonly snapshot: () => Snapshot;
-  readonly press: (ref: string) => void;
+  readonly press: (ref: string, options?: { readonly settle?: boolean }) => void;
   readonly fill: (ref: string, text: string) => void;
   readonly scroll: (direction: "up" | "down" | "top" | "bottom", amount?: number) => void;
   readonly scrollTo: (selector: string) => void;
@@ -174,6 +174,45 @@ function swipeRowLeft(
   driver.swipe(startX, midY, distance === "reveal" ? startX - 120 : row.rect.x + 16, midY);
 }
 
+function topOf(snapshot: Snapshot, pattern: RegExp, context: string): number {
+  const { rect } = findNode(snapshot, pattern, (n) => n.rect !== undefined);
+  if (!rect) throw new Error(`Expected a rect for ${pattern} (${context})`);
+  return rect.y;
+}
+
+const READING_TOLERANCE = 1;
+
+/** The reading position holds: this turn has not moved since `before`. */
+function assertHeld(before: number, snapshot: Snapshot, pattern: RegExp, context: string): void {
+  const after = topOf(snapshot, pattern, context);
+  if (Math.abs(after - before) > READING_TOLERANCE) {
+    throw new Error(`Expected ${pattern} to stay at y=${before}, moved to y=${after} (${context})`);
+  }
+}
+
+/** Loads one page of Earlier turns from the top of the list, and checks `anchor` stays put. */
+function pageEarlierTurns(
+  driver: ScenarioDriver,
+  scene: "thread" | "stream",
+  anchor: RegExp,
+  context: string,
+): number {
+  driver.scroll("top");
+  driver.waitForSelector('label="Earlier turns"', 10_000);
+  const atTop = snapshotInPreview(driver, scene, "light");
+  const before = topOf(atTop, anchor, context);
+  // Settling after the press hid a jump that came with the next streamed line.
+  driver.press(findRef(atTop, /^Earlier turns$/), { settle: false });
+  driver.waitForAbsent('label="Earlier turns"', 10_000);
+  driver.waitForText("Latest turn", 10_000);
+  assertHeld(before, snapshotInPreview(driver, scene, "light"), anchor, context);
+  driver.waitForAbsent('label="Loading…"', 10_000);
+  const loaded = snapshotInPreview(driver, scene, "light");
+  assertTextAbsent(loaded, /^Try again$/, context);
+  assertHeld(before, loaded, anchor, context);
+  return before;
+}
+
 function rowSelector(row: SnapshotNode): string {
   return `label="${(row.label ?? "").replace(/"/g, '\\"')}"`;
 }
@@ -198,8 +237,8 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
     snapshot() {
       return parseSnapshotEnvelope(run(["snapshot", "--json"]));
     },
-    press(ref) {
-      run(["press", ref.startsWith("@") ? ref : `@${ref}`, "--settle"]);
+    press(ref, { settle = true } = {}) {
+      run(["press", ref.startsWith("@") ? ref : `@${ref}`, ...(settle ? ["--settle"] : [])]);
     },
     fill(ref, text) {
       run(["fill", ref.startsWith("@") ? ref : `@${ref}`, text, "--settle"]);
@@ -498,6 +537,54 @@ export const scenarios: readonly Scenario[] = [
     },
   },
   {
+    id: "stream-read-back",
+    summary: "Read back while a turn streams, without being moved, then return to the latest text",
+    run(driver) {
+      const reading = /Add the walking time to the route card/;
+      const streaming = openAndVerifyPreview(driver, "stream", "dark", "riverside path is shorter");
+      assertTextAbsent(streaming, /^Latest turn$/, "read-back-following");
+      const { viewport } = streaming;
+      const midX = viewport.width / 2;
+      driver.swipe(midX, viewport.height * 0.4, midX, viewport.height * 0.55);
+      driver.waitForText("Latest turn", 10_000);
+      const paused = snapshotInPreview(driver, "stream", "dark");
+      assertCleanLayout(paused, "read-back-paused");
+      assertTextPresent(paused, /^Stop$/, "read-back-still-streaming");
+      const before = topOf(paused, reading, "read-back-paused");
+
+      assertHeld(before, snapshotInPreview(driver, "stream", "dark"), reading, "read-back-deltas");
+      driver.waitForAbsent('label="Stop"', 60_000);
+      const finished = snapshotInPreview(driver, "stream", "dark");
+      assertHeld(before, finished, reading, "read-back-finished");
+      assertTextAbsent(finished, /17 minutes/, "read-back-finished");
+
+      driver.press(findRef(finished, /^Latest turn$/));
+      driver.waitForAbsent('label="Latest turn"', 10_000);
+      driver.waitForText("17 minutes", 10_000);
+      assertCleanLayout(snapshotInPreview(driver, "stream", "dark"), "read-back-returned");
+    },
+  },
+  {
+    id: "stream-earlier-turns",
+    summary: "Page back to the first turn while a turn streams, without being moved by later text",
+    run(driver) {
+      const reading = /How long is each walk/;
+      openAndVerifyPreview(driver, "stream", "light", "riverside path is shorter");
+      pageEarlierTurns(driver, "stream", /Which entrance has/, "stream-paging-first-page");
+      const before = pageEarlierTurns(driver, "stream", reading, "stream-paging-last-page");
+      const paged = snapshotInPreview(driver, "stream", "light");
+      assertTextAbsent(paged, /^Earlier turns$/, "stream-paging-no-more");
+      assertTextPresent(paged, /^Stop$/, "stream-paging-still-streaming");
+
+      driver.waitForAbsent('label="Stop"', 60_000);
+      const finished = snapshotInPreview(driver, "stream", "light");
+      assertHeld(before, finished, reading, "stream-paging-finished");
+
+      driver.scroll("top");
+      driver.waitForText("Which streets around the station", 10_000);
+    },
+  },
+  {
     id: "draft-persistence",
     summary:
       "Navigate from a drafted thread back to Threads, verify Draft badge, and restore draft",
@@ -578,36 +665,19 @@ export const scenarios: readonly Scenario[] = [
   {
     id: "thread-paging-and-disclosure",
     summary:
-      "Open a work row's loaded text in the Inspector without a new request, page Earlier turns without jumping, and return to Latest",
+      "Open a work row's loaded text in the Inspector without a new request, page Earlier turns twice without moving, and return to Latest",
     run(driver) {
       for (const theme of ["dark", "light"] as const) readInlineThenInspect(driver, theme);
 
-      driver.scroll("top");
-      driver.waitForSelector('label="Earlier turns"', 10_000);
-      const atTop = snapshotInPreview(driver, "thread", "light");
-      assertTextPresent(atTop, /^Earlier turns$/, "paging-earlier-visible");
-      const anchorBefore = findNode(atTop, /useful offline/i);
-      if (!anchorBefore.rect) throw new Error("Expected anchor turn rect before paging");
-
-      driver.press(findRef(atTop, /^Earlier turns$/));
-      driver.waitForAbsent('label="Earlier turns"', 10_000);
-      driver.waitForText("Latest turn", 10_000);
-      const afterPage = snapshotInPreview(driver, "thread", "light");
-      const anchorAfter = findNode(afterPage, /useful offline/i);
-      if (!anchorAfter.rect) throw new Error("Expected anchor turn rect after paging");
-      if (Math.abs(anchorAfter.rect.y - anchorBefore.rect.y) > 48) {
-        throw new Error(
-          `Expected paged anchor to stay near y=${Math.round(anchorBefore.rect.y)}, moved to y=${Math.round(anchorAfter.rect.y)}`,
-        );
-      }
-      assertTextPresent(afterPage, /^Latest turn$/, "paging-latest-pill-visible");
+      pageEarlierTurns(driver, "thread", /useful offline/i, "paging-first-page");
+      pageEarlierTurns(driver, "thread", /example for a transfer/i, "paging-second-page");
 
       driver.scroll("top");
-      driver.waitForText("How do we handle delays?", 10_000);
-      const scrolledOlder = snapshotInPreview(driver, "thread", "light");
-      assertTextPresent(scrolledOlder, /How do we handle delays\?/i, "paging-older-turn-visible");
+      driver.waitForText("What should riders see first?", 10_000);
+      const oldest = snapshotInPreview(driver, "thread", "light");
+      assertTextAbsent(oldest, /^Earlier turns$/, "paging-no-more");
 
-      driver.press(findRef(scrolledOlder, /^Latest turn$/));
+      driver.press(findRef(oldest, /^Latest turn$/));
       driver.waitForAbsent('label="Latest turn"', 10_000);
       driver.waitForText("Central Station at 8:16", 10_000);
       const backAtBottom = snapshotInPreview(driver, "thread", "light");
