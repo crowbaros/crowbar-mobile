@@ -86,63 +86,9 @@ final class CrowbarMenuButtonView: ExpoView {
       highlighted && !disabled ? UIColor.label.withAlphaComponent(0.08) : .clear
   }
 
-  private func makeAction(_ item: [String: Any]) -> UIAction? {
-    guard let id = item["id"] as? String, let title = item["title"] as? String else { return nil }
-    let subtitle = item["subtitle"] as? String
-    let iconName = item["icon"] as? String
-    let selected = item["selected"] as? Bool ?? false
-    let destructive = item["destructive"] as? Bool ?? false
-    let itemDisabled = item["disabled"] as? Bool ?? false
-
-    var attributes: UIMenuElement.Attributes = []
-    if destructive { attributes.insert(.destructive) }
-    if itemDisabled { attributes.insert(.disabled) }
-
-    let image = iconName.flatMap { name -> UIImage? in
-      guard !name.isEmpty else { return nil }
-      return UIImage(systemName: name)
-    }
-
-    return UIAction(
-      title: title,
-      subtitle: subtitle,
-      image: image,
-      attributes: attributes,
-      state: selected ? .on : .off
-    ) { [weak self] _ in
+  private func rebuildMenu() {
+    button.menu = crowbarMenu(title: menuTitle, items: items) { [weak self] id in
       self?.onSelect(["id": id])
     }
-  }
-
-  private func rebuildMenu() {
-    var elements: [UIMenuElement] = []
-    var currentSection: String?
-    var sectionActions: [UIAction] = []
-
-    func flushSection() {
-      guard let section = currentSection, !sectionActions.isEmpty else { return }
-      let title = section == "_divider" ? "" : section
-      elements.append(UIMenu(title: title, options: .displayInline, children: sectionActions))
-      currentSection = nil
-      sectionActions = []
-    }
-
-    for item in items {
-      guard let action = makeAction(item) else { continue }
-      let section = (item["section"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-      if let section, !section.isEmpty {
-        if currentSection != section {
-          flushSection()
-          currentSection = section
-        }
-        sectionActions.append(action)
-      } else {
-        flushSection()
-        elements.append(action)
-      }
-    }
-    flushSection()
-
-    button.menu = elements.isEmpty ? nil : UIMenu(title: menuTitle, children: elements)
   }
 }

@@ -128,6 +128,10 @@ export function GroupedItemFrame({
   );
 }
 
+// Just under the hold that makes UIKit show a context menu.
+const MENU_HOLD_MS = 350;
+function ignoreLongPress() {}
+
 export function ListRow({
   title,
   subtitle,
@@ -141,8 +145,10 @@ export function ListRow({
   showCheckmark = true,
   selectionStyle = "checkmark",
   tone = "default",
+  emphasis = "default",
   disabled = false,
   onPress,
+  holdOpensMenu = false,
   accessibilityLabel,
   accessibilityHint,
   accessibilityActions,
@@ -160,8 +166,11 @@ export function ListRow({
   readonly showCheckmark?: boolean;
   readonly selectionStyle?: "checkmark" | "highlight";
   readonly tone?: "default" | "destructive";
+  readonly emphasis?: "default" | "strong" | "quiet";
   readonly disabled?: boolean;
   readonly onPress?: () => void;
+  /** A native menu owns the long press, so letting go after one is not a tap. */
+  readonly holdOpensMenu?: boolean;
   readonly accessibilityLabel?: string;
   readonly accessibilityHint?: string;
   readonly accessibilityActions?: ReadonlyArray<AccessibilityActionInfo>;
@@ -174,7 +183,12 @@ export function ListRow({
   const resolvedActions = accessibilityActions ?? swipeA11y?.accessibilityActions;
   const resolvedActionHandler = onAccessibilityAction ?? swipeA11y?.onAccessibilityAction;
   const stackDetail = fontScale >= 1.4;
-  const titleColor = tone === "destructive" ? theme.status.danger : theme.text.primary;
+  const titleColor =
+    tone === "destructive"
+      ? theme.status.danger
+      : emphasis === "quiet"
+        ? theme.text.muted
+        : theme.text.primary;
   const showSelectedCheck = Boolean(selected) && showCheckmark && selectionStyle === "checkmark";
   const showSelectedHighlight = Boolean(selected) && selectionStyle === "highlight";
   const selectedBg = showSelectedHighlight ? theme.bg.accentSurface : "transparent";
@@ -189,7 +203,14 @@ export function ListRow({
       ) : null}
       {leading ? <View style={listStyles.leading}>{leading}</View> : null}
       <View style={listStyles.textColumn}>
-        <Text style={[listStyles.rowTitle, { color: titleColor }]} numberOfLines={2}>
+        <Text
+          style={[
+            listStyles.rowTitle,
+            emphasis === "strong" && listStyles.rowTitleStrong,
+            { color: titleColor },
+          ]}
+          numberOfLines={stackDetail ? 4 : 2}
+        >
           {title}
         </Text>
         {subtitle ? (
@@ -256,6 +277,8 @@ export function ListRow({
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onPress={onPress}
+      onLongPress={holdOpensMenu ? ignoreLongPress : undefined}
+      delayLongPress={MENU_HOLD_MS}
       style={({ pressed }) => [
         listStyles.rowContainer,
         {
@@ -392,6 +415,9 @@ const listStyles = StyleSheet.create({
     ...typography.label,
     fontSize: 16,
     lineHeight: 22,
+  },
+  rowTitleStrong: {
+    ...typography.bold,
   },
   rowSubtitle: {
     ...typography.body,

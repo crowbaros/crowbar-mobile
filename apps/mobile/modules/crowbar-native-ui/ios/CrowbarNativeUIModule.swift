@@ -5,6 +5,10 @@ public final class CrowbarNativeUIModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CrowbarNativeUI")
 
+    AsyncFunction("prepareSearchField") { (placeholderColor: UIColor) in
+      SearchFieldSetup.shared.apply(placeholderColor)
+    }.runOnQueue(.main)
+
     View(CrowbarSymbolView.self) {
       ViewName("Symbol")
       Prop("name") { (view: CrowbarSymbolView, value: String) in view.name = value }
@@ -65,6 +69,26 @@ public final class CrowbarNativeUIModule: Module {
       Prop("heading") { (view: CrowbarMenuButtonView, value: Bool) in view.heading = value }
       Prop("accessibilityLabelText") { (view: CrowbarMenuButtonView, value: String?) in
         view.accessibilityLabelText = value ?? ""
+      }
+    }
+
+    View(CrowbarSwipeRowView.self) {
+      ViewName("SwipeRow")
+      Events("onAction", "onMenuSelect")
+      Prop("actions") { (view: CrowbarSwipeRowView, value: [SwipeRowAction]) in
+        view.actions = value
+      }
+      Prop("menuItems") { (view: CrowbarSwipeRowView, value: [[String: Any]]) in
+        view.menuItems = value
+      }
+      Prop("previewColor") { (view: CrowbarSwipeRowView, value: UIColor) in
+        view.previewColor = value
+      }
+      Prop("appearance") { (view: CrowbarSwipeRowView, value: String) in
+        view.appearance = value
+      }
+      Prop("disabled") { (view: CrowbarSwipeRowView, value: Bool) in
+        view.disabled = value
       }
     }
   }

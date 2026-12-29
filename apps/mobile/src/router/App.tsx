@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { AppState, Linking, useColorScheme, View } from "react-native";
+import {
+  Appearance as NativeAppearance,
+  AppState,
+  Linking,
+  useColorScheme,
+  View,
+} from "react-native";
 import {
   NavigationContainer,
   useNavigationContainerRef,
@@ -25,7 +31,8 @@ import { ConnectionTitle, SessionContext, useMachine } from "../layout/session";
 import { PaneInsets } from "../layout/split";
 import { WorkspaceShell, useWorkspaceLayout } from "../layout/workspace";
 import { Pair, Settings } from "../features/Pair";
-import { ThreadListContent, Threads, Thread } from "../features/Threads";
+import { SidebarSearch, ThreadListContent } from "../features/ThreadList";
+import { Threads, Thread } from "../features/Threads";
 import { useThreadExit } from "../features/autoSelect";
 import { New } from "../features/NewThread";
 import {
@@ -208,6 +215,13 @@ export function Workspace({
     };
   }, [machine]);
 
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- give UIKit chrome (search toolbar, refresh spinner, alerts) the app's chosen appearance
+  useEffect(() => {
+    NativeAppearance.setColorScheme(
+      appearance === "System" ? "unspecified" : appearance === "Dark" ? "dark" : "light",
+    );
+  }, [appearance]);
+
   function syncNavState(state: Parameters<typeof activeThreadFromState>[0]) {
     const nextThread = activeThreadFromState(state);
     const nextModal = hasModalRoute(state);
@@ -292,6 +306,7 @@ export function Workspace({
                     onSettings={() => openSettingsFromRoot(navigation)}
                   />
                 ),
+                search: <SidebarSearch />,
               }
             }
           >

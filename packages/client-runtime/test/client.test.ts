@@ -365,6 +365,163 @@ test("reconnect skips the backoff wait without a second attempt, socket or orpha
   assert.equal(attempts, revoked);
 });
 
+test("a requested refresh settles when a snapshot arrives, the machine is unreachable or access ends", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { machine, start, sockets, auth } = setup(t);
+  await machine.refresh();
+  const socket = await start();
+  socket.receive(initial());
+  const { snapshotVersion } = machine.getState();
+  let settled = 0;
+  const refresh = () => void machine.refresh().then(() => settled++);
+
+  refresh();
+  await flush();
+  assert.deepEqual(socket.sent, [{}, {}]);
+  assert.equal(settled, 0);
+  socket.receive(initial(1));
+  await flush();
+  assert.equal(settled, 1);
+  assert.equal(machine.getState().snapshotVersion, snapshotVersion + 1);
+
+  refresh();
+  socket.close();
+  await flush();
+  assert.equal(settled, 2);
+
+  const { renew } = auth;
+  auth.renew = async () => {
+    throw new Error("Unreachable");
+  };
+  refresh();
+  await flush();
+  assert.equal(settled, 3);
+  assert.equal(machine.getState().transport, "offline");
+
+  auth.renew = renew;
+  refresh();
+  await flush();
+  sockets.at(-1)!.onopen?.();
+  await flush();
+  assert.equal(machine.getState().sync, "live");
+  assert.equal(settled, 4);
+
+  auth.renew = async () => {
+    throw new RevokedError();
+  };
+  sockets.at(-1)!.close();
+  refresh();
+  await flush();
+  assert.equal(settled, 5);
+  refresh();
+  await flush();
+  assert.equal(settled, 6);
+  assert.equal(machine.getState().transport, "revoked");
+});
+
+test("returning to the app replaces a socket that never answered a refresh", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { machine, start, sockets } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  const { snapshotVersion } = machine.getState();
+  let settled = false;
+  void machine.refresh().then(() => (settled = true));
+  machine.resume();
+  await flush();
+  assert.equal(socket.closed, true);
+  assert.equal(sockets.length, 2);
+  assert.equal(settled, false);
+  sockets[1].onopen?.();
+  await flush();
+  assert.equal(settled, true);
+  assert.equal(machine.getState().sync, "live");
+  assert.equal(machine.getState().snapshotVersion, snapshotVersion);
+});
+
+test("returning to the app also replaces a socket whose refresh joined an unanswered resume", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { machine, start, sockets } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  machine.resume();
+  machine.resume();
+  await flush();
+  assert.equal(sockets.length, 1);
+  void machine.refresh();
+  assert.deepEqual(socket.sent, [{}, {}]);
+  machine.flush();
+  machine.resume();
+  await flush();
+  assert.equal(socket.closed, true);
+  assert.equal(sockets.length, 2);
+});
+
+test("a run start is known only for a turn seen starting live, and lasts until that turn ends", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 5000 });
+  const { machine, start } = setup(t);
+  const starts = () => Array.from(machine.getState().runStarts);
+  const running = (n: number): Turn => ({ ...turn, turn: String(n), state: "running" });
+  const event = (sequence: number, row: Turn) => ({
+    type: "event",
+    cursor: cursor(sequence),
+    event: { type: "turn", turn: row },
+  });
+  const socket = await start();
+  const first = Number(turn.turn);
+  socket.receive(initial(0, { ...snapshot, turns: [running(first)] }));
+  socket.receive(event(1, running(first)));
+  assert.deepEqual(starts(), []);
+
+  socket.receive(event(2, { ...turn, state: "done" }));
+  t.mock.timers.tick(1000);
+  socket.receive(event(3, running(first + 1)));
+  const known = [[thread.id, { turn: String(first + 1), at: 6000 }]];
+  assert.deepEqual(starts(), known);
+  t.mock.timers.tick(1000);
+  socket.receive(event(4, { ...running(first + 1), answer: "More" }));
+  socket.receive(initial(5, { ...snapshot, turns: [turn, running(first + 1)] }));
+  assert.deepEqual(starts(), known);
+  socket.receive(event(6, { ...running(first + 1), state: "done" }));
+  assert.deepEqual(starts(), []);
+});
+
+test("failed follows the host's latest turn and never a saved offline one", async (t) => {
+  const { cache, auth, machine, start } = setup(t);
+  const failed = () => Array.from(machine.getState().failedThreads);
+  const row = (n: number, state: Turn["state"]): Turn => ({ ...turn, turn: String(n), state });
+  const event = (sequence: number, next: Turn) => ({
+    type: "event",
+    cursor: cursor(sequence),
+    event: { type: "turn", turn: next },
+  });
+  const socket = await start();
+  socket.receive(initial(0, { ...snapshot, turns: [row(9, "failed")] }));
+  assert.deepEqual(failed(), [thread.id]);
+  socket.receive(event(1, row(10, "done")));
+  assert.deepEqual(failed(), []);
+  socket.receive(event(2, row(11, "failed")));
+  assert.deepEqual(failed(), [thread.id]);
+  machine.stop();
+  assert.deepEqual(failed(), [thread.id]);
+
+  // Turn 12 succeeds while this client is away, then a restarted host sends no idle turns.
+  const again = await start();
+  again.receive({
+    type: "resync",
+    cursor: cursor(0, "c".repeat(32)),
+    snapshot: { ...snapshot, turns: [] },
+  });
+  assert.equal(machine.getState().sync, "live");
+  assert.deepEqual(failed(), []);
+  machine.stop();
+  assert.equal(machine.getState().snapshot.turns.at(-1)?.state, "failed");
+  assert.deepEqual(failed(), []);
+  const reopened = new Client(cache, auth).machine(registration.id).getState();
+  assert.equal(reopened.snapshot.turns.at(-1)?.state, "failed");
+  assert.equal(reopened.failedThreads.size, 0);
+});
+
 test("a cold open uses SQLite immediately, with no credentials or private answers in its rows", async (t) => {
   const { db, cache, machine, start, auth } = setup(t);
   const socket = await start();

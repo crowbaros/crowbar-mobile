@@ -174,6 +174,7 @@ export function samples() {
           },
         ],
       }),
+      thread("failed", "Translate the station signs", { project: "notes" }),
       thread("archive", "Sort the spring trip notes", {
         project: "notes",
         archived: true,
@@ -212,6 +213,10 @@ export function samples() {
         "Show me how a masked field works.",
         "Only sample text belongs in this preview.",
       ),
+      turn("failed", 1, "Translate the platform signs into Spanish.", "", {
+        state: "failed",
+        error: "The sample model stopped responding.",
+      }),
       turn(
         "archive",
         1,

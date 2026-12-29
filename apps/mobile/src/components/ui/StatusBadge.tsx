@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { radius, spacing, typography, useTheme, type ThemeTokens } from "../../design/tokens";
 import { SFSymbol, type SymbolTone } from "./NativeControls";
@@ -44,16 +45,47 @@ export function StatusDot({
   );
 }
 
+function elapsed(since: number, now: number) {
+  const seconds = Math.max(0, Math.floor((now - since) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const two = (value: number) => String(value).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${two(minutes % 60)}:${two(seconds % 60)}`
+    : `${minutes}:${two(seconds % 60)}`;
+}
+
+/** Keeps its own clock so a ticking second re-renders this text and nothing around it. */
+function ElapsedText({ since, color }: { readonly since: number; readonly color: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- subscribe this one label to the wall clock
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <Text
+      accessibilityElementsHidden
+      numberOfLines={1}
+      style={[statusStyles.label, statusStyles.elapsed, { color }]}
+    >
+      {elapsed(since, now)}
+    </Text>
+  );
+}
+
 export function StatusPill({
   label,
   tone = "neutral",
   icon,
   dot,
+  since,
 }: {
   readonly label: string;
   readonly tone?: StatusPillTone;
   readonly icon?: string;
   readonly dot?: StatusDotTone;
+  readonly since?: number;
 }) {
   const theme = useTheme();
   const backgroundColor =
@@ -99,6 +131,7 @@ export function StatusPill({
       <Text numberOfLines={1} style={[statusStyles.label, { color: textColor }]}>
         {label}
       </Text>
+      {since === undefined ? null : <ElapsedText since={since} color={textColor} />}
     </View>
   );
 }
@@ -120,5 +153,9 @@ const statusStyles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     flexShrink: 1,
+  },
+  elapsed: {
+    flexShrink: 0,
+    fontVariant: ["tabular-nums"],
   },
 });

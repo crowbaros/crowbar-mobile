@@ -28,10 +28,12 @@ import {
 import {
   apply,
   compareTurns,
+  failedThreads,
   follows,
   mergeTurns,
   ordered,
   reached,
+  runningStarts,
   turnKey,
   type View,
 } from "./view.ts";
@@ -47,6 +49,15 @@ export interface MachineState extends View {
   drafts: ReadonlyMap<string, string>;
   unsavedDrafts: ReadonlySet<string>;
   newThread: "idle" | "sending" | "unconfirmed";
+  /** When this client saw a turn start live, keyed by thread. v1 sends no start times. */
+  runStarts: ReadonlyMap<string, RunStart>;
+  /** From the host's own turns only. Saved offline turns can predate a later success. */
+  failedThreads: ReadonlySet<string>;
+}
+
+export interface RunStart {
+  readonly turn: string;
+  readonly at: number;
 }
 
 type Connection = Pick<Auth, "request" | "renew" | "socket">;
@@ -122,6 +133,7 @@ export class MachineClient {
   private target?: Cursor;
   private awaitingSnapshot = false;
   private foreground = false;
+  private refreshing = false;
   private revision = 0;
   private probeId = 0;
   private changed = new Map<string, string>();
@@ -147,6 +159,8 @@ export class MachineClient {
       drafts: cache.drafts(registration.id),
       unsavedDrafts: new Set<string>(),
       newThread: "idle",
+      runStarts: new Map(),
+      failedThreads: failedThreads(view.snapshot),
     };
     this.visible = this.display();
   }
@@ -169,7 +183,10 @@ export class MachineClient {
   };
 
   private update(change: Partial<MachineState>) {
+    const { snapshot } = this.state;
     this.state = { ...this.state, ...change };
+    if (this.state.snapshot !== snapshot)
+      this.state.failedThreads = failedThreads(this.state.snapshot);
     this.visible = this.display();
     for (const listener of this.listeners) listener();
   }
@@ -403,14 +420,37 @@ export class MachineClient {
   }
 
   resume() {
-    if (!this.active || this.terminal() || this.foreground) return;
+    if (!this.active || this.terminal()) return;
+    // The socket may have died in the background with this refresh still unanswered.
+    if (this.foreground && this.refreshing) return void this.connect();
+    if (this.foreground) return;
     if (this.state.transport === "online") this.resync(this.state.sync === "live");
     else void this.connect();
+  }
+
+  /** Asks the host for a fresh snapshot now. Settles once live again or known to be unreachable. */
+  refresh(): Promise<void> {
+    if (!this.active || this.terminal()) return Promise.resolve();
+    if (this.state.transport === "offline") void this.connect();
+    else if (this.state.sync === "live") this.resync(true);
+    // Also covers joining a resync that resume() began and the host has not answered.
+    if (this.foreground) this.refreshing = true;
+    return new Promise((resolve) => {
+      const settle = () => {
+        const { sync, transport } = this.state;
+        if (sync !== "live" && (transport === "connecting" || transport === "online")) return;
+        unsubscribe();
+        resolve();
+      };
+      const unsubscribe = this.subscribe(settle);
+      settle();
+    });
   }
 
   private resync(foreground = false) {
     this.probeId++;
     this.foreground = foreground;
+    this.refreshing = false;
     this.awaitingSnapshot = !foreground;
     this.target = undefined;
     this.invalidateReads();
@@ -478,7 +518,22 @@ export class MachineClient {
     } catch {
       cacheFailed = true;
     }
-    this.update({ snapshot, cursor, snapshotVersion, cacheFailed });
+    this.update({
+      snapshot,
+      cursor,
+      snapshotVersion,
+      cacheFailed,
+      runStarts: runningStarts(this.state.runStarts, snapshot),
+    });
+  }
+
+  private withRunStart({ thread, turn, state }: Turn) {
+    const { sync, snapshot, runStarts } = this.state;
+    if (sync !== "live" || state !== "running") return runStarts;
+    const known = snapshot.turns.some(
+      (row) => row.thread === thread && BigInt(row.turn) >= BigInt(turn),
+    );
+    return known ? runStarts : new Map(runStarts).set(thread, { turn, at: Date.now() });
   }
 
   private receive(frame: Frame) {
@@ -540,7 +595,13 @@ export class MachineClient {
     }
     if (event.type === "answer_delta" || event.type === "turn" || event.type === "turn_changes") {
       this.checkpoint ??= setTimeout(() => this.flush(), 350);
-      this.update({ snapshot, cursor });
+      this.update({
+        snapshot,
+        cursor,
+        ...(event.type === "turn" && {
+          runStarts: runningStarts(this.withRunStart(event.turn), snapshot),
+        }),
+      });
     } else this.save(snapshot, cursor);
     if (this.target && reached(cursor, this.target)) this.live();
   }

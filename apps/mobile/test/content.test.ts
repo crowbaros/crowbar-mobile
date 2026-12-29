@@ -2,7 +2,6 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { type Row, type Thread } from "@crowbar/contracts";
 import {
-  activity,
   decodeOptionId,
   encodeOptionId,
   NULL_MENU_ID,
@@ -19,6 +18,7 @@ import {
   newThreadMode,
   questionResponses,
   seenForOpenThread,
+  threadStatuses,
 } from "../src/features/content";
 
 function thread(id: string, project: string | null, updated: string): Thread {
@@ -85,9 +85,46 @@ test("thread lists partition by archive and project and keep both waiting states
     ["No project", ["c"]],
   ]);
   assert.deepEqual(groups(true), [["Library", ["d"]]]);
-  assert.equal(activity(waiting), "Needs you · Waiting on desktop · Unread");
-  assert.equal(activity({ ...waiting, pending: [] }), "Waiting on desktop · Unread");
   assert.equal(snapshot.threads[0].id, "b");
+});
+
+test("search matches every word across title, project and model within the chosen archive filter", () => {
+  const snapshot = {
+    projects: [{ id: "p", name: "Café maps" }],
+    turns: [],
+    threads: [
+      { ...thread("Route card", "p", "4"), model: "GPT-6.3" },
+      thread("Route notes", null, "3"),
+      { ...thread("Old route", "p", "2"), archived: true },
+    ],
+  };
+  const found = (query: string, archived = false) =>
+    grouped(snapshot, archived, query).flatMap((group) => group.data.map((t) => t.id));
+  assert.deepEqual(found("  "), ["Route card", "Route notes"]);
+  assert.deepEqual(found("ROUTE"), ["Route card", "Route notes"]);
+  assert.deepEqual(found("cafe route"), ["Route card"]);
+  assert.deepEqual(found("gpt card"), ["Route card"]);
+  assert.deepEqual(found("route", true), ["Old route"]);
+  assert.deepEqual(found("route missing"), []);
+});
+
+test("a thread shows its most pressing status, and a working one is not shown as failed", () => {
+  const idle = thread("a", null, "1");
+  const everything: Thread = {
+    ...idle,
+    pending: [{ type: "secret", reason: "Private answer", id: "x", fields: [] }],
+    desktop_waiting: ["root_ask"],
+    unread: true,
+  };
+  const order = ["Needs you", "Waiting on desktop", "Failed", "Unread"];
+  assert.deepEqual(threadStatuses(everything, true), order);
+  assert.deepEqual(threadStatuses({ ...everything, working: true }, true), [
+    "Needs you",
+    "Waiting on desktop",
+    "Working",
+    "Unread",
+  ]);
+  assert.deepEqual(threadStatuses(idle, false), []);
 });
 
 test("a completed turn offers a reply even while the harness stays open", () => {

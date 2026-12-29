@@ -66,7 +66,19 @@ type NativeMenuButtonProps = ViewProps & {
   children?: ReactNode;
 };
 
-const hasNativeUI = Platform.OS === "ios" && requireOptionalNativeModule("CrowbarNativeUI") != null;
+const nativeUI =
+  Platform.OS === "ios"
+    ? requireOptionalNativeModule<{
+        prepareSearchField?: (placeholderColor: string) => Promise<void>;
+      }>("CrowbarNativeUI")
+    : null;
+
+export const hasNativeUI = nativeUI != null;
+
+/** Gives every installed native search field a readable placeholder and a full-height target. */
+export function prepareSearchField(placeholderColor: string) {
+  void nativeUI?.prepareSearchField?.(placeholderColor);
+}
 
 const NativeSymbol = hasNativeUI
   ? requireNativeView<NativeSymbolProps>("CrowbarNativeUI", "Symbol")

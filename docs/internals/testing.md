@@ -27,7 +27,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
 ### Tier 3 â€” Deterministic scripted simulator scenarios (`pnpm ios:scenarios`, local / SSH Mac / agents)
 
 - Drives multi-step user journeys on the real iOS Simulator against the deterministic scripted desktop host (no live LLM calls, no network flakiness) and asserts concrete post-action state transitions:
-  - `threads-filter` & `threads-swipe-archive`: switching between Current and Archived threads and swiping to Archive and Restore rows.
+  - `threads-filter` & `threads-swipe-archive`: switching between Current and Archived threads, searching them from the native search bar, and swiping to Archive (with Undo) and Restore rows.
   - `composer-keyboard` & `draft-persistence`: focusing the seeded draft above the software keyboard, and preserving drafts across thread navigation.
   - `stream-stop` & `stream-steer`: stopping a live streaming turn and steering an active turn in place from the docked composer.
   - `prompts-permission`, `prompts-question`, & `prompts-private`: answering permission, structured question, and masked dummy private prompts and confirming they clear without leaking values.
