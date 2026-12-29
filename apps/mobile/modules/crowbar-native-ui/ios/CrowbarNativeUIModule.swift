@@ -9,12 +9,49 @@ public final class CrowbarNativeUIModule: Module {
       SearchFieldSetup.shared.apply(placeholderColor)
     }.runOnQueue(.main)
 
+    AsyncFunction("copyText") { (text: String) in
+      UIPasteboard.general.string = text
+    }.runOnQueue(.main)
+
     View(CrowbarSymbolView.self) {
       ViewName("Symbol")
       Prop("name") { (view: CrowbarSymbolView, value: String) in view.name = value }
       Prop("size") { (view: CrowbarSymbolView, value: Double) in view.size = CGFloat(value) }
       Prop("weight") { (view: CrowbarSymbolView, value: String) in view.weight = value }
       Prop("color") { (view: CrowbarSymbolView, value: UIColor) in view.color = value }
+      Prop("rotation") { (view: CrowbarSymbolView, value: Double?) in
+        view.rotation = CGFloat(value ?? 0)
+      }
+    }
+
+    View(CrowbarShimmerView.self) {
+      ViewName("Shimmer")
+      Prop("active") { (view: CrowbarShimmerView, value: Bool) in view.active = value }
+    }
+
+    View(CrowbarEdgeFadeView.self) {
+      ViewName("EdgeFade")
+    }
+
+    View(CrowbarTextPaneView.self) {
+      ViewName("TextPane")
+      Events("onPosition")
+      Prop("textColor") { (view: CrowbarTextPaneView, value: UIColor) in view.textColor = value }
+      Prop("monospaced") { (view: CrowbarTextPaneView, value: Bool) in view.monospaced = value }
+      Prop("fontSize") { (view: CrowbarTextPaneView, value: Double) in
+        view.fontSize = CGFloat(value)
+      }
+      Prop("startAtEnd") { (view: CrowbarTextPaneView, value: Bool) in view.startAtEnd = value }
+      Prop("initialOffset") { (view: CrowbarTextPaneView, value: Double) in
+        view.initialOffset = CGFloat(value)
+      }
+      Prop("bottomInset") { (view: CrowbarTextPaneView, value: Double) in
+        view.bottomInset = CGFloat(value)
+      }
+      Prop("text") { (view: CrowbarTextPaneView, value: String) in view.text = value }
+      AsyncFunction("scrollToEnd") { (view: CrowbarTextPaneView) in
+        view.scrollToEnd(animated: true)
+      }
     }
 
     View(CrowbarSegmentedControlView.self) {

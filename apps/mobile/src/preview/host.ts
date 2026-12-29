@@ -7,11 +7,12 @@ import {
   type Thread,
   type Turn,
 } from "@crowbar/contracts";
-import { directions, draft, harness, samples, thread, turn } from "./fixtures";
+import { directions, draft, harness, sampleOutputs, samples, thread, turn } from "./fixtures";
 import type { Scene } from "./scenes";
 
 const machineId = "a".repeat(32);
 const pageSize = 3;
+const textPageSize = 16_000;
 const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offline: 1500 };
 const ok: Reply = { type: "ok" };
 
@@ -47,6 +48,7 @@ class SampleHost {
   private stream?: ReturnType<typeof setInterval>;
   private remaining = directions.match(/\S+\s*/g) ?? [];
   private first = true;
+  private textReads = new Map<string, number>();
 
   private asleep: boolean;
 
@@ -203,6 +205,20 @@ class SampleHost {
     return { type: "sent", thread: item.id };
   }
 
+  /** Numbers every read from the start, so a scenario can tell loaded text from a second request. */
+  private readText({ source, offset }: Extract<Request, { type: "read_text" }>) {
+    const id = "id" in source ? source.id : source.type;
+    const reads = (this.textReads.get(id) ?? 0) + (offset === 0 ? 1 : 0);
+    this.textReads.set(id, reads);
+    if (id === "export" && offset > 0 && !this.textReads.has("export:refused")) {
+      this.textReads.set("export:refused", 1);
+      throw new Error("This sample refuses its first try.");
+    }
+    const text = `${sampleOutputs[id] ?? "No sample text"}\nSample read ${reads}`;
+    const next = offset + textPageSize;
+    return { text: text.slice(offset, next), next_offset: next < text.length ? next : null };
+  }
+
   async request(_registration: Registration, request: Request): Promise<Reply> {
     return Reply.parse(this.reply(request));
   }
@@ -231,7 +247,7 @@ class SampleHost {
         const { before } = request;
         const page = turns.filter((t) => !before || BigInt(t.turn) < BigInt(before));
         const current = page.at(-1);
-        if (current?.state === "running") this.streamAnswer(item, current);
+        if (current?.state === "running" && item.id !== "work") this.streamAnswer(item, current);
         return {
           type: "turns",
           cursor,
@@ -240,12 +256,7 @@ class SampleHost {
         };
       }
       case "read_text":
-        return {
-          type: "text",
-          cursor,
-          text: "6 checks passed\nShort and long names fit at both sizes.\nNo overlap at the platform label.",
-          next_offset: null,
-        };
+        return { type: "text", cursor, ...this.readText(request) };
       case "turn_changes":
         return {
           type: "turn_changes",

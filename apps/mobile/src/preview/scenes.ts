@@ -5,6 +5,7 @@ export const scenes = [
   "threads",
   "thread",
   "stream",
+  "work",
   "permission",
   "question",
   "private",
@@ -53,6 +54,7 @@ export function previewRoutes(scene: Scene): Route[] {
       return [list, thread("thread")];
     case "thread":
     case "stream":
+    case "work":
     case "permission":
     case "question":
     case "private":

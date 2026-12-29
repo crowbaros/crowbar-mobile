@@ -34,7 +34,7 @@ import {
   replyControls,
   seenForOpenThread,
 } from "./content";
-import { InspectorView, type InspectorPayload } from "./Inspector";
+import { InspectorActions, InspectorView, type InspectorPayload } from "./Inspector";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
 import { TurnView } from "./Turn";
 import { PromptView } from "./Prompts";
@@ -473,6 +473,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         open={inspected !== null}
         title={inspected?.title ?? ""}
         onClose={() => setInspected(null)}
+        actions={inspected ? <InspectorActions payload={inspected} /> : null}
       >
         {inspected ? <InspectorView payload={inspected} /> : null}
       </Inspector>

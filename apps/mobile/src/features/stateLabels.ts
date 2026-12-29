@@ -1,0 +1,57 @@
+import type { ChangeKind, Changes, State } from "@crowbar/contracts";
+
+/** The one place that turns the protocol's states into words, tones and symbols for these rows. */
+
+export type StepState = State | null;
+
+const stepStates: Record<
+  State,
+  { readonly status: "running" | "done" | "warn" | "error"; readonly label: string | undefined }
+> = {
+  running: { status: "running", label: undefined },
+  done: { status: "done", label: undefined },
+  stopped: { status: "warn", label: "Stopped" },
+  interrupted: { status: "warn", label: "Interrupted" },
+  failed: { status: "error", label: "Failed" },
+};
+
+/** `label` is only set for an outcome worth reading about. */
+export function stepState(state: StepState) {
+  return state ? stepStates[state] : { status: "neutral" as const, label: undefined };
+}
+
+export function failureLabel(failures: number) {
+  return failures > 0 ? `${failures} failed` : undefined;
+}
+
+export const changeKinds: Record<
+  ChangeKind,
+  {
+    readonly label: string;
+    readonly icon: string;
+    readonly tone: "live" | "muted" | "danger";
+  }
+> = {
+  added: { label: "Added", icon: "plus", tone: "live" },
+  modified: { label: "Modified", icon: "pencil", tone: "muted" },
+  deleted: { label: "Deleted", icon: "minus", tone: "danger" },
+};
+
+/** The desktop's wording. A shared file changed while a related thread worked too. */
+export function changesLabel({ files, incomplete, with_others: shared }: Changes) {
+  const title =
+    files > 0
+      ? `${files} changed ${files === 1 ? "file" : "files"}`
+      : incomplete
+        ? "File changes unavailable"
+        : "No changes found";
+  return {
+    title,
+    partial: incomplete && files > 0 ? "Partial" : undefined,
+    shared: shared > 0 ? `${shared} may be another thread’s` : undefined,
+  };
+}
+
+export function roleLabel(role: string) {
+  return role.charAt(0).toUpperCase() + role.slice(1);
+}

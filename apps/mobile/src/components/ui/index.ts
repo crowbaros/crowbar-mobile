@@ -2,9 +2,10 @@ export { ActionToast } from "./ActionToast";
 export { Button, IconButton } from "./Button";
 export { ComposerBar } from "./ComposerBar";
 export { ConnectionIndicator } from "./ConnectionIndicator";
-export { DisclosureRow } from "./DisclosureRow";
+export { DisclosureList, DisclosureRow, DisclosureStack } from "./DisclosureRow";
 export { GroupedItemFrame, ListChoiceRow, ListRow, ListSection, SectionHeader } from "./List";
 export {
+  copyText,
   prepareSearchField,
   HeaderMenuButton,
   MenuPill,
@@ -12,6 +13,7 @@ export {
   SFSymbol,
   type MenuItem,
 } from "./NativeControls";
+export { OutputText, OutputWell, TextPane } from "./Output";
 export { PromptCard } from "./PromptCard";
 export { SwipeableRow, type SwipeAction } from "./SwipeableRow";
 export {
