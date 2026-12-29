@@ -12,9 +12,9 @@ import { styles } from "./primitives";
 
 const HIDDEN = Infinity;
 
-// UIKit's keyboard spring covers its distance in under half the duration it reports. React Native's
-// own "keyboard" curve is linear over all of it, which leaves the composer behind the keyboard.
-const MOVING_SHARE = 0.4;
+// UIKit's keyboard spring covers most of its distance in half the duration it reports. React
+// Native's own "keyboard" curve is linear over all of it, which leaves the composer behind.
+const MOVING_SHARE = 0.56;
 
 const KeyboardDragContext = createContext<(fingerY: number) => void>(() => {});
 
@@ -36,13 +36,19 @@ function useKeyboardTop() {
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- follow the system keyboard
   useEffect(() => {
+    let frame = 0;
     function settle(next: number, { duration }: KeyboardEvent) {
       rest.current = next;
-      if (!show(next) || !duration) return;
-      const moving = duration * MOVING_SHARE;
-      LayoutAnimation.configureNext({
-        duration: moving,
-        update: { duration: moving, type: "easeOut" },
+      cancelAnimationFrame(frame);
+      // The next commit to mount takes the animation. Focus changes the field just before this, so
+      // without the wait that commit could take it and the composer would jump.
+      frame = requestAnimationFrame(() => {
+        if (!show(next) || !duration) return;
+        const moving = duration * MOVING_SHARE;
+        LayoutAnimation.configureNext({
+          duration: moving,
+          update: { duration: moving, type: "easeOut" },
+        });
       });
     }
     const listeners = [
@@ -52,7 +58,10 @@ function useKeyboardTop() {
       ),
       Keyboard.addListener("keyboardWillHide", (event) => settle(HIDDEN, event)),
     ];
-    return () => listeners.forEach((listener) => listener.remove());
+    return () => {
+      cancelAnimationFrame(frame);
+      listeners.forEach((listener) => listener.remove());
+    };
   }, []);
 
   function drag(fingerY: number) {
