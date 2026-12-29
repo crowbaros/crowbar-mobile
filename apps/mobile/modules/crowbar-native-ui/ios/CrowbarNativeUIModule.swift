@@ -62,6 +62,7 @@ public final class CrowbarNativeUIModule: Module {
       Prop("disabled") { (view: CrowbarMenuButtonView, value: Bool) in
         view.disabled = value
       }
+      Prop("heading") { (view: CrowbarMenuButtonView, value: Bool) in view.heading = value }
       Prop("accessibilityLabelText") { (view: CrowbarMenuButtonView, value: String?) in
         view.accessibilityLabelText = value ?? ""
       }

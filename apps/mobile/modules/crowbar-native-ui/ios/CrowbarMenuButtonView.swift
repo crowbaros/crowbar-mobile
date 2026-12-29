@@ -30,10 +30,12 @@ final class CrowbarMenuButtonView: ExpoView {
     didSet {
       guard disabled != oldValue else { return }
       button.isEnabled = !disabled
-      button.accessibilityTraits = disabled ? [.button, .notEnabled] : .button
+      updateTraits()
       updateHighlight(false)
     }
   }
+
+  var heading = false { didSet { if heading != oldValue { updateTraits() } } }
 
   var accessibilityLabelText = "" {
     didSet {
@@ -70,6 +72,13 @@ final class CrowbarMenuButtonView: ExpoView {
       button.frame = bounds
     }
     bringSubviewToFront(button)
+  }
+
+  private func updateTraits() {
+    var traits: UIAccessibilityTraits = .button
+    if heading { traits.insert(.header) }
+    if disabled { traits.insert(.notEnabled) }
+    button.accessibilityTraits = traits
   }
 
   private func updateHighlight(_ highlighted: Bool) {

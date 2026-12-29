@@ -60,6 +60,7 @@ export function ConnectionIndicator({
         items={items}
         onSelect={onSelect}
         accessibilityLabel={accessibilityLabel}
+        heading
       >
         <View style={[indicatorStyles.content, { alignItems }]}>
           <Text

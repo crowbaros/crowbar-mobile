@@ -61,6 +61,7 @@ type NativeMenuButtonProps = ViewProps & {
   appearance: "light" | "dark";
   disabled: boolean;
   accessibilityLabelText: string;
+  heading?: boolean;
   onSelect: (event: NativeSyntheticEvent<{ id: string }>) => void;
   children?: ReactNode;
 };
@@ -246,6 +247,7 @@ export function MenuTrigger({
   onSelect,
   disabled = false,
   accessibilityLabel,
+  heading = false,
   children,
 }: {
   readonly menuTitle?: string;
@@ -253,6 +255,7 @@ export function MenuTrigger({
   readonly onSelect: (id: string) => void;
   readonly disabled?: boolean;
   readonly accessibilityLabel: string;
+  readonly heading?: boolean;
   readonly children: ReactNode;
 }) {
   const theme = useTheme();
@@ -266,6 +269,7 @@ export function MenuTrigger({
         appearance={theme.mode === "Dark" ? "dark" : "light"}
         disabled={isDisabled}
         accessibilityLabelText={accessibilityLabel}
+        heading={heading}
         onSelect={({ nativeEvent }) => onSelect(nativeEvent.id)}
         style={[nativeStyles.menuHost, isDisabled && nativeStyles.disabledHost]}
       >

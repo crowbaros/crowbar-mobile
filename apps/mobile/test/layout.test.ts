@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import type { ChangedFile } from "@crowbar/contracts";
 import {
   createChangesLoader,
@@ -64,6 +64,14 @@ function connection(scopes = ["lever:read", "lever:operate"]) {
   return { settled, set, calls, spoken, listeners };
 }
 
+// A single tick starts nested timers from its end, so step through the first grace period.
+function stepper(t: TestContext) {
+  return (ms: number) => {
+    t.mock.timers.tick(800);
+    t.mock.timers.tick(ms - 800);
+  };
+}
+
 test("connection blips stay hidden for 800 ms while problems show at once", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { settled, set, spoken, listeners } = connection();
@@ -91,9 +99,6 @@ test("connection blips stay hidden for 800 ms while problems show at once", (t) 
   for (const problem of ["offline", "revoked", "unsupported"] as const) {
     set(problem);
     assert.equal(shown(), problem);
-    set("connecting");
-    assert.equal(shown(), problem);
-    set(problem);
   }
   set("online", "live");
   assert.deepEqual(spoken, [
@@ -106,11 +111,63 @@ test("connection blips stay hidden for 800 ms while problems show at once", (t) 
   assert.equal(listeners.size, 0);
 });
 
+test("a dropped socket that recovers on its first retry is neither shown nor spoken", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { settled, set, spoken } = connection();
+  const elapse = stepper(t);
+  const seen: unknown[] = [];
+  settled.subscribe(() => seen.push(settled.getState()));
+  set("online", "live");
+  set("offline");
+  elapse(1000);
+  set("connecting");
+  t.mock.timers.tick(100);
+  set("online", "syncing");
+  set("online", "live");
+  t.mock.timers.tick(5000);
+  assert.deepEqual(seen, ["live"]);
+
+  set("offline");
+  elapse(1000);
+  set("connecting");
+  t.mock.timers.tick(200);
+  assert.equal(settled.getState(), "connecting");
+  set("offline");
+  assert.equal(settled.getState(), "offline");
+  assert.deepEqual(spoken, ["Desk, Offline"]);
+});
+
+test("offline and its Reconnect outlast automatic retries that hang until the machine answers", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { settled, set, calls, spoken } = connection();
+  settled.subscribe(() => {});
+  stepper(t)(1200);
+  for (let retry = 0; retry < 3; retry++) {
+    set("connecting");
+    t.mock.timers.tick(15_000);
+    assert.equal(settled.getState(), "offline");
+    set("offline");
+  }
+  assert.deepEqual(spoken, ["Desk, Offline"]);
+
+  set("connecting");
+  settled.recover();
+  assert.equal(settled.getState(), "connecting");
+  assert.deepEqual(calls, []);
+  set("offline");
+  assert.equal(settled.getState(), "offline");
+  set("connecting");
+  assert.equal(settled.getState(), "offline");
+  set("online", "live");
+  assert.equal(settled.getState(), "live");
+  assert.deepEqual(spoken, ["Desk, Offline", "Desk, Offline", "Desk, Live"]);
+});
+
 test("a machine offline from the start appears after the blip, and read-only stays named", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { settled, set } = connection(["lever:read"]);
   settled.subscribe(() => {});
-  t.mock.timers.tick(799);
+  stepper(t)(1199);
   assert.equal(settled.getState(), null);
   t.mock.timers.tick(1);
   assert.equal(settled.getState(), "offline");
@@ -129,6 +186,7 @@ test("recovering picks the action for the problem, shows progress at once and sp
     ["unsupported", "retry"],
   ] as const) {
     set(problem);
+    stepper(t)(1200);
     spoken.length = 0;
     settled.recover();
     assert.equal(calls.at(-1), call);
