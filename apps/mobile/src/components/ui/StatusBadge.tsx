@@ -63,9 +63,10 @@ function spokenElapsed(since: number, now: number) {
     [seconds % 60, "second"],
   ] as const;
   const [first, second] = units.slice(units.findIndex(([count]) => count > 0));
-  return [first, second]
+  const words = [first, second]
     .flatMap((unit) => (unit?.[0] ? [`${unit[0]} ${unit[1]}${unit[0] === 1 ? "" : "s"}`] : []))
     .join(" ");
+  return words || "0 seconds";
 }
 
 /** Keeps its own clock so a ticking second re-renders this text and nothing around it. */
