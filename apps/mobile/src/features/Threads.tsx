@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AppState, FlatList, View } from "react-native";
+import { AppState, View } from "react-native";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Request, Turn } from "@crowbar/contracts";
+import type { Request } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
 import {
   Button,
@@ -12,12 +12,18 @@ import {
   KeyboardPage,
   MenuPill,
   Notice,
-  PromptCard,
   styles,
   type MenuItem,
 } from "../components/ui";
 import { promptForText } from "../layout/platform";
-import { ConnectionTitle, StorageNotice, useAction, useMachine } from "../layout/session";
+import {
+  ConnectionTitle,
+  StorageNotice,
+  useAccess,
+  useAction,
+  useLatestTurn,
+  useMachineValue,
+} from "../layout/session";
 import { Inspector, useWorkspaceLayout } from "../layout/workspace";
 import { leaveThread, openNewThread, openSettings, selectThread } from "../router/navigation";
 import { headerActions, sidebarToggle, type HeaderAction } from "../router/headerItems";
@@ -27,8 +33,6 @@ import { useChoices } from "./choices";
 import {
   decodeOptionId,
   encodeOptionId,
-  historyPager,
-  type HistoryPage,
   namedOption,
   NULL_MENU_ID,
   replyControls,
@@ -36,17 +40,16 @@ import {
 } from "./content";
 import { InspectorView, type InspectorPayload } from "./Inspector";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
-import { TurnView } from "./Turn";
-import { PromptView } from "./Prompts";
-import { promptAccess } from "./promptAccess";
+import { Transcript, type TranscriptHandle } from "./Transcript";
 
 export function Threads({ navigation, route }: Screen<"Threads">) {
-  const { drafts, live, operate, transport } = useMachine();
+  const { live, operate, transport } = useAccess();
+  const drafted = useMachineValue((state) => state.drafts.has("new"));
   const { pending } = useAutoSelect({ navigation, route });
   const { metrics, sidebarOpen, toggleSidebar } = useWorkspaceLayout();
   const insets = useSafeAreaInsets();
   const canStartNew = operate && transport !== "revoked";
-  const newLabel = drafts.has("new") ? "Continue new thread" : "New thread";
+  const newLabel = drafted ? "Continue new thread" : "New thread";
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync Settings, New thread, or Sidebar toggle into native navigation header
   useLayoutEffect(() => {
@@ -120,7 +123,7 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
           </Copy>
           {operate && transport !== "revoked" && (
             <Button
-              title={drafts.has("new") ? "Continue draft" : "Start a thread"}
+              title={drafted ? "Continue draft" : "Start a thread"}
               variant="primary"
               onPress={() => openNewThread(navigation)}
             />
@@ -135,26 +138,15 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
 
 export function Thread({ navigation, route }: Screen<"Thread">) {
   const { id, auto } = route.params;
-  const {
-    machine,
-    snapshot,
-    snapshotVersion,
-    cursor,
-    live,
-    operate,
-    drafts,
-    unsavedDrafts,
-    registration,
-    transport,
-  } = useMachine();
+  const { machine, live, operate, transport } = useAccess();
   const { metrics, headerActionsCollapsed, sidebarOpen, toggleSidebar, closeInspectorAndRun } =
     useWorkspaceLayout();
   const threadExit = useThreadExit();
   const [inspected, setInspected] = useState<InspectorPayload | null>(null);
   const theme = useTheme();
-  const thread = snapshot.threads.find((t) => t.id === id);
-  const turns = snapshot.turns.filter((t) => t.thread === id);
-  const { field, action, stopTurn } = replyControls(live ? turns.at(-1) : undefined);
+  const thread = useMachineValue((state) => state.snapshot.threads.find((t) => t.id === id));
+  const latest = useLatestTurn(id);
+  const { field, action, stopTurn } = replyControls(live ? latest : undefined);
   const {
     instances,
     loading: choicesLoading,
@@ -162,26 +154,17 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     retry: retryChoices,
   } = useChoices(thread?.project ?? null, id);
   const key = "thread:" + id;
-  const text = drafts.get(key) ?? "";
+  const text = useMachineValue((state) => state.drafts.get(key) ?? "");
+  const unsaved = useMachineValue((state) => state.unsavedDrafts.has(key));
   const { run, busy, pending, error } = useAction();
-  const list = useRef<FlatList<Turn>>(null);
-  const [readingBack, setReadingBack] = useState(false);
-  const follow = useRef(true);
-  const draggingRef = useRef(false);
-  const momentumRef = useRef(false);
-  const scrollInteractionGenRef = useRef(0);
-  const scrollMetricsRef = useRef({ offset: 0, content: 0, viewport: 0 });
+  const transcript = useRef<TranscriptHandle>(null);
   const suppressSeenRef = useRef(false);
   const focused = useIsFocused();
   const header = useHeaderHeight();
   const [foreground, setForeground] = useState(AppState.currentState === "active");
-  const [page, setPage] = useState<HistoryPage>({ status: "ready" });
-  const loading = live && page.status === "loading";
-  const loadError = live && page.status === "failed" ? "Could not load this conversation." : "";
   const [seenError, setSeenError] = useState("");
   const visibleSeenError = thread?.unread === false ? "" : seenError;
   const [shouldMarkSeen] = useState(seenForOpenThread);
-  const pagerRef = useRef<ReturnType<typeof historyPager> | null>(null);
 
   function engage() {
     if (auto) navigation.setParams({ auto: undefined });
@@ -344,26 +327,9 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     }
   }, [machine, id, auto, live, focused, foreground, operate, thread?.unread, shouldMarkSeen]);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind thread history pager lifecycle to machine/thread identity
-  useLayoutEffect(() => {
-    const pager = historyPager((before) => machine.history(id, before), setPage);
-    pagerRef.current = pager;
-    return () => {
-      pager.cancel();
-      if (pagerRef.current === pager) pagerRef.current = null;
-    };
-  }, [machine, id]);
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- trigger history page fetch when connection becomes live or snapshot refreshes
-  useLayoutEffect(() => {
-    const pager = pagerRef.current;
-    if (live && pager) void pager.resume(snapshotVersion);
-    return () => pager?.cancel();
-  }, [live, snapshotVersion, machine, id]);
-
   function send() {
     engage();
-    const startGen = scrollInteractionGenRef.current;
+    const follow = transcript.current?.followSend();
     void run(
       async () => {
         const reply = await machine.request({
@@ -375,12 +341,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           throw new Error();
         }
         if (machine.getState().drafts.get(key) === text) machine.draft(key, "");
-        if (scrollInteractionGenRef.current === startGen && !draggingRef.current) {
-          momentumRef.current = false;
-          follow.current = true;
-          setReadingBack(false);
-          list.current?.scrollToEnd({ animated: true });
-        }
+        follow?.();
       },
       undefined,
       "send",
@@ -451,22 +412,6 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     !choicesLoading && Boolean(thread?.instance) && !currentInstance && instances.length > 0;
   const showHarnessPill = instances.length > 1 || (instances.length > 0 && !currentInstance);
 
-  function syncFollowFromOffset(offsetY: number, contentHeight: number, viewportHeight: number) {
-    scrollMetricsRef.current = {
-      offset: offsetY,
-      content: contentHeight,
-      viewport: viewportHeight,
-    };
-    const atBottom = offsetY + viewportHeight >= contentHeight - 64;
-    if (draggingRef.current || momentumRef.current) {
-      follow.current = atBottom;
-      setReadingBack(!atBottom);
-    } else if (atBottom && readingBack) {
-      follow.current = true;
-      setReadingBack(false);
-    }
-  }
-
   return (
     <KeyboardPage headerOffset={header}>
       <Inspector
@@ -478,144 +423,14 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       </Inspector>
       <StorageNotice />
       <Notice text={visibleSeenError} />
-      <View style={{ flex: 1 }} onTouchStart={engage}>
-        <FlatList
-          data={turns}
-          ref={list}
-          keyExtractor={(turn) => turn.turn}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingVertical: 12, gap: 24 }}
-          onLayout={(event) => {
-            scrollMetricsRef.current.viewport = event.nativeEvent.layout.height;
-            if (follow.current && !draggingRef.current && !momentumRef.current) {
-              list.current?.scrollToEnd({ animated: false });
-            }
-          }}
-          onContentSizeChange={(_w, contentHeight) => {
-            scrollMetricsRef.current.content = contentHeight;
-            if (follow.current && !draggingRef.current && !momentumRef.current) {
-              list.current?.scrollToEnd({ animated: false });
-            } else if (
-              !follow.current &&
-              !readingBack &&
-              scrollMetricsRef.current.viewport > 0 &&
-              scrollMetricsRef.current.offset + scrollMetricsRef.current.viewport <
-                contentHeight - 64
-            ) {
-              setReadingBack(true);
-            }
-          }}
-          onScrollBeginDrag={() => {
-            scrollInteractionGenRef.current += 1;
-            draggingRef.current = true;
-            follow.current = false;
-          }}
-          onScroll={(event) => {
-            const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-            syncFollowFromOffset(contentOffset.y, contentSize.height, layoutMeasurement.height);
-          }}
-          onScrollEndDrag={(event) => {
-            const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-            syncFollowFromOffset(contentOffset.y, contentSize.height, layoutMeasurement.height);
-            draggingRef.current = false;
-          }}
-          onMomentumScrollBegin={() => {
-            momentumRef.current = true;
-          }}
-          onMomentumScrollEnd={(event) => {
-            const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-            syncFollowFromOffset(contentOffset.y, contentSize.height, layoutMeasurement.height);
-            momentumRef.current = false;
-          }}
-          onScrollToTop={() => {
-            scrollInteractionGenRef.current += 1;
-            draggingRef.current = false;
-            momentumRef.current = false;
-            follow.current = false;
-            setReadingBack(true);
-          }}
-          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-          ListHeaderComponent={
-            <View style={{ gap: 8, alignItems: "center" }}>
-              <Notice text={loadError} />
-              {live && (page.before || loading || loadError !== "") && (
-                <Button
-                  title={loading ? "Loading…" : loadError ? "Try again" : "Earlier turns"}
-                  variant="ghost"
-                  size="compact"
-                  loading={loading}
-                  onPress={() => {
-                    if (page.before) follow.current = false;
-                    void pagerRef.current?.load(page.before);
-                  }}
-                />
-              )}
-            </View>
-          }
-          renderItem={({ item }) => (
-            <TurnView
-              turn={item}
-              onInspect={setInspected}
-              onExpandDisclosure={() => {
-                follow.current = false;
-              }}
-            />
-          )}
-          ListEmptyComponent={
-            !loading && !loadError ? (
-              <Copy kind="note">{live ? "No turns yet." : "No saved turns."}</Copy>
-            ) : undefined
-          }
-          ListFooterComponent={
-            thread && (thread.desktop_waiting.length > 0 || thread.pending.length > 0) ? (
-              <View style={{ gap: 16, paddingTop: 4 }}>
-                {thread.desktop_waiting.map((wait) => (
-                  <PromptCard
-                    key={wait}
-                    kind="desktop-wait"
-                    eyebrow="Waiting on desktop"
-                    title={wait === "root_ask" ? "Administrator approval" : "Window share"}
-                    subtitle="Approve or cancel this request on your CrowbarOS machine."
-                  />
-                ))}
-                {thread.pending.map((prompt) => (
-                  <PromptView
-                    key={JSON.stringify([cursor?.epoch, prompt.id])}
-                    prompt={prompt}
-                    thread={id}
-                    access={promptAccess(
-                      prompt.type,
-                      registration.scopes,
-                      transport,
-                      live && focused && foreground,
-                    )}
-                  />
-                ))}
-              </View>
-            ) : undefined
-          }
-        />
-        {readingBack && (
-          <View
-            pointerEvents="box-none"
-            style={{ position: "absolute", bottom: 8, left: 0, right: 0, alignItems: "center" }}
-          >
-            <Button
-              title="Latest turn"
-              icon="arrow.down"
-              variant="secondary"
-              size="compact"
-              onPress={() => {
-                draggingRef.current = false;
-                momentumRef.current = false;
-                follow.current = true;
-                setReadingBack(false);
-                list.current?.scrollToEnd({ animated: true });
-              }}
-            />
-          </View>
-        )}
-      </View>
+      <Transcript
+        key={id}
+        ref={transcript}
+        thread={thread ?? { id, desktop_waiting: [], pending: [] }}
+        watching={focused && foreground}
+        onTouch={engage}
+        onInspect={setInspected}
+      />
       {!showComposer && <Notice text={error} />}
       {showComposer && thread && (
         <ComposerBar
@@ -625,9 +440,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
             machine.draft(key, value);
           }}
           onFocus={engage}
-          inputLabel={
-            live ? field : unsavedDrafts.has(key) ? "Unsaved draft" : "Draft saved on this device"
-          }
+          inputLabel={live ? field : unsaved ? "Unsaved draft" : "Draft saved on this device"}
           placeholder={
             live
               ? action === "Steer"
@@ -637,7 +450,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           }
           statusHint={
             !live
-              ? unsavedDrafts.has(key)
+              ? unsaved
                 ? "Unsaved draft — free up storage"
                 : "Draft saved on this device"
               : undefined

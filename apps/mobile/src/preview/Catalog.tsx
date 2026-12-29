@@ -26,6 +26,7 @@ import {
   ListChoiceRow,
   ListRow,
   ListSection,
+  ListSwitchRow,
   MenuPill,
   Notice,
   Page,
@@ -145,6 +146,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
   const [secret, setSecret] = useState("");
   const [openedAt] = useState(() => Date.now());
   const [lastMenuAction, setLastMenuAction] = useState("None yet");
+  const [switched, setSwitched] = useState(false);
   const tokens = palettes[appearance];
   const dark = appearance === "Dark";
 
@@ -327,6 +329,20 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 leading={<SFSymbol name="trash" size={16} tone="danger" />}
                 tone="destructive"
                 onPress={() => {}}
+              />
+              <ListSwitchRow
+                key="switch"
+                title="Switch row"
+                subtitle="A setting kept on this device"
+                value={switched}
+                onChange={setSwitched}
+              />
+              <ListSwitchRow
+                key="switch-disabled"
+                title="Disabled switch row"
+                value
+                disabled
+                onChange={() => {}}
               />
             </ListSection>
             <ActionToast

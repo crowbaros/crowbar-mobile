@@ -27,7 +27,7 @@ import {
   type AppearancePreference,
 } from "../design/tokens";
 import { IconButton, styles } from "../components/ui";
-import { ConnectionTitle, SessionContext, useMachine } from "../layout/session";
+import { ConnectionTitle, SessionContext, useAccess, useMachineValue } from "../layout/session";
 import { PaneInsets } from "../layout/split";
 import { WorkspaceShell, useWorkspaceLayout } from "../layout/workspace";
 import { Pair, Settings } from "../features/Pair";
@@ -79,7 +79,7 @@ function SidebarPane({
 }
 
 function useCanStartThread() {
-  const { operate, transport } = useMachine();
+  const { operate, transport } = useAccess();
   return operate && transport !== "revoked";
 }
 
@@ -103,7 +103,7 @@ function SidebarActions({
   readonly onNewThread: () => void;
   readonly onSettings: () => void;
 }) {
-  const { drafts } = useMachine();
+  const hasDraft = useMachineValue((state) => state.drafts.has("new"));
   const canStartThread = useCanStartThread();
   const { closeInspectorAndRun } = useWorkspaceLayout();
   return (
@@ -111,7 +111,7 @@ function SidebarActions({
       {canStartThread && (
         <IconButton
           icon="square.and.pencil"
-          accessibilityLabel={drafts.has("new") ? "Continue new thread" : "New thread"}
+          accessibilityLabel={hasDraft ? "Continue new thread" : "New thread"}
           variant="plain"
           onPress={() => closeInspectorAndRun(onNewThread)}
         />
@@ -178,6 +178,9 @@ export function Workspace({
     const saved = initialAppearance ?? preferences?.getItemSync("appearance");
     return saved === "Dark" || saved === "Light" || saved === "System" ? saved : "System";
   });
+  const [streamHaptics, changeStreamHaptics] = useState(
+    () => preferences?.getItemSync("stream-haptics") === "on",
+  );
   const [revision, setRevision] = useState(0);
   const [navState, setNavState] = useState(() => ({
     threadId: activeThreadFromState(initialState),
@@ -249,6 +252,10 @@ export function Workspace({
     preferences?.setItemSync("appearance", next);
     change(next);
   }
+  function setStreamHaptics(on: boolean) {
+    preferences?.setItemSync("stream-haptics", on ? "on" : "off");
+    changeStreamHaptics(on);
+  }
   const resolved: Appearance =
     appearance === "System" ? (scheme === "light" ? "Light" : "Dark") : appearance;
   const dark = resolved === "Dark";
@@ -277,6 +284,8 @@ export function Workspace({
             select,
             appearance,
             setAppearance,
+            streamHaptics,
+            setStreamHaptics,
           }}
         >
           <StatusBar style={dark ? "light" : "dark"} />

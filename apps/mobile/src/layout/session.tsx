@@ -1,6 +1,11 @@
 import { createContext, useContext, useRef, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import { UnsupportedVersion, type Client, type MachineClient } from "@crowbar/client-runtime";
+import {
+  UnsupportedVersion,
+  type Client,
+  type MachineClient,
+  type MachineState,
+} from "@crowbar/client-runtime";
 import type { AppearancePreference } from "../design/tokens";
 import { ConnectionIndicator, Notice, styles } from "../components/ui";
 import { connectionCopy, SettledConnection } from "./connection";
@@ -14,6 +19,8 @@ type Session = {
   clearLink: () => void;
   appearance: AppearancePreference;
   setAppearance: (appearance: AppearancePreference) => void;
+  streamHaptics: boolean;
+  setStreamHaptics: (on: boolean) => void;
 };
 
 export const SessionContext = createContext<Session | null>(null);
@@ -29,6 +36,49 @@ export function useMachine() {
   const live = state.sync === "live" && state.transport === "online";
   const operate = state.registration.scopes.includes("lever:operate");
   return { machine, ...state, live, operate };
+}
+
+/** For transcript rows: unlike `useMachine`, does not re-render on every streamed token. */
+export function useHost() {
+  const machine = useSession().machine!;
+  const live = useSyncExternalStore(machine.subscribe, () => {
+    const { sync, transport } = machine.getState();
+    return sync === "live" && transport === "online";
+  });
+  return { machine, live };
+}
+
+/** Re-renders only when the selected value changes, so never select a freshly built object. */
+export function useMachineValue<Value>(select: (state: MachineState) => Value) {
+  const machine = useSession().machine!;
+  return useSyncExternalStore(machine.subscribe, () => select(machine.getState()));
+}
+
+export function useAccess() {
+  const { machine, live } = useHost();
+  const transport = useMachineValue((state) => state.transport);
+  const operate = useMachineValue((state) => state.registration.scopes.includes("lever:operate"));
+  return { machine, live, operate, transport };
+}
+
+export function useTurnIds(thread: string) {
+  const machine = useSession().machine!;
+  return useSyncExternalStore(machine.subscribe, () => machine.threadTurns(thread).ids);
+}
+
+export function useTurn(thread: string, turn: string) {
+  const machine = useSession().machine!;
+  return useSyncExternalStore(machine.subscribe, () => machine.threadTurns(thread).byId.get(turn));
+}
+
+export function useLatestTurn(thread: string) {
+  const { machine } = useHost();
+  const turn = useTurnIds(thread).at(-1) ?? "";
+  const state = useSyncExternalStore(
+    machine.subscribe,
+    () => machine.threadTurns(thread).byId.get(turn)?.state,
+  );
+  return state && { turn, state };
 }
 
 const connections = new WeakMap<MachineClient, SettledConnection>();
@@ -81,7 +131,8 @@ export function ConnectionTitle({
 }
 
 export function StorageNotice() {
-  const { cacheFailed, draftFailed } = useMachine();
+  const cacheFailed = useMachineValue((state) => state.cacheFailed);
+  const draftFailed = useMachineValue((state) => state.draftFailed);
   if (!cacheFailed && !draftFailed) return null;
   return (
     <View style={styles.group}>

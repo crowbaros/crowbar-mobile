@@ -10,7 +10,7 @@ import {
   PromptCard,
   styles,
 } from "../components/ui";
-import { useAction, useMachine } from "../layout/session";
+import { useAction, useHost } from "../layout/session";
 import { choose, questionResponses } from "./content";
 import type { promptAccess } from "./promptAccess";
 
@@ -44,7 +44,7 @@ function PrivateAnswer({
 }: Props & {
   readonly prompt: Extract<Prompt, { type: "secret" }>;
 }) {
-  const { machine } = useMachine();
+  const { machine } = useHost();
   const { busy, pending, error, run } = useAction();
   const values = useRef(new Map<string, string>());
   const [ready, setReady] = useState(prompt.fields.every((field) => field.optional));
@@ -134,7 +134,7 @@ function Answer({
   thread,
   enabled,
 }: Props & { readonly prompt: Exclude<Prompt, { type: "secret" }> }) {
-  const { machine } = useMachine();
+  const { machine } = useHost();
   const { busy, pending, error, run } = useAction();
   const [selected, setSelected] = useState(new Map<string, string[]>());
   const [custom, setCustom] = useState(new Map<string, string>());

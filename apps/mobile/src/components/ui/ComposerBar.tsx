@@ -51,15 +51,16 @@ export function ComposerBar({
       {statusHint ? (
         <Text style={[composerStyles.statusHint, { color: theme.text.muted }]}>{statusHint}</Text>
       ) : null}
-      <View
-        style={[
-          composerStyles.surface,
-          {
-            backgroundColor: surfaceBg,
-            borderColor: focused ? theme.focus : theme.border.subtle,
-          },
-        ]}
-      >
+      <View collapsable={false} style={[composerStyles.surface, { backgroundColor: surfaceBg }]}>
+        {/* Its own view, because restyling the surface as focus changes would cut short the
+            animation that moves it with the keyboard. */}
+        <View
+          pointerEvents="none"
+          style={[
+            composerStyles.outline,
+            { borderColor: focused ? theme.focus : theme.border.subtle },
+          ]}
+        />
         <TextInput
           accessibilityLabel={inputLabel}
           placeholder={placeholder ?? inputLabel}
@@ -126,10 +127,14 @@ const composerStyles = StyleSheet.create({
   surface: {
     borderRadius: radius.xl,
     borderCurve: "continuous",
+    paddingVertical: spacing.xs + 1,
+    paddingHorizontal: spacing.sm + 1,
+  },
+  outline: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: radius.xl,
+    borderCurve: "continuous",
     borderWidth: 1,
-    paddingTop: spacing.xs,
-    paddingBottom: spacing.xs,
-    paddingHorizontal: spacing.sm,
   },
   input: {
     ...typography.body,

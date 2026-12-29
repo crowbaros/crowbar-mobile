@@ -29,7 +29,7 @@ import {
   type SwipeAction,
 } from "../components/ui";
 import { announcePoliteHint, promptForText } from "../layout/platform";
-import { StorageNotice, useAction, useMachine } from "../layout/session";
+import { StorageNotice, useAccess, useAction, useMachineValue } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import {
   followArchive,
@@ -109,7 +109,7 @@ function useArchiveUndo(machine: MachineClient) {
 
 function useSearchField(shown: boolean, visible: boolean) {
   const { threadQuery, setThreadQuery } = useWorkspaceLayout();
-  const { registration } = useMachine();
+  const machineId = useMachineValue((state) => state.registration.id);
   const theme = useTheme();
   const bar = useRef<SearchBarCommands>(null);
   const latestQuery = useRef(threadQuery);
@@ -124,7 +124,7 @@ function useSearchField(shown: boolean, visible: boolean) {
     if (!shown) return;
     const frame = requestAnimationFrame(() => bar.current?.setText(latestQuery.current));
     return () => cancelAnimationFrame(frame);
-  }, [shown, registration.id]);
+  }, [shown, machineId]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- UIKit installs the bar only once its screen or column is on show, so prepare it each time that happens
   useEffect(() => {
@@ -193,8 +193,12 @@ export function ThreadListContent({
   readonly selectedThreadId?: string | null;
   readonly inSidebar?: boolean;
 }) {
-  const { machine, snapshot, drafts, runStarts, failedThreads, live, operate, transport } =
-    useMachine();
+  const { machine, live, operate, transport } = useAccess();
+  const threads = useMachineValue((state) => state.snapshot.threads);
+  const projects = useMachineValue((state) => state.snapshot.projects);
+  const drafts = useMachineValue((state) => state.drafts);
+  const runStarts = useMachineValue((state) => state.runStarts);
+  const failedThreads = useMachineValue((state) => state.failedThreads);
   const {
     threadArchivedFilter: archived,
     setThreadArchivedFilter: setArchived,
@@ -402,7 +406,7 @@ export function ThreadListContent({
         <SectionList
           ref={listRef}
           style={{ flex: 1 }}
-          sections={grouped(snapshot, archived, query)}
+          sections={grouped({ threads, projects }, archived, query)}
           keyExtractor={(item) => item.id}
           stickySectionHeadersEnabled={false}
           keyboardDismissMode="on-drag"

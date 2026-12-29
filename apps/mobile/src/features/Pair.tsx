@@ -11,6 +11,7 @@ import {
   Field,
   ListRow,
   ListSection,
+  ListSwitchRow,
   Notice,
   Page,
   SectionHeader,
@@ -283,7 +284,8 @@ export function Pair({ navigation }: Screen<"Pair">) {
 }
 
 export function Settings({ navigation }: Screen<"Settings">) {
-  const { client, select, machine, appearance, setAppearance } = useSession();
+  const { client, select, machine, appearance, setAppearance, streamHaptics, setStreamHaptics } =
+    useSession();
   const machines = client.list();
   const current = machine?.getState().registration.id;
   const { run, busy, error } = useAction();
@@ -350,6 +352,15 @@ export function Settings({ navigation }: Screen<"Settings">) {
           onChange={setAppearance}
         />
       </View>
+
+      <ListSection title="Haptics">
+        <ListSwitchRow
+          title="Haptics while streaming"
+          subtitle="Light taps as a reply you are following arrives."
+          value={streamHaptics}
+          onChange={setStreamHaptics}
+        />
+      </ListSection>
 
       {machines.length > 0 && (
         <ListSection

@@ -15,7 +15,7 @@ import {
   Surface,
   styles,
 } from "../components/ui";
-import { useAction, useMachine } from "../layout/session";
+import { useAction, useHost } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import type { InspectorPayload } from "./Inspector";
 import { interleave, partKey, readOutput, subagentItems } from "./content";
@@ -64,7 +64,7 @@ function TextDetail({
   readonly onInspect: (payload: InspectorPayload) => void;
   readonly onExpand?: () => void;
 }) {
-  const { machine, live } = useMachine();
+  const { machine, live } = useHost();
   const { busy, error, run } = useAction();
   const [open, setOpen] = useState(false);
   const [output, setOutput] = useState<{
@@ -276,7 +276,7 @@ function Changes({
   readonly onInspect: (payload: InspectorPayload) => void;
   readonly onExpand?: () => void;
 }) {
-  const { machine, live } = useMachine();
+  const { machine, live } = useHost();
   const { busy, error, run } = useAction();
   const [open, setOpen] = useState(false);
   const [files, setFiles] = useState<ChangedFile[]>();
@@ -375,7 +375,7 @@ function Picture({
   readonly image: string;
   readonly number: number;
 }) {
-  const { machine, live } = useMachine();
+  const { machine, live } = useHost();
   const { closeInspectorAndRun } = useWorkspaceLayout();
   const theme = useTheme();
   const { busy, error, run } = useAction();
