@@ -214,7 +214,7 @@ function useAnswer({
         await machine.request({ type: "answer", thread, prompt: prompt.id, answer: id, responses });
         setTaken(true);
       },
-      "Could not confirm your answer. If this is still waiting, try again.",
+      "Could not confirm your answer. If the request stays, try again.",
       id,
     );
   }
@@ -400,8 +400,8 @@ function PrivateAnswer({ prompt, thread, access, frame, onEngage }: Props<"secre
         setTaken(true);
       },
       how === "provide"
-        ? "Could not confirm that this arrived. Your entry is still here. If the request keeps waiting, send it again."
-        : "Could not confirm that this was declined. Your entry is cleared. If the request keeps waiting, decline it again.",
+        ? "Could not confirm that this arrived. Your entry is kept. If the request stays, send it again."
+        : "Could not confirm that this was declined. Your entry is cleared. If the request stays, decline it again.",
       how,
     );
   }

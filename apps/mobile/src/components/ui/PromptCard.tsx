@@ -1,10 +1,18 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import {
   Animated,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -12,6 +20,7 @@ import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { IconButton } from "./Button";
 import { GlassSurface } from "./Glass";
 import { SFSymbol, type SymbolTone } from "./NativeControls";
+import { usePromptRoom } from "./PromptDock";
 
 export type PromptKind = "permission" | "question" | "secret" | "desktop-wait";
 
@@ -21,6 +30,10 @@ const KIND_META: Record<PromptKind, { readonly icon: string; readonly tone: Symb
   secret: { icon: "lock.shield", tone: "agent" },
   "desktop-wait": { icon: "desktopcomputer", tone: "warn" },
 };
+
+const HEADER = 44;
+/** What stays of the text when the buttons alone would fill the card. They scroll then. */
+const LEAST_TEXT = 44;
 
 const FADE_MS = 180;
 /** Longer than a double tap, so that the second one can't answer a card that just came up. */
@@ -50,6 +63,43 @@ function useArrival(hidden: boolean) {
   }, [hidden, opacity]);
 
   return { opacity, armed };
+}
+
+/** Keeps the field being edited in view, whatever the keyboard leaves of the card. */
+function useFieldInView() {
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const place = useRef({ offset: 0, height: 0, editing: false });
+
+  function reveal() {
+    const input = TextInput.State.currentlyFocusedInput();
+    const content = scroller.current?.getInnerViewRef();
+    if (!place.current.editing || !input || !content) return;
+    input.measureLayout(content, (_x, y, _width, height) => {
+      const { offset, height: viewport } = place.current;
+      const bottom = y + height + spacing.md;
+      if (y >= offset && bottom <= offset + viewport) return;
+      scroller.current?.scrollTo({ y: Math.max(0, Math.min(y, bottom - viewport)) });
+    });
+  }
+
+  return {
+    ref: scroller,
+    reveal,
+    onFocus() {
+      place.current.editing = true;
+      reveal();
+    },
+    onBlur() {
+      place.current.editing = false;
+    },
+    onScroll(offset: number) {
+      place.current.offset = offset;
+    },
+    onResize(height: number) {
+      place.current.height = height;
+      reveal();
+    },
+  };
 }
 
 /**
@@ -98,6 +148,8 @@ export function PromptCard({
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
   const { opacity, armed } = useArrival(hidden);
+  const room = usePromptRoom();
+  const fields = useFieldInView();
   const [viewport, setViewport] = useState(0);
   const [content, setContent] = useState(0);
   const stacked = fontScale >= 1.4;
@@ -148,12 +200,25 @@ export function PromptCard({
         ) : null}
       </View>
       <ScrollView
+        ref={fields.ref}
         keyboardShouldPersistTaps="handled"
+        // The card may cover the conversation, whose drag is the other way to put the keyboard away.
+        keyboardDismissMode="on-drag"
         alwaysBounceVertical={false}
+        scrollEventThrottle={16}
         style={promptStyles.scroller}
         contentContainerStyle={[promptStyles.body, !footer && promptStyles.bodyAlone]}
-        onLayout={({ nativeEvent }) => setViewport(nativeEvent.layout.height)}
-        onContentSizeChange={(_width, height) => setContent(height)}
+        onFocus={fields.onFocus}
+        onBlur={fields.onBlur}
+        onScroll={({ nativeEvent }) => fields.onScroll(nativeEvent.contentOffset.y)}
+        onLayout={({ nativeEvent }) => {
+          setViewport(nativeEvent.layout.height);
+          fields.onResize(nativeEvent.layout.height);
+        }}
+        onContentSizeChange={(_width, height) => {
+          setContent(height);
+          fields.reveal();
+        }}
       >
         {title || subtitle ? (
           <View style={promptStyles.heading}>
@@ -182,6 +247,9 @@ export function PromptCard({
           style={[
             promptStyles.footer,
             {
+              maxHeight: Number.isFinite(room)
+                ? Math.max(0, room - HEADER - LEAST_TEXT)
+                : undefined,
               borderTopColor:
                 viewport > 0 && content > viewport + 1 ? theme.border.subtle : "transparent",
             },
@@ -194,7 +262,11 @@ export function PromptCard({
               <Text style={[promptStyles.text, promptStyles.grow, ink]}>{error}</Text>
             </View>
           ) : null}
-          {status ? <Text style={[promptStyles.text, quiet]}>{status}</Text> : null}
+          {status ? (
+            <Text maxFontSizeMultiplier={2} style={[promptStyles.text, quiet]}>
+              {status}
+            </Text>
+          ) : null}
           {actions.length > 0 ? (
             <View style={stacked ? promptStyles.stack : promptStyles.actions}>
               {actions.map((button) => (
@@ -291,7 +363,7 @@ const promptStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
-    minHeight: 44,
+    minHeight: HEADER,
     paddingLeft: spacing.lg,
     paddingRight: spacing.xs,
   },
@@ -318,7 +390,7 @@ const promptStyles = StyleSheet.create({
   scroller: {
     flexGrow: 0,
     flexShrink: 1,
-    minHeight: 44,
+    minHeight: LEAST_TEXT,
   },
   body: {
     gap: spacing.md,
@@ -360,10 +432,9 @@ const promptStyles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
   },
-  // Only when the card's own text has given all it can.
   footer: {
     flexGrow: 0,
-    flexShrink: 0.00001,
+    flexShrink: 0,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   footerContent: {
