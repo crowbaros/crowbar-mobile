@@ -20,6 +20,7 @@ import {
   currentStep,
   sourceKey,
   telling,
+  openingLine,
   textWindow,
   turnParts,
   turnText,
@@ -353,6 +354,20 @@ test("a closed row's line never ends or starts inside a character", () => {
   for (const text of [emoji.repeat(1500), "x" + emoji.repeat(1500)])
     for (const fromEnd of [true, false])
       assert.doesNotMatch(telling(text, fromEnd) ?? "", /\p{Surrogate}/u);
+});
+
+test("a thought is named by its first words as they read, and names in code keep their marks", () => {
+  const lines = {
+    "**Finding the slow part**\n\nThe importer reads twice.": "Finding the slow part",
+    "\n### Splitting the *regions*": "Splitting the regions",
+    "- [ ] Read [the notes](https://example.org) and `stop_times.txt`":
+      "Read the notes and stop_times.txt",
+    "```ts\nconst a = 2 * 3 * 4;\n```": "const a = 2 * 3 * 4;",
+    "**Still being writ": "Still being writ",
+    "---\n> 2. _Then_ snake_case_name": "Then snake_case_name",
+  };
+  for (const [text, line] of Object.entries(lines)) assert.equal(openingLine(text), line);
+  for (const text of ["", " \n\n", "***", "```\n"]) assert.equal(openingLine(text), undefined);
 });
 
 test("inline output keeps every character, and earlier pieces hold still as more arrives", () => {

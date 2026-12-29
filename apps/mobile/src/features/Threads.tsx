@@ -36,6 +36,7 @@ import {
 } from "./content";
 import { InspectorActions, InspectorView, type InspectorPayload } from "./Inspector";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
+import { desktopWaits, idLabel } from "./stateLabels";
 import { TurnView } from "./Turn";
 import { PromptView } from "./Prompts";
 import { promptAccess } from "./promptAccess";
@@ -433,7 +434,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     : [];
   const activeEffortLabel =
     currentModel?.efforts.find((e) => e.id === thread?.effort)?.label ??
-    (thread?.effort || "Default");
+    (thread?.effort ? idLabel(thread.effort) : "Default");
 
   const modeItems: MenuItem[] = (currentInstance?.modes ?? [])
     .filter((m) => m.id.trim())
@@ -444,7 +445,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     }));
   const activeModeLabel =
     currentInstance?.modes.find((m) => m.id === thread?.mode)?.label ??
-    (thread?.mode || "Choose access");
+    (thread?.mode ? idLabel(thread.mode) : "Choose access");
 
   const composerDisabled = !live || busy;
   const missingHarness =
@@ -575,7 +576,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                     key={wait}
                     kind="desktop-wait"
                     eyebrow="Waiting on desktop"
-                    title={wait === "root_ask" ? "Administrator approval" : "Window share"}
+                    title={desktopWaits[wait]}
                     subtitle="Approve or cancel this request on your CrowbarOS machine."
                   />
                 ))}
@@ -659,7 +660,9 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   label={
                     currentInstance
                       ? currentInstance.name || currentInstance.id
-                      : thread.instance || "Choose harness"
+                      : thread.instance
+                        ? idLabel(thread.instance)
+                        : "Choose harness"
                   }
                   menuTitle="Harness"
                   tone={currentInstance ? "default" : "warn"}

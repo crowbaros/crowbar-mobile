@@ -84,8 +84,9 @@ export function prepareSearchField(placeholderColor: string) {
 
 /** Puts text on the system clipboard, where Universal Clipboard also shares it. */
 export async function copyText(text: string) {
-  if (!nativeUI?.copyText) throw new Error("This build cannot copy text.");
+  if (!nativeUI?.copyText) return false;
   await nativeUI.copyText(text);
+  return true;
 }
 
 const NativeSymbol = hasNativeUI
@@ -93,6 +94,12 @@ const NativeSymbol = hasNativeUI
   : null;
 const NativeSegmentedControl = hasNativeUI
   ? requireNativeView<NativeSegmentedProps>("CrowbarNativeUI", "SegmentedControl")
+  : null;
+const NativeSelectionMenu = hasNativeUI
+  ? requireNativeView<ViewProps & { title: string; onSelect: () => void }>(
+      "CrowbarNativeUI",
+      "SelectionMenu",
+    )
   : null;
 const NativeMenuButton = hasNativeUI
   ? requireNativeView<NativeMenuButtonProps>("CrowbarNativeUI", "MenuButton")
@@ -166,6 +173,8 @@ export function SFSymbol({
         weight={weight}
         color={color}
         rotation={rotation}
+        // UIKit names symbols by their picture, such as "close", and the text beside one says what it means.
+        accessibilityElementsHidden
         style={{ width: size + 2, height: size + 2 }}
       />
     );
@@ -334,6 +343,24 @@ export function MenuTrigger({
     >
       {children}
     </Pressable>
+  );
+}
+
+/** Offers one more action in the menu that iOS shows for text selected inside `children`. */
+export function SelectionMenu({
+  title,
+  onSelect,
+  children,
+}: {
+  readonly title: string;
+  readonly onSelect: () => void;
+  readonly children: ReactNode;
+}) {
+  if (!NativeSelectionMenu) return children;
+  return (
+    <NativeSelectionMenu title={title} onSelect={onSelect}>
+      {children}
+    </NativeSelectionMenu>
   );
 }
 

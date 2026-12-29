@@ -19,7 +19,9 @@ import {
   type OutputRevision,
 } from "./outputStore";
 
-type TurnRef = Pick<Turn, "thread" | "turn">;
+export type TurnRef = Pick<Turn, "thread" | "turn">;
+
+const NO_TURN: TurnRef = { thread: "", turn: "" };
 
 function createScope(machine: MachineClient | undefined) {
   return {
@@ -54,12 +56,16 @@ function useScope() {
   return { expansion: scope.expansion, outputs: scope.outputs };
 }
 
-export function useExpanded(turn: TurnRef, row: string) {
-  const { expansion } = useScope();
+/** Outside a thread there is no turn, and the row then remembers only while it is mounted. */
+export function useExpanded(turn: TurnRef | undefined, row: string) {
+  const scope = useContext(DisclosureContext);
+  const [own] = useState(createExpansion);
+  const expansion = (turn && scope?.expansion) ?? own;
+  const place = turn ?? NO_TURN;
   const expanded = useSyncExternalStore(expansion.subscribe, () =>
-    Boolean(expansion.get(turn, row)),
+    Boolean(expansion.get(place, row)),
   );
-  return [expanded, (open: boolean) => expansion.set(turn, row, open)] as const;
+  return [expanded, (open: boolean) => expansion.set(place, row, open)] as const;
 }
 
 /**
@@ -137,6 +143,13 @@ export function useTurnText({ thread, turn }: TurnRef, source: TextSource, recor
     more: !copy || copy.next !== null,
     full: Boolean(copy?.full),
   };
+}
+
+/** Reads a text to its end. Gives undefined when that did not work, never a part of it. */
+export function useWholeText() {
+  const outputs = useContext(DisclosureContext)?.outputs;
+  return async ({ thread, turn }: TurnRef, source: TextSource, { text, state, cut }: TurnText) =>
+    cut ? outputs?.whole({ thread, turn, source }, [state, text]) : text;
 }
 
 export type ChangesRecord = Pick<Turn, "thread" | "turn" | "state" | "changes">;

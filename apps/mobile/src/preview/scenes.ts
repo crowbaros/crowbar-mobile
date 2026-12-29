@@ -9,6 +9,8 @@ export const scenes = [
   "markdown-stream",
   "work",
   "images",
+  "outcomes",
+  "queued",
   "permission",
   "question",
   "private",
@@ -62,6 +64,8 @@ export function previewRoutes(scene: Scene): Route[] {
     case "stream":
     case "work":
     case "images":
+    case "outcomes":
+    case "queued":
     case "permission":
     case "question":
     case "private":

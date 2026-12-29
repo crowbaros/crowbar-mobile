@@ -3,7 +3,6 @@ import { View } from "react-native";
 import type { TextSource } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
 import {
-  copyText,
   Copy,
   HeaderMenuButton,
   IconButton,
@@ -15,8 +14,8 @@ import {
   SFSymbol,
   TextPane,
   styles,
+  useCopy,
 } from "../components/ui";
-import { announcePoliteHint } from "../layout/platform";
 import { useWorkspaceLayout } from "../layout/workspace";
 import { ChangesStanding } from "./Changes";
 import { turnText, type TurnText } from "./content";
@@ -75,19 +74,8 @@ function CopyButton({
   /** Why the text is not all of it. */
   readonly partial?: string;
 }) {
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await copyText(text);
-    } catch {
-      announcePoliteHint("Could not copy.");
-      return;
-    }
-    announcePoliteHint(partial ? "Copied the loaded part" : "Copied");
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  }
+  const { copied, copy } = useCopy();
+  const press = () => void copy(text, partial ? "Copied the loaded part" : undefined);
 
   if (copied || !partial || !text) {
     return (
@@ -95,7 +83,7 @@ function CopyButton({
         icon={copied ? "checkmark" : "doc.on.doc"}
         accessibilityLabel={copied ? "Copied" : "Copy"}
         disabled={!text}
-        onPress={() => void copy()}
+        onPress={press}
       />
     );
   }
@@ -111,7 +99,7 @@ function CopyButton({
           icon: "doc.on.doc",
         },
       ]}
-      onSelect={() => void copy()}
+      onSelect={press}
     />
   );
 }

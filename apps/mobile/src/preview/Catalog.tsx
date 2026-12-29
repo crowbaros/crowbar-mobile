@@ -42,7 +42,10 @@ import {
   styles,
   type MenuItem,
 } from "../components/ui";
+import { ChangeKind, DesktopWait, QueuedState, State } from "@crowbar/contracts";
 import { Markdown } from "../features/Markdown";
+import { changeKinds, desktopWaits, stepState } from "../features/stateLabels";
+import { QueuedMessage, TurnStatus } from "../features/TurnStatus";
 import { catalogMarkdown } from "./markdown";
 
 const themeOptions = [
@@ -85,6 +88,8 @@ const modeItems: readonly MenuItem[] = [
   { id: "ask-first", title: "Ask first", icon: "hand.raised" },
   { id: "plan", title: "Plan", icon: "list.bullet.rectangle" },
 ];
+
+const sampleTurn = { thread: "catalog", turn: "1" };
 
 const sampleLog = Array.from(
   { length: 24 },
@@ -616,12 +621,15 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   onChangeText={setSecret}
                 />
               </PromptCard>
-              <PromptCard
-                kind="desktop-wait"
-                eyebrow="Waiting on desktop"
-                title="Window share approval"
-                subtitle="Approve or cancel this request on your CrowbarOS machine."
-              />
+              {DesktopWait.options.map((wait) => (
+                <PromptCard
+                  key={wait}
+                  kind="desktop-wait"
+                  eyebrow="Waiting on desktop"
+                  title={desktopWaits[wait]}
+                  subtitle="Approve or cancel this request on your CrowbarOS machine."
+                />
+              ))}
             </View>
 
             <View style={styles.group}>
@@ -722,6 +730,47 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 onExpandedChange={setMessageOpen}
               />
               <Markdown text={catalogMarkdown} />
+            </View>
+
+            <View style={styles.group}>
+              <Copy kind="label" accessibilityRole="header">
+                What became of a turn
+              </Copy>
+              {State.options.map((state) => (
+                <TurnStatus key={state} turn={{ state, error: null }} />
+              ))}
+              <TurnStatus turn={{ state: "failed", error: "The Model stopped responding." }} />
+              {QueuedState.options.map((state) => (
+                <QueuedMessage
+                  key={state}
+                  turn={sampleTurn}
+                  item={{ id: state, text: "Then check the spelling.", state }}
+                />
+              ))}
+              <DisclosureStack>
+                {State.options.map((state) => (
+                  <DisclosureRow
+                    key={state}
+                    title="Replayed one week"
+                    alert={stepState(state).label}
+                    status={stepState(state).status}
+                    onPress={() => {}}
+                  />
+                ))}
+              </DisclosureStack>
+              <ListSection title="Changed files">
+                {ChangeKind.options.map((kind) => {
+                  const { icon, label, tone } = changeKinds[kind];
+                  return (
+                    <ListRow
+                      key={kind}
+                      title="src/RouteCard.tsx"
+                      detail={label}
+                      leading={<SFSymbol name={icon} size={12} weight="semibold" tone={tone} />}
+                    />
+                  );
+                })}
+              </ListSection>
             </View>
 
             <View style={styles.group}>

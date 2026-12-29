@@ -25,6 +25,7 @@ export type ScenarioDriver = {
   readonly waitForText: (pattern: string, timeoutMs?: number) => void;
   readonly waitForSelector: (selector: string, timeoutMs?: number) => void;
   readonly waitForAbsent: (selector: string, timeoutMs?: number) => void;
+  readonly clipboard: () => string;
 };
 
 export type Scenario = {
@@ -229,6 +230,7 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
     waitForAbsent(selector, timeoutMs = 10_000) {
       run(["wait", "absent", selector, String(timeoutMs)], timeoutMs + 5000);
     },
+    clipboard: () => run(["clipboard", "read"]),
   };
 }
 
@@ -353,7 +355,7 @@ export const scenarios: readonly Scenario[] = [
       const stopped = snapshotInPreview(driver, "stream", "light");
       assertCleanLayout(stopped, "stream-stopped");
       assertTextAbsent(stopped, /^Stop$/, "stream-stopped");
-      assertTextPresent(stopped, /^stopped$/i, "stream-stopped");
+      assertTextPresent(stopped, /^Stopped$/, "stream-stopped");
       assertTextPresent(stopped, /Reply/i, "stream-stopped-thread");
     },
   },
@@ -385,7 +387,7 @@ export const scenarios: readonly Scenario[] = [
           n.hittable === true &&
           n.kind === "button" &&
           n.label &&
-          !/^(.*, Sample desktop, .*|Options|Thread actions|Submit answer|Send|Back|Earlier turns|Latest turn|Model,.*|Effort,.*|Mode,.*|Harness,.*)$/i.test(
+          !/^(.*, Sample desktop, .*|Options|Thread actions|Submit answer|Send|Back|Copy message.*|Copy answer.*|Earlier turns|Latest turn|Model,.*|Effort,.*|Mode,.*|Harness,.*)$/i.test(
             n.label,
           ),
       );
@@ -554,6 +556,8 @@ export const scenarios: readonly Scenario[] = [
 
       const secretField = findRef(initial, /Sample value/i, isEditableNode);
       driver.fill(secretField, "sample-dummy-token");
+      // With the keyboard up the list can rest just short of its end.
+      driver.scrollTo('label="Send privately"');
 
       const ready = snapshotInPreview(driver, "private", "dark");
       assertTextAbsent(ready, /sample-dummy-token/, "private-masked-before-submit");
@@ -705,6 +709,38 @@ export const scenarios: readonly Scenario[] = [
       driver.press(findRef(driver.snapshot(), /^Close$/));
       driver.waitForAbsent('label="Share"', 10_000);
       assertCleanLayout(snapshotInPreview(driver, "images", "light"), "images-closed");
+    },
+  },
+  {
+    id: "copy-whole-text",
+    summary: "Copy a message and an answer the host cut, and be asked before only a part is copied",
+    run(driver) {
+      openAndVerifyPreview(driver, "queued", "dark", "Sample desktop");
+      driver.scroll("top");
+      const cut = snapshotInPreview(driver, "queued", "dark");
+      assertCleanLayout(cut, "copy-initial");
+
+      // The sample refuses to read this message until it is asked a second time.
+      driver.press(findRef(cut, /^Copy message, Rewrite these/));
+      driver.waitForText("Could not load the whole message", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Cancel$/));
+      driver.waitForAbsent('label="Copy the start"', 10_000);
+      driver.press(
+        findRef(snapshotInPreview(driver, "queued", "dark"), /^Copy message, Rewrite these/),
+      );
+      driver.waitForAbsent('label="Copied"', 10_000);
+      const message = driver.clipboard();
+      if (!/Rewrite these stop names[^]*\nSample read \d+\s*$/.test(message)) {
+        throw new Error("Expected the whole message on the clipboard, from start to end");
+      }
+
+      driver.scrollTo('label="Copy answer, Here is the whole list, one stop on…"');
+      driver.press(findRef(snapshotInPreview(driver, "queued", "dark"), /^Copy answer, Here is/));
+      driver.waitForAbsent('label="Copied"', 10_000);
+      const answer = driver.clipboard();
+      if (!/Here is the whole list[^]*\nSample read \d+\s*$/.test(answer)) {
+        throw new Error("Expected the whole answer on the clipboard, from start to end");
+      }
     },
   },
   {

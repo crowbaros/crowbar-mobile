@@ -228,10 +228,13 @@ export type Activity =
   | { readonly type: "steps"; readonly key: string; readonly steps: readonly Step[] }
   | { readonly type: "subagent"; readonly key: string; readonly row: SubagentRow };
 
-export type TurnPart =
-  | string
-  | Extract<Row, { type: "steer" }>
-  | { readonly type: "activity"; readonly key: string; readonly items: readonly Activity[] };
+export type ActivityPart = {
+  readonly type: "activity";
+  readonly key: string;
+  readonly items: readonly Activity[];
+};
+
+export type TurnPart = string | Extract<Row, { type: "steer" }> | ActivityPart;
 
 function workStep(
   work: { id: string; title: string; state: State; preview: string },
@@ -360,6 +363,34 @@ export function telling(preview: string, fromEnd: boolean): string | undefined {
     : preview.split("\n", 20);
   const line = nearby.map((text) => text.trim()).find(Boolean);
   return line?.slice(0, beforePair(line, 200));
+}
+
+/** A line of Markdown as it reads, without the marks. */
+function plainLine(line: string) {
+  if (/^\s*(?:`{3}|~{3})/.test(line)) return "";
+  return line
+    .replace(/^\s*(?:(?:#{1,6}|>|[-*+]|\d+[.)])\s+)+(?:\[[ xX]\]\s+)?/, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\*{2,}|~~|`+/g, "")
+    .replace(/(^|[^\p{L}\p{N}_*])([*_]{1,3})(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_*])/gu, "$1$3")
+    .replace(/^[-=*_|:\s]+$/, "")
+    .trim();
+}
+
+/** What a text is about: its first line that says something. */
+export function openingLine(markdown: string): string | undefined {
+  const line = markdown
+    .split("\n", 20)
+    .map((text) => plainLine(text.slice(0, 400)))
+    .find(Boolean);
+  return line?.slice(0, beforePair(line, 200));
+}
+
+/** Enough of a text to tell its controls from those of the texts around it. */
+export function openingWords(markdown: string) {
+  const line = openingLine(markdown) ?? "";
+  if (line.length <= 40) return line;
+  return line.slice(0, beforePair(line, 40)).replace(/\s+\S*$/, "") + "…";
 }
 
 /** An opened group starts at its newest items, so it never pushes the conversation far away. */

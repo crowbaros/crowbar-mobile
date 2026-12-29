@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import type { TextSource, Turn } from "@crowbar/contracts";
 import { Button, Copy, DisclosureRow, Notice, OutputText, OutputWell } from "../components/ui";
-import { textWindow, telling, turnText, type Step } from "./content";
+import { textWindow, telling, openingLine, turnText, type Step } from "./content";
 import { useExpanded, useTurnText } from "./disclosures";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
@@ -98,7 +98,7 @@ function StepOutput({
           />
         ) : null}
         {prose ? (
-          <Markdown text={shown} />
+          <Markdown text={shown} turn={turn} rowKey={step.key} />
         ) : (
           <View>
             {pieces.map((piece, index) => (
@@ -167,8 +167,11 @@ export function StepRow({
   const { status, label } = stepState(step.state);
   const thought = step.kind === "thought";
   const running = thought ? live : status === "running";
-  const line = telling(step.preview, status === "error" || status === "running");
-  const summary = thought ? line?.replace(/[*#`]+/g, "") : line;
+  const line = thought
+    ? openingLine(step.preview)
+    : telling(step.preview, status === "error" || status === "running");
+  // A finished thought is named by what it says. Open, its own text says it.
+  const named = thought && !live && !expanded ? line : undefined;
 
   function inspect() {
     const payload = thought
@@ -179,8 +182,9 @@ export function StepRow({
 
   return (
     <DisclosureRow
-      title={thought && live ? "Thinking" : step.title}
-      summary={expanded ? undefined : summary}
+      title={thought && live ? "Thinking" : (named ?? step.title)}
+      spokenKind={named && step.title}
+      summary={expanded || named ? undefined : line}
       alert={label}
       status={running ? "running" : status}
       icon={thought ? "brain" : undefined}

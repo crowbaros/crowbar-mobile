@@ -2,6 +2,7 @@ export { ActionToast } from "./ActionToast";
 export { Button, IconButton } from "./Button";
 export { ComposerBar } from "./ComposerBar";
 export { ConnectionIndicator } from "./ConnectionIndicator";
+export { CopyControl, useCopy } from "./CopyButton";
 export { DisclosureList, DisclosureRow, DisclosureStack } from "./DisclosureRow";
 export { FencedCode } from "./FencedCode";
 export { ImageThumbnail } from "./ImageThumbnail";
@@ -13,10 +14,11 @@ export {
   HeaderMenuButton,
   MenuPill,
   SegmentedControl,
+  SelectionMenu,
   SFSymbol,
   type MenuItem,
 } from "./NativeControls";
-export { MessageBubble } from "./MessageBubble";
+export { MessageBubble, MessageNote } from "./MessageBubble";
 export { OutputText, OutputHeading, OutputWell, TextPane } from "./Output";
 export { PromptCard } from "./PromptCard";
 export { Prose } from "./Prose";

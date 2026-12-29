@@ -235,6 +235,28 @@ export function createOutputStore(
       if (copy.next !== null && !copy.full) return read(key, entry, "next");
     },
 
+    /** Every page of a text as its record stands now, or undefined if any of it is out of reach. */
+    async whole(item: OutputItem, revision: OutputRevision): Promise<string | undefined> {
+      const key = outputKey(item);
+      // Watched, so the pages already read are not dropped to make room for the next.
+      const leave = this.subscribe(key, () => {});
+      try {
+        await this.ensure(item, revision);
+        if (this.get(key).status === "failed") await this.more(item);
+        for (;;) {
+          const { copy, status } = this.get(key);
+          const entry = entries.get(key);
+          if (!copy || !entry || status !== "idle" || copy.full) return undefined;
+          if (!isCurrent(copy, { ...versionNow(entry), revision })) return undefined;
+          if (copy.next === null) return copy.text;
+          await this.more(item);
+          if (this.get(key).copy === copy) return undefined;
+        }
+      } finally {
+        leave();
+      }
+    },
+
     clear() {
       const dropped = Array.from(entries);
       entries.clear();

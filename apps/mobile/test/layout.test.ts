@@ -559,6 +559,37 @@ test("a read cut off by the connection resumes by itself, while a refused one wa
   assert.deepEqual(shown("done"), ["read on", null, "current", "idle"]);
 });
 
+test("a whole text is every page of it as its record stands, or nothing", async () => {
+  const { store, offsets, answer, fail, change } = outputHarness();
+  const whole = async (said: string, act: () => Promise<void>) => {
+    const text = store.whole(output(), [said]);
+    await act();
+    return text;
+  };
+  const pages = async () => {
+    await answer("one ", 4);
+    await answer("two ", 8);
+    await answer("three");
+  };
+  assert.equal(await whole("done", pages), "one two three");
+  assert.equal(await store.whole(output(), ["done"]), "one two three");
+  assert.deepEqual(offsets(), [0, 4, 8]);
+
+  const cutShort = async () => {
+    await answer("one ", 4);
+    await fail();
+  };
+  assert.equal(await whole("failed", cutShort), undefined);
+  const rest = async () => {
+    await flush();
+    await answer("two");
+  };
+  assert.equal(await whole("failed", rest), "one two");
+
+  change({ sync: "cached" });
+  assert.equal(await store.whole(output(), ["stopped"]), undefined);
+});
+
 test("stored output stays within its limits, keeps what is on screen, and is dropped on request", async () => {
   const { store, answer, list } = outputHarness({
     maxEntries: 3,

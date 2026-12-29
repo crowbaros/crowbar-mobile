@@ -1,22 +1,23 @@
 import { useRef } from "react";
 import { Alert, Linking } from "react-native";
-import * as Clipboard from "expo-clipboard";
 import type { MarkdownCodeBlock, MarkdownLinkOccurrence } from "react-native-enriched-markdown";
-import { FencedCode, Prose } from "../components/ui";
+import { copyText, FencedCode, Prose } from "../components/ui";
 import { useTheme } from "../design/tokens";
+import { useExpanded, type TurnRef } from "./disclosures";
 import { mayOpenLink, posesAsAnotherSite } from "./links";
-import { useRowOpen } from "./openRows";
 
 function CodeInAnswer({
   block,
+  turn,
   rowKey,
   onResize,
 }: {
   readonly block: MarkdownCodeBlock;
+  readonly turn?: TurnRef;
   readonly rowKey?: string;
   readonly onResize?: () => void;
 }) {
-  const [wrapped, setWrapped] = useRowOpen(rowKey && `${rowKey}:${block.id}`);
+  const [wrapped, setWrapped] = useExpanded(turn, `${rowKey}:${block.id}`);
   return (
     <FencedCode
       key={block.language}
@@ -35,13 +36,15 @@ function CodeInAnswer({
 export function Markdown({
   text,
   streaming,
+  turn,
   rowKey,
   onResize,
 }: {
   readonly text: string;
   /** Only for text that is still arriving: it hides half-written links, tables and fences. */
   readonly streaming?: boolean;
-  /** Names this text within the machine, so wrapped code blocks survive the row unmounting. */
+  /** With `rowKey` names this text, so wrapped code blocks survive the row unmounting. */
+  readonly turn?: TurnRef;
   readonly rowKey?: string;
   readonly onResize?: () => void;
 }) {
@@ -54,7 +57,7 @@ export function Markdown({
       `${message}\n\n${url}`,
       [
         ...(onOpen ? [{ text: "Open link", onPress: onOpen }] : []),
-        { text: "Copy address", onPress: () => void Clipboard.setStringAsync(url) },
+        { text: "Copy address", onPress: () => void copyText(url) },
         { text: "Close", style: "cancel" },
       ],
       { userInterfaceStyle: mode === "Dark" ? "dark" : "light" },
@@ -93,11 +96,13 @@ export function Markdown({
           {
             text: "Copy address",
             icon: "doc.on.doc",
-            onPress: ({ url }) => void Clipboard.setStringAsync(url),
+            onPress: ({ url }) => void copyText(url),
           },
         ],
       }}
-      renderCode={(block) => <CodeInAnswer block={block} rowKey={rowKey} onResize={onResize} />}
+      renderCode={(block) => (
+        <CodeInAnswer block={block} turn={turn} rowKey={rowKey} onResize={onResize} />
+      )}
     />
   );
 }

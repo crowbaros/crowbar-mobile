@@ -6,12 +6,13 @@ import { Shimmer } from "./Output";
 import { SFSymbol } from "./NativeControls";
 import { StatusDot } from "./StatusBadge";
 
-type DisclosureStatus = "neutral" | "done" | "running" | "warn" | "error";
+type DisclosureStatus = "neutral" | "done" | "running" | "stopped" | "warn" | "error";
 
 const STATUS_ANNOUNCEMENTS: Record<DisclosureStatus, string | undefined> = {
   neutral: undefined,
   done: "Done",
   running: "In progress",
+  stopped: undefined,
   warn: undefined,
   error: undefined,
 };
@@ -53,6 +54,7 @@ export function DisclosureList({ children }: { readonly children: ReactNode }) {
  */
 export function DisclosureRow({
   title,
+  spokenKind,
   summary,
   alert,
   status = "neutral",
@@ -65,6 +67,8 @@ export function DisclosureRow({
   children,
 }: {
   readonly title: string;
+  /** Read out before the title, where only the icon shows what kind of row this is. */
+  readonly spokenKind?: string;
   readonly summary?: string;
   readonly alert?: string;
   readonly status?: DisclosureStatus;
@@ -85,8 +89,15 @@ export function DisclosureRow({
   const [focused, setFocused] = useState(false);
   const large = fontScale >= 1.3;
   const firstLine = { height: 20 * fontScale, justifyContent: "center" } as const;
-  const alertColor = status === "warn" ? theme.status.warn : theme.status.danger;
-  const label = [title, STATUS_ANNOUNCEMENTS[status], alert, summary].filter(Boolean).join(", ");
+  const alertColor =
+    status === "warn"
+      ? theme.status.warn
+      : status === "stopped"
+        ? theme.text.muted
+        : theme.status.danger;
+  const label = [spokenKind, title, STATUS_ANNOUNCEMENTS[status], alert, summary]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <View>
@@ -118,6 +129,8 @@ export function DisclosureRow({
                   <SFSymbol name="exclamationmark.circle" size={14 * scale} tone="danger" />
                 ) : status === "warn" ? (
                   <SFSymbol name="exclamationmark.triangle" size={13 * scale} tone="warn" />
+                ) : status === "stopped" ? (
+                  <SFSymbol name="stop.circle" size={14 * scale} tone="muted" />
                 ) : icon ? (
                   <SFSymbol
                     name={icon}
