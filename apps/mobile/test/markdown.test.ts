@@ -1,34 +1,130 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { markdownBlocks } from "../src/features/markdownBlocks.ts";
+import { createHighlighter } from "../src/components/ui/highlight.ts";
+import { mayOpenLink } from "../src/features/links.ts";
+import { liftListCode } from "../src/features/listCode.ts";
 
-function rendered(text: string) {
-  return Array.from(markdownBlocks(text), ({ marker, token }) => marker + token.content);
-}
+test("only web and email addresses may leave the app", () => {
+  for (const url of [
+    "https://example.org",
+    "HTTP://example.org:8080/a?b=c#d",
+    "https://example.org/@handle/é",
+    "mailto:station@example.org?subject=Hi",
+  ])
+    assert.equal(mayOpenLink(url), true, url);
+  for (const url of [
+    "",
+    "crowbar://pair?grant=x",
+    "crowbar-dev://preview/thread",
+    "javascript:alert(1)",
+    "JavaScript:alert(1)//https://example.org",
+    "java\nscript:alert(1)",
+    "file:///etc/passwd",
+    "tel:+15550100",
+    "sms:+15550100",
+    "data:text/html,https://example.org",
+    "//example.org",
+    "src/RouteCard.tsx",
+    "https:example.org",
+    "https:///example.org",
+    "https://",
+    " https://example.org",
+    "https://example.org/a b",
+    "https://example.org/\u0000",
+    "https://example.org\\@evil.example",
+    "https://example.org@evil.example",
+    "mailto:",
+    "mailto:?bcc=evil@example.org",
+  ])
+    assert.equal(mayOpenLink(url), false, JSON.stringify(url));
+});
 
-test("ordered steps keep their start, delimiter and counter across nested lists", () => {
-  assert.deepEqual(
-    rendered(
-      "3. **First**\n   - detail\n     1) nested\n     1) second\n   - note\n1. final\n\n0) zero\n1) next",
+test("code in a list moves to the top level exactly as written, and the list carries on", () => {
+  assert.equal(
+    liftListCode(
+      [
+        "1. Install",
+        "   ```sh",
+        "   if true; then",
+        "     pnpm install",
+        "   fi",
+        "   ```",
+        "   Then wait.",
+        "   - nested",
+        "",
+        "1. ```ts",
+        "   const a = `1. b`;",
+        "   ```",
+        "1. Done",
+      ].join("\n"),
     ),
     [
-      "3.  **First**",
-      "•  detail",
-      "1)  nested",
-      "2)  second",
-      "•  note",
-      "4.  final",
-      "0)  zero",
-      "1)  next",
-    ],
+      "1. Install",
+      "",
+      "```sh",
+      "if true; then",
+      "  pnpm install",
+      "fi",
+      "```",
+      "",
+      "Then wait.",
+      "- nested",
+      "",
+      "2.",
+      "",
+      "```ts",
+      "const a = `1. b`;",
+      "```",
+      "",
+      "3. Done",
+    ].join("\n"),
   );
 });
 
-test("markers belong to the first block of an item and leave code syntax intact", () => {
-  assert.deepEqual(rendered("1. Start\n\n   More text\n\n2. ```sh\n   4. code\n   ```\n\nDone"), [
-    "1.  Start",
-    "More text",
-    "2.  4. code\n",
-    "Done",
-  ]);
+test("lists without code, and list-like lines inside top-level code, are left alone", () => {
+  const text =
+    "3. First\n   - detail\n     1) nested\n1. final\n\n```md\n- item\n  ```sh\n  x\n```\n\n> - quote\n>   ```\n>   y\n>   ```";
+  assert.equal(liftListCode(text), text);
+});
+
+test("lifting code never rearranges the lines a streaming answer has already completed", () => {
+  const text =
+    "- a\n    - b\n        ```py\n        x = 1\n\n          y\n        ```\n        after\n    - c\n\n      more\n- d\n  ~~~\n  z\n  ~~~\n";
+  const whole = liftListCode(text);
+  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) {
+    const lines = liftListCode(text.slice(0, at)).trimEnd();
+    assert.ok(whole.startsWith(lines), JSON.stringify(lines));
+  }
+  assert.ok(whole.includes("\n```py\nx = 1\n\n  y\n```\n"));
+});
+
+test("highlighting a code block as it streams matches highlighting it whole and keeps every character", () => {
+  const samples = {
+    ts: "/* a\n   b */\nconst x: Map<string, number> = new Map(); // 🐦‍⬛\nconst s = `line\n${x}`;\n\n",
+    python: 'def f(a):\n\t"""doc\n\n\tmore"""\n\treturn a + 1\n',
+    sh: 'cat <<EOF > "$HOME/x"\nhi $USER\nEOF\nls -la | grep "a\n',
+    rust: 'fn main() { /* x\n*/ let s = "a"; let c = \'b; }\n',
+    diff: "--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n",
+    nothing: "<b>\n\tplain\n",
+  };
+  for (const [language, sample] of Object.entries(samples)) {
+    const code = sample.repeat(12);
+    const streamed = createHighlighter(language);
+    for (let at = 0; at < code.length; at += 7) {
+      const spans = streamed(code.slice(0, at)).flat();
+      assert.equal(spans.map((span) => span.text).join(""), code.slice(0, at));
+    }
+    assert.deepEqual(streamed(code), createHighlighter(language)(code), language);
+  }
+});
+
+test("finished parts of a streaming code block keep their identity", () => {
+  const highlight = createHighlighter("ts");
+  const code = "const a = 1;\n".repeat(100);
+  const before = highlight(code);
+  const after = highlight(code + "const b = 2;\n");
+  assert.ok(before.length > 2);
+  assert.equal(after[0], before[0]);
+  assert.equal(after[1], before[1]);
+  assert.equal(highlight(code + "const b = 2;\n"), after);
 });

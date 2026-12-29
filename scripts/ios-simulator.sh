@@ -58,7 +58,7 @@ run_build() {
   fi
 }
 git ls-files --cached --others --exclude-standard -z -- \
-  pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json \
+  pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json patches \
   apps/mobile/{assets,modules,src,index.ts,app.config.ts,package.json,tsconfig.json} \
   packages/{client-runtime,contracts}/{package.json,src} |
   while IFS= read -r -d '' file; do

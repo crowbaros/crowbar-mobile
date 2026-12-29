@@ -3,3 +3,8 @@ packages:
   - apps/*
 onlyBuiltDependencies:
   - esbuild
+ignoredBuiltDependencies:
+  # Its postinstall downloads grammar tarballs from npm without checking a hash. See security-and-protocol.md.
+  - react-native-enriched-markdown
+patchedDependencies:
+  react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch

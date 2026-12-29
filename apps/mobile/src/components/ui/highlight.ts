@@ -1,0 +1,199 @@
+import {
+  c,
+  cpp,
+  csharp,
+  dart,
+  java,
+  kotlin,
+  objectiveC,
+  scala,
+} from "@codemirror/legacy-modes/mode/clike";
+import { css, less, sCSS } from "@codemirror/legacy-modes/mode/css";
+import { diff } from "@codemirror/legacy-modes/mode/diff";
+import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile";
+import { go } from "@codemirror/legacy-modes/mode/go";
+import { javascript, json, typescript } from "@codemirror/legacy-modes/mode/javascript";
+import { lua } from "@codemirror/legacy-modes/mode/lua";
+import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
+import { properties } from "@codemirror/legacy-modes/mode/properties";
+import { python } from "@codemirror/legacy-modes/mode/python";
+import { ruby } from "@codemirror/legacy-modes/mode/ruby";
+import { rust } from "@codemirror/legacy-modes/mode/rust";
+import { shell } from "@codemirror/legacy-modes/mode/shell";
+import { standardSQL } from "@codemirror/legacy-modes/mode/sql";
+import { swift } from "@codemirror/legacy-modes/mode/swift";
+import { toml } from "@codemirror/legacy-modes/mode/toml";
+import { html, xml } from "@codemirror/legacy-modes/mode/xml";
+import { yaml } from "@codemirror/legacy-modes/mode/yaml";
+import { StringStream, type StreamParser } from "@codemirror/streamparser";
+import type { ThemeTokens } from "../../design/tokens";
+
+type SyntaxKind = keyof ThemeTokens["syntax"];
+type CodeSpan = { readonly text: string; readonly kind?: SyntaxKind };
+/** A run of lines. An unchanged one keeps its identity while code after it streams in. */
+export type CodeChunk = readonly CodeSpan[];
+
+type Language = readonly [label: string, parser: StreamParser<unknown>, ...names: string[]];
+
+const languages: readonly Language[] = [
+  ["TypeScript", typescript, "ts", "typescript", "mts", "cts"],
+  ["TSX", typescript, "tsx"],
+  ["JavaScript", javascript, "js", "javascript", "mjs", "cjs"],
+  ["JSX", javascript, "jsx"],
+  ["JSON", json, "json", "jsonc", "json5"],
+  ["Python", python, "py", "python", "python3"],
+  ["Rust", rust, "rs", "rust"],
+  ["Go", go, "go", "golang"],
+  ["Swift", swift, "swift"],
+  ["Kotlin", kotlin, "kt", "kotlin", "kts"],
+  ["Java", java, "java"],
+  ["C", c, "c", "h"],
+  ["C++", cpp, "cpp", "c++", "cc", "cxx", "hpp"],
+  ["C#", csharp, "cs", "csharp", "c#"],
+  ["Objective-C", objectiveC, "objc", "objective-c", "objectivec"],
+  ["Scala", scala, "scala"],
+  ["Dart", dart, "dart"],
+  ["Ruby", ruby, "rb", "ruby"],
+  ["Lua", lua, "lua"],
+  ["Shell", shell, "sh", "bash", "zsh", "shell", "shellscript", "console", "shell-session"],
+  ["PowerShell", powerShell, "ps1", "powershell", "pwsh"],
+  ["HTML", html, "html"],
+  ["XML", xml, "xml", "svg", "plist"],
+  ["CSS", css, "css"],
+  ["SCSS", sCSS, "scss"],
+  ["Less", less, "less"],
+  ["YAML", yaml, "yaml", "yml"],
+  ["TOML", toml, "toml"],
+  ["INI", properties, "ini", "properties", "conf", "env", "dotenv"],
+  ["SQL", standardSQL, "sql", "postgres", "postgresql", "sqlite", "mysql"],
+  ["Diff", diff, "diff", "patch"],
+  ["Dockerfile", dockerFile, "dockerfile", "docker"],
+];
+
+const byName = new Map(
+  languages.flatMap((language) => language.slice(2).map((name) => [name as string, language])),
+);
+
+function languageFor(fence: string) {
+  return byName.get(fence.toLowerCase());
+}
+
+export function languageLabel(fence: string): string {
+  return languageFor(fence)?.[0] ?? (fence || "Code");
+}
+
+const kinds: Readonly<Record<string, SyntaxKind>> = {
+  keyword: "keyword",
+  modifier: "keyword",
+  self: "keyword",
+  string: "string",
+  character: "string",
+  regexp: "string",
+  inserted: "string",
+  number: "number",
+  bool: "number",
+  atom: "number",
+  null: "number",
+  literal: "number",
+  unit: "number",
+  color: "number",
+  comment: "comment",
+  meta: "comment",
+  propertyName: "function",
+  attributeName: "function",
+  typeName: "type",
+  className: "type",
+  tagName: "type",
+  namespace: "type",
+  deleted: "type",
+};
+
+function kindOf(style: string | null): SyntaxKind | undefined {
+  for (const tag of style?.split(" ") ?? []) {
+    const [name, ...modifiers] = tag.split(".");
+    if (modifiers.includes("function") || modifiers.includes("standard")) return "function";
+    if (Object.hasOwn(kinds, name)) return kinds[name];
+  }
+}
+
+const chunkLines = 32;
+// Minified code: a mode's patterns can take quadratic time on one enormous line.
+const longestLine = 1000;
+
+function copyState(parser: StreamParser<unknown>, state: unknown): unknown {
+  if (parser.copyState) return parser.copyState(state);
+  if (typeof state !== "object" || state === null) return state;
+  return Object.fromEntries(
+    Object.entries(state).map(([key, value]) => [key, Array.isArray(value) ? [...value] : value]),
+  );
+}
+
+function highlightLine(parser: StreamParser<unknown>, text: string, state: unknown): CodeSpan[] {
+  if (!text) {
+    parser.blankLine?.(state, 2);
+    return [];
+  }
+  if (text.length > longestLine) return [{ text }];
+  const spans: CodeSpan[] = [];
+  const stream = new StringStream(text, 4, 2);
+  let stuck = 0;
+  while (!stream.eol()) {
+    const style = parser.token(stream, state);
+    if (stream.pos === stream.start) {
+      if (++stuck < 10) continue;
+      stream.next();
+    }
+    stuck = 0;
+    spans.push({ text: stream.current(), kind: kindOf(style) });
+    stream.start = stream.pos;
+  }
+  return spans;
+}
+
+/**
+ * Highlights one growing code block. A mode carries its state from line to line, so each call resumes
+ * at the first line that changed: streaming costs the new text, not the whole block.
+ */
+export function createHighlighter(fence: string) {
+  const parser = languageFor(fence)?.[1];
+  let lines: { readonly text: string; readonly spans: CodeSpan[]; readonly after: unknown }[] = [];
+  let chunks: readonly CodeChunk[] = [];
+
+  return function highlight(code: string): readonly CodeChunk[] {
+    const source = code.split("\n");
+    let kept = 0;
+    while (kept < source.length && lines[kept]?.text === source[kept]) kept++;
+    if (chunks.length > 0 && kept === source.length && kept === lines.length) return chunks;
+
+    lines = lines.slice(0, kept);
+    const previous = lines.at(-1);
+    let state = parser && (previous ? copyState(parser, previous.after) : parser.startState?.(2));
+    for (const text of source.slice(kept)) {
+      let spans: CodeSpan[] = [{ text }];
+      if (parser) {
+        try {
+          spans = highlightLine(parser, text, state);
+        } catch {
+          state = parser.startState?.(2);
+        }
+      }
+      lines.push({ text, spans, after: parser && copyState(parser, state) });
+    }
+
+    const first = Math.floor(kept / chunkLines);
+    const next = chunks.slice(0, first);
+    for (let start = first * chunkLines; start < lines.length; start += chunkLines) {
+      const spans: { text: string; kind?: SyntaxKind }[] = [];
+      for (let at = start; at < Math.min(start + chunkLines, lines.length); at++) {
+        for (const span of at > 0 ? [{ text: "\n" }, ...lines[at].spans] : lines[at].spans) {
+          const last = spans.at(-1);
+          if (last && (last.kind === span.kind || !span.text.trim())) last.text += span.text;
+          else spans.push({ ...span });
+        }
+      }
+      next.push(spans);
+    }
+    chunks = next;
+    return chunks;
+  };
+}

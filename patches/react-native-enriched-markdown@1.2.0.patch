@@ -1,0 +1,35 @@
+diff --git a/cpp/parser/MD4CParser.cpp b/cpp/parser/MD4CParser.cpp
+index 55678501d81b6aa23d2e8aec638bbf510123947a..d6cd5dd4edd86a1e263eaa45121a665c4dfee64a 100644
+--- a/cpp/parser/MD4CParser.cpp
++++ b/cpp/parser/MD4CParser.cpp
+@@ -420,7 +420,9 @@ public:
+       }
+ 
+       case ENRMRKD_SPAN_IMG: {
+-        auto node = std::make_shared<MarkdownASTNode>(NodeType::Image);
++        // Crowbar: agent text can name any image URL, and loading one tells its host. No Image node is ever
++        // built, so nothing downstream can request it; the alt text becomes a link the reader may tap.
++        auto node = std::make_shared<MarkdownASTNode>(NodeType::Link);
+         if (detail) {
+           auto *imgDetail = static_cast<ENRMRKD_SPAN_IMG_DETAIL *>(detail);
+           std::string url = impl->getAttributeText(&imgDetail->src);
+@@ -479,6 +481,9 @@ public:
+       return 1;
+     auto *impl = static_cast<Impl *>(userdata);
+ 
++    if (type == ENRMRKD_SPAN_IMG && impl->currentText.empty() && impl->nodeStack.back()->children.empty()) {
++      impl->currentText = "Image";
++    }
+     if (!impl->nodeStack.empty()) {
+       impl->popNode();
+     }
+@@ -904,7 +909,8 @@ std::shared_ptr<MarkdownASTNode> MD4CParser::parse(const std::string &markdown,
+   impl_->reset(estimatedDepth);
+   impl_->inputText = markdown.c_str();
+ 
+-  unsigned flags = ENRMRKD_FLAG_NOHTMLSPANS | ENRMRKD_FLAG_SPOILERS;
++  // Crowbar: raw HTML stays visible as text (upstream drops HTML blocks), and `||` is never a spoiler.
++  unsigned flags = ENRMRKD_FLAG_NOHTML;
+   if (isGFM) {
+     flags |= ENRMRKD_FLAG_TABLES | ENRMRKD_FLAG_TASKLISTS;
+   }
