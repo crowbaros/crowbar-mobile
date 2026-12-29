@@ -344,7 +344,7 @@ export const scenarios: readonly Scenario[] = [
     summary: "Reconnect from the offline status menu, and watch a slow connection return to Live",
     run(driver) {
       for (const theme of ["light", "dark"] as const) {
-        const offline = openAndVerifyPreview(driver, "offline", theme, "Offline");
+        const offline = openAndVerifyPreview(driver, "offline", theme, "Sample desktop, Offline");
         assertCleanLayout(offline, "offline");
         const status = findRef(offline, /Sample desktop, Offline$/);
         assertTextPresent(
@@ -373,7 +373,12 @@ export const scenarios: readonly Scenario[] = [
           "offline-recovered-draft",
         );
 
-        const connecting = openAndVerifyPreview(driver, "reconnecting", theme, "Connecting");
+        const connecting = openAndVerifyPreview(
+          driver,
+          "reconnecting",
+          theme,
+          "Sample desktop, Connecting",
+        );
         assertTextPresent(connecting, /Sample desktop, Connecting$/, "reconnecting");
         driver.waitForText("Sample desktop, Live", 10_000);
         const live = snapshotInPreview(driver, "reconnecting", theme);
