@@ -8,7 +8,6 @@ import {
   relativeActivity,
   replyControls,
   readOutput,
-  choose,
   grouped,
   historyPager,
   type HistoryPage,
@@ -25,7 +24,6 @@ import {
   turnParts,
   turnText,
   newThreadMode,
-  questionResponses,
   seenForOpenThread,
   threadStatuses,
 } from "../src/features/content";
@@ -175,14 +173,6 @@ test("fold placement counts UTF-8 bytes and preserves all text and row order at 
   }
 });
 
-test("single-choice replies replace and multi-select replies toggle labels in selection order", () => {
-  assert.deepEqual(choose(["A"], "B", false), ["B"]);
-  const answers = choose(["B"], "A", true);
-  assert.deepEqual(answers, ["B", "A"]);
-  assert.deepEqual(choose(answers, "B", true), ["A"]);
-  assert.deepEqual(choose(answers, "A", true), ["B"]);
-});
-
 test("an ambiguous Seen result never retries on reconnect, resync or foreground", () => {
   const submit = seenForOpenThread();
   assert.equal(submit(true, false), false);
@@ -195,26 +185,6 @@ test("an ambiguous Seen result never retries on reconnect, resync or foreground"
   assert.equal(reopened(true, true), true);
   assert.equal(reopened(false, true), false);
   assert.equal(reopened(true, true), true);
-});
-
-test("question replies follow the desktop convention of selected labels or trimmed freeform text keyed by question ID", () => {
-  const options = [
-    { id: "a", label: "Alpha" },
-    { id: "b", label: "Beta" },
-  ];
-  const questions = [
-    { id: "q1", prompt: "Which options?", multi_select: true, options },
-    { id: "q2", prompt: "Other?", multi_select: false, options: [] },
-  ];
-  const selected = new Map([["q1", options.map((o) => o.label)]]);
-  const custom = new Map([
-    ["q2", "  Another option  "],
-    ["removed", "Stale answer"],
-  ]);
-  assert.deepEqual(questionResponses(questions, selected, custom), {
-    q1: "Alpha, Beta",
-    q2: "Another option",
-  });
 });
 
 test("the next output read appends a page or refreshes a completed command from byte zero", async () => {

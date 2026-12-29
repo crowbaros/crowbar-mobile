@@ -1,123 +1,421 @@
-import type { ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import {
+  Animated,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
+import { IconButton } from "./Button";
+import { GlassSurface } from "./Glass";
 import { SFSymbol, type SymbolTone } from "./NativeControls";
-import { CodeBlock, Notice } from "./primitives";
 
-type PromptCardKind = "permission" | "question" | "secret" | "desktop-wait";
+export type PromptKind = "permission" | "question" | "secret" | "desktop-wait";
 
-const KIND_META: Record<PromptCardKind, { readonly icon: string; readonly tone: SymbolTone }> = {
+const KIND_META: Record<PromptKind, { readonly icon: string; readonly tone: SymbolTone }> = {
   permission: { icon: "hand.raised", tone: "warn" },
   question: { icon: "questionmark.circle", tone: "accent" },
   secret: { icon: "lock.shield", tone: "agent" },
   "desktop-wait": { icon: "desktopcomputer", tone: "warn" },
 };
 
+const FADE_MS = 180;
+/** Longer than a double tap, so that the second one can't answer a card that just came up. */
+const ARM_MS = 400;
+
+/** Fades the card in, and says when a tap on it is surely meant for it. */
+function useArrival(hidden: boolean) {
+  const [opacity] = useState(() => new Animated.Value(0));
+  const [armed, setArmed] = useState(false);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- run the native fade and the timer that arms the buttons
+  useEffect(() => {
+    if (hidden) return;
+    const fade = Animated.timing(opacity, {
+      toValue: 1,
+      duration: FADE_MS,
+      useNativeDriver: true,
+    });
+    fade.start();
+    const timer = setTimeout(() => setArmed(true), ARM_MS);
+    return () => {
+      clearTimeout(timer);
+      fade.stop();
+      opacity.setValue(0);
+      setArmed(false);
+    };
+  }, [hidden, opacity]);
+
+  return { opacity, armed };
+}
+
+/**
+ * Something the Agent waits for. The header and `actions` always show, and what is between them
+ * scrolls once the card can't have the height it wants.
+ */
 export function PromptCard({
   kind,
-  eyebrow,
+  label,
+  position,
   title,
   subtitle,
+  notes,
   detail,
+  status,
   error,
   children,
-  actions,
+  actions = [],
+  hidden = false,
+  onCollapse,
 }: {
-  readonly kind: PromptCardKind;
-  readonly eyebrow?: string;
-  readonly title: string;
+  readonly kind: PromptKind;
+  readonly label: string;
+  /** Its place among several that wait. */
+  readonly position?: {
+    readonly at: number;
+    readonly of: number;
+    readonly onNext: () => void;
+  };
+  readonly title?: string;
   readonly subtitle?: string;
+  /** What to know before choosing, such as a warning from the harness. */
+  readonly notes?: readonly string[];
   readonly detail?: string;
+  /** Why it can't be answered yet. */
+  readonly status?: string;
   readonly error?: string;
+  /** Rows reach the edges of the card. Anything else belongs in a `PromptInset`. */
   readonly children?: ReactNode;
-  readonly actions?: ReactNode;
+  /** From the quietest to the main one. */
+  readonly actions?: readonly ReactElement[];
+  /** Out of sight, with everything in it kept. */
+  readonly hidden?: boolean;
+  readonly onCollapse?: () => void;
 }) {
   const theme = useTheme();
-  const meta = KIND_META[kind];
-  const cardBg =
-    kind === "desktop-wait"
-      ? theme.bg.warnSurface
-      : theme.mode === "Light"
-        ? theme.bg.elevated
-        : theme.bg.surface;
+  const { fontScale } = useWindowDimensions();
+  const { opacity, armed } = useArrival(hidden);
+  const [viewport, setViewport] = useState(0);
+  const [content, setContent] = useState(0);
+  const stacked = fontScale >= 1.4;
+  const footer = Boolean(status || error) || actions.length > 0;
+  const { icon, tone } = KIND_META[kind];
+  const ink = { color: theme.text.primary };
+  const quiet = { color: theme.text.muted };
 
   return (
-    <View
+    <Animated.View
       style={[
         promptStyles.card,
-        {
-          backgroundColor: cardBg,
-          borderColor: kind === "desktop-wait" ? theme.status.warn : theme.border.subtle,
-        },
+        { opacity, backgroundColor: theme.bg.elevated, borderColor: theme.border.strong },
+        hidden && promptStyles.hidden,
       ]}
     >
       <View style={promptStyles.header}>
-        <View style={promptStyles.iconBox}>
-          <SFSymbol name={meta.icon} size={18} weight="semibold" tone={meta.tone} />
-        </View>
-        <View style={promptStyles.headerText}>
-          {eyebrow ? (
-            <Text style={[promptStyles.eyebrow, { color: theme.text.muted }]}>{eyebrow}</Text>
-          ) : null}
-          <Text style={[promptStyles.title, { color: theme.text.primary }]}>{title}</Text>
-          {subtitle ? (
-            <Text style={[promptStyles.subtitle, { color: theme.text.muted }]}>{subtitle}</Text>
-          ) : null}
-        </View>
+        <SFSymbol name={icon} size={17} weight="semibold" tone={tone} />
+        <Text
+          accessibilityRole="header"
+          numberOfLines={1}
+          maxFontSizeMultiplier={2}
+          style={[promptStyles.label, quiet]}
+        >
+          {label}
+        </Text>
+        {position ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${position.at} of ${position.of}`}
+            accessibilityHint="Shows the next one"
+            onPress={position.onNext}
+            style={({ pressed }) => [promptStyles.position, pressed && promptStyles.pressed]}
+          >
+            <Text numberOfLines={1} maxFontSizeMultiplier={2} style={[promptStyles.count, quiet]}>
+              {position.at} of {position.of}
+            </Text>
+            <SFSymbol name="chevron.right" size={11} weight="semibold" tone="muted" />
+          </Pressable>
+        ) : null}
+        {onCollapse ? (
+          <IconButton
+            icon="chevron.down"
+            variant="quiet"
+            accessibilityLabel="Collapse"
+            onPress={onCollapse}
+          />
+        ) : null}
       </View>
-      {detail ? <CodeBlock inset>{detail}</CodeBlock> : null}
-      {children ? <View style={promptStyles.body}>{children}</View> : null}
-      {error ? <Notice text={error} tone="error" /> : null}
-      {actions ? <View style={promptStyles.actions}>{actions}</View> : null}
-    </View>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        alwaysBounceVertical={false}
+        style={promptStyles.scroller}
+        contentContainerStyle={[promptStyles.body, !footer && promptStyles.bodyAlone]}
+        onLayout={({ nativeEvent }) => setViewport(nativeEvent.layout.height)}
+        onContentSizeChange={(_width, height) => setContent(height)}
+      >
+        {title || subtitle ? (
+          <View style={promptStyles.heading}>
+            {title ? <Text style={[promptStyles.title, ink]}>{title}</Text> : null}
+            {subtitle ? <Text style={[promptStyles.text, quiet]}>{subtitle}</Text> : null}
+          </View>
+        ) : null}
+        {notes?.map((note) => (
+          <View key={note} style={promptStyles.note}>
+            <SFSymbol name="exclamationmark.triangle" size={14} weight="semibold" tone="warn" />
+            <Text style={[promptStyles.text, promptStyles.grow, ink]}>{note}</Text>
+          </View>
+        ))}
+        {detail ? (
+          <Text selectable style={[promptStyles.detail, ink, { backgroundColor: theme.bg.canvas }]}>
+            {detail}
+          </Text>
+        ) : null}
+        {children}
+      </ScrollView>
+      {footer ? (
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          alwaysBounceVertical={false}
+          pointerEvents={armed ? "auto" : "none"}
+          style={[
+            promptStyles.footer,
+            {
+              borderTopColor:
+                viewport > 0 && content > viewport + 1 ? theme.border.subtle : "transparent",
+            },
+          ]}
+          contentContainerStyle={promptStyles.footerContent}
+        >
+          {error ? (
+            <View accessibilityRole="alert" style={promptStyles.message}>
+              <SFSymbol name="exclamationmark.circle" size={14} weight="semibold" tone="danger" />
+              <Text style={[promptStyles.text, promptStyles.grow, ink]}>{error}</Text>
+            </View>
+          ) : null}
+          {status ? <Text style={[promptStyles.text, quiet]}>{status}</Text> : null}
+          {actions.length > 0 ? (
+            <View style={stacked ? promptStyles.stack : promptStyles.actions}>
+              {actions.map((button) => (
+                <View key={button.key} style={stacked ? undefined : promptStyles.action}>
+                  {button}
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </ScrollView>
+      ) : null}
+    </Animated.View>
+  );
+}
+
+/** Lines up what is not a row with the text of the card. */
+export function PromptInset({ children }: { readonly children: ReactNode }) {
+  return <View style={promptStyles.inset}>{children}</View>;
+}
+
+/** A collapsed prompt, floating over the conversation until it is wanted. */
+export function PromptChip({
+  kind,
+  label,
+  waiting,
+  arrived,
+  onExpand,
+}: {
+  readonly kind: PromptKind;
+  readonly label: string;
+  /** How many there are, with this one. */
+  readonly waiting: number;
+  /** How many of them came after the card was collapsed. */
+  readonly arrived: number;
+  readonly onExpand: () => void;
+}) {
+  const theme = useTheme();
+  const more = arrived > 0 ? `${arrived} new` : waiting > 1 ? `+${waiting - 1}` : undefined;
+  return (
+    <GlassSurface interactive style={promptStyles.chip}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={[
+          label,
+          waiting > 1 && `${waiting} waiting`,
+          arrived > 0 && `${arrived} new`,
+        ]
+          .filter(Boolean)
+          .join(", ")}
+        accessibilityState={{ expanded: false }}
+        onPress={onExpand}
+        style={({ pressed }) => [promptStyles.chipContent, pressed && promptStyles.pressed]}
+      >
+        <SFSymbol name={KIND_META[kind].icon} size={16} weight="semibold" tone="primary" />
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={2}
+          style={[promptStyles.chipLabel, { color: theme.text.primary }]}
+        >
+          {label}
+        </Text>
+        {more ? (
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={2}
+            style={[
+              promptStyles.badge,
+              arrived > 0
+                ? { backgroundColor: theme.accent, color: theme.text.onAccent }
+                : { color: theme.text.primary },
+            ]}
+          >
+            {more}
+          </Text>
+        ) : null}
+        <SFSymbol name="chevron.up" size={12} weight="semibold" tone="primary" />
+      </Pressable>
+    </GlassSurface>
   );
 }
 
 const promptStyles = StyleSheet.create({
   card: {
-    borderRadius: radius.lg,
+    flexShrink: 1,
+    borderRadius: radius.xl,
     borderCurve: "continuous",
     borderWidth: StyleSheet.hairlineWidth,
-    padding: spacing.lg,
-    gap: spacing.md,
+    overflow: "hidden",
+  },
+  hidden: {
+    display: "none",
   },
   header: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    gap: spacing.md,
+    alignItems: "center",
+    gap: spacing.sm,
+    minHeight: 44,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.xs,
   },
-  iconBox: {
-    paddingTop: 2,
-    flexShrink: 0,
-  },
-  headerText: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
-  eyebrow: {
+  label: {
     ...typography.label,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
+    flex: 1,
+  },
+  position: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: spacing.sm,
+  },
+  count: {
+    ...typography.body,
+    fontSize: 13,
+    lineHeight: 18,
+    fontVariant: ["tabular-nums"],
+  },
+  scroller: {
+    flexGrow: 0,
+    flexShrink: 1,
+    minHeight: 44,
+  },
+  body: {
+    gap: spacing.md,
+    paddingBottom: spacing.xs,
+  },
+  bodyAlone: {
+    paddingBottom: spacing.lg,
+  },
+  heading: {
+    gap: spacing.xs,
+    paddingHorizontal: spacing.lg,
   },
   title: {
     ...typography.label,
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 17,
+    lineHeight: 23,
   },
-  subtitle: {
+  text: {
     ...typography.body,
     fontSize: 14,
     lineHeight: 20,
   },
-  body: {
+  grow: {
+    flex: 1,
+  },
+  note: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+  },
+  detail: {
+    ...typography.mono,
+    fontSize: 14,
+    lineHeight: 21,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  inset: {
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+  },
+  // Only when the card's own text has given all it can.
+  footer: {
+    flexGrow: 0,
+    flexShrink: 0.00001,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  footerContent: {
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg,
+  },
+  message: {
+    flexDirection: "row",
     gap: spacing.sm,
   },
   actions: {
     flexDirection: "row",
     flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "flex-end",
     gap: spacing.sm,
+  },
+  action: {
+    flexGrow: 1,
+  },
+  stack: {
+    flexDirection: "column-reverse",
+    gap: spacing.sm,
+  },
+  chip: {
+    alignSelf: "center",
+    maxWidth: "100%",
+    borderRadius: radius.pill,
+    borderCurve: "continuous",
+  },
+  chipContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    minHeight: 44,
+    paddingHorizontal: spacing.lg,
+  },
+  chipLabel: {
+    ...typography.label,
+    fontSize: 14,
+    lineHeight: 18,
+    flexShrink: 1,
+  },
+  badge: {
+    ...typography.label,
+    fontSize: 13,
+    lineHeight: 18,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    overflow: "hidden",
+  },
+  pressed: {
+    opacity: 0.5,
   },
 });

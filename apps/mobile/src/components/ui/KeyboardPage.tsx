@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { spacing } from "../../design/tokens";
+import { DockRoomContext } from "./ComposerDock";
 import { styles } from "./primitives";
 
 const HIDDEN = Infinity;
@@ -113,7 +114,9 @@ export function KeyboardPage({
             },
           ]}
         >
-          {children}
+          <DockRoomContext value={height > 0 ? height - covered - spacing.sm : Infinity}>
+            {children}
+          </DockRoomContext>
         </View>
       </KeyboardDragContext.Provider>
     </View>

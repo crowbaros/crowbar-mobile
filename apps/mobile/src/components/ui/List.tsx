@@ -42,6 +42,28 @@ export function SectionHeader({
   );
 }
 
+/** Rows with a hairline between them, for a surface that is already there. */
+export function ListRows({ children }: { readonly children: ReactNode }) {
+  const theme = useTheme();
+  return (
+    <View>
+      {Children.toArray(children)
+        .filter(Boolean)
+        .map((row, index) => (
+          <Fragment key={isValidElement(row) && row.key != null ? String(row.key) : String(index)}>
+            {index > 0 && (
+              <View
+                style={[listStyles.divider, { backgroundColor: theme.border.subtle }]}
+                accessibilityElementsHidden
+              />
+            )}
+            {row}
+          </Fragment>
+        ))}
+    </View>
+  );
+}
+
 export function ListSection({
   title,
   trailing,
@@ -54,7 +76,6 @@ export function ListSection({
   readonly children: ReactNode;
 }) {
   const theme = useTheme();
-  const rows = Children.toArray(children).filter(Boolean);
   const cardBg = theme.bg.card;
 
   return (
@@ -69,20 +90,7 @@ export function ListSection({
           },
         ]}
       >
-        {rows.map((row, index) => {
-          const rowKey = isValidElement(row) && row.key != null ? String(row.key) : String(index);
-          return (
-            <Fragment key={rowKey}>
-              {index > 0 && (
-                <View
-                  style={[listStyles.divider, { backgroundColor: theme.border.subtle }]}
-                  accessibilityElementsHidden
-                />
-              )}
-              {row}
-            </Fragment>
-          );
-        })}
+        <ListRows>{children}</ListRows>
       </View>
       {footer ? (
         <Text style={[listStyles.sectionFooter, { color: theme.text.muted }]}>{footer}</Text>
@@ -142,6 +150,7 @@ export function ListRow({
   leading,
   trailing,
   chevron = false,
+  answer = false,
   selected,
   showCheckmark = true,
   selectionStyle = "checkmark",
@@ -163,6 +172,8 @@ export function ListRow({
   readonly leading?: ReactNode;
   readonly trailing?: ReactNode;
   readonly chevron?: boolean;
+  /** The title is an answer to read, so it is never cut short and leaves the weight to its question. */
+  readonly answer?: boolean;
   readonly selected?: boolean;
   readonly showCheckmark?: boolean;
   readonly selectionStyle?: "checkmark" | "highlight";
@@ -208,9 +219,10 @@ export function ListRow({
           style={[
             listStyles.rowTitle,
             emphasis === "strong" && listStyles.rowTitleStrong,
+            answer && listStyles.rowTitleAnswer,
             { color: titleColor },
           ]}
-          numberOfLines={stackDetail ? 4 : 2}
+          numberOfLines={answer ? undefined : stackDetail ? 4 : 2}
         >
           {title}
         </Text>
@@ -239,6 +251,9 @@ export function ListRow({
       {trailing && !stackDetail ? <View style={listStyles.trailing}>{trailing}</View> : null}
       {showSelectedCheck ? (
         <SFSymbol name="checkmark" size={16} weight="semibold" tone="accent" />
+      ) : answer && showCheckmark ? (
+        // Choosing a long answer must not wrap it anew.
+        <View style={listStyles.checkmarkSpace} />
       ) : null}
       {chevron ? <SFSymbol name="chevron.right" size={13} weight="semibold" tone="muted" /> : null}
     </View>
@@ -300,6 +315,7 @@ export function ListChoiceRow({
   subtitle,
   selected,
   multiSelect = false,
+  answer = false,
   disabled = false,
   onPress,
 }: {
@@ -307,6 +323,7 @@ export function ListChoiceRow({
   readonly subtitle?: string;
   readonly selected: boolean;
   readonly multiSelect?: boolean;
+  readonly answer?: boolean;
   readonly disabled?: boolean;
   readonly onPress: () => void;
 }) {
@@ -314,6 +331,7 @@ export function ListChoiceRow({
     <ListRow
       title={title}
       subtitle={subtitle}
+      answer={answer}
       selected={selected}
       showCheckmark={!multiSelect}
       disabled={disabled}
@@ -461,6 +479,12 @@ const listStyles = StyleSheet.create({
     ...typography.label,
     fontSize: 16,
     lineHeight: 22,
+  },
+  checkmarkSpace: {
+    width: 18,
+  },
+  rowTitleAnswer: {
+    ...typography.body,
   },
   rowTitleStrong: {
     ...typography.bold,

@@ -12,21 +12,10 @@ import {
 import { View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
-import type { Thread } from "@crowbar/contracts";
-import { Button, Copy, Notice, PromptCard, useKeyboardDrag } from "../components/ui";
-import {
-  useAccess,
-  useHost,
-  useMachineValue,
-  useSession,
-  useTurn,
-  useTurnIds,
-} from "../layout/session";
+import { Button, Copy, Notice, useKeyboardDrag } from "../components/ui";
+import { useHost, useMachineValue, useSession, useTurn, useTurnIds } from "../layout/session";
 import { historyPager, type HistoryPage } from "./content";
 import type { InspectorPayload } from "./Inspector";
-import { promptAccess } from "./promptAccess";
-import { PromptView } from "./Prompts";
-import { desktopWaits } from "./stateLabels";
 import { followStream } from "./streamHaptics";
 import { TurnView } from "./Turn";
 
@@ -120,23 +109,20 @@ function useHistory(thread: string) {
 
 export function Transcript({
   ref,
-  thread,
+  thread: id,
   watching,
   onTouch,
   onInspect,
 }: {
   readonly ref: Ref<TranscriptHandle>;
-  readonly thread: Pick<Thread, "id" | "desktop_waiting" | "pending">;
+  readonly thread: string;
   /** The screen is focused and the app is in the foreground. */
   readonly watching: boolean;
   readonly onTouch: () => void;
   readonly onInspect: (payload: InspectorPayload) => void;
 }) {
-  const { id, desktop_waiting: waits, pending: prompts } = thread;
-  const { machine, live, transport } = useAccess();
+  const { machine, live } = useHost();
   const { streamHaptics } = useSession();
-  const scopes = useMachineValue((state) => state.registration.scopes);
-  const epoch = useMachineValue((state) => state.cursor?.epoch);
   const turnIds = useTurnIds(id);
   const history = useHistory(id);
   const list = useRef<LegendListRef>(null);
@@ -422,29 +408,6 @@ export function Transcript({
                 <Copy kind="note">{live ? "No turns yet." : "No saved turns."}</Copy>
               )}
             </>
-          }
-          ListFooterComponent={
-            waits.length > 0 || prompts.length > 0 ? (
-              <View style={{ gap: 16, paddingTop: 28 }}>
-                {waits.map((wait) => (
-                  <PromptCard
-                    key={wait}
-                    kind="desktop-wait"
-                    eyebrow="Waiting on desktop"
-                    title={desktopWaits[wait]}
-                    subtitle="Approve or cancel this request on your CrowbarOS machine."
-                  />
-                ))}
-                {prompts.map((prompt) => (
-                  <PromptView
-                    key={JSON.stringify([epoch, prompt.id])}
-                    prompt={prompt}
-                    thread={id}
-                    access={promptAccess(prompt.type, scopes, transport, live && watching)}
-                  />
-                ))}
-              </View>
-            ) : undefined
           }
         />
       </TopContext.Provider>

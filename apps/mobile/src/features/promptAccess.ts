@@ -12,3 +12,14 @@ export function promptAccess(
     return "denied";
   return transport === "online" && available ? "enabled" : "paused";
 }
+
+export type PromptAccess = ReturnType<typeof promptAccess>;
+
+/** Why a prompt can't be answered from here, or undefined when it can or is about to be. */
+export function accessNote(type: Prompt["type"], access: PromptAccess, live: boolean) {
+  if (access === "denied")
+    return type === "secret"
+      ? "This device may not send private values. Answer on your CrowbarOS machine."
+      : "This device may not answer for you. Answer on your CrowbarOS machine.";
+  return live ? undefined : "Reconnect to answer.";
+}

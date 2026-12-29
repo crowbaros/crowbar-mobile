@@ -14,6 +14,7 @@ export {
   GroupedItemFrame,
   ListChoiceRow,
   ListRow,
+  ListRows,
   ListSection,
   ListSwitchRow,
   SectionHeader,
@@ -30,7 +31,8 @@ export {
 } from "./NativeControls";
 export { MessageBubble, MessageNote } from "./MessageBubble";
 export { OutputText, OutputHeading, OutputWell, TextPane } from "./Output";
-export { PromptCard } from "./PromptCard";
+export { PromptCard, PromptChip, PromptInset, type PromptKind } from "./PromptCard";
+export { PromptDock } from "./PromptDock";
 export { Prose } from "./Prose";
 export { SwipeableRow, type SwipeAction } from "./SwipeableRow";
 export { CodeBlock, Copy, Field, Notice, Page, Surface, styles } from "./primitives";
