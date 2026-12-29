@@ -19,8 +19,14 @@ final class CrowbarImageThumbnailView: ExpoView {
 
   var cornerRadius: CGFloat = 0 { didSet { frameView.layer.cornerRadius = cornerRadius } }
 
+  /// The part of `imageView` that is inside the frame.
+  var visibleFrame: CGRect { imageView.frame.intersection(bounds) }
+
   /// An image shown whole has square corners inside the rounded frame.
-  var visibleCornerRadius: CGFloat { imageView.frame == bounds ? cornerRadius : 0 }
+  var visibleCornerRadius: CGFloat {
+    let fills = visibleFrame.insetBy(dx: -0.5, dy: -0.5).contains(bounds)
+    return fills ? cornerRadius : 0
+  }
 
   var source = "" {
     didSet {
@@ -82,16 +88,16 @@ final class CrowbarImageThumbnailView: ExpoView {
     }
     let fill = max(bounds.width / size.width, bounds.height / size.height)
     let fit = min(bounds.width / size.width, bounds.height / size.height)
-    if fill <= 1, 1 - fit / fill <= maxCrop {
-      imageView.frame = bounds
-      return
-    }
+    let crops = fill <= 1 && 1 - fit / fill <= maxCrop
     // Small images keep their own size, since enlarging them here only blurs them.
-    let scale = min(1, fit)
-    let whole = CGSize(width: max(1, size.width * scale), height: max(1, size.height * scale))
+    let scale = crops ? fill : min(1, fit)
+    let shown = CGSize(width: max(1, size.width * scale), height: max(1, size.height * scale))
+    // The top of a phone screenshot, with its title, says more than its middle.
+    let isCutPortrait = crops && size.height > size.width
     imageView.frame = CGRect(
-      x: (bounds.width - whole.width) / 2, y: (bounds.height - whole.height) / 2,
-      width: whole.width, height: whole.height)
+      x: (bounds.width - shown.width) / 2,
+      y: isCutPortrait ? 0 : (bounds.height - shown.height) / 2,
+      width: shown.width, height: shown.height)
   }
 }
 

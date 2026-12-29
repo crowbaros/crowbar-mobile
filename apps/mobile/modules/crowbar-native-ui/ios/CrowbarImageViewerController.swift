@@ -156,7 +156,8 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
       pages[index].sharpen()
     }
     if !transitioning { hideThumbnail(pages[current].stored == nil ? nil : thumbnail(current)) }
-    shareItem.isEnabled = pages.indices.contains(current) && pages[current].stored != nil
+    shareItem.isEnabled =
+      pages.indices.contains(current) && pages[current].stored?.original != nil
   }
 
   override func didReceiveMemoryWarning() {
@@ -194,9 +195,12 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     guard !transitioning, !isResizing, pager.bounds.width > 0 else { return }
+    // Only out of sight, or the image being left would shrink under the finger.
+    for page in pages where page.isZoomed && !page.frame.intersects(pager.bounds) {
+      page.resetZoom(animated: false)
+    }
     let index = Int((pager.contentOffset.x / pager.bounds.width).rounded())
     guard index != current, pages.indices.contains(index) else { return }
-    pages[current].resetZoom(animated: false)
     current = index
     pageShown()
     onPageChange(index)
@@ -239,11 +243,8 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
     hiddenThumbnail?.isHidden = true
   }
 
-  private func flyingImage(of page: CrowbarImagePage) -> UIImageView {
-    let flying = UIImageView(image: page.imageView.image)
-    flying.backgroundColor = page.imageView.backgroundColor
-    flying.contentMode = .scaleAspectFill
-    flying.clipsToBounds = true
+  private func flyingImage(of page: CrowbarImagePage) -> FlyingImage {
+    let flying = FlyingImage(page.imageView)
     view.insertSubview(flying, belowSubview: shadeView)
     return flying
   }
@@ -267,12 +268,10 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
       return
     }
     let flying = flyingImage(of: page)
-    flying.frame = source.imageView.convert(source.imageView.bounds, to: view)
-    flying.layer.cornerRadius = source.visibleCornerRadius
+    flying.cover(source)
     let target = page.imageView.convert(page.imageView.bounds, to: view)
     let animator = UIViewPropertyAnimator(duration: 0.4, dampingRatio: 0.88) {
-      flying.frame = target
-      flying.layer.cornerRadius = 0
+      flying.show(in: target)
       self.backdrop.alpha = 1
     }
     animator.addCompletion { _ in
@@ -307,7 +306,7 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
       return
     }
     let flying = flyingImage(of: page)
-    flying.frame = page.imageView.convert(page.imageView.bounds, to: view)
+    flying.show(in: page.imageView.convert(page.imageView.bounds, to: view))
     pager.isHidden = true
     guard let source, source.imageView.image != nil else {
       // Its thumbnail has scrolled away, so the image leaves the way it was thrown.
@@ -322,7 +321,7 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
       return
     }
     hideThumbnail(source)
-    let target = source.imageView.convert(source.imageView.bounds, to: view)
+    let target = source.convert(source.visibleFrame, to: view)
     let distance = hypot(target.midX - flying.center.x, target.midY - flying.center.y)
     let timing = UISpringTimingParameters(
       dampingRatio: 0.9,
@@ -332,8 +331,7 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
         : .zero)
     let animator = UIViewPropertyAnimator(duration: 0.4, timingParameters: timing)
     animator.addAnimations {
-      flying.frame = target
-      flying.layer.cornerRadius = source.visibleCornerRadius
+      flying.cover(source)
       self.backdrop.alpha = 0
     }
     animator.addCompletion { _ in self.closeAtOnce() }
@@ -455,7 +453,9 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
   // MARK: Sharing
 
   private func share() {
-    guard !transitioning, presentedViewController == nil, let image = pages[current].stored,
+    guard !transitioning, presentedViewController == nil else { return }
+    sharedFile = nil
+    guard let image = pages[current].stored,
       let file = SharedImageFile(image, name: "Crowbar image \(current + 1)")
     else { return }
     sharedFile = file
@@ -463,9 +463,12 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
     sheet.overrideUserInterfaceStyle = .dark
     // An iPad shows this as a popover and crashes without somewhere to point it.
     sheet.popoverPresentationController?.sourceItem = shareItem
-    sheet.completionWithItemsHandler = { [weak self] activity, completed, _, _ in
-      // Backing out of one activity returns to the sheet, which still needs the file.
-      if completed || activity == nil { self?.sharedFile = nil }
+    sheet.completionWithItemsHandler = { [weak self, weak sheet, weak file] activity, completed, _, _ in
+      // Backing out of one activity returns to the sheet, which still needs the file. Refusing
+      // access to photos does not: the sheet has gone by then.
+      let isOpen = sheet?.presentingViewController != nil && sheet?.isBeingDismissed == false
+      guard completed || activity == nil || !isOpen, let self, self.sharedFile === file else { return }
+      self.sharedFile = nil
     }
     present(sheet, animated: true)
   }
@@ -520,6 +523,37 @@ private final class CounterView: UIVisualEffectView {
   required init?(coder: NSCoder) { nil }
 }
 
+/// What travels between a thumbnail and the open page. It clips, because a thumbnail may show only
+/// part of its image.
+private final class FlyingImage: UIView {
+  private let imageView = UIImageView()
+
+  init(_ source: UIImageView) {
+    super.init(frame: .zero)
+    clipsToBounds = true
+    imageView.image = source.image
+    imageView.backgroundColor = source.backgroundColor
+    imageView.contentMode = .scaleAspectFill
+    imageView.clipsToBounds = true
+    addSubview(imageView)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  func show(in rect: CGRect) {
+    frame = rect
+    imageView.frame = CGRect(origin: .zero, size: rect.size)
+    layer.cornerRadius = 0
+  }
+
+  func cover(_ thumbnail: CrowbarImageThumbnailView) {
+    let visible = thumbnail.visibleFrame
+    frame = thumbnail.convert(visible, to: superview)
+    imageView.frame = thumbnail.imageView.frame.offsetBy(dx: -visible.minX, dy: -visible.minY)
+    layer.cornerRadius = thumbnail.visibleCornerRadius
+  }
+}
+
 /// The one time an image touches the disk: a copy for the share sheet, unreadable while the device
 /// is locked and deleted along with this object.
 final class SharedImageFile {
@@ -529,11 +563,12 @@ final class SharedImageFile {
     .appendingPathComponent("shared-images", isDirectory: true)
 
   init?(_ image: StoredImage, name: String) {
-    let folder = Self.folder.appendingPathComponent(image.id, isDirectory: true)
+    guard let data = image.original else { return nil }
+    let folder = Self.folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
     url = folder.appendingPathComponent(name).appendingPathExtension(for: image.type)
     do {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      try image.data.write(to: url, options: [.atomic, .completeFileProtection])
+      try data.write(to: url, options: [.atomic, .completeFileProtection])
     } catch {
       try? FileManager.default.removeItem(at: folder)
       return nil

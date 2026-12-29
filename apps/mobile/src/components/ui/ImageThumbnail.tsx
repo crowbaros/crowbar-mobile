@@ -51,11 +51,8 @@ const states = {
   },
 } as const;
 
-/** The frame never grows, so larger text leaves room for fewer words and then only the icon. */
-function wording(size: "preview" | "strip", fontScale: number) {
-  if (size === "strip") return fontScale > 1.2 ? undefined : "word";
-  return fontScale > 1.8 ? "word" : "message";
-}
+/** Frames grow with the text up to here, which still fits two of a strip on a phone. */
+const MAX_SCALE = 1.5;
 
 /** One image of a turn. Its space is the same in every state, so loading never moves what follows. */
 export function ImageThumbnail({
@@ -78,7 +75,8 @@ export function ImageThumbnail({
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
   const { width, height, maxCrop } = sizes[size];
-  const kind = wording(size, fontScale);
+  const scale = Math.min(Math.max(fontScale, 1), MAX_SCALE);
+  const preview = size === "preview";
   const state = status === "ready" ? undefined : states[status];
   const interactive = status === "ready" || status === "loading" || status === "failed";
   return (
@@ -91,8 +89,9 @@ export function ImageThumbnail({
       style={({ pressed }) => [
         thumbnailStyles.frame,
         {
-          width,
-          height,
+          width: width * scale,
+          maxWidth: "100%",
+          aspectRatio: width / height,
           backgroundColor: theme.bg.surface,
           borderColor: theme.border.subtle,
           opacity: pressed ? 0.72 : 1,
@@ -110,15 +109,16 @@ export function ImageThumbnail({
       )}
       {state && (
         <View style={thumbnailStyles.state}>
-          <SFSymbol name={state.icon} size={size === "preview" || !kind ? 24 : 17} tone="muted" />
-          {kind && state[kind] !== "" && (
+          <SFSymbol name={state.icon} size={(preview ? 24 : 17) * scale} tone="muted" />
+          {state.word !== "" && (
             <Text
+              maxFontSizeMultiplier={MAX_SCALE}
               style={[
-                size === "preview" ? thumbnailStyles.message : thumbnailStyles.word,
+                preview ? thumbnailStyles.message : thumbnailStyles.word,
                 { color: theme.text.muted },
               ]}
             >
-              {state[kind]}
+              {preview ? state.message : state.word}
             </Text>
           )}
         </View>
