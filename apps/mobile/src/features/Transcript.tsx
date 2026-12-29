@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
   type Ref,
 } from "react";
 import { View } from "react-native";
@@ -33,21 +34,24 @@ const PADDING = 12;
 const TURN_GAP = 24;
 
 /**
- * The list's first row: the space above a held short thread. The list's own end alignment would let
- * growing rows use it up. Older turns load below it, so it only ever has to give their height back.
+ * The list's first row: "Earlier turns", below the space that keeps a held short thread in place. The
+ * list's own end alignment would let growing rows use that space up. A list header would move the
+ * turns when its height changes, because the list makes up for that only once it is off screen.
  */
-const ROOM = "room";
-const RoomContext = createContext(0);
+const TOP = "top";
+const TopContext = createContext<ReactNode>(null);
 
-function Room() {
-  return <View style={{ height: useContext(RoomContext) }} />;
+function TopRow() {
+  return useContext(TopContext);
 }
 
-/** The room when it was made, above `first`, in a list this tall. */
+/** Where the reader had a turn when something was about to grow. */
 interface Hold {
-  readonly room: number;
-  readonly first: string;
-  readonly viewport: number;
+  readonly turn: string;
+  /** How far below the top of the screen. */
+  readonly top: number;
+  /** The least height that it and what follows it have had. */
+  readonly rest: number;
 }
 
 export interface TranscriptHandle {
@@ -65,7 +69,7 @@ function TurnRow({
   readonly thread: string;
   readonly turn: string;
   readonly onInspect: (payload: InspectorPayload) => void;
-  readonly onExpandDisclosure: () => void;
+  readonly onExpandDisclosure: (turn: string) => void;
   readonly onShortenMessage: (turn: string) => void;
 }) {
   const turn = useTurn(thread, id);
@@ -75,7 +79,7 @@ function TurnRow({
       <TurnView
         turn={turn}
         onInspect={onInspect}
-        onExpandDisclosure={onExpandDisclosure}
+        onExpandDisclosure={() => onExpandDisclosure(id)}
         onShortenMessage={() => onShortenMessage(id)}
       />
     </View>
@@ -137,7 +141,8 @@ export function Transcript({
   const list = useRef<LegendListRef>(null);
   const scrolls = useRef(0);
   const keyboard = useKeyboardDrag();
-  const chrome = useRef(0);
+  const header = useRef(0);
+  const footer = useRef(0);
   const [readingBack, setReadingBack] = useState(false);
   const held = useRef<Hold | null>(null);
   const width = useRef(0);
@@ -147,32 +152,42 @@ export function Transcript({
   function measure() {
     const state = list.current?.getState();
     if (!state || state.data.length === 0) return;
-    return {
-      ...state,
-      ids: state.data as readonly string[],
-      room: state.sizes.get(ROOM) ?? 0,
-      // Sums of fractional heights, so equal is never quite equal.
-      fits: state.contentLength <= state.scrollLength + 1,
-    };
+    const ids = state.data as readonly string[];
+    const last = ids.length - 1;
+    // The last row of a list that doesn't fit may not have been measured yet.
+    const end = state.positionAtIndex(last) + (state.sizes.get(ids[last]!) ?? Infinity);
+    const spare = state.scrollLength - 2 * PADDING - footer.current - end;
+    // Sums of fractional heights, so equal is never quite equal.
+    return { ...state, ids, spare, fits: spare >= -1, top: state.sizes.get(TOP) ?? 0 };
   }
 
-  /** Keeps the first visible turn where it is, whatever grows around it, until the next scroll. */
+  /** Keeps the held turn where it is, whatever grows around it, until the next scroll. */
   function anchorTurn() {
-    const visible = list.current?.anchorVisibleContent({ hold: false })?.key;
-    const key = visible === ROOM ? measure()?.ids[1] : visible;
-    list.current?.anchorVisibleContent({ key });
+    list.current?.anchorVisibleContent({ key: held.current?.turn });
   }
 
+  /** Without moving the turns, as far as the scroll offset can make up for it. */
   function resizeRoom(height: number) {
-    const state = measure();
-    if (!state || height === state.room) return;
-    // Space that is already above the screen goes without a trace. The rest moves the turns.
-    const visible = !state.isFollowingEnd && Math.abs(height - state.room) > state.scroll;
-    if (visible) list.current?.anchorVisibleContent({ key: ROOM });
-    // The list hears of it now, so both land in one commit.
-    list.current?.setItemSize(ROOM, { width: 0, height });
     setRoom(height);
-    if (visible) anchorTurn();
+    const state = measure();
+    if (!state) return;
+    const size = Math.max(header.current, height);
+    const change = size - state.top;
+    if (Math.abs(change) < 1) return;
+    const end = Math.max(0, change - state.spare);
+    const scrolled = state.isFollowingEnd
+      ? change
+      : change < 0
+        ? Math.max(change, Math.min(0, -state.scroll))
+        : Math.min(change, Math.max(0, end - state.scroll));
+    // The list hears of it now, so that everything lands in one commit. It reads its offset from the
+    // last scroll event when it takes an anchor, so what scrolls comes last.
+    if (scrolled !== change) {
+      list.current?.anchorVisibleContent({ key: TOP });
+      list.current?.setItemSize(TOP, { width: 0, height: size - scrolled });
+      anchorTurn();
+    }
+    if (scrolled) list.current?.setItemSize(TOP, { width: 0, height: size });
   }
 
   function dropRoom() {
@@ -180,55 +195,61 @@ export function Transcript({
     resizeRoom(0);
   }
 
-  /** Gives back what older turns and a shorter list have taken from the room. */
+  /** Older turns and a shorter list take their height from the room. */
   function fitRoom() {
+    if (!held.current) return;
+    const { turn, ...hold } = held.current;
     const state = measure();
-    if (!state || !held.current) return;
-    const { first, viewport } = held.current;
-    const above = state.ids.indexOf(first);
-    if (state.isFollowingEnd || above < 0) return dropRoom();
-    const lost = Math.max(0, viewport - state.scrollLength);
-    held.current = { first, room: held.current.room - lost, viewport: state.scrollLength };
+    const index = state?.ids.indexOf(turn) ?? -1;
+    if (!state || state.isFollowingEnd || index < 0) return dropRoom();
+    // A thread too short to stay where it was rests on the composer. Only that makes the room grow.
+    const lowest = state.positionAtIndex(index) + state.spare;
+    const rest = Math.min(hold.rest, state.scrollLength - lowest);
+    const top = Math.min(Math.max(hold.top, lowest), state.scrollLength - rest);
+    held.current = { turn, top, rest };
     const older = state.ids
-      .slice(1, above)
-      .reduce((sum, turn) => sum + (state.sizes.get(turn) ?? 0), 0);
-    const height = held.current.room - older;
-    if (height > 0) resizeRoom(height);
-    else dropRoom();
+      .slice(1, index)
+      .reduce((sum, row) => sum + (state.sizes.get(row) ?? 0), 0);
+    const height = Math.min(top, Math.max(lowest, state.top + older)) - older;
+    resizeRoom(Math.max(0, Math.round(height)));
   }
 
   function showPosition() {
-    const state = list.current?.getState();
-    if (!state) return;
-    const below = state.contentLength - Math.max(0, state.scroll) - state.scrollLength;
-    setReadingBack(!state.isFollowingEnd && below > PILL_DISTANCE);
     // The list calls this in the middle of its own update.
-    if (held.current) queueMicrotask(fitRoom);
+    queueMicrotask(() => {
+      fitRoom();
+      const state = list.current?.getState();
+      if (!state) return;
+      const below = state.contentLength - Math.max(0, state.scroll) - state.scrollLength;
+      setReadingBack(!state.isFollowingEnd && below > PILL_DISTANCE);
+    });
   }
 
-  function hold() {
+  /** Call before the `opened` turn grows. */
+  function hold(opened?: string) {
+    list.current?.cancelScroll();
     const state = measure();
     if (!state) return;
-    list.current?.cancelScroll();
-    // A list that fits has drawn and measured every row, which a long one has not.
-    const spare = state.fits
-      ? state.ids.reduce(
-          (left, row) => left - (state.sizes.get(row) ?? 0),
-          state.scrollLength - chrome.current - 2 * PADDING,
-        )
-      : 0;
-    const height = state.room + Math.max(0, spare);
-    held.current = height
-      ? { room: height, first: state.ids[1], viewport: state.scrollLength }
-      : null;
-    resizeRoom(height);
+    const { ids, sizes, scroll } = state;
+    const visible = ids.findIndex(
+      (turn, i) =>
+        i > 0 && state.positionAtIndex(i) + (sizes.get(turn) ?? -Infinity) > scroll - PADDING,
+    );
+    if (visible < 0) return;
+    const now = held.current ? ids.indexOf(held.current.turn) : -1;
+    // Turns that have come in above the held one may still be growing.
+    const keep = now >= visible && (!opened || now <= ids.indexOf(opened));
+    const index = keep ? now : visible;
+    const top = state.positionAtIndex(index) + Math.max(0, state.spare) - scroll;
+    held.current = { turn: ids[index]!, top, rest: state.scrollLength - top };
     anchorTurn();
+    fitRoom();
   }
 
   /** For text that goes away above the button that hides it: what follows it stays put. */
   function holdBelow(turn: string) {
     const before = measure();
-    hold();
+    hold(turn);
     // With the turn's top on screen, everything that is left stays in view anyway.
     if (!before || before.scroll <= before.positionAtIndex(before.ids.indexOf(turn))) return;
     const stop = before.listen("totalSize", () => {
@@ -289,18 +310,40 @@ export function Transcript({
     });
   }, [streamHaptics, watching, machine, id]);
 
+  const earlier = (
+    <View
+      style={{ gap: 8, alignItems: "center" }}
+      onLayout={({ nativeEvent: { layout } }) => {
+        header.current = layout.height;
+      }}
+    >
+      <Notice text={history.failed ? "Could not load this conversation." : ""} />
+      {(history.more || history.loading || history.failed) && (
+        <Button
+          title={history.loading ? "Loading…" : history.failed ? "Try again" : "Earlier turns"}
+          variant="ghost"
+          size="compact"
+          loading={history.loading}
+          onPress={loadEarlier}
+        />
+      )}
+    </View>
+  );
+
   return (
     <View style={{ flex: 1 }} onTouchStart={onTouch} onTouchMove={keyboard.onTouchMove}>
-      <RoomContext.Provider value={room}>
+      <TopContext.Provider
+        value={<View style={{ minHeight: room, justifyContent: "flex-end" }}>{earlier}</View>}
+      >
         <LegendList
           ref={list}
           style={{ flex: 1 }}
-          data={turnIds.length > 0 ? [ROOM, ...turnIds] : []}
+          data={turnIds.length > 0 ? [TOP, ...turnIds] : []}
           keyExtractor={(item) => item}
-          getItemType={(item) => (item === ROOM ? ROOM : "turn")}
+          getItemType={(item) => (item === TOP ? TOP : "turn")}
           renderItem={({ item }) =>
-            item === ROOM ? (
-              <Room />
+            item === TOP ? (
+              <TopRow />
             ) : (
               <TurnRow
                 thread={id}
@@ -326,13 +369,13 @@ export function Transcript({
             size: true,
             // Below a room, older turns appear on screen above the turn being read.
             anchor: room > 0 ? "end" : "start",
-            shouldRestorePosition: (item) => item !== ROOM,
+            shouldRestorePosition: (item) => item !== TOP,
           }}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingVertical: PADDING }}
-          onMetricsChange={({ headerSize, footerSize }) => {
-            chrome.current = headerSize + footerSize;
+          onMetricsChange={({ footerSize }) => {
+            footer.current = footerSize;
             showPosition();
           }}
           onLayout={({ nativeEvent: { layout } }) => {
@@ -351,26 +394,13 @@ export function Transcript({
           onScrollToTop={() => {
             scrolls.current += 1;
           }}
-          ListHeaderComponent={
-            <View style={{ gap: 8, alignItems: "center" }}>
-              <Notice text={history.failed ? "Could not load this conversation." : ""} />
-              {(history.more || history.loading || history.failed) && (
-                <Button
-                  title={
-                    history.loading ? "Loading…" : history.failed ? "Try again" : "Earlier turns"
-                  }
-                  variant="ghost"
-                  size="compact"
-                  loading={history.loading}
-                  onPress={loadEarlier}
-                />
-              )}
-            </View>
-          }
           ListEmptyComponent={
-            !history.loading && !history.failed ? (
-              <Copy kind="note">{live ? "No turns yet." : "No saved turns."}</Copy>
-            ) : undefined
+            <>
+              {earlier}
+              {!history.loading && !history.failed && (
+                <Copy kind="note">{live ? "No turns yet." : "No saved turns."}</Copy>
+              )}
+            </>
           }
           ListFooterComponent={
             waits.length > 0 || prompts.length > 0 ? (
@@ -396,7 +426,7 @@ export function Transcript({
             ) : undefined
           }
         />
-      </RoomContext.Provider>
+      </TopContext.Provider>
       {readingBack && (
         <View
           pointerEvents="box-none"
