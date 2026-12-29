@@ -121,9 +121,11 @@ const chunkLines = 32;
 const longestLine = 1000;
 // The YAML mode's key pattern slows with the fourth power of a run of spaces: 400 of them took seconds.
 const slowYaml = /\s{24}|.{200}/;
-// A mode reads no further than the end of its line, so each token is charged for the rest of the line. A
-// typical line costs a few hundred.
-const maxWork = 250_000;
+// Work is counted in characters a mode may have looked at. Each token costs a fixed amount, the rest of its line,
+// which is as far as a mode can look, and more the longer it is, because some patterns take quadratic time in a
+// long word. Modes that read a value one character at a time come to about 13,000 for a line of 100.
+const tokenWork = 80;
+const maxWork = 4_000_000;
 
 type MutableSpan = { text: string; kind?: SyntaxKind };
 
@@ -165,13 +167,14 @@ export function createHighlighter(fence: string) {
     let stuck = 0;
     try {
       while (!stream.eol() && work <= maxWork) {
-        work += text.length - stream.pos;
+        work += tokenWork + text.length - stream.pos;
         const style = parser.token(stream, state);
         if (stream.pos === stream.start) {
           if (++stuck < 10) continue;
           stream.next();
         }
         stuck = 0;
+        work += (stream.pos - stream.start) ** 2 / 8;
         append(open, stream.current(), kindOf(style));
         stream.start = stream.pos;
       }

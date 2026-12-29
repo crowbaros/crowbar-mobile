@@ -218,3 +218,20 @@ test("hostile code is shown plain instead of being worked on without end", () =>
   assert.equal(chunks[0], true);
   assert.equal(chunks.at(-1), false);
 });
+
+test("an ordinary settings file, page of data or script is colored to its end", () => {
+  const url = "https://service.example.org/api/v1/resources/timetables/stations/board";
+  for (const [language, line] of [
+    ["env", `SERVICE_TIMETABLE_URL=${url}\n`],
+    [
+      "yaml",
+      "- description: The timetable for one station, with delays and platform changes included\n",
+    ],
+    ["sql", "INSERT INTO stations (id, name, opened) VALUES (1, 'Lake Street', '2020-01-01');\n"],
+  ])
+    assert.ok(
+      createHighlighter(language)(line.repeat(300), false)
+        .at(-1)!
+        .some((span) => span.kind),
+    );
+});
