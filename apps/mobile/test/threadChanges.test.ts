@@ -9,10 +9,7 @@ import { createThreadChanges } from "../src/features/threadChanges";
 import { harnesses } from "../src/preview/harnesses";
 import { thread } from "../src/preview/fixtures";
 
-type Machine = Pick<
-  MachineClient,
-  "request" | "refresh" | "getState" | "subscribe" | "threadTurns"
->;
+type Machine = Pick<MachineClient, "request" | "reopen" | "getState" | "subscribe" | "threadTurns">;
 
 /** A host whose answers and events come when the test says so. */
 function desk(change: Partial<Thread> = {}) {
@@ -25,7 +22,7 @@ function desk(change: Partial<Thread> = {}) {
     /** Nobody knows whether the host did it. */
     lose: () => void;
   }[] = [];
-  let refreshes = 0;
+  let reopened = 0;
   let running = false;
   let state = {
     sync: "live",
@@ -54,19 +51,9 @@ function desk(change: Partial<Thread> = {}) {
           lose: () => reject(new Error("The connection changed.")),
         });
       }),
-    /** Joins one that is under way, as the real one does. */
-    refresh() {
-      if (state.sync === "live") {
-        refreshes++;
-        update({ sync: "syncing" });
-      }
-      return new Promise((resolve) => {
-        const stop = machine.subscribe(() => {
-          if (state.sync !== "live" && state.transport === "online") return;
-          stop();
-          resolve();
-        });
-      });
+    reopen() {
+      reopened++;
+      update({ sync: "cached", transport: "connecting" });
     },
   };
   function update(next: Partial<MachineState>) {
@@ -82,8 +69,8 @@ function desk(change: Partial<Thread> = {}) {
     asked,
     update,
     show,
-    refreshes: () => refreshes,
-    /** The snapshot that a refresh or a new connection brings. */
+    reopened: () => reopened,
+    /** What a new connection brings. */
     fresh(next: Partial<Thread>) {
       show(next);
       update({ sync: "live", transport: "online" });
@@ -201,12 +188,12 @@ test("behind a stalled socket no message goes out until a fresh thread shows the
         host.asked[0]![outcome]();
         await flush();
         t.mock.timers.tick(5000);
-        assert.equal(host.refreshes(), 1, name);
+        assert.equal(host.reopened(), 1, name);
         assert.equal(sends(changes), false, name);
 
         host.update({ transport: "offline", sync: "cached" });
         t.mock.timers.tick(60_000);
-        assert.equal(changes.moment("t").changing, true, name + ", and the refresh failed");
+        assert.equal(changes.moment("t").changing, true, name + ", and it did not connect");
         host.update({ transport: "online", sync: "syncing" });
         assert.equal(changes.moment("t").changing, true, name + ", and not caught up yet");
         host.fresh(made ? { mode: after } : {});
@@ -214,28 +201,6 @@ test("behind a stalled socket no message goes out until a fresh thread shows the
         assert.equal(sends(changes), true, name);
       }
     }
-  }
-});
-
-test("a copy that was asked for before the host answered does not settle a change", async (t: TestContext) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  for (const outcome of ["answer", "lose"] as const) {
-    const host = desk({ mode: "read-only" });
-    const changes = createThreadChanges(host.machine);
-    void changes.choose("t", mode("unrestricted"));
-    void host.machine.refresh();
-    host.asked[0]![outcome]();
-    await flush();
-    t.mock.timers.tick(5000);
-    assert.equal(host.refreshes(), 1, outcome);
-
-    host.fresh({ mode: "read-only" });
-    await flush();
-    assert.equal(host.refreshes(), 2, outcome + ", and asks again");
-    assert.equal(sends(changes), false, outcome);
-    host.fresh({ mode: "unrestricted" });
-    assert.equal(changes.get("t"), undefined, outcome);
-    assert.equal(sends(changes), true, outcome);
   }
 });
 

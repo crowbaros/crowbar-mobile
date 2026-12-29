@@ -470,6 +470,14 @@ export class MachineClient {
     else void this.connect();
   }
 
+  /**
+   * Connects anew at once. From then on nothing the host sent before arrives any more, so once live
+   * again, this shows at least everything the host did before this call.
+   */
+  reopen() {
+    if (this.active && !this.terminal()) void this.connect();
+  }
+
   /** Asks the host for a fresh snapshot now. Settles once live again or known to be unreachable. */
   refresh(): Promise<void> {
     if (!this.active || this.terminal()) return Promise.resolve();
