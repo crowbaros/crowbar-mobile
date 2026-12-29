@@ -44,7 +44,9 @@ export function FencedCode({
   const label = languageLabel(language);
   // The closing fence arrives a character at a time and is not part of the code.
   const source = growing ? code.replace(/\n[ \t]*(?:`+|~+)$/, "") : code;
-  const colored = highlight(source).map((spans, index) => <Chunk key={index} spans={spans} />);
+  const colored = highlight(source, growing).map((spans, index) => (
+    <Chunk key={index} spans={spans} />
+  ));
   const text = growing ? (
     <Copy kind="code" style={codeStyles.code}>
       {colored}
@@ -87,7 +89,7 @@ export function FencedCode({
             tone={wrapped ? "accent" : "muted"}
           />
         </Pressable>
-        <CopyButton text={code} label={`Copy ${label} code`} />
+        <CopyButton text={source} label={`Copy ${label} code`} />
       </View>
       {wrapped ? (
         text

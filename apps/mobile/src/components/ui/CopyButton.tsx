@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text, useWindowDimensions } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
@@ -14,16 +14,21 @@ export const maxControlScale = 1.6;
 export function CopyButton({ text, label }: { readonly text: string; readonly label: string }) {
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
-  const [copied, setCopied] = useState(false);
-  const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [copies, setCopies] = useState(0);
+  const copied = copies > 0;
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- run the timer that takes the confirmation away
+  useEffect(() => {
+    if (copies === 0) return;
+    const timer = setTimeout(() => setCopies(0), confirmationMs);
+    return () => clearTimeout(timer);
+  }, [copies]);
 
   async function copy() {
     if (!(await Clipboard.setStringAsync(text))) return;
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     AccessibilityInfo.announceForAccessibility("Copied");
-    setCopied(true);
-    clearTimeout(reset.current);
-    reset.current = setTimeout(() => setCopied(false), confirmationMs);
+    setCopies((count) => count + 1);
   }
 
   return (

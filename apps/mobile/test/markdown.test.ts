@@ -116,22 +116,23 @@ test("highlighting a code block as it streams matches highlighting it whole and 
     sh: 'cat <<EOF > "$HOME/x"\nhi $USER\nEOF\nls -la | grep "a\n',
     rust: 'fn main() { /* x\n*/ let s = "a"; let c = \'b; }\n',
     diff: "--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n",
+    swift: 'let s = """\n a \\(f(1)\n + g(2)) b\n"""\nlet n = 1\n',
     nothing: "<b>\n\tplain\n",
   };
   for (const [language, sample] of Object.entries(samples)) {
     const code = sample.repeat(12);
     const streamed = createHighlighter(language);
     for (let at = 0; at < code.length; at += 7) {
-      const spans = streamed(code.slice(0, at)).flat();
+      const spans = streamed(code.slice(0, at), true).flat();
       assert.equal(spans.map((span) => span.text).join(""), code.slice(0, at));
     }
-    assert.deepEqual(streamed(code), createHighlighter(language)(code), language);
+    assert.deepEqual(streamed(code, false), createHighlighter(language)(code, false), language);
   }
 });
 
 test("tags, types, functions and decorators get their own colors", () => {
   const kindOf = (language: string, code: string, text: string) =>
-    createHighlighter(language)(code)
+    createHighlighter(language)(code, false)
       .flat()
       .find((span) => span.text.trim() === text)?.kind;
   assert.equal(kindOf("html", '<td class="late">8:16</td>', "td"), "type");
@@ -146,10 +147,20 @@ test("tags, types, functions and decorators get their own colors", () => {
 test("finished parts of a streaming code block keep their identity", () => {
   const highlight = createHighlighter("ts");
   const code = "const a = 1;\n".repeat(100);
-  const before = highlight(code);
-  const after = highlight(code + "const b = 2;\n");
+  const before = highlight(code, true);
+  const after = highlight(code + "const b = 2;", false);
   assert.ok(before.length > 2);
   assert.equal(after[0], before[0]);
   assert.equal(after[1], before[1]);
-  assert.equal(highlight(code + "const b = 2;\n"), after);
+  assert.equal(highlight(code + "const b = 2;", false), after);
+});
+
+test("hostile code is shown plain instead of being worked on without end", () => {
+  const colored = (language: string, code: string) =>
+    createHighlighter(language)(code, false).map((chunk) => chunk.some((span) => span.kind));
+  assert.deepEqual(colored("yaml", " ".repeat(400) + "key: 1"), [false]);
+  assert.deepEqual(colored("yaml", " ".repeat(400) + "x\nkey: 1"), [true]);
+  const chunks = colored("ts", "const a = 1;\n".repeat(40_000));
+  assert.equal(chunks[0], true);
+  assert.equal(chunks.at(-1), false);
 });

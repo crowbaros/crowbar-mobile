@@ -119,81 +119,90 @@ function kindOf(style: string | null): SyntaxKind | undefined {
 const chunkLines = 32;
 // Minified code: a mode's patterns can take quadratic time on one enormous line.
 const longestLine = 1000;
+// The YAML mode's key pattern slows with the fourth power of a run of spaces: 400 of them took seconds.
+const slowYaml = /\s{24}|.{200}/;
+// A mode reads no further than the end of its line, so each token is charged for the rest of the line. A
+// typical line costs a few hundred.
+const maxWork = 250_000;
 
-function copyState(parser: StreamParser<unknown>, state: unknown): unknown {
-  if (parser.copyState) return parser.copyState(state);
-  if (typeof state !== "object" || state === null) return state;
-  return Object.fromEntries(
-    Object.entries(state).map(([key, value]) => [key, Array.isArray(value) ? [...value] : value]),
-  );
-}
+type MutableSpan = { text: string; kind?: SyntaxKind };
 
-function highlightLine(parser: StreamParser<unknown>, text: string, state: unknown): CodeSpan[] {
-  if (!text) {
-    parser.blankLine?.(state, 2);
-    return [];
-  }
-  if (text.length > longestLine) return [{ text }];
-  const spans: CodeSpan[] = [];
-  const stream = new StringStream(text, 4, 2);
-  let stuck = 0;
-  while (!stream.eol()) {
-    const style = parser.token(stream, state);
-    if (stream.pos === stream.start) {
-      if (++stuck < 10) continue;
-      stream.next();
-    }
-    stuck = 0;
-    spans.push({ text: stream.current(), kind: kindOf(style) });
-    stream.start = stream.pos;
-  }
-  return spans;
+function append(spans: MutableSpan[], text: string, kind?: SyntaxKind) {
+  const last = spans.at(-1);
+  if (last && (last.kind === kind || !text.trim())) last.text += text;
+  else if (text) spans.push({ text, kind });
 }
 
 /**
- * Highlights one growing code block. A mode carries its state from line to line, so each call resumes
- * at the first line that changed: streaming costs the new text, not the whole block.
+ * Highlights one code block as it grows. A mode's state cannot be copied safely, so each line is read once,
+ * in order, when it is finished; the line still being written is plain. That makes a streamed block come out
+ * the same as a settled one. Past the block's work budget the rest is plain.
  */
 export function createHighlighter(fence: string) {
   const parser = languageFor(fence)?.[1];
-  let lines: { readonly text: string; readonly spans: CodeSpan[]; readonly after: unknown }[] = [];
-  let chunks: readonly CodeChunk[] = [];
+  let shown: { code: string; growing: boolean; chunks: readonly CodeChunk[] } | undefined;
+  let done = "";
+  let state: unknown;
+  let work = 0;
+  let lines = 0;
+  let chunks: CodeChunk[] = [];
+  let open: MutableSpan[] = [];
 
-  return function highlight(code: string): readonly CodeChunk[] {
-    const source = code.split("\n");
-    let kept = 0;
-    while (kept < source.length && lines[kept]?.text === source[kept]) kept++;
-    if (chunks.length > 0 && kept === source.length && kept === lines.length) return chunks;
+  function restart() {
+    done = "";
+    state = parser?.startState?.(2);
+    work = 0;
+    lines = 0;
+    chunks = [];
+    open = [];
+  }
 
-    lines = lines.slice(0, kept);
-    const previous = lines.at(-1);
-    let state = parser && (previous ? copyState(parser, previous.after) : parser.startState?.(2));
-    for (const text of source.slice(kept)) {
-      let spans: CodeSpan[] = [{ text }];
-      if (parser) {
-        try {
-          spans = highlightLine(parser, text, state);
-        } catch {
-          state = parser.startState?.(2);
+  function colorLine(text: string) {
+    const skip = text.length > longestLine || (parser === yaml && slowYaml.test(text));
+    if (!parser || skip || work > maxWork) return append(open, text);
+    if (!text) return parser.blankLine?.(state, 2);
+    const stream = new StringStream(text, 4, 2);
+    let stuck = 0;
+    try {
+      while (!stream.eol() && work <= maxWork) {
+        work += text.length - stream.pos;
+        const style = parser.token(stream, state);
+        if (stream.pos === stream.start) {
+          if (++stuck < 10) continue;
+          stream.next();
         }
+        stuck = 0;
+        append(open, stream.current(), kindOf(style));
+        stream.start = stream.pos;
       }
-      lines.push({ text, spans, after: parser && copyState(parser, state) });
+    } catch {
+      state = parser.startState?.(2);
     }
+    append(open, text.slice(stream.start));
+  }
 
-    const first = Math.floor(kept / chunkLines);
-    const next = chunks.slice(0, first);
-    for (let start = first * chunkLines; start < lines.length; start += chunkLines) {
-      const spans: { text: string; kind?: SyntaxKind }[] = [];
-      for (let at = start; at < Math.min(start + chunkLines, lines.length); at++) {
-        for (const span of at > 0 ? [{ text: "\n" }, ...lines[at].spans] : lines[at].spans) {
-          const last = spans.at(-1);
-          if (last && (last.kind === span.kind || !span.text.trim())) last.text += span.text;
-          else spans.push({ ...span });
-        }
+  restart();
+  return function highlight(code: string, growing: boolean): readonly CodeChunk[] {
+    if (shown?.code === code && shown.growing === growing) return shown.chunks;
+    if (!code.startsWith(done)) restart();
+
+    const end = growing ? code.lastIndexOf("\n") + 1 : code.length;
+    for (let at = done.length; at < end;) {
+      const newline = code.indexOf("\n", at);
+      colorLine(code.slice(at, newline < 0 ? end : newline));
+      if (newline >= 0) append(open, "\n");
+      at = newline < 0 ? end : newline + 1;
+      if (++lines % chunkLines === 0) {
+        chunks.push(open);
+        open = [];
       }
-      next.push(spans);
     }
-    chunks = next;
-    return chunks;
+    done = code.slice(0, end);
+
+    const tail = open.map((span) => ({ ...span }));
+    append(tail, code.slice(end));
+    shown = { code, growing, chunks: tail.length > 0 ? [...chunks, tail] : [...chunks] };
+    if (!growing) restart();
+    return shown.chunks;
   };
 }
