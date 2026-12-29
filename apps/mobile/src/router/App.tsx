@@ -26,8 +26,8 @@ import {
   type Appearance,
   type AppearancePreference,
 } from "../design/tokens";
-import { IconButton, ReturnSendsContext, styles } from "../components/ui";
-import { ConnectionTitle, SessionContext, useAccess, useMachineValue } from "../layout/session";
+import { IconButton, styles } from "../components/ui";
+import { ConnectionTitle, SessionProvider, useAccess, useMachineValue } from "../layout/session";
 import { PaneInsets } from "../layout/split";
 import { WorkspaceShell, useWorkspaceLayout } from "../layout/workspace";
 import { Pair, Settings } from "../features/Pair";
@@ -284,7 +284,7 @@ export function Workspace({
   return (
     <SafeAreaProvider>
       <ThemeContext.Provider value={tokens}>
-        <SessionContext.Provider
+        <SessionProvider
           value={{
             client,
             machine,
@@ -300,110 +300,108 @@ export function Workspace({
           }}
         >
           <StatusBar style={dark ? "light" : "dark"} />
-          <ReturnSendsContext.Provider value={returnSends}>
-            <DisclosureProvider openThread={navState.hasModal ? null : navState.threadId}>
-              <WorkspaceShell
-                machineId={selected ?? null}
-                scopeId={navState.scopeId}
-                selectedThreadId={navState.threadId}
-                hasActiveModal={navState.hasModal}
-                sidebar={
-                  machine ? (
-                    <SidebarPane
-                      onSelectThread={(id) => selectThreadFromRoot(navigation, id)}
-                      onLeaveThread={(id) => {
-                        const key = openThreadKey(navigation, id);
-                        return (exit) => leaveThreadFromRoot(navigation, id, key, exit);
-                      }}
+          <DisclosureProvider openThread={navState.hasModal ? null : navState.threadId}>
+            <WorkspaceShell
+              machineId={selected ?? null}
+              scopeId={navState.scopeId}
+              selectedThreadId={navState.threadId}
+              hasActiveModal={navState.hasModal}
+              sidebar={
+                machine ? (
+                  <SidebarPane
+                    onSelectThread={(id) => selectThreadFromRoot(navigation, id)}
+                    onLeaveThread={(id) => {
+                      const key = openThreadKey(navigation, id);
+                      return (exit) => leaveThreadFromRoot(navigation, id, key, exit);
+                    }}
+                  />
+                ) : null
+              }
+              sidebarHeader={
+                machine && {
+                  title: "Threads",
+                  titleView: <SidebarTitle onSettings={() => openSettingsFromRoot(navigation)} />,
+                  trailing: (
+                    <SidebarActions
+                      onNewThread={() => openNewThreadFromRoot(navigation)}
+                      onSettings={() => openSettingsFromRoot(navigation)}
                     />
-                  ) : null
+                  ),
+                  search: <SidebarSearch />,
                 }
-                sidebarHeader={
-                  machine && {
-                    title: "Threads",
-                    titleView: <SidebarTitle onSettings={() => openSettingsFromRoot(navigation)} />,
-                    trailing: (
-                      <SidebarActions
-                        onNewThread={() => openNewThreadFromRoot(navigation)}
-                        onSettings={() => openSettingsFromRoot(navigation)}
-                      />
-                    ),
-                    search: <SidebarSearch />,
-                  }
-                }
+              }
+            >
+              <IncomingPairCoordinator
+                incoming={incoming}
+                ready={ready}
+                hasMachine={Boolean(machine)}
+                openPairRoute={() => {
+                  if (navigation.isReady()) navigation.navigate("Pair");
+                }}
+              />
+              <NavigationContainer
+                key={revision}
+                initialState={revision === 0 ? initialState : undefined}
+                ref={navigation}
+                theme={theme}
+                onReady={() => {
+                  setReady(true);
+                  syncNavState(navigation.getRootState());
+                }}
+                onStateChange={(state) => syncNavState(state)}
               >
-                <IncomingPairCoordinator
-                  incoming={incoming}
-                  ready={ready}
-                  hasMachine={Boolean(machine)}
-                  openPairRoute={() => {
-                    if (navigation.isReady()) navigation.navigate("Pair");
-                  }}
-                />
-                <NavigationContainer
-                  key={revision}
-                  initialState={revision === 0 ? initialState : undefined}
-                  ref={navigation}
-                  theme={theme}
-                  onReady={() => {
-                    setReady(true);
-                    syncNavState(navigation.getRootState());
-                  }}
-                  onStateChange={(state) => syncNavState(state)}
-                >
-                  <Stack.Navigator screenOptions={baseHeaderOptions(tokens)}>
-                    {machine && (
-                      <Stack.Group>
-                        <Stack.Screen
-                          name="Threads"
-                          component={Threads}
-                          options={pageRoute({ root: true })}
-                        />
-                        <Stack.Screen name="Thread" component={Thread} options={pageRoute()} />
-                        <Stack.Screen
-                          name="New"
-                          component={New}
-                          options={pageRoute({ title: "New thread" })}
-                        />
-                        <Stack.Screen
-                          name="Settings"
-                          component={Settings}
-                          layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
-                          options={sheetRoute({ title: "Settings" })}
-                        />
-                        <Stack.Screen
-                          name="Model"
-                          component={ModelSheet}
-                          layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
-                          options={({ navigation: sheet }) => ({
-                            ...sheetRoute({ title: "Model and access", detents: [0.7, 1] }),
-                            headerRight: () => (
-                              <IconButton
-                                icon="checkmark"
-                                accessibilityLabel="Done"
-                                inSheet
-                                onPress={() => sheet.goBack()}
-                              />
-                            ),
-                          })}
-                        />
-                      </Stack.Group>
-                    )}
-                    <Stack.Screen
-                      name="Pair"
-                      component={Pair}
-                      layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
-                      options={modalRoute({
-                        title: "Pair a machine",
-                        dismissible: Boolean(machine),
-                      })}
-                    />
-                  </Stack.Navigator>
-                </NavigationContainer>
-              </WorkspaceShell>
-            </DisclosureProvider>
-          </ReturnSendsContext.Provider>
-        </SessionContext.Provider>
+                <Stack.Navigator screenOptions={baseHeaderOptions(tokens)}>
+                  {machine && (
+                    <Stack.Group>
+                      <Stack.Screen
+                        name="Threads"
+                        component={Threads}
+                        options={pageRoute({ root: true })}
+                      />
+                      <Stack.Screen name="Thread" component={Thread} options={pageRoute()} />
+                      <Stack.Screen
+                        name="New"
+                        component={New}
+                        options={pageRoute({ title: "New thread" })}
+                      />
+                      <Stack.Screen
+                        name="Settings"
+                        component={Settings}
+                        layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
+                        options={sheetRoute({ title: "Settings" })}
+                      />
+                      <Stack.Screen
+                        name="Model"
+                        component={ModelSheet}
+                        layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
+                        options={({ navigation: sheet }) => ({
+                          ...sheetRoute({ title: "Model and access", detents: [0.7, 1] }),
+                          headerRight: () => (
+                            <IconButton
+                              icon="checkmark"
+                              accessibilityLabel="Done"
+                              inSheet
+                              onPress={() => sheet.goBack()}
+                            />
+                          ),
+                        })}
+                      />
+                    </Stack.Group>
+                  )}
+                  <Stack.Screen
+                    name="Pair"
+                    component={Pair}
+                    layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
+                    options={modalRoute({
+                      title: "Pair a machine",
+                      dismissible: Boolean(machine),
+                    })}
+                  />
+                </Stack.Navigator>
+              </NavigationContainer>
+            </WorkspaceShell>
+          </DisclosureProvider>
+        </SessionProvider>
       </ThemeContext.Provider>
     </SafeAreaProvider>
   );
