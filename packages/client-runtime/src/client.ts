@@ -67,6 +67,9 @@ type Listener = () => void;
 const noTurns: ThreadTurns = { ids: [], byId: new Map() };
 type Timer = ReturnType<typeof setTimeout>;
 
+/** The host's own answer that it did not do this. After any other error nobody knows. */
+export class RefusedError extends Error {}
+
 /** Reads whose timeout says nothing about the connection. */
 const slow: ReadonlySet<Request["type"]> = new Set(["choices", "read_image"]);
 
@@ -667,7 +670,7 @@ export class MachineClient {
       if (staleHistory()) throw new Error("History changed. Try again.");
       if (generation !== this.generation)
         throw new Error("The connection changed. Check the thread before trying again.");
-      if (reply.type === "error") throw new Error(reply.message);
+      if (reply.type === "error") throw new RefusedError(reply.message);
       if ("cursor" in reply && reply.cursor.epoch !== this.state.cursor?.epoch) {
         this.resync();
         throw new Error("The machine restarted. Try again once connected.");

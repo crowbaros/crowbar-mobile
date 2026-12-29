@@ -12,8 +12,15 @@ import { requireNativeView } from "expo";
 import { spacing, typography, useTheme } from "../../design/tokens";
 import { ComposerAction, type ComposerActionState } from "./ComposerAction";
 import { ComposerChip, type ComposerChipState } from "./ComposerChip";
-import { ACTION_SIZE, alwaysStacked, composerForm, type ComposerForm } from "./composerForm";
 import { ComposerInput } from "./ComposerInput";
+import { useDockRoom } from "./ComposerDock";
+import {
+  ACTION_SIZE,
+  alwaysStacked,
+  composerForm,
+  formInRoom,
+  type ComposerForm,
+} from "./composerForm";
 import { GlassSurface } from "./Glass";
 import { hasNativeUI } from "./NativeControls";
 import { Notice } from "./primitives";
@@ -21,6 +28,7 @@ import { Notice } from "./primitives";
 /** The line height of `ComposerInput`, and the space it leaves above and below its text. */
 const TEXT_LINE = 20;
 const TEXT_PADDING = 24;
+const HINT_LINE = 16;
 /** Where the chip is among the capsule's children. */
 const CHIP_PART = 1;
 const CAPSULE_PADDING = spacing.xs;
@@ -47,7 +55,7 @@ function Capsule({
   children,
 }: {
   /** Empty until everything it depends on is measured, because what moves before that must not show. */
-  readonly form: ComposerForm | "";
+  readonly form: ComposerForm | "compact" | "";
   readonly chipWidth: number;
   readonly focused: boolean;
   readonly onWidth: (width: number) => void;
@@ -104,6 +112,7 @@ export function ComposerBar({
 }) {
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
+  const room = useDockRoom() - 2 * CAPSULE_PADDING;
   const [focused, setFocused] = useState(false);
   const [row, setRow] = useState(0);
   const [chipSize, setChipSize] = useState({ width: 0, height: ACTION_SIZE });
@@ -136,6 +145,10 @@ export function ComposerBar({
 
   const line = Math.max(ACTION_SIZE, Math.ceil(TEXT_LINE * fontScale) + TEXT_PADDING);
   const toolbar = Math.max(chipSize.height, line);
+  const hintHeight = statusHint ? Math.ceil(HINT_LINE * fontScale) + spacing.xs : 0;
+  const { shown, hinted } = formInRoom(wanted, { room, line, toolbar, hint: hintHeight });
+  const hint = hinted ? hintHeight : 0;
+  const compact = shown === "compact";
   return (
     <View style={composerStyles.wrapper}>
       {error ? <Notice text={error} tone="error" /> : null}
@@ -156,7 +169,7 @@ export function ComposerBar({
         ) : null}
       </View>
       <Capsule
-        form={settled ? wanted : ""}
+        form={settled ? shown : ""}
         chipWidth={chipSize.width}
         focused={focused}
         onWidth={(width) => setRow(width - 2 * CAPSULE_PADDING)}
@@ -166,10 +179,13 @@ export function ComposerBar({
         <View
           pointerEvents="box-none"
           collapsable={false}
-          style={[composerStyles.leading, { height: toolbar }]}
+          style={[composerStyles.leading, { minHeight: toolbar }]}
         >
+          {/* Laid out even where it does not show, because its size decides whether it can. */}
           <View
-            style={composerStyles.chip}
+            pointerEvents={compact ? "none" : "auto"}
+            accessibilityElementsHidden={compact}
+            style={[composerStyles.chip, compact && { opacity: 0 }]}
             onLayout={({ nativeEvent: { layout } }) =>
               setChipSize({ width: layout.width, height: layout.height })
             }
@@ -184,11 +200,11 @@ export function ComposerBar({
             />
           </View>
         </View>
-        {statusHint ? (
+        {statusHint && hinted ? (
           <Text
             // The input may already be named by it, and VoiceOver should say it once.
-            accessible={statusHint !== inputLabel}
-            style={[composerStyles.statusHint, { color: theme.text.muted }]}
+            accessible={!inputLabel.includes(statusHint)}
+            style={[composerStyles.statusHint, { color: theme.text.primary }]}
           >
             {statusHint}
           </Text>
@@ -200,7 +216,7 @@ export function ComposerBar({
         <View
           collapsable={false}
           style={
-            wanted === "row"
+            shown === "row"
               ? {
                   height: line,
                   overflow: "hidden",
@@ -208,13 +224,16 @@ export function ComposerBar({
                   marginLeft: chipSize.width,
                   marginRight: ACTION_SIZE,
                 }
-              : { marginBottom: toolbar }
+              : compact
+                ? { marginRight: ACTION_SIZE }
+                : { marginBottom: toolbar }
           }
         >
           <ComposerInput
             label={inputLabel}
             placeholder={placeholder}
             editable={editable}
+            maxHeight={shown === "stacked" ? room - toolbar - hint : room}
             value={value}
             onChangeText={onChangeText}
             onFocus={() => {
@@ -225,7 +244,10 @@ export function ComposerBar({
             onSubmit={onSubmit}
           />
         </View>
-        <View collapsable={false} style={[composerStyles.trailing, { height: toolbar }]}>
+        <View
+          collapsable={false}
+          style={[composerStyles.trailing, { height: compact ? line : toolbar }]}
+        >
           <ComposerAction state={action} onAction={onAction} />
         </View>
       </Capsule>
@@ -240,7 +262,7 @@ const composerStyles = StyleSheet.create({
   statusHint: {
     ...typography.body,
     fontSize: 12,
-    lineHeight: 16,
+    lineHeight: HINT_LINE,
     paddingHorizontal: spacing.sm,
     paddingTop: spacing.xs,
   },

@@ -66,6 +66,7 @@ export function ComposerInput({
   label,
   placeholder,
   editable = true,
+  maxHeight = MAX_HEIGHT,
 }: {
   readonly value: string;
   readonly onChangeText: (text: string) => void;
@@ -76,6 +77,8 @@ export function ComposerInput({
   readonly label: string;
   readonly placeholder: string;
   readonly editable?: boolean;
+  /** What the bar has left for the text. One line always shows. */
+  readonly maxHeight?: number;
 }) {
   const theme = useTheme();
   const returnSubmits = useContext(ReturnSendsContext);
@@ -97,7 +100,7 @@ export function ComposerInput({
       caretColor={theme.accent}
       editable={editable}
       // A few lines, and less where the keyboard leaves little room, but never less than one.
-      heightLimit={Math.min(MAX_HEIGHT, room / 2)}
+      heightLimit={Math.min(MAX_HEIGHT, room / 2, maxHeight)}
       returnSubmits={returnSubmits}
       onEdit={({ nativeEvent: { text, count } }) => {
         // The value goes first, because the count says that the value has caught up with the edit.

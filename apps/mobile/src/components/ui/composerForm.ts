@@ -43,3 +43,27 @@ export function composerForm(
   if (slot < NARROWEST_SLOT * scale) return "stacked";
   return text + (current === "row" ? BEFORE_WRAP : TO_RETURN) * scale > slot ? "stacked" : "row";
 }
+
+/**
+ * `compact` is only the text and the button. It takes over where a keyboard and large text leave no
+ * room for the whole form, so that neither of those two is cut off. The hint goes first, because
+ * the chip may be the only way to do what it says. All sizes are heights.
+ */
+export function formInRoom(
+  form: ComposerForm,
+  {
+    room,
+    line,
+    toolbar,
+    hint,
+  }: {
+    readonly room: number;
+    readonly line: number;
+    readonly toolbar: number;
+    readonly hint: number;
+  },
+): { readonly shown: ComposerForm | "compact"; readonly hinted: boolean } {
+  const needed = toolbar + (form === "stacked" ? line : 0);
+  if (needed > room) return { shown: "compact", hinted: false };
+  return { shown: form, hinted: hint > 0 && hint + needed <= room };
+}

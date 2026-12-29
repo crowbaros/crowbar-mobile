@@ -946,29 +946,29 @@ export const scenarios: readonly Scenario[] = [
   {
     id: "thread-access-change",
     summary:
-      "Send nothing while access changes, and hear of a refused change with the sheet closed",
+      "Send nothing while access changes, hear of a refused change, and check one that never showed",
     run(driver) {
       const chip = /^Model and access, /;
       const underWay = "Changing access to Read only…";
       const isSend = ({ kind }: SnapshotNode) => kind === "button";
-      const chooseReadOnly = () => {
+      const choose = (from: string, to: string) => {
         driver.press(findRef(snapshotInPreview(driver, "full-access", "dark"), chip));
-        driver.waitForSelector('label="Mode, Full access"', 10_000);
-        driver.press(findRef(driver.snapshot(), /^Mode, Full access$/));
-        driver.waitForSelector('label="Read only"', 10_000);
-        driver.press(findRef(driver.snapshot(), /^Read only$/));
+        driver.waitForSelector(`label="Mode, ${from}"`, 10_000);
+        driver.press(findRef(driver.snapshot(), new RegExp(`^Mode, ${from}$`)));
+        driver.waitForSelector(`label="${to}"`, 10_000);
+        driver.press(findRef(driver.snapshot(), new RegExp(`^${to}$`)));
         driver.press(findRef(driver.snapshot(), /^Done$/));
         driver.waitForAbsent('label="Done"', 10_000);
       };
 
       openAndVerifyPreview(driver, "full-access", "dark", "Model and access");
-      chooseReadOnly();
+      choose("Full access", "Read only");
       driver.waitForText("Could not confirm the change of access to Read only", 30_000);
       const refused = snapshotInPreview(driver, "full-access", "dark");
       assertCleanLayout(refused, "access-refused");
       assertTextPresent(refused, /^Model and access, .*Full access$/, "access-refused");
 
-      chooseReadOnly();
+      choose("Full access", "Read only");
       driver.fill(findRef(driver.snapshot(), /^Reply$/, isEditableNode), "List what is left");
       const changing = snapshotInPreview(driver, "full-access", "dark");
       assertTextPresent(changing, new RegExp(underWay), "access-changing");
@@ -979,7 +979,13 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForAbsent(`label="${underWay}"`, 30_000);
       const changed = snapshotInPreview(driver, "full-access", "dark");
       assertTextPresent(changed, /^Model and access, .*Read only$/, "access-changed");
-      driver.press(findRef(changed, /^Send$/, isSend));
+
+      // The sample agrees to this one but never shows it, so the app has to ask for a fresh thread.
+      choose("Read only", "Workspace write");
+      driver.waitForAbsent('label="Changing access to Workspace write…"', 30_000);
+      const checked = snapshotInPreview(driver, "full-access", "dark");
+      assertTextPresent(checked, /^Model and access, .*Workspace write$/, "access-checked");
+      driver.press(findRef(checked, /^Send$/, isSend));
       driver.waitForText("This reply stays in the preview", 10_000);
     },
   },

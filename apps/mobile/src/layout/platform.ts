@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { AccessibilityInfo, Alert, Platform } from "react-native";
 
 export function defaultDeviceName(): string {
@@ -10,6 +11,14 @@ export function announcePoliteHint(message: string): void {
       queue: true,
     });
   }
+}
+
+/** Says a message that came up on screen, once each time it comes up or changes. */
+export function useAnnounced(message: string | undefined) {
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- pass a message that came up on screen to VoiceOver
+  useEffect(() => {
+    if (message) announcePoliteHint(message);
+  }, [message]);
 }
 
 export function promptForText({

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
-import type { MachineClient, MachineState } from "@crowbar/client-runtime";
+import { RefusedError, type MachineClient, type MachineState } from "@crowbar/client-runtime";
 import type { Instance, Reply, Request, Thread } from "@crowbar/contracts";
 import { createChoiceStore } from "../src/features/choiceStore";
 import { tapped } from "../src/features/composerAction";
@@ -9,13 +9,23 @@ import { createThreadChanges } from "../src/features/threadChanges";
 import { harnesses } from "../src/preview/harnesses";
 import { thread } from "../src/preview/fixtures";
 
-type Machine = Pick<MachineClient, "request" | "getState" | "subscribe" | "threadTurns">;
+type Machine = Pick<
+  MachineClient,
+  "request" | "refresh" | "getState" | "subscribe" | "threadTurns"
+>;
 
 /** A host whose answers and events come when the test says so. */
 function desk(change: Partial<Thread> = {}) {
   const item = thread("t", "Thread", { instance: "codex", mode: "unrestricted", ...change });
   const listeners = new Set<() => void>();
-  const asked: { request: Request; answer: (reply?: Reply) => void; refuse: () => void }[] = [];
+  const asked: {
+    request: Request;
+    answer: (reply?: Reply) => void;
+    refuse: () => void;
+    /** Nobody knows whether the host did it. */
+    lose: () => void;
+  }[] = [];
+  let refreshes = 0;
   let running = false;
   let state = {
     sync: "live",
@@ -40,21 +50,43 @@ function desk(change: Partial<Thread> = {}) {
         asked.push({
           request,
           answer: (reply = { type: "ok" }) => resolve(reply),
-          refuse: () => reject(new Error("Refused")),
+          refuse: () => reject(new RefusedError("Refused")),
+          lose: () => reject(new Error("The connection changed.")),
         });
       }),
+    /** Joins one that is under way, as the real one does. */
+    refresh() {
+      if (state.sync === "live") {
+        refreshes++;
+        update({ sync: "syncing" });
+      }
+      return new Promise((resolve) => {
+        const stop = machine.subscribe(() => {
+          if (state.sync !== "live" && state.transport === "online") return;
+          stop();
+          resolve();
+        });
+      });
+    },
   };
   function update(next: Partial<MachineState>) {
     state = { ...state, ...next };
     for (const listener of listeners) listener();
   }
+  function show(next: Partial<Thread>) {
+    const threads = state.snapshot.threads.map((t) => ({ ...t, ...next }));
+    update({ snapshot: { ...state.snapshot, threads } });
+  }
   return {
     machine,
     asked,
     update,
-    show(next: Partial<Thread>) {
-      const threads = state.snapshot.threads.map((t) => ({ ...t, ...next }));
-      update({ snapshot: { ...state.snapshot, threads } });
+    show,
+    refreshes: () => refreshes,
+    /** The snapshot that a refresh or a new connection brings. */
+    fresh(next: Partial<Thread>) {
+      show(next);
+      update({ sync: "live", transport: "online" });
     },
     run(on: boolean) {
       running = on;
@@ -89,9 +121,11 @@ test("no message goes out from a change of access until the thread shows it", as
   assert.equal(asked.length, 2, "undoing a change is compared with that change");
 });
 
-test("a change always ends, and says so if the thread may not have it", async (t: TestContext) => {
+type Desk = ReturnType<typeof desk>;
+
+test("a change ends by an answer, an event or a fresh thread, and says so if it was not made", async (t: TestContext) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const endings: Record<string, [(d: ReturnType<typeof desk>) => void, "done" | "failed"]> = {
+  const endings: Record<string, [(d: Desk) => void, "done" | "failed" | "changing"]> = {
     "event first": [
       (d) => {
         d.show({ mode: "read-only" });
@@ -103,24 +137,25 @@ test("a change always ends, and says so if the thread may not have it", async (t
     "lost answer to a change that was made": [
       (d) => {
         d.show({ mode: "read-only" });
-        d.asked[0]!.refuse();
+        d.asked[0]!.lose();
       },
       "done",
     ],
-    "no event": [(d) => d.asked[0]!.answer(), "failed"],
+    "no answer that is known": [(d) => d.asked[0]!.lose(), "changing"],
+    "no event": [(d) => d.asked[0]!.answer(), "changing"],
     "another device's change": [
       (d) => {
         d.asked[0]!.answer();
         d.show({ mode: "workspace-write" });
       },
-      "failed",
+      "changing",
     ],
     "dropped socket": [
       (d) => {
         d.update({ sync: "cached", transport: "offline" });
-        d.asked[0]!.refuse();
+        d.asked[0]!.lose();
       },
-      "failed",
+      "changing",
     ],
     "revoked access": [(d) => d.update({ sync: "cached", transport: "revoked" }), "done"],
     archived: [(d) => d.show({ archived: true }), "done"],
@@ -132,14 +167,96 @@ test("a change always ends, and says so if the thread may not have it", async (t
   for (const [name, [end, expected]] of Object.entries(endings)) {
     const host = desk();
     const changes = createThreadChanges(host.machine);
+    const status = () => changes.get("t")?.status ?? "done";
     void changes.choose("t", mode("read-only"));
     end(host);
     await flush();
-    t.mock.timers.tick(5000);
-    assert.equal(changes.get("t")?.status, expected === "done" ? undefined : "failed", name);
+    t.mock.timers.tick(60_000);
+    assert.equal(status(), expected, name);
     host.asked[0]!.answer();
     await flush();
-    assert.equal(changes.moment("t").changing, false, name + ", then a late answer");
+    assert.equal(status(), expected, name + ", then a late answer");
+    if (expected !== "changing") continue;
+    host.fresh({});
+    assert.equal(status(), "failed", name + ", then a fresh thread");
+    host.show({ mode: "read-only" });
+    assert.equal(status(), "done", name + ", and it shows after all");
+  }
+});
+
+test("behind a stalled socket no message goes out until a fresh thread shows the access", async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const strict = "read-only";
+  const loose = "unrestricted";
+  for (const [before, after] of [
+    [strict, loose],
+    [loose, strict],
+  ] as const) {
+    for (const outcome of ["answer", "lose"] as const) {
+      for (const made of [true, false]) {
+        const host = desk({ mode: before });
+        const changes = createThreadChanges(host.machine);
+        const name = `${before} to ${after}, ${outcome}, made: ${made}`;
+        void changes.choose("t", mode(after));
+        host.asked[0]![outcome]();
+        await flush();
+        t.mock.timers.tick(5000);
+        assert.equal(host.refreshes(), 1, name);
+        assert.equal(sends(changes), false, name);
+
+        host.update({ transport: "offline", sync: "cached" });
+        t.mock.timers.tick(60_000);
+        assert.equal(changes.moment("t").changing, true, name + ", and the refresh failed");
+        host.update({ transport: "online", sync: "syncing" });
+        assert.equal(changes.moment("t").changing, true, name + ", and not caught up yet");
+        host.fresh(made ? { mode: after } : {});
+        assert.equal(changes.get("t")?.status, made ? undefined : "failed", name);
+        assert.equal(sends(changes), true, name);
+      }
+    }
+  }
+});
+
+test("a copy that was asked for before the host answered does not settle a change", async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const outcome of ["answer", "lose"] as const) {
+    const host = desk({ mode: "read-only" });
+    const changes = createThreadChanges(host.machine);
+    void changes.choose("t", mode("unrestricted"));
+    void host.machine.refresh();
+    host.asked[0]![outcome]();
+    await flush();
+    t.mock.timers.tick(5000);
+    assert.equal(host.refreshes(), 1, outcome);
+
+    host.fresh({ mode: "read-only" });
+    await flush();
+    assert.equal(host.refreshes(), 2, outcome + ", and asks again");
+    assert.equal(sends(changes), false, outcome);
+    host.fresh({ mode: "unrestricted" });
+    assert.equal(changes.get("t"), undefined, outcome);
+    assert.equal(sends(changes), true, outcome);
+  }
+});
+
+test("undoing a change that failed is settled by a fresh thread, not by what it showed all along", async () => {
+  for (const outcome of ["answer", "refuse", "lose"] as const) {
+    const host = desk({ mode: "read-only" });
+    const changes = createThreadChanges(host.machine);
+    void changes.choose("t", mode("unrestricted"));
+    host.asked[0]!.lose();
+    await flush();
+    host.fresh({});
+    void changes.choose("t", mode("read-only"));
+    host.asked[1]![outcome]();
+    await flush();
+    assert.equal(sends(changes), false, outcome);
+    host.fresh({ mode: "unrestricted" });
+    assert.equal(
+      changes.get("t")?.status,
+      "failed",
+      outcome + ", and full access was on after all",
+    );
   }
 });
 
@@ -216,15 +333,21 @@ test("only this connection's own answer can be chosen from, and revoking drops e
   asked[2]!.refuse();
   await flush();
   assert.equal(ready(), harnesses.length, "asking again in vain loses nothing");
+  store.load(null, "t", true);
+  asked[3]!.answer(reply([]));
+  await flush();
+  assert.equal(ready(), 0, "nothing is offered any more");
+  assert.equal(store.get('[null,"t"]')?.status, "failed", "so it can be asked for again");
+  assert.equal(store.getNames().length, harnesses.length);
 
   update({ liveGeneration: 2 });
   assert.equal(ready(), 0);
   assert.equal(store.getNames().length, harnesses.length, "still names what is in use");
   store.load(null, "t");
   update({ transport: "revoked" });
-  asked[3]!.answer(reply(harnesses));
+  asked[4]!.answer(reply(harnesses));
   await flush();
   assert.deepEqual([store.getNames(), store.get('[null,"t"]')], [[], undefined]);
   store.load(null, "t", true);
-  assert.equal(asked.length, 4);
+  assert.equal(asked.length, 5);
 });

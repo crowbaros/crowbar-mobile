@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { alwaysStacked, composerForm, type ComposerForm } from "../src/components/ui/composerForm";
+import {
+  alwaysStacked,
+  composerForm,
+  formInRoom,
+  type ComposerForm,
+} from "../src/components/ui/composerForm";
 import { monogram } from "../src/components/ui/monogram";
 import { composerAction, tapped } from "../src/features/composerAction";
 
@@ -37,6 +42,23 @@ test("large text or a long model name gives the text the full width", () => {
   const large = { row: 600, text: 600 - 130 - 44 - 16 - 20 };
   assert.equal(at(large), "row");
   assert.equal(at({ ...large, fontScale: 2 }), "stacked");
+});
+
+test("only the text and the button stay where a keyboard and large text leave no room for more", () => {
+  const largest = { line: 87, toolbar: 151, hint: 54 };
+  assert.equal(formInRoom("stacked", { ...largest, room: 142 }).shown, "compact");
+  assert.equal(formInRoom("row", { ...largest, room: 142 }).shown, "compact");
+  assert.equal(formInRoom("stacked", { ...largest, room: 400 }).shown, "stacked");
+  const usual = { line: 44, toolbar: 44, hint: 20, room: 142 };
+  assert.equal(formInRoom("stacked", usual).shown, "stacked");
+  assert.equal(formInRoom("row", usual).shown, "row");
+  // The hint gives way before the chip that it speaks of.
+  const tight = { line: 97, toolbar: 174, hint: 62, room: 288 };
+  assert.deepEqual(formInRoom("stacked", tight), { shown: "stacked", hinted: false });
+  assert.deepEqual(formInRoom("stacked", { ...tight, room: 333 }), {
+    shown: "stacked",
+    hinted: true,
+  });
 });
 
 test("a draft with any line break UIKit knows, or a long one, never waits to be measured", () => {

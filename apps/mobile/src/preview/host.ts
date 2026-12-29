@@ -360,6 +360,13 @@ class SampleHost {
       await new Promise((resolve) => setTimeout(resolve, imageDelay(request.image)));
     }
     if (request.type === "set_mode" && request.thread === "full-access") {
+      if (request.mode === "workspace-write") {
+        // Agrees, but the event that shows it gets lost.
+        const item = this.data.threads.find((t) => t.id === request.thread);
+        if (item) item.mode = request.mode;
+        this.sequence++;
+        return ok;
+      }
       await new Promise((resolve) => setTimeout(resolve, slowChange));
       // Refuses to give up full access at first, and works from the second try on.
       if (!this.refusedChange) {

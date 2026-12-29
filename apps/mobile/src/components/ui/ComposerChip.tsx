@@ -50,7 +50,7 @@ export function ComposerChip({
               {effort ? <Text style={chipStyles.effort}>{` · ${effort}`}</Text> : null}
             </Text>
             {warning ? (
-              <Text numberOfLines={1} style={[chipStyles.warning, { color: theme.status.warn }]}>
+              <Text numberOfLines={2} style={[chipStyles.warning, { color: theme.status.warn }]}>
                 {warning}
               </Text>
             ) : null}
