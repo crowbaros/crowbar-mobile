@@ -419,6 +419,26 @@ test("a requested refresh settles when a snapshot arrives, the machine is unreac
   assert.equal(machine.getState().transport, "revoked");
 });
 
+test("returning to the app replaces a socket that never answered a refresh", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { machine, start, sockets } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  const { snapshotVersion } = machine.getState();
+  let settled = false;
+  void machine.refresh().then(() => (settled = true));
+  machine.resume();
+  await flush();
+  assert.equal(socket.closed, true);
+  assert.equal(sockets.length, 2);
+  assert.equal(settled, false);
+  sockets[1].onopen?.();
+  await flush();
+  assert.equal(settled, true);
+  assert.equal(machine.getState().sync, "live");
+  assert.equal(machine.getState().snapshotVersion, snapshotVersion);
+});
+
 test("a run start is known only for a turn seen starting live, and lasts until that turn ends", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 5000 });
   const { machine, start } = setup(t);

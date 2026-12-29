@@ -133,6 +133,7 @@ export class MachineClient {
   private target?: Cursor;
   private awaitingSnapshot = false;
   private foreground = false;
+  private refreshing = false;
   private revision = 0;
   private probeId = 0;
   private changed = new Map<string, string>();
@@ -419,7 +420,10 @@ export class MachineClient {
   }
 
   resume() {
-    if (!this.active || this.terminal() || this.foreground) return;
+    if (!this.active || this.terminal()) return;
+    // The socket may have died in the background with this refresh still unanswered.
+    if (this.foreground && this.refreshing) return void this.connect();
+    if (this.foreground) return;
     if (this.state.transport === "online") this.resync(this.state.sync === "live");
     else void this.connect();
   }
@@ -428,7 +432,10 @@ export class MachineClient {
   refresh(): Promise<void> {
     if (!this.active || this.terminal()) return Promise.resolve();
     if (this.state.transport === "offline") void this.connect();
-    else if (this.state.sync === "live") this.resync(true);
+    else if (this.state.sync === "live") {
+      this.resync(true);
+      this.refreshing = true;
+    }
     return new Promise((resolve) => {
       const settle = () => {
         const { sync, transport } = this.state;
@@ -444,6 +451,7 @@ export class MachineClient {
   private resync(foreground = false) {
     this.probeId++;
     this.foreground = foreground;
+    this.refreshing = false;
     this.awaitingSnapshot = !foreground;
     this.target = undefined;
     this.invalidateReads();
