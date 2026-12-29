@@ -146,7 +146,7 @@ export function Transcript({
   const [readingBack, setReadingBack] = useState(false);
   const held = useRef<Hold | null>(null);
   const width = useRef(0);
-  const content = useRef(0);
+  const drawn = useRef(turnIds);
   const [room, setRoom] = useState(0);
 
   /** From the list, because a mounted row keeps the callbacks it was first given. */
@@ -164,7 +164,9 @@ export function Transcript({
 
   /** Keeps the held turn where it is, whatever grows around it, until the next scroll. */
   function anchorTurn() {
-    list.current?.anchorVisibleContent({ key: held.current?.turn });
+    if (held.current) list.current?.anchorVisibleContent({ key: held.current.turn });
+    // Without a key the list would hold the top row, and older turns would push the reader away.
+    else list.current?.cancelScroll();
   }
 
   /** Without moving the turns, as far as the scroll offset can make up for it. */
@@ -253,14 +255,18 @@ export function Transcript({
     hold(turn);
     // With the turn's top on screen, everything that is left stays in view anyway.
     if (!before || before.scroll <= before.positionAtIndex(before.ids.indexOf(turn))) return;
+    const height = before.sizes.get(turn) ?? 0;
+    const lost = () => height - (measure()?.sizes.get(turn) ?? height);
     const stop = before.listen("totalSize", () => {
+      // Another turn can grow first, as text streams in.
+      if (lost() <= 0) return;
       stop();
       queueMicrotask(() => {
-        const lost = before.contentLength - (measure()?.contentLength ?? before.contentLength);
-        if (lost > 0)
-          void list.current?.scrollToOffset({ offset: before.scroll - lost, animated: false });
+        const offset = (measure()?.scroll ?? before.scroll) - lost();
+        void list.current?.scrollToOffset({ offset, animated: false });
       });
     });
+    setTimeout(stop, 500);
   }
 
   function goToEnd() {
@@ -275,14 +281,19 @@ export function Transcript({
     history.load();
   }
 
-  /**
-   * The list never notices that it is scrolled past its top. Rewrapped turns can leave a short thread
-   * there, and a reader far back when the turns around them are gone after a reconnect.
-   */
-  function seatAtTop(shrunk: boolean) {
+  /** After the content changed size, `lostTurns` if that was because turns are gone after a reconnect. */
+  function settle(lostTurns: boolean) {
     const state = measure();
-    if (state && (state.isFollowingEnd ? state.fits : shrunk && state.scroll < 0))
+    if (!state) return;
+    if (lostTurns && state.isFollowingEnd && !state.fits) {
+      void list.current?.scrollToEnd({ animated: false });
+    } else if (lostTurns && !state.isFollowingEnd) {
+      // The list waits for UIKit to report a scroll that may never come, and holds nothing until then.
+      void list.current?.scrollToOffset({ offset: Math.max(0, state.scroll), animated: false });
+    } else if (state.isFollowingEnd && state.fits) {
+      // Rewrapped turns can leave a short thread past its top, which the list never notices.
       list.current?.getNativeScrollRef()?.scrollTo({ y: 0, animated: false });
+    }
   }
 
   useImperativeHandle(ref, () => ({
@@ -389,10 +400,10 @@ export function Transcript({
             showPosition();
           }}
           onScroll={showPosition}
-          onContentSizeChange={(_width, height) => {
-            const shrunk = height < content.current;
-            content.current = height;
-            requestAnimationFrame(() => seatAtTop(shrunk));
+          onContentSizeChange={() => {
+            const lostTurns = drawn.current.some((turn) => !turnIds.includes(turn));
+            drawn.current = turnIds;
+            requestAnimationFrame(() => settle(lostTurns));
           }}
           onScrollBeginDrag={() => {
             scrolls.current += 1;
