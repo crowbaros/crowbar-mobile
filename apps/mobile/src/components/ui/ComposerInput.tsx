@@ -1,11 +1,12 @@
-import { createContext, useContext, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { createContext, useContext, useState, type Ref } from "react";
 import type { NativeSyntheticEvent, ViewProps } from "react-native";
+import { TextInputState, type FocusedInput } from "react-native/react-private-interface";
 import { requireNativeView } from "expo";
 import { useTheme } from "../../design/tokens";
 import { useDockRoom } from "./ComposerDock";
 
 type NativeEditorProps = ViewProps & {
-  ref?: Ref<{ focusEditor: () => Promise<void>; blurEditor: () => Promise<void> }>;
+  ref?: Ref<unknown>;
   text: string;
   editCount: number;
   label: string;
@@ -14,13 +15,12 @@ type NativeEditorProps = ViewProps & {
   placeholderColor: string;
   caretColor: string;
   editable: boolean;
-  maxHeight: number;
+  heightLimit: number;
   returnSubmits: boolean;
   onEdit: (event: NativeSyntheticEvent<{ text: string; count: number }>) => void;
-  onEditorFocus?: () => void;
+  onEditorFocus?: (event: NativeSyntheticEvent<unknown>) => void;
   onEditorBlur?: () => void;
   onEditorSubmit?: () => void;
-  onNaturalHeight?: (event: NativeSyntheticEvent<{ height: number }>) => void;
 };
 
 const NativeEditor = requireNativeView<NativeEditorProps>("CrowbarComposerEditor", "Editor");
@@ -28,54 +28,63 @@ const NativeEditor = requireNativeView<NativeEditorProps>("CrowbarComposerEditor
 const MIN_HEIGHT = 44;
 const MAX_HEIGHT = 128;
 
+/**
+ * Tells React Native that the editor has the keyboard, as its own text input does. Without this a
+ * tap on the transcript and `Keyboard.dismiss` would leave the keyboard up.
+ */
+function keyboardOwner() {
+  let owner: FocusedInput | null = null;
+  function release() {
+    if (owner === null) return;
+    TextInputState.blurInput(owner);
+    TextInputState.unregisterInput(owner);
+    owner = null;
+  }
+  return {
+    take(input: FocusedInput) {
+      owner = input;
+      TextInputState.registerInput(input);
+      TextInputState.focusInput(input);
+    },
+    release,
+    /** A ref, because an editor that goes while it has focus sends no blur. */
+    untilUnmount: () => release,
+  };
+}
+
 /** Whether plain Return on a hardware keyboard sends. A preference, so the app provides it. */
 export const ReturnSendsContext = createContext(false);
 
 /** The composer's text. Everything about editing belongs here, everything around it in the bar. */
 export function ComposerInput({
-  ref,
   value,
   onChangeText,
   onFocus,
   onBlur,
   onSubmit,
-  onContentHeight,
   label,
   placeholder,
   editable = true,
-  maxHeight,
 }: {
-  readonly ref?: Ref<{ readonly focus: () => void; readonly blur: () => void }>;
   readonly value: string;
   readonly onChangeText: (text: string) => void;
   readonly onFocus?: () => void;
   readonly onBlur?: () => void;
   /** Command-Return on a hardware keyboard, or Return for those who chose that in Settings. */
   readonly onSubmit?: () => void;
-  /** The height all of the text needs, which can be more than `maxHeight`. */
-  readonly onContentHeight?: (height: number) => void;
   readonly label: string;
   readonly placeholder: string;
   readonly editable?: boolean;
-  /** By default a few lines, and less where the keyboard leaves little room. */
-  readonly maxHeight?: number;
 }) {
   const theme = useTheme();
   const returnSubmits = useContext(ReturnSendsContext);
-  const editor = useRef<{ focusEditor: () => Promise<void>; blurEditor: () => Promise<void> }>(
-    null,
-  );
+  const [{ take, release, untilUnmount }] = useState(keyboardOwner);
   const room = useDockRoom();
   const [editCount, setEditCount] = useState(0);
 
-  useImperativeHandle(ref, () => ({
-    focus: () => void editor.current?.focusEditor(),
-    blur: () => void editor.current?.blurEditor(),
-  }));
-
   return (
     <NativeEditor
-      ref={editor}
+      ref={untilUnmount}
       style={{ minHeight: MIN_HEIGHT }}
       text={value}
       editCount={editCount}
@@ -85,19 +94,23 @@ export function ComposerInput({
       placeholderColor={theme.text.muted}
       caretColor={theme.accent}
       editable={editable}
-      maxHeight={maxHeight ?? Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, room / 2))}
+      // A few lines, and less where the keyboard leaves little room, but never less than one.
+      heightLimit={Math.min(MAX_HEIGHT, room / 2)}
       returnSubmits={returnSubmits}
       onEdit={({ nativeEvent: { text, count } }) => {
         // The value goes first, because the count says that the value has caught up with the edit.
         onChangeText(text);
         setEditCount(count);
       }}
-      onEditorFocus={onFocus}
-      onEditorBlur={onBlur}
+      onEditorFocus={({ currentTarget }) => {
+        take(currentTarget);
+        onFocus?.();
+      }}
+      onEditorBlur={() => {
+        release();
+        onBlur?.();
+      }}
       onEditorSubmit={onSubmit}
-      onNaturalHeight={
-        onContentHeight && (({ nativeEvent }) => onContentHeight(nativeEvent.height))
-      }
     />
   );
 }

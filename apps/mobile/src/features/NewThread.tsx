@@ -97,18 +97,11 @@ export function New({ navigation }: Screen<"New">) {
   ]);
 
   const text = drafts.get("new") ?? "";
-  const canSend =
-    live &&
-    operate &&
-    !busy &&
-    !projectGone &&
-    !!text.trim() &&
-    !!instance &&
-    !!model &&
-    !!activeMode;
+  const ready = live && operate && !busy && !projectGone && !!instance && !!model && !!activeMode;
 
   function send() {
-    if (!canSend) return;
+    // An edit reaches the store at once, but this screen only with its next render.
+    if (!ready || !machine.getState().drafts.get("new")?.trim()) return;
     void machine
       .sendNewThread({
         type: "new",
@@ -214,7 +207,7 @@ export function New({ navigation }: Screen<"New">) {
               : undefined
           }
           actionLabel={busy ? "Sending…" : "Send"}
-          actionDisabled={!canSend}
+          actionDisabled={!ready || !text.trim()}
           actionLoading={busy}
           onAction={send}
           toolbar={

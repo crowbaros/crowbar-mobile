@@ -252,6 +252,8 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
     },
     scrollTo(selector) {
       run(["scroll", "down", "0.5", "--until", selector, "--max-passes", "12"]);
+      // It counts as visible behind the dock too, where it can't be pressed.
+      run(["scroll", "down", "0.2", "--settle"]);
     },
     swipe(x1, y1, x2, y2) {
       run([
@@ -775,6 +777,7 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForAbsent('label="Image 2 of 4, could not load"', 10_000);
 
       const loaded = snapshotInPreview(driver, "images", "light");
+      assertTextPresent(loaded, /Reply to Lever/, "images-composer-before-viewer");
       driver.press(findRef(loaded, /^Image 2 of 5$/));
       driver.waitForSelector('label="Share"', 10_000);
       const opened = driver.snapshot();

@@ -36,6 +36,7 @@ export function ComposerBar({
   readonly actionLabel: string;
   readonly actionDisabled?: boolean;
   readonly actionLoading?: boolean;
+  /** Checks for itself whether it can act, because a hardware keyboard sends without the button. */
   readonly onAction: () => void;
   readonly stopLabel?: string;
   readonly stopDisabled?: boolean;
@@ -73,9 +74,7 @@ export function ComposerBar({
             onFocus?.();
           }}
           onBlur={() => setFocused(false)}
-          onSubmit={() => {
-            if (!actionDisabled && !actionLoading) onAction();
-          }}
+          onSubmit={onAction}
         />
         <View style={composerStyles.toolbarRow}>
           <ScrollView
