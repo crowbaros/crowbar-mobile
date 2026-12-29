@@ -178,5 +178,44 @@ public final class CrowbarNativeUIModule: Module {
       Prop("open") { (view: CrowbarImageViewerView, value: Bool) in view.open = value }
       OnViewDidUpdateProps { (view: CrowbarImageViewerView) in view.sync() }
     }
+
+    View(CrowbarComposerCapsuleView.self) {
+      ViewName("ComposerCapsule")
+      Prop("form") { (view: CrowbarComposerCapsuleView, value: String) in view.form = value }
+      Prop("crossedWidth") { (view: CrowbarComposerCapsuleView, value: Double) in
+        view.crossedWidth = CGFloat(value)
+      }
+      Prop("crossedPart") { (view: CrowbarComposerCapsuleView, value: Int) in
+        view.crossedPart = value
+      }
+      Prop("outlineColor") { (view: CrowbarComposerCapsuleView, value: UIColor) in
+        view.outlineColor = value
+      }
+      Prop("outlineRadius") { (view: CrowbarComposerCapsuleView, value: Double) in
+        view.outlineRadius = CGFloat(value)
+      }
+    }
+
+    View(CrowbarComposerActionView.self) {
+      ViewName("ComposerAction")
+      Events("onAct", "onMenuSelect")
+      Prop("action") { (view: CrowbarComposerActionView, value: String) in view.action = value }
+      Prop("guarded") { (view: CrowbarComposerActionView, value: Bool) in view.guarded = value }
+      Prop("icon") { (view: CrowbarComposerActionView, value: String) in view.icon = value }
+      Prop("label") { (view: CrowbarComposerActionView, value: String) in view.label = value }
+      Prop("fill") { (view: CrowbarComposerActionView, value: UIColor) in view.fill = value }
+      Prop("symbolColor") { (view: CrowbarComposerActionView, value: UIColor) in
+        view.symbolColor = value
+      }
+      Prop("disabled") { (view: CrowbarComposerActionView, value: Bool) in view.disabled = value }
+      Prop("loading") { (view: CrowbarComposerActionView, value: Bool) in view.loading = value }
+      Prop("menuItems") { (view: CrowbarComposerActionView, value: [[String: Any]]) in
+        view.menuItems = value
+      }
+      Prop("appearance") { (view: CrowbarComposerActionView, value: String) in
+        view.appearance = value
+      }
+      OnViewDidUpdateProps { (view: CrowbarComposerActionView) in view.sync() }
+    }
   }
 }

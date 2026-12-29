@@ -1,5 +1,5 @@
 import type { NewThreadSelection } from "@crowbar/client-runtime";
-import type { Instance, Snapshot } from "@crowbar/contracts";
+import type { Instance, Snapshot, Target } from "@crowbar/contracts";
 import { newThreadMode } from "./content";
 
 export function newThreadChoices(
@@ -22,12 +22,37 @@ export function newThreadChoices(
   return { ...choices, project, projectGone, instance, harnessGone, level, hint };
 }
 
-export function pickHarness(harness: string, shown: string | undefined) {
-  return harness === shown ? { harness } : { harness, model: null, effort: null, mode: null };
+/** Where a first message would go, or null while something still has to be chosen. */
+export function newThreadTarget({
+  project,
+  projectGone,
+  instance,
+  model,
+  activeMode,
+  level,
+}: Pick<
+  ReturnType<typeof newThreadChoices>,
+  "project" | "projectGone" | "instance" | "model" | "activeMode" | "level"
+>): Extract<Target, { type: "new" }> | null {
+  if (projectGone || !instance || !model || !activeMode) return null;
+  return {
+    type: "new",
+    project: project ? project.id : null,
+    instance: instance.id,
+    model: model.id,
+    effort: level,
+    mode: activeMode,
+  };
 }
 
-export function pickModel(harness: string, model: string, shown: string | undefined) {
-  return model === shown ? { harness, model } : { harness, model, effort: null };
+/** Effort belongs to a model and access to a harness, so neither follows to another one. */
+export function pickModel(
+  harness: string,
+  model: string,
+  shown: { readonly instance: string | null; readonly model: string | null },
+): Partial<NewThreadSelection> {
+  if (harness !== shown.instance) return { harness, model, effort: null, mode: null };
+  return model === shown.model ? { harness, model } : { harness, model, effort: null };
 }
 
 export function firstMessageChoices(

@@ -14,11 +14,17 @@ import {
   useMachineValue,
 } from "../layout/session";
 import { Inspector, useWorkspaceLayout } from "../layout/workspace";
-import { leaveThread, openNewThread, openSettings, selectThread } from "../router/navigation";
+import {
+  leaveThread,
+  openModelSheet,
+  openNewThread,
+  openSettings,
+  selectThread,
+} from "../router/navigation";
 import { headerActions, sidebarToggle, type HeaderAction } from "../router/headerItems";
 import type { Screen } from "../router/routes";
 import { useAutoSelect, useThreadExit } from "./autoSelect";
-import { replyControls, seenForOpenThread } from "./content";
+import { seenForOpenThread } from "./content";
 import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
 import { Prompts } from "./Prompts";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
@@ -129,7 +135,6 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const theme = useTheme();
   const thread = useMachineValue((state) => state.snapshot.threads.find((t) => t.id === id));
   const latest = useLatestTurn(id);
-  const { stopTurn } = replyControls(live ? latest : undefined);
   const action = useAction();
   const { run, busy, error } = action;
   const transcript = useRef<TranscriptHandle>(null);
@@ -294,15 +299,14 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     }
   }, [machine, id, auto, live, focused, foreground, operate, thread?.unread, shouldMarkSeen]);
 
-  function stopCurrentTurn() {
-    if (!stopTurn) return;
+  function stop(turn: string) {
     engage();
     void run(
       async () => {
         await machine.request({
           type: "stop",
           thread: id,
-          turn: stopTurn,
+          turn,
         });
       },
       undefined,
@@ -341,11 +345,13 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         >
           {showComposer && thread && (
             <ThreadComposer
+              key={id}
               thread={thread}
               latest={latest}
               action={action}
               onEngage={engage}
-              onStop={stopTurn ? stopCurrentTurn : undefined}
+              onStop={stop}
+              onChoose={() => closeInspectorAndRun(() => openModelSheet(navigation, id))}
               followSend={() => transcript.current?.followSend()}
             />
           )}

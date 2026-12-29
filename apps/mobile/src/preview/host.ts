@@ -33,6 +33,8 @@ const textPageSize = 16_000;
 const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offline: 1500 };
 /** Below the time that `ios:audit` waits for a screen to settle. */
 const choicesDelay = 300;
+/** Long enough to leave the sheet and try to send while a change is on its way. */
+const slowChange = 15_000;
 const imageDelay = (image: string) => (image === "slow" ? 8000 : 400);
 const ok: Reply = { type: "ok" };
 const refused = (message: string): Reply => ({ type: "error", message });
@@ -112,6 +114,7 @@ class SampleHost {
 
   private asleep: boolean;
   private refusedSecret = false;
+  private refusedChange = false;
   private failedImages = new Set<string>();
 
   constructor(private scene: Scene) {
@@ -332,6 +335,21 @@ class SampleHost {
     }
     if (request.type === "read_image") {
       await new Promise((resolve) => setTimeout(resolve, imageDelay(request.image)));
+    }
+    if (request.type === "set_mode" && request.thread === "full-access") {
+      if (request.mode === "workspace-write") {
+        // Agrees, but the event that shows it gets lost.
+        const item = this.data.threads.find((t) => t.id === request.thread);
+        if (item) item.mode = request.mode;
+        this.sequence++;
+        return ok;
+      }
+      await new Promise((resolve) => setTimeout(resolve, slowChange));
+      // Refuses to give up full access at first, and works from the second try on.
+      if (!this.refusedChange) {
+        this.refusedChange = true;
+        return refused("Sample change failure");
+      }
     }
     return Reply.parse(this.reply(request));
   }

@@ -67,7 +67,9 @@ test("every sample route opens with only its own data, and only preview links se
     assert.equal(snapshot.threads.length === 0, scene === "empty");
     assert.equal(routes[0].name, "Threads");
     for (const route of routes) {
-      if ("params" in route) assert.ok(snapshot.threads.some((row) => row.id === route.params.id));
+      if (!("params" in route)) continue;
+      const id = "id" in route.params ? route.params.id : route.params.thread;
+      assert.ok(snapshot.threads.some((row) => row.id === id));
     }
   }
   for (const link of [

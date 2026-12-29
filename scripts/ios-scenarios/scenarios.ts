@@ -896,20 +896,93 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "thread-composer-menu",
-    summary: "Change thread Effort in place from the docked inline native UIMenu pill",
+    summary: "Change Effort, Mode and Model from the composer's sheet while it stays open",
     run(driver) {
-      const initial = openAndVerifyPreview(driver, "thread", "dark", "Effort, High");
+      const chip = /^Model and access, /;
+      const initial = openAndVerifyPreview(driver, "thread", "dark", "Model and access");
       assertCleanLayout(initial, "composer-menu-initial");
 
-      driver.press(findRef(initial, /^Effort, High$/));
-      driver.waitForText("Medium", 10_000);
-      const menuOpen = snapshotInPreview(driver, "thread", "dark");
-      driver.press(findRef(menuOpen, /^Medium$/));
-      driver.waitForText("Effort, Medium", 10_000);
+      driver.press(findRef(initial, chip));
+      driver.waitForSelector('label="Effort, High"', 10_000);
+      const sheet = driver.snapshot();
+      assertCleanLayout(sheet, "composer-menu-sheet");
 
+      driver.press(findRef(sheet, /^Effort, High$/));
+      driver.waitForSelector('label="Medium"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^Medium$/));
+      driver.waitForSelector('label="Effort, Medium"', 10_000);
+
+      driver.press(findRef(driver.snapshot(), /^Mode, Workspace write$/));
+      driver.waitForSelector('label="Full access"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^Full access$/));
+      driver.waitForSelector('label="Mode, Full access"', 10_000);
+
+      driver.press(findRef(driver.snapshot(), /^Claude Code$/));
+      driver.waitForText("Choose a model to move this thread to Claude Code", 10_000);
+      const browsed = driver.snapshot();
+      assertCleanLayout(browsed, "composer-menu-browsed");
+      assertTextPresent(browsed, /^Codex, in use$/, "composer-menu-browsing-changes-nothing");
+      driver.press(findRef(browsed, /^Codex, in use$/));
+      driver.waitForSelector('label="GPT-6.3 Mini"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^GPT-6.3 Mini$/));
+      const chosen = driver.snapshot();
+      assertSelected(chosen, /^GPT-6.3 Mini$/, "composer-menu-model");
+
+      driver.press(findRef(chosen, /^Done$/));
+      driver.waitForAbsent('label="Done"', 10_000);
       const updated = snapshotInPreview(driver, "thread", "dark");
       assertCleanLayout(updated, "composer-menu-updated");
-      assertTextPresent(updated, /^Effort, Medium$/, "composer-menu-effort-updated");
+      assertTextPresent(
+        updated,
+        /^Model and access, Codex, GPT-6.3 Mini, Medium, Full access$/,
+        "composer-menu-updated",
+      );
+    },
+  },
+  {
+    id: "thread-access-change",
+    summary:
+      "Send nothing while access changes, hear of a refused change, and check one that never showed",
+    run(driver) {
+      const chip = /^Model and access, /;
+      const underWay = "Changing access to Read only…";
+      const isSend = ({ kind }: SnapshotNode) => kind === "button";
+      const choose = (from: string, to: string) => {
+        driver.press(findRef(snapshotInPreview(driver, "full-access", "dark"), chip));
+        driver.waitForSelector(`label="Mode, ${from}"`, 10_000);
+        driver.press(findRef(driver.snapshot(), new RegExp(`^Mode, ${from}$`)));
+        driver.waitForSelector(`label="${to}"`, 10_000);
+        driver.press(findRef(driver.snapshot(), new RegExp(`^${to}$`)));
+        driver.press(findRef(driver.snapshot(), /^Done$/));
+        driver.waitForAbsent('label="Done"', 10_000);
+      };
+
+      openAndVerifyPreview(driver, "full-access", "dark", "Model and access");
+      choose("Full access", "Read only");
+      driver.waitForText("Could not confirm the change of access to Read only", 30_000);
+      const refused = snapshotInPreview(driver, "full-access", "dark");
+      assertCleanLayout(refused, "access-refused");
+      assertTextPresent(refused, /^Model and access, .*Full access$/, "access-refused");
+
+      choose("Full access", "Read only");
+      driver.fill(findRef(driver.snapshot(), /^Reply$/, isEditableNode), "List what is left");
+      const changing = snapshotInPreview(driver, "full-access", "dark");
+      assertTextPresent(changing, new RegExp(underWay), "access-changing");
+      assertTextAbsent(changing, /Could not confirm/, "access-changing");
+      if (findNode(changing, /^Send$/, isSend).enabled !== false)
+        throw new Error("Expected Send to wait for the change of access");
+
+      driver.waitForAbsent(`label="${underWay}"`, 30_000);
+      const changed = snapshotInPreview(driver, "full-access", "dark");
+      assertTextPresent(changed, /^Model and access, .*Read only$/, "access-changed");
+
+      // The sample agrees to this one but never shows it, so the app has to ask for a fresh thread.
+      choose("Read only", "Workspace write");
+      driver.waitForAbsent('label="Changing access to Workspace write…"', 30_000);
+      const checked = snapshotInPreview(driver, "full-access", "dark");
+      assertTextPresent(checked, /^Model and access, .*Workspace write$/, "access-checked");
+      driver.press(findRef(checked, /^Send$/, isSend));
+      driver.waitForText("This reply stays in the preview", 10_000);
     },
   },
   {
@@ -924,12 +997,12 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForAbsent('label="Image 2 of 4, could not load"', 10_000);
 
       const loaded = snapshotInPreview(driver, "images", "light");
-      assertTextPresent(loaded, /Reply to Lever/, "images-composer-before-viewer");
+      assertTextPresent(loaded, /^Model and access/, "images-composer-before-viewer");
       driver.press(findRef(loaded, /^Image 2 of 5$/));
       driver.waitForSelector('label="Share"', 10_000);
       const opened = driver.snapshot();
       assertTextPresent(opened, /^2 of 5$/, "images-viewer-counter");
-      assertTextAbsent(opened, /Reply to Lever/, "images-viewer-covers-thread");
+      assertTextAbsent(opened, /^Model and access/, "images-viewer-covers-thread");
 
       const page = findNode(opened, /^Image 2 of 5$/);
       if (!page.rect) throw new Error("Expected a rect for the open image");

@@ -12,7 +12,7 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
   let onEditorBlur = EventDispatcher()
   let onEditorSubmit = EventDispatcher()
 
-  private static let insets = UIEdgeInsets(top: 10, left: 8, bottom: 6, right: 8)
+  private static let insets = UIEdgeInsets(top: 12, left: 8, bottom: 12, right: 8)
   private static let minHeight: CGFloat = 44
 
   private let textView = CrowbarComposerTextView()

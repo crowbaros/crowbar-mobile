@@ -194,7 +194,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         parentIndex: 0,
         ref: "e18",
         kind: "button",
-        label: "Effort, High",
+        label: "Model and access, Codex, GPT-6.3, High, Workspace write",
         hittable: true,
         rect: { x: 16, y: 540, width: 120, height: 44 },
       },
@@ -245,6 +245,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "thread-paging-and-disclosure",
     "work-burst-and-paged-output",
     "thread-composer-menu",
+    "thread-access-change",
     "copy-whole-text",
     "threads-swipe-archive",
   ]) {
