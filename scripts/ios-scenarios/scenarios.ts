@@ -816,6 +816,8 @@ export const scenarios: readonly Scenario[] = [
       }
 
       driver.scrollTo('label="Copy answer, Here is the whole list, one stop on…"');
+      // It counts as visible as soon as it is on screen, even behind the dock.
+      driver.scroll("down", 0.3);
       driver.press(findRef(snapshotInPreview(driver, "queued", "dark"), /^Copy answer, Here is/));
       driver.waitForAbsent('label="Copied"', 10_000);
       const answer = driver.clipboard();
