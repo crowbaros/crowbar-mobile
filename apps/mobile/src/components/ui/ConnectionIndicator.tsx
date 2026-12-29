@@ -7,6 +7,7 @@ import { StatusDot } from "./StatusBadge";
 
 type ConnectionTone = "live" | "muted" | "warn" | "danger";
 
+const MIN_TARGET = 44;
 const BAR_BUTTON_WIDTH = 48;
 const BAR_MARGINS = 48;
 const MAX_WIDTH = 420;
@@ -53,7 +54,10 @@ export function ConnectionIndicator({
   // The nearest safe area provider is the column's, so this follows the column and not the window.
   const { width } = useSafeAreaFrame();
   const { left, right } = useSafeAreaInsets();
-  const room = width - left - right - BAR_MARGINS - barButtons * BAR_BUTTON_WIDTH;
+  const room = Math.max(
+    MIN_TARGET,
+    width - left - right - BAR_MARGINS - barButtons * BAR_BUTTON_WIDTH,
+  );
   // A narrow column drops the name before it squeezes the status. The menu still has both.
   const showMachine = !status || room >= BOTH_FIT_WIDTH;
   const statusColor =

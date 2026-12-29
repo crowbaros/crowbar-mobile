@@ -292,7 +292,13 @@ export function Threads({ navigation }: Screen<"Threads">) {
       title: metrics.showSidebar ? "" : "Threads",
       headerTitle: sidebarOpen
         ? undefined
-        : () => <ConnectionTitle title="Threads" onSettings={() => openSettings(navigation)} />,
+        : () => (
+            <ConnectionTitle
+              title="Threads"
+              barButtons={!metrics.showSidebar && canStartNew ? 2 : 1}
+              onSettings={() => openSettings(navigation)}
+            />
+          ),
       ...sidebarToggle(metrics.canToggleSidebar ? toggleSidebar : undefined),
       ...headerActions(
         metrics.showSidebar
@@ -496,7 +502,9 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         : () => (
             <ConnectionTitle
               title={threadTitle || "Thread"}
-              barButtons={1 + (headerActionsCollapsed ? 1 : actions.length)}
+              barButtons={
+                1 + (headerActionsCollapsed ? Math.min(1, actions.length) : actions.length)
+              }
               onSettings={() => closeInspectorAndRun(() => openSettings(navigation))}
             />
           ),
