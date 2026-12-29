@@ -200,7 +200,7 @@ export class MachineClient {
   private update(change: Partial<MachineState>) {
     const { snapshot, failedThreads: failed } = this.state;
     this.state = { ...this.state, ...change };
-    if (this.state.snapshot !== snapshot) {
+    if (this.state.snapshot !== snapshot && !change.failedThreads) {
       const next = failedThreads(this.state.snapshot);
       const same = next.size === failed.size && Array.from(next).every((id) => failed.has(id));
       this.state.failedThreads = same ? failed : next;
@@ -616,6 +616,8 @@ export class MachineClient {
       this.update({
         snapshot,
         cursor,
+        // More answer text can't make a turn fail, and looking through every turn costs time.
+        ...(event.type === "answer_delta" && { failedThreads: this.state.failedThreads }),
         ...(event.type === "turn" && {
           runStarts: runningStarts(this.withRunStart(event.turn), snapshot),
         }),
