@@ -335,22 +335,24 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         onInspect={setInspected}
       />
       {!showComposer && <Notice text={error} />}
-      {thread && (
-        <ComposerDock>
-          <Prompts thread={thread} watching={focused && foreground} onEngage={engage}>
-            {showComposer && (
-              <ThreadComposer
-                thread={thread}
-                latest={latest}
-                action={action}
-                onEngage={engage}
-                onStop={stopTurn ? stopCurrentTurn : undefined}
-                followSend={() => transcript.current?.followSend()}
-              />
-            )}
-          </Prompts>
-        </ComposerDock>
-      )}
+      <ComposerDock>
+        <Prompts
+          thread={thread ?? { id, desktop_waiting: [], pending: [] }}
+          watching={focused && foreground}
+          onEngage={engage}
+        >
+          {showComposer && thread && (
+            <ThreadComposer
+              thread={thread}
+              latest={latest}
+              action={action}
+              onEngage={engage}
+              onStop={stopTurn ? stopCurrentTurn : undefined}
+              followSend={() => transcript.current?.followSend()}
+            />
+          )}
+        </Prompts>
+      </ComposerDock>
     </KeyboardPage>
   );
 }

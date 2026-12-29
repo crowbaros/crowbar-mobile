@@ -19,7 +19,7 @@ export type PromptAccess = ReturnType<typeof promptAccess>;
 export function accessNote(type: Prompt["type"], access: PromptAccess, live: boolean) {
   if (access === "denied")
     return type === "secret"
-      ? "This device may not send private values. Answer on your CrowbarOS machine."
-      : "This device may not answer for you. Answer on your CrowbarOS machine.";
+      ? "This device isn’t allowed to send private values. Answer on your CrowbarOS machine."
+      : "This device isn’t allowed to answer. Answer on your CrowbarOS machine.";
   return live ? undefined : "Reconnect to answer.";
 }

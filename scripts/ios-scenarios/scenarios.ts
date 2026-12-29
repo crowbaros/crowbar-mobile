@@ -498,11 +498,12 @@ export const scenarios: readonly Scenario[] = [
       assertCleanLayout(initial, "collapse-initial");
       driver.press(findRef(initial, /^The one with the shorter walk to its platform$/));
 
-      const { viewport } = initial;
-      const midX = viewport.width / 2;
       // The scroll driver takes the transcript, so this drags inside the card.
-      for (let drags = 0; drags < 3; drags++) {
-        driver.swipe(midX, viewport.height * 0.62, midX, viewport.height * 0.2);
+      const { rect: top } = findNode(initial, /^4 questions$/);
+      const { rect: end } = findNode(initial, /^0 of 4 answered$/);
+      if (!top || !end) throw new Error("Expected the card to have a header and a footer");
+      for (let drags = 0; drags < 4; drags++) {
+        driver.swipe(end.x + 160, end.y - 24, end.x + 160, top.y + top.height + 24);
       }
       const field = () =>
         findRef(snapshotInPreview(driver, "questions", "light"), /^Your answer$/, isEditableNode);
@@ -510,8 +511,8 @@ export const scenarios: readonly Scenario[] = [
       driver.press(field());
       driver.fill(field(), "Show the way");
       const written = snapshotInPreview(driver, "questions", "light");
-      assertCleanLayout(written, "collapse-written");
       assertEditableValue(written, /^Your answer$/, /Show the way/, "collapse-written");
+      // No layout check here, because the iPad keyboard has a narrow Undo key of its own.
       const keyboard = keyboardRect(written);
       const submit = findNode(written, /^Submit answers$/);
       if (keyboard && (!submit.rect || submit.rect.y + submit.rect.height > keyboard.y + 1)) {

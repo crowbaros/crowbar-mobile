@@ -88,8 +88,9 @@ export function Prompts({
   const items = waitingFor(thread, epoch);
   const [shown, setShown] = useState<string>();
   const { current, at, collapsed, arrived } = queueView(items, closed, shown);
-  // Held by key, so that a request that sorts before this one can't slip under a finger.
-  if (current?.key !== shown) setShown(current?.key);
+  // Held by key, so that a request that sorts before this one can't slip under a finger. A desktop
+  // wait has nothing to press, so it makes way for one unless the person turned to it.
+  if (current?.type === "prompt" && current.key !== shown) setShown(current.key);
   useArrivals(thread.id, items, watching);
 
   function collapse() {

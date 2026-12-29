@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   Animated,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -65,29 +66,41 @@ function useArrival(hidden: boolean) {
   return { opacity, armed };
 }
 
+/** Scrolls to the field that is being edited, if it is in this scroll view. */
+function reveal(
+  scroller: ComponentRef<typeof ScrollView> | null,
+  { offset, height: viewport, editing }: { offset: number; height: number; editing: boolean },
+) {
+  const input = TextInput.State.currentlyFocusedInput();
+  const content = scroller?.getInnerViewRef();
+  if (!editing || !input || !content) return;
+  input.measureLayout(content, (_x, y, _width, height) => {
+    const bottom = y + height + spacing.md;
+    if (y >= offset && bottom <= offset + viewport) return;
+    scroller?.scrollTo({ y: Math.max(0, Math.min(y, bottom - viewport)) });
+  });
+}
+
 /** Keeps the field being edited in view, whatever the keyboard leaves of the card. */
 function useFieldInView() {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const place = useRef({ offset: 0, height: 0, editing: false });
+  const show = () => reveal(scroller.current, place.current);
 
-  function reveal() {
-    const input = TextInput.State.currentlyFocusedInput();
-    const content = scroller.current?.getInnerViewRef();
-    if (!place.current.editing || !input || !content) return;
-    input.measureLayout(content, (_x, y, _width, height) => {
-      const { offset, height: viewport } = place.current;
-      const bottom = y + height + spacing.md;
-      if (y >= offset && bottom <= offset + viewport) return;
-      scroller.current?.scrollTo({ y: Math.max(0, Math.min(y, bottom - viewport)) });
-    });
-  }
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- a scroll that starts while the keyboard still moves the card is cut short, so scroll once it has settled
+  useEffect(() => {
+    const listener = Keyboard.addListener("keyboardDidChangeFrame", () =>
+      reveal(scroller.current, place.current),
+    );
+    return () => listener.remove();
+  }, []);
 
   return {
     ref: scroller,
-    reveal,
+    reveal: show,
     onFocus() {
       place.current.editing = true;
-      reveal();
+      show();
     },
     onBlur() {
       place.current.editing = false;
@@ -97,7 +110,7 @@ function useFieldInView() {
     },
     onResize(height: number) {
       place.current.height = height;
-      reveal();
+      show();
     },
   };
 }
