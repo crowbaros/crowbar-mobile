@@ -198,8 +198,10 @@ class SampleHost {
         }
       },
     };
+    const stays = this.held && this.scene === "reconnecting";
     const open = setTimeout(
       () => {
+        if (stays) return;
         this.emit = receive;
         socket.onopen?.();
       },

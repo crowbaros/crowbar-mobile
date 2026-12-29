@@ -153,6 +153,11 @@ test("a held sample says part of its answer once and then stays as it is", async
     assert.equal(current().answer, answer, scene);
     assert.equal(current().state, "running", scene);
   }
+  const { machine } = setup(t, "reconnecting", true);
+  machine.start();
+  await tick(t);
+  await tick(t, 10_000);
+  assert.equal(machine.getState().transport, "connecting");
 });
 
 test("drafts, paging, sends and prompt responses use the real client and reset with the sample", async (t) => {
