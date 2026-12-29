@@ -160,7 +160,7 @@ export function TurnView({
         )}
       </Surface>
       {hasAgentContent && (
-        <View style={{ gap: spacing.sm + 2 }}>
+        <View style={{ gap: spacing.sm + 2, paddingBottom: spacing.xs + 1 }}>
           <Copy kind="note" tone="agent">
             Agent
           </Copy>
