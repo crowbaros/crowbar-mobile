@@ -556,8 +556,6 @@ export const scenarios: readonly Scenario[] = [
 
       const secretField = findRef(initial, /Sample value/i, isEditableNode);
       driver.fill(secretField, "sample-dummy-token");
-      // With the keyboard up the list can rest just short of its end.
-      driver.scrollTo('label="Send privately"');
 
       const ready = snapshotInPreview(driver, "private", "dark");
       assertTextAbsent(ready, /sample-dummy-token/, "private-masked-before-submit");

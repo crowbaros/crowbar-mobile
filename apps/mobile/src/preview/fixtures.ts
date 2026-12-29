@@ -102,7 +102,7 @@ const exchanges = [
   ],
   [
     "Put the next departure above the route map.",
-    "The next train leaves **Central Station at 8:16** from track 4. The route now opens with that departure, followed by the map.\n\nI checked the short and long station names at both text sizes.",
+    "The next train leaves **Central Station at 8:16** from track 4. The route now opens with that departure, followed by the map.\n\nI checked the short and long station names at both text sizes. Nothing overlaps or gets cut off, in Light or in Dark.",
   ],
 ];
 
@@ -191,7 +191,7 @@ function workTurns() {
     turn(
       "work",
       2,
-      "Now check the holiday timetables, and have someone review the change.",
+      "Now check the holiday timetables: May Day, Midsummer, Christmas Eve and New Year’s Eve. Have someone review the change at the same time.",
       "I’ll replay the holidays and ask for a review at the same time.",
       {
         state: "running",
@@ -412,7 +412,8 @@ function outcomeThread() {
             type: "thought",
             at: 0,
             id: "regions",
-            preview: "### Splitting the *regions*\n\nNorth and south share `stops.csv`.",
+            preview:
+              "### Splitting the *regions* in `__init__.py`\n\nNorth and south share `stops.csv`.",
           },
           { type: "thought", at: 0, id: "silent", preview: "" },
           subagent("north", "Import the northern region", "failed"),
@@ -424,7 +425,7 @@ function outcomeThread() {
         "outcomes",
         3,
         "Leave the regions. Just load the weekday trips.",
-        "The weekday trips are in. Holidays are next.",
+        "The weekday trips are in:\n\n- Blue line, 412 trips\n- Red line, 388 trips\n- Green line, 97 trips\n- Airport line, 64 trips\n\nHolidays are next.",
         {
           state: "stopped",
           rows: [step("weekdays", "Checked the holiday trips", "", "stopped")],
@@ -497,16 +498,10 @@ function imageThread() {
         "Here are the phone screen, the map, the station mark, the full timetable and the loading animation.",
         { images: ["tall", "map", "transparent", "long", "moving"] },
       ),
-      turn(
-        "images",
-        3,
-        "Is anything left in the folder?",
-        "Four more. The first is still being copied, and some of the others may be damaged.",
-        {
-          images: ["slow", "failing", "corrupt", "huge"],
-          changes: { files: 2, incomplete: false, with_others: 0 },
-        },
-      ),
+      turn("images", 3, "Is anything left in the folder?", "Four more, but some may be damaged.", {
+        images: ["slow", "failing", "corrupt", "huge"],
+        changes: { files: 2, incomplete: false, with_others: 0 },
+      }),
     ],
   };
 }
