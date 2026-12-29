@@ -203,6 +203,10 @@ function pageEarlierTurns(
   driver.waitForAbsent('label="Earlier turns"', 10_000);
   driver.waitForText("Latest turn", 10_000);
   assertHeld(before, snapshotInPreview(driver, scene, "light"), anchor, context);
+  driver.waitForAbsent('label="Loading…"', 10_000);
+  const loaded = snapshotInPreview(driver, scene, "light");
+  assertTextAbsent(loaded, /^Try again$/, context);
+  assertHeld(before, loaded, anchor, context);
   return before;
 }
 
@@ -539,6 +543,9 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForAbsent('label="Stop"', 60_000);
       const finished = snapshotInPreview(driver, "stream", "light");
       assertHeld(before, finished, reading, "stream-paging-finished");
+
+      driver.scroll("top");
+      driver.waitForText("Which streets around the station", 10_000);
     },
   },
   {
