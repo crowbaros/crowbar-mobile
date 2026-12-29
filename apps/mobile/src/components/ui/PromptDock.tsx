@@ -1,76 +1,141 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { Keyboard, TextInput, useWindowDimensions, View } from "react-native";
-import { spacing } from "../../design/tokens";
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { TextInput, useWindowDimensions, View } from "react-native";
+import { arrangeDock, DOCK_GAP, type DockFocus } from "./dockArrangement";
 import { useDockRoom } from "./ComposerDock";
 
-const PromptRoomContext = createContext(Infinity);
+/** What the dock grants a card, and how the card's fields say that they went. */
+const PromptPlaceContext = createContext({
+  height: Infinity,
+  pinned: true,
+  shown: true,
+  fieldGone: () => {},
+});
 
-/** The height that the rest of the dock leaves for a prompt. */
-export function usePromptRoom() {
-  return useContext(PromptRoomContext);
-}
+/** How the composer's text, which is not a React Native field, says that it has the keyboard. */
+export const ComposerFocusContext = createContext({
+  took: (_blur: () => void) => {},
+  left: () => {},
+});
 
-/** Up to this height the dock may take all the room there is, as it must above a keyboard. */
-const ALWAYS = 420;
-const SHARE = 0.7;
-/** With less room than this, a prompt that is being written in and the composer don't both fit. */
-const TIGHT = 560;
+type Holder = { readonly focus: DockFocus; readonly blur?: () => void };
+const NOBODY: Holder = { focus: null };
 
 /**
- * Puts `prompt` above the rest of the dock and makes it alone give way when both don't fit. Part of
- * the transcript stays in view wherever there is room for it.
+ * Puts what the Agent waits for above the rest of the dock, as a card or as a chip.
+ * `arrangeDock` has the rule.
  */
 export function PromptDock({
-  prompt,
+  card,
+  chip,
+  collapsed = false,
+  onUse,
   children,
 }: {
-  readonly prompt: ReactNode;
+  readonly card?: ReactNode;
+  readonly chip?: (place: {
+    readonly compact: boolean;
+    /** Makes room for the card. */
+    readonly open: () => void;
+  }) => ReactNode;
+  /** The person put the card away. */
+  readonly collapsed?: boolean;
+  /** Any touch or field in the card or the chip. */
+  readonly onUse?: () => void;
   readonly children?: ReactNode;
 }) {
   const room = useDockRoom();
   const { fontScale } = useWindowDimensions();
-  const [writing, setWriting] = useState(false);
-  const [rest, setRest] = useState(0);
+  const [{ focus, blur }, setHolder] = useState<Holder>(NOBODY);
+  const [height, setHeight] = useState(0);
+  if (focus === "composer" && !children) setHolder(NOBODY);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- a field that goes with its prompt never reports that it lost the keyboard
-  useEffect(() => {
-    const listener = Keyboard.addListener("keyboardDidHide", () => setWriting(false));
-    return () => listener.remove();
-  }, []);
+  const place = { room, composer: children ? height : 0, fontScale, focus };
+  const now = arrangeDock({ ...place, collapsed });
+  const waiting = Boolean(card);
+  const chipped = waiting && !now.card;
+  const beside = chipped && now.chip === "beside";
 
-  const cap = fontScale >= 1.4 ? room : Math.max(room * SHARE, Math.min(room, ALWAYS));
-  const aside = Boolean(prompt) && writing && room < TIGHT;
+  // Both wait a frame, for the next field to take over and for the room to follow the keyboard.
+  function fieldGone() {
+    requestAnimationFrame(() => {
+      if (!TextInput.State.currentlyFocusedInput())
+        setHolder((before) => (before.focus === "prompt" ? NOBODY : before));
+    });
+  }
+  function composerLeft() {
+    requestAnimationFrame(() =>
+      setHolder((before) => (before.focus === "composer" ? NOBODY : before)),
+    );
+  }
+
   return (
     <View
       pointerEvents="box-none"
-      style={{ gap: spacing.sm, maxHeight: prompt && Number.isFinite(cap) ? cap : undefined }}
+      style={{
+        gap: DOCK_GAP,
+        flexDirection: beside ? "row" : "column",
+        alignItems: beside ? "flex-end" : "stretch",
+      }}
     >
-      {prompt ? (
+      {waiting ? (
         <View
           pointerEvents="box-none"
-          style={{ flexShrink: 1 }}
-          onFocus={() => setWriting(true)}
-          onBlur={() => {
-            // The next field of the same card may be about to take over.
-            requestAnimationFrame(() => {
-              if (!TextInput.State.currentlyFocusedInput()) setWriting(false);
-            });
+          onTouchStart={onUse}
+          onFocus={() => {
+            // Buttons take focus as well, from a hardware keyboard.
+            if (!TextInput.State.currentlyFocusedInput()) return;
+            setHolder({ focus: "prompt" });
+            onUse?.();
           }}
+          onBlur={fieldGone}
         >
-          <PromptRoomContext value={cap - (children && !aside ? rest + spacing.sm : 0)}>
-            {prompt}
-          </PromptRoomContext>
+          {chipped
+            ? chip?.({
+                compact: beside,
+                open() {
+                  if (!arrangeDock({ ...place, collapsed: false }).card) blur?.();
+                },
+              })
+            : null}
+          <View
+            pointerEvents="box-none"
+            style={{ maxHeight: now.height, display: now.card ? "flex" : "none" }}
+          >
+            <PromptPlaceContext
+              value={{ height: now.height, pinned: now.pinned, shown: now.card, fieldGone }}
+            >
+              {card}
+            </PromptPlaceContext>
+          </View>
         </View>
       ) : null}
       {children ? (
         <View
           pointerEvents="box-none"
-          onLayout={({ nativeEvent }) => setRest(nativeEvent.layout.height)}
-          style={{ gap: spacing.sm, display: aside ? "none" : "flex" }}
+          onLayout={({ nativeEvent }) => {
+            // Out of sight it has no height, but it will need it again.
+            if (nativeEvent.layout.height > 0) setHeight(nativeEvent.layout.height);
+          }}
+          style={{
+            gap: DOCK_GAP,
+            flex: beside ? 1 : undefined,
+            display: waiting && !now.composer ? "none" : "flex",
+          }}
         >
-          {children}
+          <ComposerFocusContext
+            value={{
+              took: (putAway) => setHolder({ focus: "composer", blur: putAway }),
+              left: composerLeft,
+            }}
+          >
+            {children}
+          </ComposerFocusContext>
         </View>
       ) : null}
     </View>
   );
+}
+
+export function usePromptPlace() {
+  return useContext(PromptPlaceContext);
 }

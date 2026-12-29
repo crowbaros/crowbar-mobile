@@ -124,6 +124,8 @@ export function Surface({ children, style }: { children: ReactNode; style?: View
 export function Field({
   label,
   style,
+  onFocus,
+  onBlur,
   ...props
 }: TextInputProps & { label: string; ref?: Ref<ComponentRef<typeof TextInput>> }) {
   const theme = useTheme();
@@ -135,8 +137,14 @@ export function Field({
         accessibilityLabel={label}
         placeholderTextColor={theme.text.muted}
         selectionColor={theme.accent}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onFocus={(event) => {
+          setFocused(true);
+          onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          onBlur?.(event);
+        }}
         {...props}
         style={[
           styles.body,

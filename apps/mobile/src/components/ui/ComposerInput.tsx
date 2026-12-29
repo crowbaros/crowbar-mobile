@@ -3,6 +3,7 @@ import type { NativeSyntheticEvent, ViewProps } from "react-native";
 import { requireNativeView } from "expo";
 import { useTheme } from "../../design/tokens";
 import { useDockRoom } from "./ComposerDock";
+import { ComposerFocusContext } from "./PromptDock";
 
 type NativeEditorHandle = {
   readonly focusEditor: () => Promise<void>;
@@ -69,6 +70,7 @@ export function ComposerInput({
   const returnSubmits = useContext(ReturnSendsContext);
   const editor = useRef<NativeEditorHandle>(null);
   const room = useDockRoom();
+  const dock = useContext(ComposerFocusContext);
   const [editCount, setEditCount] = useState(0);
 
   useImperativeHandle(ref, () => ({
@@ -95,8 +97,14 @@ export function ComposerInput({
         onChangeText(text);
         setEditCount(count);
       }}
-      onEditorFocus={onFocus}
-      onEditorBlur={onBlur}
+      onEditorFocus={() => {
+        dock.took(() => void editor.current?.blurEditor());
+        onFocus?.();
+      }}
+      onEditorBlur={() => {
+        dock.left();
+        onBlur?.();
+      }}
       onEditorSubmit={onSubmit}
       onNaturalHeight={
         onContentHeight && (({ nativeEvent }) => onContentHeight(nativeEvent.height))

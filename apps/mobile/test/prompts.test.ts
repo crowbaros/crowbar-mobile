@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Prompt, Question, SecretAnswer, Thread } from "@crowbar/contracts";
 import { promptAccess } from "../src/features/promptAccess";
+import { arrangeDock, leastCard, type DockFocus } from "../src/components/ui/dockArrangement";
 import { permissionAnswers } from "../src/features/promptAnswers";
 import {
   createPromptDrafts,
@@ -39,8 +40,18 @@ test("only an answer that allows just this one thing is the main one, wherever t
   const no = ["no", "Refuse"] as [string, string];
   assert.deepEqual(main(always, no, once), ["once"]);
   assert.deepEqual(main(no, always), []);
-  assert.deepEqual(main(["once", "Allow for this session"], no), []);
   assert.deepEqual(main(["yes", "Allow"], ["share", "Share everything"], no), []);
+  // Lever sends the id `once` for more than one use, and for what can't be undone.
+  for (const label of [
+    "Allow for this session",
+    "Allow for this turn",
+    "Trust setup and start once",
+    "Start with history",
+    "Discard and remove",
+    "Approve plan",
+    "Allow once\nThis harness runs outside the sandbox.",
+  ])
+    assert.deepEqual(main(["once", label], no), [], label);
 
   const [warned] = permissionAnswers([{ id: "always", label: "Always allow\nIt can read files." }]);
   assert.deepEqual([warned!.title, warned!.warning], ["Always allow", "It can read files."]);
@@ -48,10 +59,13 @@ test("only an answer that allows just this one thing is the main one, wherever t
 
 function secretFields() {
   const cleared: string[] = [];
-  const values = privateValues([
-    { name: "key", label: "Key", optional: false },
-    { name: "note", label: "Note", optional: true },
-  ]);
+  const values = privateValues(
+    [
+      { name: "key", label: "Key", optional: false },
+      { name: "note", label: "Note", optional: true },
+    ],
+    () => {},
+  );
   for (const name of ["key", "note"]) values.attach(name, { clear: () => cleared.push(name) });
   values.set("key", "dummy");
   return { values, cleared };
@@ -61,11 +75,11 @@ test("private values go at once when they are taken or declined, from the fields
   for (const how of ["provide", "decline"] as const) {
     const { values, cleared } = secretFields();
     await values[how](async (answer) => {
-      assert.equal(values.complete(), how === "provide");
+      assert.equal(values.entry().complete, how === "provide");
       assert.equal(answer.type, how);
       assert.equal(JSON.stringify(answer).includes("dummy"), how === "provide");
     });
-    assert.equal(values.complete(), false);
+    assert.equal(values.entry().complete, false);
     assert.deepEqual(cleared, ["key", "note"]);
   }
 });
@@ -82,7 +96,7 @@ test("private values survive an answer that is not confirmed, but not a decline"
   assert.deepEqual(sent[1], { type: "provide", values: { key: "dummy" } });
   assert.deepEqual(cleared, []);
   await assert.rejects(values.decline(lost));
-  assert.equal(values.complete(), false);
+  assert.equal(values.entry().complete, false);
   assert.deepEqual(cleared, ["key", "note"]);
 });
 
@@ -146,11 +160,26 @@ test("a request that arrives never takes the place of the open one, nor opens a 
   assert.equal(queueView([after[0]!], closed, shown).collapsed, false);
 });
 
+test("private values leave the input state behind with every wipe, and only then", async () => {
+  const seen: string[] = [];
+  const values = privateValues(
+    [{ name: "key", label: "Key", optional: false }],
+    ({ form, complete }) => seen.push(`${form} ${complete}`),
+  );
+  values.attach("key", { clear: () => {} });
+  values.set("key", "dummy");
+  await assert.rejects(values.provide(() => Promise.reject(new Error("No reply"))));
+  await assert.rejects(values.decline(() => Promise.reject(new Error("No reply"))));
+  values.set("key", "dummy");
+  await values.provide(() => Promise.resolve());
+  assert.deepEqual(seen, ["0 true", "1 false", "1 true", "2 false"]);
+});
+
 test("an answer in progress lasts through deltas and goes with its request, epoch or access", () => {
   const draft = { selected: ["Alpha"], other: false, text: "" };
-  for (const end of ["answered", "restarted", "revoked"] as const) {
+  for (const end of ["answered", "restarted", "revoked", "unsupported"] as const) {
     let state = {
-      transport: "online",
+      transport: "online" as "online" | "revoked" | "unsupported",
       cursor: { epoch: "e" },
       snapshot: { threads: [threadWith(permission("a"), permission("b"))] },
     };
@@ -166,9 +195,12 @@ test("an answer in progress lasts through deltas and goes with its request, epoc
     const [a, b] = items.map(({ key }) => key);
     drafts.answer(a!, "one", draft);
     drafts.close(items);
+    let changes = 0;
+    drafts.subscribe(() => changes++);
     state = { ...state, snapshot: { threads: [...state.snapshot.threads] } };
     notify();
     assert.equal(drafts.progress(a!).get("one"), draft);
+    assert.equal(changes, 0, "an unrelated delta");
     assert.deepEqual([...drafts.closed()], [a, b]);
 
     if (end === "answered")
@@ -179,9 +211,39 @@ test("an answer in progress lasts through deltas and goes with its request, epoc
         cursor: { epoch: "f" },
         snapshot: { threads: [...state.snapshot.threads] },
       };
-    if (end === "revoked") state = { ...state, transport: "revoked" };
+    if (end === "revoked" || end === "unsupported") state = { ...state, transport: end };
     notify();
     assert.equal(drafts.progress(a!).size, 0);
     assert.deepEqual([...drafts.closed()], end === "answered" ? [b] : []);
   }
+});
+
+test("the dock never offers half a decision button, and never takes the composer from under a typist", () => {
+  const composer = 98;
+  for (const fontScale of [1, 1.4, 3.1])
+    for (const room of [106, 175, 295, 335, 460, 900])
+      for (const focus of ["composer", "prompt", null] as DockFocus[]) {
+        const dock = { room, composer, fontScale, focus };
+        const at = JSON.stringify(dock);
+        const open = arrangeDock({ ...dock, collapsed: false });
+        const fits = room - composer - 8 >= leastCard(fontScale);
+        if (focus === "composer") {
+          assert.equal(open.composer, true, at);
+          assert.equal(open.card, fits, at);
+        } else assert.equal(open.card, true, at);
+        if (open.card) {
+          assert.equal(open.pinned, room >= leastCard(fontScale), at);
+          assert.ok(open.height + (open.composer ? composer + 8 : 0) <= room, at);
+        }
+        const closed = arrangeDock({ ...dock, collapsed: true });
+        assert.deepEqual([closed.card, closed.composer], [false, true], at);
+      }
+
+  const phone = { composer, fontScale: 1, collapsed: false };
+  // Sideways with the keyboard up, not even a chip fits above the composer.
+  assert.equal(arrangeDock({ ...phone, room: 106, focus: "composer" }).chip, "beside");
+  assert.equal(arrangeDock({ ...phone, room: 175, focus: "composer" }).chip, "above");
+  // Writing in a card takes the composer's room sooner than looking at it does.
+  assert.equal(arrangeDock({ ...phone, room: 460, focus: "prompt" }).composer, false);
+  assert.equal(arrangeDock({ ...phone, room: 460, focus: null }).composer, true);
 });

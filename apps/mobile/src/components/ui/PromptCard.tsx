@@ -14,7 +14,15 @@ import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { IconButton } from "./Button";
 import { GlassSurface } from "./Glass";
 import { SFSymbol, type SymbolTone } from "./NativeControls";
-import { usePromptRoom } from "./PromptDock";
+import {
+  CARD_HEADER,
+  CHIP_HEIGHT,
+  leastCard,
+  leastText,
+  stacksButtons,
+  statusHeight,
+} from "./dockArrangement";
+import { usePromptPlace } from "./PromptDock";
 
 export type PromptKind = "permission" | "question" | "secret" | "desktop-wait";
 
@@ -24,10 +32,6 @@ const KIND_META: Record<PromptKind, { readonly icon: string; readonly tone: Symb
   secret: { icon: "lock.shield", tone: "agent" },
   "desktop-wait": { icon: "desktopcomputer", tone: "warn" },
 };
-
-const HEADER = 44;
-/** What stays of the text when the buttons alone would fill the card. They scroll then. */
-const LEAST_TEXT = 44;
 
 const FADE_MS = 180;
 /** Longer than a double tap, so that the second one can't answer a card that just came up. */
@@ -59,12 +63,13 @@ function useArrival(hidden: boolean) {
   return { opacity, armed };
 }
 
-/** Keeps the field that is being edited in view, whatever the keyboard leaves of the card. */
+/** Keeps the field that is being edited in view, and brings a new error there. */
 function createFieldKeeper() {
   let scroller: ComponentRef<typeof ScrollView> | null = null;
   let editing = false;
   let offset = 0;
   let viewport = 0;
+  let failed = false;
 
   function reveal() {
     const input = TextInput.State.currentlyFocusedInput();
@@ -82,6 +87,14 @@ function createFieldKeeper() {
       scroller = view;
     },
     reveal,
+    attachError(view: unknown) {
+      failed = view !== null;
+    },
+    grew() {
+      if (failed) scroller?.scrollToEnd();
+      else reveal();
+      failed = false;
+    },
     focus() {
       editing = true;
       reveal();
@@ -112,8 +125,9 @@ function useFieldKeeper() {
 }
 
 /**
- * Something the Agent waits for. The header and `actions` always show, and what is between them
- * scrolls once the card can't have the height it wants.
+ * Something the Agent waits for. The header and `actions` stay put, and what is between them scrolls
+ * once the card can't have the height it wants. Above a keyboard with next to no room, so do the
+ * actions.
  */
 export function PromptCard({
   kind,
@@ -156,16 +170,38 @@ export function PromptCard({
 }) {
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
-  const { opacity, armed } = useArrival(hidden);
-  const room = usePromptRoom();
+  const { height, pinned, shown } = usePromptPlace();
+  const { opacity, armed } = useArrival(hidden || !shown);
   const fields = useFieldKeeper();
   const [viewport, setViewport] = useState(0);
   const [content, setContent] = useState(0);
-  const stacked = fontScale >= 1.4;
-  const footer = Boolean(status || error) || actions.length > 0;
+  const stacked = stacksButtons(fontScale);
+  // The buttons come first, so a status goes to the text when it would push them out.
+  const statusBelow = height >= leastCard(fontScale) + statusHeight(fontScale);
   const { icon, tone } = KIND_META[kind];
   const ink = { color: theme.text.primary };
   const quiet = { color: theme.text.muted };
+
+  const statusLine = status ? (
+    <Text key="status" maxFontSizeMultiplier={2} style={[promptStyles.text, quiet]}>
+      {status}
+    </Text>
+  ) : null;
+  const footer =
+    (statusBelow && status) || actions.length > 0 ? (
+      <View pointerEvents={armed ? "auto" : "none"} style={promptStyles.footerContent}>
+        {statusBelow ? statusLine : null}
+        {actions.length > 0 ? (
+          <View style={stacked ? promptStyles.stack : promptStyles.actions}>
+            {actions.map((button) => (
+              <View key={button.key} style={stacked ? undefined : promptStyles.action}>
+                {button}
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </View>
+    ) : null;
 
   return (
     <Animated.View
@@ -215,7 +251,7 @@ export function PromptCard({
         keyboardDismissMode="on-drag"
         alwaysBounceVertical={false}
         scrollEventThrottle={16}
-        style={promptStyles.scroller}
+        style={[promptStyles.scroller, { minHeight: pinned ? leastText(fontScale) : 0 }]}
         contentContainerStyle={[promptStyles.body, !footer && promptStyles.bodyAlone]}
         onFocus={fields.focus}
         onBlur={fields.blur}
@@ -226,7 +262,7 @@ export function PromptCard({
         }}
         onContentSizeChange={(_width, height) => {
           setContent(height);
-          fields.reveal();
+          fields.grew();
         }}
       >
         {title || subtitle ? (
@@ -247,44 +283,35 @@ export function PromptCard({
           </Text>
         ) : null}
         {children}
+        {error ? (
+          <View
+            ref={(view) => fields.attachError(view)}
+            accessibilityRole="alert"
+            style={promptStyles.note}
+          >
+            <SFSymbol name="exclamationmark.circle" size={14} weight="semibold" tone="danger" />
+            <Text style={[promptStyles.text, promptStyles.grow, ink]}>{error}</Text>
+          </View>
+        ) : null}
+        {statusLine && !statusBelow ? <PromptInset>{statusLine}</PromptInset> : null}
+        {pinned ? null : footer}
       </ScrollView>
-      {footer ? (
+      {pinned && footer ? (
         <ScrollView
           keyboardShouldPersistTaps="handled"
           alwaysBounceVertical={false}
-          pointerEvents={armed ? "auto" : "none"}
           style={[
             promptStyles.footer,
             {
-              maxHeight: Number.isFinite(room)
-                ? Math.max(0, room - HEADER - LEAST_TEXT)
+              maxHeight: Number.isFinite(height)
+                ? height - CARD_HEADER - leastText(fontScale)
                 : undefined,
               borderTopColor:
                 viewport > 0 && content > viewport + 1 ? theme.border.subtle : "transparent",
             },
           ]}
-          contentContainerStyle={promptStyles.footerContent}
         >
-          {error ? (
-            <View accessibilityRole="alert" style={promptStyles.message}>
-              <SFSymbol name="exclamationmark.circle" size={14} weight="semibold" tone="danger" />
-              <Text style={[promptStyles.text, promptStyles.grow, ink]}>{error}</Text>
-            </View>
-          ) : null}
-          {status ? (
-            <Text maxFontSizeMultiplier={2} style={[promptStyles.text, quiet]}>
-              {status}
-            </Text>
-          ) : null}
-          {actions.length > 0 ? (
-            <View style={stacked ? promptStyles.stack : promptStyles.actions}>
-              {actions.map((button) => (
-                <View key={button.key} style={stacked ? undefined : promptStyles.action}>
-                  {button}
-                </View>
-              ))}
-            </View>
-          ) : null}
+          {footer}
         </ScrollView>
       ) : null}
     </Animated.View>
@@ -293,7 +320,13 @@ export function PromptCard({
 
 /** Lines up what is not a row with the text of the card. */
 export function PromptInset({ children }: { readonly children: ReactNode }) {
-  return <View style={promptStyles.inset}>{children}</View>;
+  const { fieldGone } = usePromptPlace();
+  return (
+    // A field that goes while it has the keyboard never reports that it lost it.
+    <View ref={() => fieldGone} style={promptStyles.inset}>
+      {children}
+    </View>
+  );
 }
 
 /** A collapsed prompt, floating over the conversation until it is wanted. */
@@ -302,6 +335,7 @@ export function PromptChip({
   label,
   waiting,
   arrived,
+  compact = false,
   onExpand,
 }: {
   readonly kind: PromptKind;
@@ -310,6 +344,8 @@ export function PromptChip({
   readonly waiting: number;
   /** How many of them came after the card was collapsed. */
   readonly arrived: number;
+  /** Only the icon and the count, where there is no room for the words. */
+  readonly compact?: boolean;
   readonly onExpand: () => void;
 }) {
   const theme = useTheme();
@@ -327,16 +363,22 @@ export function PromptChip({
           .join(", ")}
         accessibilityState={{ expanded: false }}
         onPress={onExpand}
-        style={({ pressed }) => [promptStyles.chipContent, pressed && promptStyles.pressed]}
+        style={({ pressed }) => [
+          promptStyles.chipContent,
+          compact && promptStyles.chipCompact,
+          pressed && promptStyles.pressed,
+        ]}
       >
         <SFSymbol name={KIND_META[kind].icon} size={16} weight="semibold" tone="primary" />
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={2}
-          style={[promptStyles.chipLabel, { color: theme.text.primary }]}
-        >
-          {label}
-        </Text>
+        {compact ? null : (
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={2}
+            style={[promptStyles.chipLabel, { color: theme.text.primary }]}
+          >
+            {label}
+          </Text>
+        )}
         {more ? (
           <Text
             numberOfLines={1}
@@ -372,7 +414,7 @@ const promptStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
-    minHeight: HEADER,
+    minHeight: CARD_HEADER,
     paddingLeft: spacing.lg,
     paddingRight: spacing.xs,
   },
@@ -399,7 +441,6 @@ const promptStyles = StyleSheet.create({
   scroller: {
     flexGrow: 0,
     flexShrink: 1,
-    minHeight: LEAST_TEXT,
   },
   body: {
     gap: spacing.md,
@@ -452,10 +493,6 @@ const promptStyles = StyleSheet.create({
     paddingTop: spacing.md,
     paddingBottom: spacing.lg,
   },
-  message: {
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
   actions: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -478,8 +515,12 @@ const promptStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
-    minHeight: 44,
+    minHeight: CHIP_HEIGHT,
     paddingHorizontal: spacing.lg,
+  },
+  chipCompact: {
+    justifyContent: "center",
+    paddingHorizontal: spacing.md,
   },
   chipLabel: {
     ...typography.label,

@@ -17,7 +17,7 @@ import {
 } from "../components/ui";
 import { announcePoliteHint } from "../layout/platform";
 import { useAccess, useAction, useHost, useMachineValue } from "../layout/session";
-import { privateValues } from "./privateValues";
+import { privateValues, type PrivateEntry } from "./privateValues";
 import { accessNote, promptAccess, type PromptAccess } from "./promptAccess";
 import { permissionAnswers } from "./promptAnswers";
 import {
@@ -54,17 +54,25 @@ type Frame = Pick<
   "kind" | "label" | "position" | "hidden" | "onCollapse"
 >;
 
-/** Tells VoiceOver what came up while the thread was in front. */
-function useArrivals(thread: string, items: readonly Waiting[], watching: boolean) {
-  const known = useRef({ thread, keys: new Set(items.map(({ key }) => key)) });
+/** Tells VoiceOver what came up while the thread was in front, by itself or as its turn came. */
+function useArrivals(
+  thread: string,
+  items: readonly Waiting[],
+  current: Waiting | undefined,
+  watching: boolean,
+) {
+  const known = useRef({ thread, keys: new Set(items.map(({ key }) => key)), at: current?.key });
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- announce requests that arrive while this thread is open
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- announce requests that arrive, or come to the front, while this thread is open
   useEffect(() => {
-    const { keys, thread: before } = known.current;
-    const arrived = before === thread ? items.filter(({ key }) => !keys.has(key)) : [];
-    known.current = { thread, keys: new Set(items.map(({ key }) => key)) };
-    if (watching) for (const item of arrived) announcePoliteHint(waitingSummary(item));
-  }, [thread, items, watching]);
+    const { keys, thread: before, at } = known.current;
+    const news =
+      before === thread
+        ? items.filter((item) => !keys.has(item.key) || (item === current && item.key !== at))
+        : [];
+    known.current = { thread, keys: new Set(items.map(({ key }) => key)), at: current?.key };
+    if (watching) for (const item of news) announcePoliteHint(waitingSummary(item));
+  }, [thread, items, current, watching]);
 }
 
 /** Everything `thread` waits for, one at a time, above the rest of the dock. */
@@ -91,7 +99,7 @@ export function Prompts({
   // Held by key, so that a request that sorts before this one can't slip under a finger. A desktop
   // wait has nothing to press, so it makes way for one unless the person turned to it.
   if (current?.type === "prompt" && current.key !== shown) setShown(current.key);
-  useArrivals(thread.id, items, watching);
+  useArrivals(thread.id, items, current, watching);
 
   function collapse() {
     onEngage();
@@ -105,7 +113,7 @@ export function Prompts({
     drafts.open(items);
   }
 
-  if (!current) return <PromptDock prompt={null}>{children}</PromptDock>;
+  if (!current) return <PromptDock>{children}</PromptDock>;
 
   // All of them stay mounted: a private value lives only in its card, and so does an answer that
   // is on its way.
@@ -113,7 +121,7 @@ export function Prompts({
     const frame = {
       kind: cardKind(item),
       label: waitingKind(item),
-      hidden: collapsed || item !== current,
+      hidden: item !== current,
       onCollapse: collapse,
       position:
         items.length > 1
@@ -152,20 +160,22 @@ export function Prompts({
 
   return (
     <PromptDock
-      prompt={
-        <>
-          {collapsed ? (
-            <PromptChip
-              kind={cardKind(arrived[0] ?? current)}
-              label={waitingSummary(arrived[0] ?? current)}
-              waiting={items.length}
-              arrived={arrived.length}
-              onExpand={expand}
-            />
-          ) : null}
-          {cards}
-        </>
-      }
+      card={cards}
+      collapsed={collapsed}
+      onUse={onEngage}
+      chip={({ compact, open }) => (
+        <PromptChip
+          kind={cardKind(arrived[0] ?? current)}
+          label={waitingSummary(arrived[0] ?? current)}
+          waiting={items.length}
+          arrived={arrived.length}
+          compact={compact}
+          onExpand={() => {
+            open();
+            expand();
+          }}
+        />
+      )}
     >
       {children}
     </PromptDock>
@@ -197,6 +207,16 @@ function PromptView({ prompt, ...props }: Props) {
   return <PrivateAnswer prompt={prompt} {...props} />;
 }
 
+/** Says a failed answer aloud too, because the card shows it away from the button. */
+async function announced(answer: Promise<void>, failure: string) {
+  try {
+    await answer;
+  } catch (reason) {
+    announcePoliteHint(failure);
+    throw reason;
+  }
+}
+
 /** Sends one answer. Once the host has taken it, the card only waits to be removed. */
 function useAnswer({
   thread,
@@ -210,12 +230,23 @@ function useAnswer({
 
   function answer(id: string, responses: Record<string, string> = {}) {
     onEngage();
+    const failure = "Could not confirm your answer. If the request stays, try again.";
     void run(
       async () => {
-        await machine.request({ type: "answer", thread, prompt: prompt.id, answer: id, responses });
+        const sent = machine.request({
+          type: "answer",
+          thread,
+          prompt: prompt.id,
+          answer: id,
+          responses,
+        });
+        await announced(
+          sent.then(() => {}),
+          failure,
+        );
         setTaken(true);
       },
-      "Could not confirm your answer. If the request stays, try again.",
+      failure,
       id,
     );
   }
@@ -342,6 +373,8 @@ function Questions(props: Props<"questions">) {
                   label="Your answer"
                   multiline
                   autoFocus={opened === question.id}
+                  // It would take the keyboard again each time its card comes back.
+                  onBlur={() => setOpened(undefined)}
                   value={own.text}
                   editable={enabled}
                   onChangeText={(text) => set({ ...own, text })}
@@ -380,8 +413,9 @@ function QuestionGroup({
 function PrivateAnswer({ prompt, thread, access, frame, onEngage }: Props<"secret">) {
   const { machine, live } = useHost();
   const { busy, pending, error, run } = useAction();
-  const [values] = useState(() => privateValues(prompt.fields));
-  const [ready, setReady] = useState(values.complete);
+  const [entry, setEntry] = useState<PrivateEntry>();
+  const [values] = useState(() => privateValues(prompt.fields, setEntry));
+  const { form, complete } = entry ?? values.entry();
   const [taken, setTaken] = useState(false);
   const enabled = access === "enabled" && !busy && !taken;
 
@@ -390,19 +424,19 @@ function PrivateAnswer({ prompt, thread, access, frame, onEngage }: Props<"secre
 
   function submit(how: "provide" | "decline") {
     onEngage();
+    const failure =
+      how === "provide"
+        ? "Could not confirm that this arrived. Your entry is kept. If the request stays, send it again."
+        : "Could not confirm that this was declined. Your entry is cleared. If the request stays, decline it again.";
     void run(
       async () => {
         const sent = values[how](async (answer) => {
           await machine.request({ type: "answer_secret", prompt: prompt.id, thread, answer });
         });
-        setReady(values.complete());
-        await sent;
-        setReady(false);
+        await announced(sent, failure);
         setTaken(true);
       },
-      how === "provide"
-        ? "Could not confirm that this arrived. Your entry is kept. If the request stays, send it again."
-        : "Could not confirm that this was declined. Your entry is cleared. If the request stays, decline it again.",
+      failure,
       how,
     );
   }
@@ -426,13 +460,13 @@ function PrivateAnswer({ prompt, thread, access, frame, onEngage }: Props<"secre
           key="provide"
           title="Send privately"
           variant="primary"
-          disabled={!enabled || !ready}
+          disabled={!enabled || !complete}
           loading={busy && pending === "provide"}
           onPress={() => submit("provide")}
         />,
       ]}
     >
-      <PromptInset>
+      <PromptInset key={form}>
         {prompt.fields.map((field) => (
           <Field
             key={field.name}
@@ -446,10 +480,7 @@ function PrivateAnswer({ prompt, thread, access, frame, onEngage }: Props<"secre
             importantForAutofill="noExcludeDescendants"
             autoComplete="off"
             textContentType="none"
-            onChangeText={(value) => {
-              values.set(field.name, value);
-              setReady(values.complete());
-            }}
+            onChangeText={(value) => values.set(field.name, value)}
           />
         ))}
       </PromptInset>

@@ -1,4 +1,6 @@
 import type { DesktopWait, Prompt, Question, Snapshot, Thread } from "@crowbar/contracts";
+import type { MachineState } from "@crowbar/client-runtime";
+import { accessEnded } from "./promptAccess";
 import { desktopWaits } from "./stateLabels";
 
 export type Waiting =
@@ -113,7 +115,7 @@ export function questionResponses(questions: readonly Question[], draft: PromptD
 type Source = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly getState: () => {
-    readonly transport: string;
+    readonly transport: MachineState["transport"];
     readonly cursor: { readonly epoch: string } | null;
     readonly snapshot: Pick<Snapshot, "threads">;
   };
@@ -132,15 +134,18 @@ export function createPromptDrafts(source: Source) {
 
   source.subscribe(() => {
     const { cursor, snapshot, transport } = source.getState();
-    if (transport !== "revoked" && snapshot.threads === threads) return;
+    const ended = accessEnded(transport);
+    if (!ended && snapshot.threads === threads) return;
     threads = snapshot.threads;
     if (drafts.size === 0 && closed.size === 0) return;
     const waiting = new Set(
-      transport === "revoked"
+      ended
         ? []
         : threads.flatMap((thread) => waitingFor(thread, cursor?.epoch).map(({ key }) => key)),
     );
-    for (const key of drafts.keys()) if (!waiting.has(key)) drafts.delete(key);
+    const gone = [...drafts.keys(), ...closed].filter((key) => !waiting.has(key));
+    if (gone.length === 0) return;
+    for (const key of gone) drafts.delete(key);
     closed = new Set([...closed].filter((key) => waiting.has(key)));
     changed();
   });
