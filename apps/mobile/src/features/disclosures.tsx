@@ -14,6 +14,7 @@ import { createExpansion, type Opened } from "./expansion";
 import {
   createOutputStore,
   isCurrent,
+  NOTHING,
   outputKey,
   type OutputItem,
   type OutputRevision,
@@ -92,20 +93,23 @@ export function useOpenGroup<Item extends { readonly key: string }>(
   };
 }
 
-function useOutput(item: OutputItem, revision: OutputRevision, wanted = true) {
+/** `whole` is the text itself when the record carries all of it, so there is nothing to read. */
+function useOutput(item: OutputItem, revision: OutputRevision, whole: string | null = null) {
   const { outputs } = useScope();
   const { machine, live } = useHost();
   const key = outputKey(item);
+  const read = whole === null;
   const { copy, status } = useSyncExternalStore(
     (watcher) => outputs.subscribe(key, watcher),
-    () => outputs.get(key),
+    () => (read ? outputs.get(key) : NOTHING),
   );
   const epoch = useSyncExternalStore(machine.subscribe, () => machine.getState().cursor?.epoch);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- read this item from the desktop while it is on screen and the connection is live, and again after the host restarts
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- read this item from the desktop while it is on screen and the connection is live, and again after the host restarts, or hand the store the text the record still carries whole
   useEffect(() => {
-    if (wanted && live) void outputs.ensure(item, revision);
-  }, [outputs, item, revision, wanted, live, epoch]);
+    if (whole !== null) outputs.keep(item, revision, whole);
+    else if (live) void outputs.ensure(item, revision);
+  }, [outputs, item, revision, whole, live, epoch]);
 
   const current = copy !== null && isCurrent(copy, { revision, epoch });
   const failed = status === "failed";
@@ -122,11 +126,15 @@ function useOutput(item: OutputItem, revision: OutputRevision, wanted = true) {
 
 /**
  * One text of a turn. The record already carries it whole unless the host cut it, so only a cut
- * text is read, and until it arrives the start of it stands in.
+ * text is read. Until it arrives, what was shown before the cut stands in, or else its start.
  */
 export function useTurnText({ thread, turn }: TurnRef, source: TextSource, record: TurnText) {
   const { text, state, cut } = record;
-  const { copy, ...output } = useOutput({ thread, turn, source }, [state, text], cut);
+  const { copy, ...output } = useOutput(
+    { thread, turn, source },
+    [state, cut, text],
+    cut ? null : text,
+  );
   if (!cut) {
     const whole = { failed: false, loading: false, outdated: false, more: false, full: false };
     return { ...output, ...whole, text };
@@ -149,18 +157,4 @@ export function useChangedFiles({ thread, turn, state, changes }: ChangesRecord)
     changes?.with_others ?? null,
   ]);
   return { ...output, files: copy?.files };
-}
-
-/**
- * The turn as it is now, for a pane that outlives the row it was opened from. Once the turn leaves
- * the snapshot, this stays as the pane last saw it.
- */
-export function useTurnRecord({ thread, turn }: TurnRef) {
-  const { machine } = useHost();
-  const found = useSyncExternalStore(machine.subscribe, () =>
-    machine.getState().snapshot.turns.find((row) => row.thread === thread && row.turn === turn),
-  );
-  const [seen, setSeen] = useState(found);
-  if (found && found !== seen) setSeen(found);
-  return found ?? seen;
 }

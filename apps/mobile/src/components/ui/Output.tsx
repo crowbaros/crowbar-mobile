@@ -62,6 +62,7 @@ export function Shimmer({ active, style, children }: ViewProps & { readonly acti
 export function OutputWell({
   plain = false,
   followEnd = false,
+  onFollow,
   onNearEnd,
   children,
 }: {
@@ -69,6 +70,8 @@ export function OutputWell({
   readonly plain?: boolean;
   /** Starts at the end and stays there as text arrives, until the reader scrolls away. */
   readonly followEnd?: boolean;
+  /** The reader left the end, or came back to it. */
+  readonly onFollow?: (following: boolean) => void;
   readonly onNearEnd?: () => void;
   readonly children: ReactNode;
 }) {
@@ -79,7 +82,9 @@ export function OutputWell({
   function onScroll({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
     const remaining = contentSize.height - layoutMeasurement.height - contentOffset.y;
-    following.current = followEnd && remaining < spacing.xl;
+    const atEnd = followEnd && remaining < spacing.xl;
+    if (atEnd !== following.current) onFollow?.(atEnd);
+    following.current = atEnd;
     if (remaining < MAX_HEIGHT) onNearEnd?.();
   }
 

@@ -20,9 +20,7 @@ function inspectText(
   title: string,
   command?: string,
 ): InspectorPayload | undefined {
-  const record = turnText(turn, source);
-  if (!record) return undefined;
-  return { kind: "text", thread: turn.thread, turn: turn.turn, source, title, command, record };
+  return turnText(turn, source) && { kind: "text", turn, source, title, command };
 }
 
 /** The rest of a message the host cut. Its start is already on the page, so this opens the whole. */
@@ -69,7 +67,14 @@ function StepOutput({
   const output = useTurnText(turn, step.source, record);
   const [fromEnd] = useState(live);
   const [limit, setLimit] = useState(PAGE);
-  const { shown, pieces, hidden } = textWindow(output.text, limit, fromEnd);
+  /** How long the text was when the reader left its end. What follows is added below that. */
+  const [heldAt, setHeldAt] = useState<number | null>(null);
+  const added = heldAt === null ? 0 : Math.max(0, output.text.length - heldAt);
+  const { shown, pieces, hidden } = textWindow(
+    output.text,
+    Math.min(limit + added, INLINE_LIMIT),
+    fromEnd,
+  );
   const prose = step.kind === "thought";
   const { failed, loading, readMore } = output;
   const missing = missingLabel(output);
@@ -88,7 +93,12 @@ function StepOutput({
 
   return (
     <>
-      <OutputWell plain={prose} followEnd={fromEnd} onNearEnd={advance}>
+      <OutputWell
+        plain={prose}
+        followEnd={fromEnd}
+        onFollow={(following) => setHeldAt(following ? null : output.text.length)}
+        onNearEnd={advance}
+      >
         {hidden && fromEnd ? (
           <Button
             title="Earlier output in inspector"
@@ -115,7 +125,7 @@ function StepOutput({
               onPress={onInspect}
             />
           ) : null
-        ) : failed || !missing ? null : loading || canLoad ? (
+        ) : failed || output.outdated || !missing ? null : loading || canLoad ? (
           <Button
             title={loading ? missing : "Load more"}
             variant="ghost"
@@ -128,6 +138,8 @@ function StepOutput({
         )}
       </OutputWell>
       {failed ? <ReadFailure onRetry={readMore} /> : null}
+      {/* Not while it loads: a line that comes and goes would move what follows. */}
+      {output.outdated && !loading && !failed ? <Copy kind="note">{missing}.</Copy> : null}
     </>
   );
 }
