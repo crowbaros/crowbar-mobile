@@ -22,6 +22,14 @@ export function newThreadChoices(
   return { ...choices, project, projectGone, instance, harnessGone, level, hint };
 }
 
+export function pickHarness(harness: string, shown: string | undefined) {
+  return harness === shown ? { harness } : { harness, model: null, effort: null, mode: null };
+}
+
+export function pickModel(harness: string, model: string, shown: string | undefined) {
+  return model === shown ? { harness, model } : { harness, model, effort: null };
+}
+
 export function firstMessageChoices(
   instance: Instance | undefined,
   modelId: string | null,

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { firstMessageChoices, newThreadChoices } from "../src/features/firstMessage";
+import {
+  firstMessageChoices,
+  newThreadChoices,
+  pickHarness,
+  pickModel,
+} from "../src/features/firstMessage";
 
 const harness = {
   id: "h",
@@ -55,4 +60,22 @@ test("restored choices the host no longer offers wait for a new choice instead o
   assert.match(projectGone.hint, /choose a project/i);
 
   assert.equal(newThreadChoices(projects, [], saved).harnessGone, false);
+});
+
+test("tapping the shown default keeps it and its dependent choices when the host's order changes", () => {
+  const b = { ...harness, id: "b", models: [{ id: "m2", name: "Second", efforts: [] }] };
+  const none = { project: null, harness: null, model: null, effort: null, mode: null };
+  const chosen = { ...none, effort: "high", mode: "full" };
+  const shown = newThreadChoices([], [harness, b], chosen);
+
+  const kept = { ...chosen, ...pickHarness("h", shown.instance?.id) };
+  assert.deepEqual(kept, { ...chosen, harness: "h" });
+  assert.equal(newThreadChoices([], [b, harness], kept).instance?.id, "h");
+  assert.deepEqual(
+    { ...chosen, ...pickModel("h", "m", shown.model?.id) },
+    { ...chosen, harness: "h", model: "m" },
+  );
+
+  assert.deepEqual({ ...kept, ...pickHarness("b", "h") }, { ...none, harness: "b" });
+  assert.equal(pickModel("h", "other", "m").effort, null);
 });

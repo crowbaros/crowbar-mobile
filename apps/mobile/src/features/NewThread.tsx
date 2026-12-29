@@ -20,7 +20,7 @@ import { openSettings, replaceNewWithThread } from "../router/navigation";
 import type { Screen } from "../router/routes";
 import { useChoices } from "./choices";
 import { decodeOptionId, encodeOptionId, namedOption, NULL_MENU_ID } from "./content";
-import { newThreadChoices } from "./firstMessage";
+import { newThreadChoices, pickHarness, pickModel } from "./firstMessage";
 
 export function New({ navigation }: Screen<"New">) {
   const { snapshot, machine, drafts, newThread, live, operate } = useMachine();
@@ -226,15 +226,9 @@ export function New({ navigation }: Screen<"New">) {
                 tone={instance ? "default" : "warn"}
                 disabled={busy || !live}
                 items={harnessItems}
-                onSelect={(selected) => {
-                  if (selected === instance?.id) return;
-                  machine.chooseNewThread({
-                    harness: selected,
-                    model: null,
-                    effort: null,
-                    mode: null,
-                  });
-                }}
+                onSelect={(selected) =>
+                  machine.chooseNewThread(pickHarness(selected, instance?.id))
+                }
               />
             ) : null}
             {instance && models.length > 0 ? (
@@ -245,14 +239,9 @@ export function New({ navigation }: Screen<"New">) {
                 tone={model ? "default" : "warn"}
                 disabled={busy || !live}
                 items={modelItems}
-                onSelect={(selected) => {
-                  if (selected === model?.id) return;
-                  machine.chooseNewThread({
-                    harness: instance.id,
-                    model: selected,
-                    effort: null,
-                  });
-                }}
+                onSelect={(selected) =>
+                  machine.chooseNewThread(pickModel(instance.id, selected, model?.id))
+                }
               />
             ) : null}
             {instance && modes.length > 0 ? (
