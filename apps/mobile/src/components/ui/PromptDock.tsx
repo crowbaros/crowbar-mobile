@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { TextInput, useWindowDimensions, View } from "react-native";
-import { arrangeDock, DOCK_GAP, type DockFocus } from "./dockArrangement";
+import { arrangeDock, DOCK_GAP, hasStatusRoom, type DockFocus } from "./dockArrangement";
 import { useDockRoom } from "./ComposerDock";
 
 /** What the dock grants a card, and how the card's fields say that they went. */
@@ -29,6 +29,7 @@ export function PromptDock({
   chip,
   collapsed = false,
   onUse,
+  status,
   children,
 }: {
   readonly card?: ReactNode;
@@ -41,12 +42,16 @@ export function PromptDock({
   readonly collapsed?: boolean;
   /** Any touch or field in the card or the chip. */
   readonly onUse?: () => void;
+  /** Goes above `children`, and only where they leave room for it. */
+  readonly status?: ReactNode;
+  /** The composer. */
   readonly children?: ReactNode;
 }) {
   const room = useDockRoom();
   const { fontScale } = useWindowDimensions();
   const [{ focus, blur }, setHolder] = useState<Holder>(NOBODY);
   const [height, setHeight] = useState(0);
+  const [composer, setComposer] = useState(0);
   if (focus === "composer" && !children) setHolder(NOBODY);
 
   const place = { room, composer: children ? height : 0, fontScale, focus };
@@ -130,7 +135,14 @@ export function PromptDock({
               left: composerLeft,
             }}
           >
-            {children}
+            {hasStatusRoom(room, composer) ? status : null}
+            <View
+              collapsable={false}
+              pointerEvents="box-none"
+              onLayout={({ nativeEvent }) => setComposer(nativeEvent.layout.height)}
+            >
+              {children}
+            </View>
           </ComposerFocusContext>
         </View>
       ) : null}

@@ -346,15 +346,17 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           thread={thread ?? { id, desktop_waiting: [], pending: [] }}
           watching={focused && foreground}
           onEngage={engage}
+          status={
+            <RunCapsule
+              thread={id}
+              latest={latest}
+              action={action}
+              onStop={showComposer ? stop : undefined}
+              onLatest={readingBack ? () => transcript.current?.goToEnd() : undefined}
+              belowPrompt={asked}
+            />
+          }
         >
-          <RunCapsule
-            thread={id}
-            latest={latest}
-            action={action}
-            onStop={showComposer ? stop : undefined}
-            onLatest={readingBack ? () => transcript.current?.goToEnd() : undefined}
-            belowPrompt={asked}
-          />
           {showComposer && thread ? (
             <ThreadComposer
               key={id}
