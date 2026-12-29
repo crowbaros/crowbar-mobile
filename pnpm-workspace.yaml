@@ -8,3 +8,4 @@ ignoredBuiltDependencies:
   - react-native-enriched-markdown
 patchedDependencies:
   react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch
+  react-native-screens@5.0.0-beta.2: patches/react-native-screens@5.0.0-beta.2.patch
