@@ -80,6 +80,8 @@ test("a link whose words name another site is caught, and one that names its own
     ["https://bank.example@evil.example", "https://evil.example"],
     ["https://ba\u200bnk.example", "https://ba\u200bnk.example"],
     ["help@bank.com", "mailto:help@evil.example"],
+    ["bank.com.au", "https://evil.example"],
+    ["https://example.org", "mailto:evil@example.org"],
   ])
     assert.equal(posesAsAnotherSite(label, url), true, label);
   for (const [label, url] of [
@@ -110,6 +112,12 @@ test("code in a list becomes a block of its own and the numbers carry on", () =>
     ),
     ["1. a", "2. b", "code: x\\n", "then", "3. \u00a0", "code: y\\n", "4. c"],
   );
+  assert.deepEqual(outline("> - a", ">   > - b", "> - c", ">   ```", ">   x", ">   ```", "> - d"), [
+    "> - ab",
+    "> - c",
+    "> code: x\\n",
+    "> - d",
+  ]);
 });
 
 test("only a fence at the block's own depth closes it, and an open one ends with its list item", () => {
@@ -126,6 +134,25 @@ test("only a fence at the block's own depth closes it, and an open one ends with
     "- \u00a0",
     "code: code\\n\\n",
     "After.",
+  ]);
+});
+
+test("quotes and lists stop nesting before they leave the screen, and what is in them stays whole", () => {
+  const quotes = "> ".repeat(10);
+  const inQuotes = (...lines: string[]) =>
+    outline(...lines.map((line) => "> ".repeat(98) + line)).map((line) => {
+      assert.ok(line.startsWith(quotes) && !line.startsWith(quotes + ">"), line);
+      return line.slice(quotes.length);
+    });
+  assert.deepEqual(inQuotes("| a | b |", "|---|---|", "| 1 | 2 |"), ["| a | b |", "| 1 | 2 |"]);
+  assert.deepEqual(inQuotes("- a", "- ```", "  x", "  ```", "", "after"), [
+    "- a",
+    "- \u00a0",
+    "code: x\\n",
+    "after",
+  ]);
+  assert.deepEqual(outline("- ".repeat(9) + "a", "  ".repeat(8) + "- b", "  ".repeat(4) + "- c"), [
+    "- a\\nbc",
   ]);
 });
 
@@ -190,4 +217,21 @@ test("hostile code is shown plain instead of being worked on without end", () =>
   const chunks = colored("ts", "const a = 1;\n".repeat(40_000));
   assert.equal(chunks[0], true);
   assert.equal(chunks.at(-1), false);
+});
+
+test("an ordinary settings file, page of data or script is colored to its end", () => {
+  const url = "https://service.example.org/api/v1/resources/timetables/stations/board";
+  for (const [language, line] of [
+    ["env", `SERVICE_TIMETABLE_URL=${url}\n`],
+    [
+      "yaml",
+      "- description: The timetable for one station, with delays and platform changes included\n",
+    ],
+    ["sql", "INSERT INTO stations (id, name, opened) VALUES (1, 'Lake Street', '2020-01-01');\n"],
+  ])
+    assert.ok(
+      createHighlighter(language)(line.repeat(300), false)
+        .at(-1)!
+        .some((span) => span.kind),
+    );
 });

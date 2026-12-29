@@ -11,7 +11,7 @@ export function mayOpenLink(url: string): boolean {
 
 // A name alone counts only with a common web ending, because README.md and Node.js name files and projects.
 const ADDRESS =
-  /(?:https?:\/\/([^\s/?#]*)|\b(www\.[^\s/?#]+)|(?<![\w./-])((?:[\w-]+\.)+(?:com|org|net|edu|gov|io|co|dev|app|ai|uk|eu|de))(?![\w-]|\.\w))\S*/giu;
+  /(?:https?:\/\/([^\s/?#]*)|\b(www\.[^\s/?#]+)|(?<![\w./-])((?:[\w-]+\.)+(?:(?:com|org|net|edu|gov|co|ac)\.[a-z]{2}|com|org|net|edu|gov|io|co|dev|app|ai|uk|eu|de))(?![\w-]|\.\w))\S*/giu;
 const HOST = /^(?:https?:\/\/|mailto:[^@]*@)([^/?#]+)/iu;
 
 function plainHost(host = "") {
@@ -22,11 +22,13 @@ function plainHost(host = "") {
     .replace(/^www\.|(?::\d+)?[^\p{L}\p{N}]*$/gu, "");
 }
 
-/** Whether a link's own words give a web address on another host than the one it opens. */
+/** Whether a link's own words give another web address than the one it opens, or give one and open an email. */
 export function posesAsAnotherSite(label: string, url: string): boolean {
   const host = plainHost(HOST.exec(url)?.[1]);
+  const email = EMAIL.test(url);
   const visible = label.replace(/\p{Cf}/gu, "");
-  return [...visible.matchAll(ADDRESS)].some(
-    ([, address, www, name]) => plainHost(address ?? www ?? name) !== host,
-  );
+  return [...visible.matchAll(ADDRESS)].some(({ index, 1: address, 2: www, 3: name }) => {
+    const partOfEmail = visible[index - 1] === "@";
+    return plainHost(address ?? www ?? name) !== host || (email && !partOfEmail);
+  });
 }
