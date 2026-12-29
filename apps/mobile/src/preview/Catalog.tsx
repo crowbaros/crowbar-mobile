@@ -13,7 +13,6 @@ import {
 import {
   ActionToast,
   Button,
-  CapsuleStatus,
   ComposerBar,
   ConnectionIndicator,
   Copy,
@@ -155,7 +154,8 @@ function Swatches({
   );
 }
 
-const stop = { onPress: () => {}, disabled: false, loading: false };
+const working = { label: "Working", live: true };
+const stop = { id: "turn", onPress: () => {}, disabled: false, loading: false };
 
 function RunCapsules({ since }: { readonly since: number }) {
   const [running, setRunning] = useState(true);
@@ -173,40 +173,25 @@ function RunCapsules({ since }: { readonly since: number }) {
       {/* The gap and the empty view stand in for the dock and its composer. */}
       <View style={{ height: 60, justifyContent: "flex-end" }}>
         <View style={{ gap: spacing.sm }}>
-          <FloatingCapsule onLatest={away ? () => setAway(false) : undefined}>
-            {running ? (
-              <CapsuleStatus
-                label="Working"
-                live
-                since={since}
-                stop={{ ...stop, onPress: () => setRunning(false) }}
-              />
-            ) : null}
-          </FloatingCapsule>
+          <FloatingCapsule
+            status={
+              running
+                ? { ...working, since, stop: { ...stop, onPress: () => setRunning(false) } }
+                : undefined
+            }
+            onLatest={away ? () => setAway(false) : undefined}
+          />
           <View />
         </View>
       </View>
       <Copy kind="note">Unknown start, queued, sending Stop, busy, not connected</Copy>
-      <FloatingCapsule>
-        <CapsuleStatus label="Working" live stop={stop} />
-      </FloatingCapsule>
-      <FloatingCapsule onLatest={() => {}}>
-        <CapsuleStatus label="Working" live since={since} waiting={2} stop={stop} />
-      </FloatingCapsule>
-      <FloatingCapsule>
-        <CapsuleStatus
-          label="Working"
-          live
-          since={since}
-          stop={{ ...stop, disabled: true, loading: true }}
-        />
-      </FloatingCapsule>
-      <FloatingCapsule>
-        <CapsuleStatus label="Working" live since={since} stop={{ ...stop, disabled: true }} />
-      </FloatingCapsule>
-      <FloatingCapsule>
-        <CapsuleStatus label="Last seen working" live={false} />
-      </FloatingCapsule>
+      <FloatingCapsule status={{ ...working, stop }} />
+      <FloatingCapsule status={{ ...working, since, waiting: 2, stop }} onLatest={() => {}} />
+      <FloatingCapsule
+        status={{ ...working, since, stop: { ...stop, disabled: true, loading: true } }}
+      />
+      <FloatingCapsule status={{ ...working, since, stop: { ...stop, disabled: true } }} />
+      <FloatingCapsule status={{ label: "Last seen working", live: false }} />
     </View>
   );
 }

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { CapsuleStatus, FloatingCapsule } from "../components/ui";
+import { FloatingCapsule } from "../components/ui";
 import { useHost, useMachineValue, type useAction, type useLatestTurn } from "../layout/session";
 import { waitingCount } from "./stateLabels";
 
@@ -29,19 +29,21 @@ export function RunCapsule({
     turn ? waitingCount(machine.threadTurns(thread).byId.values()) : 0,
   );
   const { busy, pending } = action;
-  return (
-    <FloatingCapsule onLatest={onLatest}>
-      {turn === undefined ? null : live ? (
-        <CapsuleStatus
-          label="Working"
-          live
-          since={since}
-          waiting={waiting}
-          stop={onStop && { onPress: onStop, disabled: busy, loading: pending === "stop" }}
-        />
-      ) : (
-        <CapsuleStatus label="Last seen working" live={false} />
-      )}
-    </FloatingCapsule>
-  );
+  const status = !turn
+    ? undefined
+    : live
+      ? {
+          label: "Working",
+          live,
+          since,
+          waiting,
+          stop: onStop && {
+            id: turn,
+            onPress: onStop,
+            disabled: busy,
+            loading: pending === "stop",
+          },
+        }
+      : { label: "Last seen working", live };
+  return <FloatingCapsule status={status} onLatest={onLatest} />;
 }

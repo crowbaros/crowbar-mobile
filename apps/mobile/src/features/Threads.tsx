@@ -133,7 +133,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const action = useAction();
   const { run, busy, error } = action;
   const transcript = useRef<TranscriptHandle>(null);
-  const [readingBack, setReadingBack] = useState(false);
+  const [readingBack, setReadingBack] = useState<string>();
   const suppressSeenRef = useRef(false);
   const focused = useIsFocused();
   const [foreground, setForeground] = useState(AppState.currentState === "active");
@@ -332,16 +332,17 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         watching={focused && foreground}
         onTouch={engage}
         onInspect={setInspected}
-        onReadingBack={setReadingBack}
+        onReadingBack={(away) => setReadingBack(away ? id : undefined)}
       />
       <ComposerDock>
         {!showComposer && <Notice text={error} />}
         <RunCapsule
+          key={id}
           thread={id}
           latest={latest}
           action={action}
           onStop={showComposer && stopTurn ? stopCurrentTurn : undefined}
-          onLatest={readingBack ? () => transcript.current?.goToEnd() : undefined}
+          onLatest={readingBack === id ? () => transcript.current?.goToEnd() : undefined}
         />
         {showComposer && thread ? (
           <ThreadComposer

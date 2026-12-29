@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -7,10 +7,12 @@ import {
   StyleSheet,
   Text,
   View,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { useReduceMotion } from "./accessibility";
-import { GlassGroup, GlassSurface } from "./Glass";
+import { GLASS_MS, GlassGroup, GlassSurface } from "./Glass";
 import { SFSymbol } from "./NativeControls";
 import { Shimmer } from "./Output";
 import { ElapsedText, StatusDot } from "./StatusBadge";
@@ -19,123 +21,169 @@ const HEIGHT = 44;
 const GAP = spacing.md;
 /** How far the capsule makes way on one side for the button on the other. */
 const ASIDE = (HEIGHT + GAP) / 2;
-const MOVE_MS = 240;
 const MAX_FONT_SCALE = 1.6;
 /** The arrow shows only while its button is clear of what the capsule says. */
 const OUTSIDE = { inputRange: [0, 0.5, 1], outputRange: [0, 0, 1] };
 
-/** Stays mounted while it leaves. What is there from the start does not animate in. */
-function usePresence(present: boolean) {
-  const [mounted, setMounted] = useState(present);
-  const [shown] = useState(() => new Animated.Value(present ? 1 : 0));
-  if (present && !mounted) setMounted(true);
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- run the native fade, and unmount after it
-  useEffect(() => {
-    const fade = Animated.timing(shown, {
-      toValue: present ? 1 : 0,
-      duration: MOVE_MS,
-      useNativeDriver: true,
-    });
-    fade.start(({ finished }) => {
-      if (finished && !present) setMounted(false);
-    });
-    return () => fade.stop();
-  }, [present, shown]);
-
-  return { mounted, shown };
-}
-
-function useGlide(target: number, still: boolean) {
-  const [x] = useState(() => new Animated.Value(target));
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- run the native movement
-  useEffect(() => {
-    const move = Animated.timing(x, {
-      toValue: target,
-      duration: still ? 0 : MOVE_MS,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    });
-    move.start();
-    return () => move.stop();
-  }, [target, still, x]);
-
-  return x;
+interface CapsuleStatus {
+  readonly label: string;
+  /** Shimmers and shows how long it has gone on. */
+  readonly live: boolean;
+  /** When it began, if that is known. */
+  readonly since?: number;
+  /** Messages that go out after this. */
+  readonly waiting?: number;
+  readonly stop?: {
+    /** What it stops. A press that began on one never stops the next. */
+    readonly id: string;
+    readonly onPress: () => void;
+    readonly disabled: boolean;
+    readonly loading: boolean;
+  };
 }
 
 /**
- * Glass above the composer: what is going on, as `children`, and a button to the latest turn that
- * parts from it. It has a row of its own while there are children, so that it never covers the last
- * line. The button alone covers only text that the reader has scrolled away from, so it takes none.
+ * Glass above the composer: what is going on, and a button to the latest turn that parts from it.
+ * The status has a row of its own, so that it never covers the last line. The button alone takes
+ * none, as it covers only text that the reader has scrolled away from.
  */
 export function FloatingCapsule({
-  children,
+  status,
   onLatest,
 }: {
-  readonly children?: ReactNode;
+  readonly status?: CapsuleStatus;
   readonly onLatest?: () => void;
 }) {
-  const occupied = Boolean(children);
-  const capsule = usePresence(occupied);
-  const latest = usePresence(onLatest !== undefined);
-  const [last, setLast] = useState(children);
-  if (occupied && children !== last) setLast(children);
-  const [width, setWidth] = useState(0);
   const still = useReduceMotion();
-  const capsuleX = useGlide(occupied && onLatest ? -ASIDE : 0, still);
-  // Back under the capsule, whose glass takes it in, unless it may only fade.
-  const merges = occupied && !still;
-  const latestX = useGlide(
-    occupied ? width / 2 + (onLatest || still ? GAP / 2 : -HEIGHT / 2) : 0,
-    still,
-  );
+  // `capsule` and `button` are what is on screen. Each outlasts what it is for until it has faded.
+  const [capsule, setCapsule] = useState(status);
+  const [width, setWidth] = useState(0);
+  const [button, setButton] = useState(false);
+  if (status && status !== capsule) setCapsule(status);
+  // The button comes out from under the capsule, so it waits until that has been laid out.
+  if (onLatest && !button && (!capsule || width > 0)) setButton(true);
 
-  if (!capsule.mounted && !latest.mounted) return null;
+  if (!capsule && !button) return null;
+
+  const both = capsule !== undefined && button;
+  const emerges = both && status !== undefined && !still;
+  const merged = emerges && !onLatest;
+  const under = width / 2 - HEIGHT / 2;
+  const beside = width / 2 + GAP / 2;
 
   return (
     <View
       pointerEvents="box-none"
-      style={[capsuleStyles.row, !occupied && capsuleStyles.overContent]}
+      style={[capsuleStyles.row, !status && capsuleStyles.overContent]}
     >
       <GlassGroup reach={GAP} style={capsuleStyles.group}>
-        {latest.mounted ? (
-          <Animated.View
-            pointerEvents={onLatest ? "box-none" : "none"}
-            accessibilityElementsHidden={!onLatest}
-            style={[capsuleStyles.latest, { transform: [{ translateX: latestX }] }]}
+        {button ? (
+          <Piece
+            present={onLatest !== undefined}
+            interactive
+            emerges={emerges}
+            from={emerges ? under : undefined}
+            x={!capsule || width === 0 ? 0 : merged ? under : beside}
+            onGone={() => setButton(false)}
+            style={capsuleStyles.latest}
+            glassStyle={capsuleStyles.latestGlass}
           >
-            <GlassSurface
-              interactive
-              visible={onLatest !== undefined || merges}
-              style={capsuleStyles.latestGlass}
-            >
-              <Animated.View style={{ opacity: latest.shown.interpolate(OUTSIDE) }}>
-                <LatestButton onPress={onLatest} />
-              </Animated.View>
-            </GlassSurface>
-          </Animated.View>
+            <LatestButton onPress={onLatest} />
+          </Piece>
         ) : null}
-        {capsule.mounted ? (
-          <Animated.View
-            pointerEvents={occupied ? "box-none" : "none"}
-            accessibilityElementsHidden={!occupied}
-            onLayout={({ nativeEvent: { layout } }) => setWidth(layout.width)}
-            style={[
-              capsuleStyles.capsule,
-              latest.mounted && capsuleStyles.besideLatest,
-              { transform: [{ translateX: capsuleX }] },
-            ]}
+        {capsule ? (
+          <Piece
+            present={status !== undefined}
+            interactive={capsule.stop !== undefined}
+            x={both && !merged ? -ASIDE : 0}
+            onGone={() => {
+              setCapsule(undefined);
+              setWidth(0);
+            }}
+            onWidth={setWidth}
+            style={[capsuleStyles.capsule, button && capsuleStyles.besideLatest]}
+            glassStyle={capsuleStyles.capsuleGlass}
           >
-            <GlassSurface interactive visible={occupied} style={capsuleStyles.capsuleGlass}>
-              <Animated.View style={{ opacity: capsule.shown }}>
-                {occupied ? children : last}
-              </Animated.View>
-            </GlassSurface>
-          </Animated.View>
+            <Status {...(status ?? capsule)} leaving={!status} />
+          </Piece>
         ) : null}
       </GlassGroup>
     </View>
+  );
+}
+
+/** Fades in where it starts, glides to `x`, and says when it has faded out. */
+function Piece({
+  children,
+  present,
+  interactive,
+  emerges = false,
+  x,
+  from = x,
+  onGone,
+  onWidth,
+  style,
+  glassStyle,
+}: {
+  readonly children: ReactNode;
+  readonly present: boolean;
+  readonly interactive: boolean;
+  /** Its glass comes out of another piece and goes back into it. */
+  readonly emerges?: boolean;
+  /** From the middle. */
+  readonly x: number;
+  readonly from?: number;
+  readonly onGone: () => void;
+  readonly onWidth?: (width: number) => void;
+  readonly style: StyleProp<ViewStyle>;
+  readonly glassStyle: ViewStyle;
+}) {
+  const duration = useReduceMotion() ? 0 : GLASS_MS;
+  const [fade] = useState(() => new Animated.Value(0));
+  const [shift] = useState(() => new Animated.Value(from));
+  const gone = useEffectEvent(onGone);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- run the native fade and hear when it ends
+  useEffect(() => {
+    const run = Animated.timing(fade, {
+      toValue: present ? 1 : 0,
+      duration,
+      useNativeDriver: true,
+    });
+    run.start(({ finished }) => {
+      if (finished && !present) gone();
+    });
+    return () => run.stop();
+  }, [present, duration, fade]);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- run the native movement
+  useEffect(() => {
+    const run = Animated.timing(shift, {
+      toValue: x,
+      duration,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    run.start();
+    return () => run.stop();
+  }, [x, duration, shift]);
+
+  return (
+    <Animated.View
+      pointerEvents={present ? "box-none" : "none"}
+      accessibilityElementsHidden={!present}
+      onLayout={onWidth && (({ nativeEvent }) => onWidth(nativeEvent.layout.width))}
+      style={[style, { transform: [{ translateX: shift }] }]}
+    >
+      <GlassSurface
+        interactive={interactive}
+        visible={present || emerges}
+        fade={emerges ? fade.interpolate(OUTSIDE) : fade}
+        style={glassStyle}
+      >
+        {children}
+      </GlassSurface>
+    </Animated.View>
   );
 }
 
@@ -153,61 +201,53 @@ function LatestButton({ onPress }: { readonly onPress?: () => void }) {
   );
 }
 
-export function CapsuleStatus({
+function Status({
   label,
   live,
   since,
   waiting = 0,
   stop,
-}: {
-  readonly label: string;
-  /** Shimmers and shows how long it has gone on. */
-  readonly live: boolean;
-  /** When it began, if that is known. */
-  readonly since?: number;
-  /** Messages that go out after this. */
-  readonly waiting?: number;
-  readonly stop?: {
-    readonly onPress: () => void;
-    readonly disabled: boolean;
-    readonly loading: boolean;
-  };
-}) {
+  leaving,
+}: CapsuleStatus & { readonly leaving: boolean }) {
   const theme = useTheme();
-  const ink = { color: theme.text.primary };
+  const text = [capsuleStyles.text, { color: theme.text.primary }];
   const divider = <View style={[capsuleStyles.divider, { backgroundColor: theme.glass.edge }]} />;
   return (
     <View style={capsuleStyles.content}>
       <View accessible style={[capsuleStyles.status, stop && capsuleStyles.beforeStop]}>
-        <StatusDot tone={live ? "working" : "muted"} size={7} />
-        <Shimmer active={live} style={capsuleStyles.label}>
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={MAX_FONT_SCALE}
-            style={[capsuleStyles.text, ink]}
-          >
-            {label}
-          </Text>
-        </Shimmer>
-        {live && since !== undefined ? (
-          <ElapsedText
-            since={since}
-            spoken
-            maxFontSizeMultiplier={MAX_FONT_SCALE}
-            style={[capsuleStyles.text, ink]}
-          />
-        ) : null}
+        <View style={capsuleStyles.lead}>
+          <View style={capsuleStyles.name}>
+            <StatusDot tone={live ? "working" : "muted"} size={7} />
+            <Shimmer active={live} style={capsuleStyles.label}>
+              <Text numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE} style={text}>
+                {label}
+              </Text>
+            </Shimmer>
+          </View>
+          {live && since !== undefined ? (
+            <View style={capsuleStyles.time}>
+              <ElapsedText
+                since={since}
+                spoken
+                maxFontSizeMultiplier={MAX_FONT_SCALE}
+                style={text}
+              />
+            </View>
+          ) : null}
+        </View>
         {waiting > 0 ? (
           <>
-            <View style={capsuleStyles.divide}>{divider}</View>
-            <Text
-              accessibilityLabel={`${waiting} ${waiting === 1 ? "message" : "messages"} queued`}
-              numberOfLines={1}
-              maxFontSizeMultiplier={MAX_FONT_SCALE}
-              style={[capsuleStyles.text, capsuleStyles.count, ink]}
-            >
-              {waiting} queued
-            </Text>
+            {divider}
+            <View style={capsuleStyles.waiting}>
+              <SFSymbol name="text.bubble" size={13} weight="semibold" tone="primary" />
+              <Text
+                accessibilityLabel={`${waiting} ${waiting === 1 ? "message" : "messages"} queued`}
+                maxFontSizeMultiplier={MAX_FONT_SCALE}
+                style={[text, capsuleStyles.count]}
+              >
+                {waiting}
+              </Text>
+            </View>
           </>
         ) : null}
       </View>
@@ -215,11 +255,12 @@ export function CapsuleStatus({
         <>
           {divider}
           <Pressable
+            key={stop.id}
             accessibilityRole="button"
             accessibilityLabel="Stop turn"
             accessibilityState={{ disabled: stop.disabled, busy: stop.loading }}
             disabled={stop.disabled}
-            onPress={stop.onPress}
+            onPress={leaving ? undefined : stop.onPress}
             style={({ pressed }) => [
               capsuleStyles.stop,
               (pressed || (stop.disabled && !stop.loading)) && capsuleStyles.pressed,
@@ -233,11 +274,7 @@ export function CapsuleStatus({
                 <SFSymbol name="stop.fill" size={11} weight="semibold" tone="primary" />
               )}
             </View>
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={MAX_FONT_SCALE}
-              style={[capsuleStyles.text, ink]}
-            >
+            <Text numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE} style={text}>
               Stop
             </Text>
           </Pressable>
@@ -305,7 +342,7 @@ const capsuleStyles = StyleSheet.create({
   status: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
+    gap: spacing.md,
     minHeight: HEIGHT,
     paddingHorizontal: spacing.lg,
     flexShrink: 1,
@@ -313,8 +350,29 @@ const capsuleStyles = StyleSheet.create({
   beforeStop: {
     paddingRight: spacing.md,
   },
+  /** What does not fit beside the name goes to a second line, which is cut off. */
+  lead: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    columnGap: spacing.sm,
+    height: HEIGHT,
+    overflow: "hidden",
+    flexShrink: 1,
+  },
+  name: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    height: HEIGHT,
+    flexShrink: 1,
+  },
   label: {
     flexShrink: 1,
+  },
+  time: {
+    height: HEIGHT,
+    justifyContent: "center",
   },
   text: {
     ...typography.label,
@@ -324,8 +382,10 @@ const capsuleStyles = StyleSheet.create({
   count: {
     fontVariant: ["tabular-nums"],
   },
-  divide: {
-    paddingHorizontal: spacing.xs,
+  waiting: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
   },
   divider: {
     width: StyleSheet.hairlineWidth,
