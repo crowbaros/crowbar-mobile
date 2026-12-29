@@ -11,11 +11,13 @@ export function UserMessage({
   text,
   rowKey,
   onExpand,
+  onShorten,
   children,
 }: {
   readonly text: string;
   readonly rowKey: string;
   readonly onExpand?: () => void;
+  readonly onShorten?: () => void;
   readonly children?: ReactNode;
 }) {
   const [open, setOpen] = useRowOpen(`${rowKey}:message`);
@@ -24,7 +26,8 @@ export function UserMessage({
       text={text}
       expanded={isLong(text) ? open : undefined}
       onExpandedChange={(next) => {
-        onExpand?.();
+        if (next) onExpand?.();
+        else onShorten?.();
         setOpen(next);
       }}
     >

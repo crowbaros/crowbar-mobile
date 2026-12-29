@@ -60,17 +60,24 @@ function TurnRow({
   turn: id,
   onInspect,
   onExpandDisclosure,
+  onShortenMessage,
 }: {
   readonly thread: string;
   readonly turn: string;
   readonly onInspect: (payload: InspectorPayload) => void;
   readonly onExpandDisclosure: () => void;
+  readonly onShortenMessage: (turn: string) => void;
 }) {
   const turn = useTurn(thread, id);
   if (!turn) return null;
   return (
     <View style={{ paddingTop: TURN_GAP }}>
-      <TurnView turn={turn} onInspect={onInspect} onExpandDisclosure={onExpandDisclosure} />
+      <TurnView
+        turn={turn}
+        onInspect={onInspect}
+        onExpandDisclosure={onExpandDisclosure}
+        onShortenMessage={() => onShortenMessage(id)}
+      />
     </View>
   );
 }
@@ -218,6 +225,22 @@ export function Transcript({
     anchorTurn();
   }
 
+  /** For text that goes away above the button that hides it: what follows it stays put. */
+  function holdBelow(turn: string) {
+    const before = measure();
+    hold();
+    // With the turn's top on screen, everything that is left stays in view anyway.
+    if (!before || before.scroll <= before.positionAtIndex(before.ids.indexOf(turn))) return;
+    const stop = before.listen("totalSize", () => {
+      stop();
+      queueMicrotask(() => {
+        const lost = before.contentLength - (measure()?.contentLength ?? before.contentLength);
+        if (lost > 0)
+          void list.current?.scrollToOffset({ offset: before.scroll - lost, animated: false });
+      });
+    });
+  }
+
   function goToEnd() {
     dropRoom();
     void list.current?.scrollToEnd({ animated: true });
@@ -279,7 +302,13 @@ export function Transcript({
             item === ROOM ? (
               <Room />
             ) : (
-              <TurnRow thread={id} turn={item} onInspect={onInspect} onExpandDisclosure={hold} />
+              <TurnRow
+                thread={id}
+                turn={item}
+                onInspect={onInspect}
+                onExpandDisclosure={hold}
+                onShortenMessage={holdBelow}
+              />
             )
           }
           // A list doesn't lay itself out again for a row it has not drawn.
