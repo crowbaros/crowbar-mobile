@@ -331,13 +331,9 @@ test("router state helpers detect active thread, modal presence, and normalize t
 
   const sent = { name: "Thread", params: { id: "t-9" } };
   const pair = { key: "pair-a", name: "Pair" };
-  assert.deepEqual(resetNewToThread([root, threadA, draft], "new-a", "t-9")?.routes, [root, sent]);
-  assert.deepEqual(resetNewToThread([root, draft, pair], "new-a", "t-9")?.routes, [
-    root,
-    sent,
-    pair,
-  ]);
-  assert.equal(resetNewToThread([root, threadA], "new-a", "t-9"), null);
+  assert.deepEqual(resetNewToThread([root, threadA, draft], "t-9")?.routes, [root, sent]);
+  assert.deepEqual(resetNewToThread([root, draft, pair], "t-9")?.routes, [root, sent, pair]);
+  assert.equal(resetNewToThread([root, threadA], "t-9"), null);
 });
 
 test("wide layouts fill the detail pane in the order the list shows", () => {

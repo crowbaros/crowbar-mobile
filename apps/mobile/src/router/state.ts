@@ -79,12 +79,9 @@ export function resetAfterThread(
   return stateOf([rootRoute(routes, archiving), ...above]);
 }
 
-export function resetNewToThread(
-  routes: readonly RouteEntry[],
-  newKey: string,
-  id: string,
-): ResetState | null {
-  const at = routes.findIndex((entry) => entry.key === newKey);
+export function resetNewToThread(routes: readonly RouteEntry[], id: string): ResetState | null {
+  // New stays locked while its message is sending, so a reopened one is still that message.
+  const at = routes.findIndex((entry) => entry.name === "New");
   if (at < 0) return null;
   const above = routes.slice(at + 1).filter(isNamed);
   return stateOf([rootRoute(routes), { name: "Thread", params: { id } }, ...above]);

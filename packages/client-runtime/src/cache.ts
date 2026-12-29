@@ -107,6 +107,12 @@ export class Cache {
   draft(id: string, key: string, text: string) {
     if (text)
       this.db.run("INSERT OR REPLACE INTO drafts(machine,key,text) VALUES(?,?,?)", id, key, text);
-    else this.db.run("DELETE FROM drafts WHERE machine=? AND key=?", id, key);
+    else this.clearDrafts(id, [key]);
+  }
+
+  clearDrafts(id: string, keys: readonly string[]) {
+    // One statement, so SQLite removes every row or none.
+    const marks = keys.map(() => "?").join(",");
+    this.db.run(`DELETE FROM drafts WHERE machine=? AND key IN (${marks})`, id, ...keys);
   }
 }

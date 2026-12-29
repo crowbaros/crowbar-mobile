@@ -79,12 +79,8 @@ export function leaveThread(
   if (next) navigation.dispatch(CommonActions.reset(next));
 }
 
-export function replaceNewWithThread(
-  navigation: StackNav<"New">,
-  routeKey: string,
-  id: string,
-): void {
-  const next = resetNewToThread(navigation.getState().routes, routeKey, id);
+export function replaceNewWithThread(navigation: StackNav<"New">, id: string): void {
+  const next = resetNewToThread(navigation.getState().routes, id);
   if (next) navigation.dispatch(CommonActions.reset(next));
 }
 

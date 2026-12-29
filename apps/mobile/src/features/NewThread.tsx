@@ -13,7 +13,7 @@ import {
   type MenuItem,
 } from "../components/ui";
 import { announcePoliteHint } from "../layout/platform";
-import { ConnectionTitle, StorageNotice, useAction, useMachine } from "../layout/session";
+import { ConnectionTitle, StorageNotice, useMachine } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import { headerActions, sidebarToggle } from "../router/headerItems";
 import { openSettings, replaceNewWithThread } from "../router/navigation";
@@ -22,8 +22,8 @@ import { useChoices } from "./choices";
 import { decodeOptionId, encodeOptionId, namedOption, NULL_MENU_ID } from "./content";
 import { newThreadChoices } from "./firstMessage";
 
-export function New({ navigation, route }: Screen<"New">) {
-  const { snapshot, machine, drafts, live, operate } = useMachine();
+export function New({ navigation }: Screen<"New">) {
+  const { snapshot, machine, drafts, newThread, live, operate } = useMachine();
   const { metrics, sidebarOpen, toggleSidebar, closeInspectorAndRun } = useWorkspaceLayout();
   const selection = readSelection(drafts);
   const savedProject = snapshot.projects.some((p) => p.id === selection.project)
@@ -48,7 +48,7 @@ export function New({ navigation, route }: Screen<"New">) {
     hint,
   } = newThreadChoices(snapshot.projects, instances, selection);
   const header = useHeaderHeight();
-  const { run, busy, error } = useAction();
+  const busy = newThread === "sending";
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- announce first-message access hint to VoiceOver
   useEffect(() => {
@@ -108,23 +108,18 @@ export function New({ navigation, route }: Screen<"New">) {
 
   function send() {
     if (!canSend) return;
-    void run(async () => {
-      const reply = await machine.request({
-        type: "send",
-        target: {
-          type: "new",
-          project: project?.id ?? null,
-          instance: instance.id,
-          model: model.id,
-          effort: level,
-          mode: activeMode,
-        },
-        text,
+    void machine
+      .sendNewThread({
+        type: "new",
+        project: project?.id ?? null,
+        instance: instance.id,
+        model: model.id,
+        effort: level,
+        mode: activeMode,
+      })
+      .then((thread) => {
+        if (thread) replaceNewWithThread(navigation, thread);
       });
-      if (reply.type !== "sent" && reply.type !== "queued") throw new Error();
-      machine.settleNewThread(text, selection);
-      replaceNewWithThread(navigation, route.key, reply.thread);
-    }, "Could not confirm the new thread. Check the thread list before trying again.");
   }
 
   const projectItems: MenuItem[] = [
@@ -213,7 +208,11 @@ export function New({ navigation, route }: Screen<"New">) {
         inputLabel="Message"
         placeholder="Ask Lever…"
         editable={!busy}
-        error={error || undefined}
+        error={
+          newThread === "unconfirmed"
+            ? "Could not confirm the new thread. Check the thread list before trying again."
+            : undefined
+        }
         actionLabel={busy ? "Sending…" : "Send"}
         actionDisabled={!canSend}
         actionLoading={busy}
