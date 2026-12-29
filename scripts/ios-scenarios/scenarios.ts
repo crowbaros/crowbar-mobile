@@ -195,6 +195,17 @@ function assertHeld(before: number, snapshot: Snapshot, pattern: RegExp, context
   }
 }
 
+/** How wide the scroll area around this turn is. */
+function widthAround(snapshot: Snapshot, pattern: RegExp, context: string): number {
+  let node: SnapshotNode | undefined = findNode(snapshot, pattern);
+  while (node && node.kind !== "scroll-area") {
+    const parent: number | undefined = node.parentIndex;
+    node = snapshot.nodes.find(({ index }) => index === parent);
+  }
+  if (!node?.rect) throw new Error(`Expected a scroll area around ${pattern} (${context})`);
+  return node.rect.width;
+}
+
 /** Loads one page of Earlier turns from the top of the list, and checks `anchor` stays put. */
 function pageEarlierTurns(
   driver: ScenarioDriver,
@@ -700,24 +711,37 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "thread-rotate",
-    summary: "Turn the device on each side and back, and keep the reader's place",
+    summary:
+      "Turn the device on each side and back, and keep the text's width and the reader's place",
     run(driver) {
       const reading = /^Check the route card at larger text sizes/;
-      openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
-      driver.scroll("up", 0.35);
-      const before = topOf(snapshotInPreview(driver, "thread", "light"), reading, "rotate-before");
+      function turn(to: "portrait" | "landscape-left" | "landscape-right") {
+        driver.rotate(to);
+        const snapshot = snapshotInPreview(driver, "thread", "light");
+        const { width, height } = snapshot.viewport;
+        if (width > height !== (to !== "portrait")) throw new Error(`Expected ${to}`);
+        return snapshot;
+      }
+      const start = openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
+      const upright = start.viewport.width < start.viewport.height;
       try {
+        turn("portrait");
+        driver.scroll("up", 0.35);
+        const before = snapshotInPreview(driver, "thread", "light");
+        const top = topOf(before, reading, "rotate-before");
+        const width = widthAround(before, reading, "rotate-before");
         for (const side of ["landscape-left", "landscape-right"] as const) {
-          driver.rotate(side);
-          const { viewport } = snapshotInPreview(driver, "thread", "light");
-          if (viewport.width < viewport.height) throw new Error(`Expected ${side}`);
-          driver.rotate("portrait");
-          const back = snapshotInPreview(driver, "thread", "light");
-          assertCleanLayout(back, `rotate-back-from-${side}`);
-          assertHeld(before, back, reading, `rotate-back-from-${side}`);
+          turn(side);
+          const back = turn("portrait");
+          const context = `rotate-back-from-${side}`;
+          assertCleanLayout(back, context);
+          const now = widthAround(back, reading, context);
+          if (now !== width)
+            throw new Error(`Expected a width of ${width}, not ${now} (${context})`);
+          assertHeld(top, back, reading, context);
         }
       } finally {
-        driver.rotate("portrait");
+        driver.rotate(upright ? "portrait" : "landscape-left");
       }
     },
   },
