@@ -69,6 +69,14 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         rect: { x: 280, y: 740, width: 90, height: 44 },
       },
       {
+        index: 9,
+        parentIndex: 0,
+        ref: "e9",
+        kind: "other",
+        label: "Working",
+        rect: { x: 16, y: 690, width: 100, height: 44 },
+      },
+      {
         index: 5,
         parentIndex: 0,
         ref: "e5",
@@ -264,7 +272,7 @@ test("stream-stop fails if Stop disappears naturally without a stopped state", (
       if (calls === 1) return base;
       return {
         ...base,
-        nodes: base.nodes.filter((n) => n.label !== "Stop"),
+        nodes: base.nodes.filter((n) => n.label !== "Stop" && n.label !== "Working"),
       };
     },
     press() {},
@@ -836,6 +844,6 @@ test("thread-paging-and-disclosure rejects a repeated read, an anchor jump and n
           olderTurnStillShowing,
         ]),
       ),
-    /paging-latest-pill-cleared/,
+    /paging-latest-cleared/,
   );
 });
