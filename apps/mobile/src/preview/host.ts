@@ -12,6 +12,7 @@ import type { Scene } from "./scenes";
 
 const machineId = "a".repeat(32);
 const pageSize = 3;
+const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offline: 1500 };
 const ok: Reply = { type: "ok" };
 
 export function sampleClient(cache: Cache, scene: Scene) {
@@ -27,6 +28,14 @@ export function sampleClient(cache: Cache, scene: Scene) {
     });
     cache.save(machineId, host.cursor(), host.snapshot());
     if (scene === "composer" || scene === "offline") cache.draft(machineId, "thread:thread", draft);
+    if (scene === "offline") {
+      const machine = client.machine(machineId);
+      const reconnect = machine.reconnect.bind(machine);
+      machine.reconnect = () => {
+        host.wake();
+        reconnect();
+      };
+    }
   }
   return client;
 }
@@ -39,8 +48,15 @@ class SampleHost {
   private remaining = directions.match(/\S+\s*/g) ?? [];
   private first = true;
 
+  private asleep: boolean;
+
   constructor(private scene: Scene) {
+    this.asleep = scene === "offline";
     if (scene === "empty") this.data = { projects: [], threads: [], turns: [] };
+  }
+
+  wake() {
+    this.asleep = false;
   }
 
   cursor() {
@@ -63,7 +79,7 @@ class SampleHost {
   async forget() {}
 
   async renew(item: Registration) {
-    if (this.scene === "offline") throw new Error("Offline preview");
+    if (this.asleep) throw new Error("Offline preview");
     if (this.scene === "error" && this.first) {
       this.first = false;
       throw new RevokedError();
@@ -96,7 +112,7 @@ class SampleHost {
         this.emit = receive;
         socket.onopen?.();
       },
-      this.scene === "reconnecting" && this.first ? 5500 : 0,
+      this.first ? (connectDelay[this.scene] ?? 0) : 0,
     );
     this.first = false;
     return socket as unknown as WebSocket;

@@ -49,13 +49,11 @@ export function StatusPill({
   tone = "neutral",
   icon,
   dot,
-  multiline = false,
 }: {
   readonly label: string;
   readonly tone?: StatusPillTone;
   readonly icon?: string;
   readonly dot?: StatusDotTone;
-  readonly multiline?: boolean;
 }) {
   const theme = useTheme();
   const backgroundColor =
@@ -92,18 +90,13 @@ export function StatusPill({
             : "muted";
 
   return (
-    <View
-      style={[
-        statusStyles.pill,
-        { backgroundColor, borderRadius: multiline ? radius.lg : radius.pill },
-      ]}
-    >
+    <View style={[statusStyles.pill, { backgroundColor }]}>
       {dot ? (
         <StatusDot tone={dot} size={6} />
       ) : icon ? (
         <SFSymbol name={icon} size={11} weight="semibold" tone={iconTone} />
       ) : null}
-      <Text numberOfLines={multiline ? 2 : 1} style={[statusStyles.label, { color: textColor }]}>
+      <Text numberOfLines={1} style={[statusStyles.label, { color: textColor }]}>
         {label}
       </Text>
     </View>

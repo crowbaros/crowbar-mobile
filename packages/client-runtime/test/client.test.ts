@@ -274,6 +274,96 @@ test("resume probes a suspended socket, bounds retries and never replays a lost 
   }
 });
 
+test("reconnect skips the backoff wait without a second attempt, socket or orphaned retry", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { machine, start, sockets, auth } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  machine.reconnect();
+  await flush();
+  assert.equal(sockets.length, 1);
+  assert.equal(machine.getState().sync, "live");
+
+  let attempts = 0;
+  const pending: ((error?: Error) => void)[] = [];
+  auth.renew = (item) => {
+    attempts++;
+    return new Promise((resolve, reject) => {
+      pending.push((error) => (error ? reject(error) : resolve(item)));
+    });
+  };
+  socket.close();
+  assert.equal(machine.getState().transport, "offline");
+  machine.reconnect();
+  assert.equal(machine.getState().transport, "connecting");
+  machine.reconnect();
+  t.mock.timers.tick(1000);
+  assert.equal(attempts, 1);
+
+  pending[0](new Error("still asleep"));
+  await flush();
+  assert.equal(machine.getState().transport, "offline");
+  machine.reconnect();
+  assert.equal(attempts, 2);
+  pending[1]();
+  await flush();
+  sockets.at(-1)!.onopen?.();
+  await flush();
+  assert.equal(machine.getState().sync, "live");
+  t.mock.timers.tick(5000);
+  assert.equal(attempts, 2);
+  assert.equal(sockets.length, 2);
+
+  auth.renew = async () => {
+    attempts++;
+    throw new Error("asleep");
+  };
+  sockets.at(-1)!.close();
+  for (let failed = 0; failed < 6; failed++) {
+    t.mock.timers.tick(30_000);
+    await flush();
+  }
+  machine.reconnect();
+  await flush();
+  const before = attempts;
+  t.mock.timers.tick(1000);
+  assert.equal(attempts, before + 1);
+  await flush();
+  for (let failed = 0; failed < 6; failed++) {
+    t.mock.timers.tick(30_000);
+    await flush();
+  }
+  let fail = () => {};
+  auth.renew = () => {
+    attempts++;
+    return new Promise((_, reject) => (fail = () => reject(new Error("asleep"))));
+  };
+  t.mock.timers.tick(30_000);
+  assert.equal(machine.getState().transport, "connecting");
+  const hanging = attempts;
+  machine.reconnect();
+  assert.equal(attempts, hanging);
+  fail();
+  await flush();
+  t.mock.timers.tick(1000);
+  assert.equal(attempts, hanging + 1);
+  fail();
+  await flush();
+
+  auth.renew = async () => {
+    attempts++;
+    throw new RevokedError();
+  };
+  machine.reconnect();
+  await flush();
+  assert.equal(machine.getState().transport, "revoked");
+  const revoked = attempts;
+  machine.reconnect();
+  machine.stop();
+  machine.reconnect();
+  assert.equal(attempts, revoked);
+});
+
 test("a cold open uses SQLite immediately, with no credentials or private answers in its rows", async (t) => {
   const { db, cache, machine, start, auth } = setup(t);
   const socket = await start();

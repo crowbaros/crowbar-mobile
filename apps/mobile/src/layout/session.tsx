@@ -2,7 +2,9 @@ import { createContext, useContext, useRef, useState, useSyncExternalStore } fro
 import { View } from "react-native";
 import { UnsupportedVersion, type Client, type MachineClient } from "@crowbar/client-runtime";
 import type { AppearancePreference } from "../design/tokens";
-import { Button, Notice, StatusPill, styles } from "../components/ui";
+import { ConnectionIndicator, Notice, styles } from "../components/ui";
+import { connectionCopy, SettledConnection } from "./connection";
+import { announcePoliteHint } from "./platform";
 
 type Session = {
   client: Client;
@@ -29,63 +31,64 @@ export function useMachine() {
   return { machine, ...state, live, operate };
 }
 
-export function Status() {
-  const { machine, live, operate, registration, transport, cacheFailed, draftFailed } =
-    useMachine();
-  const isError = transport === "revoked" || transport === "unsupported";
-  const isOffline = transport === "offline";
-  const status =
-    transport === "unsupported"
-      ? UnsupportedVersion.guidance
-      : transport === "revoked"
-        ? "Could not authenticate. Check the clocks on both devices and retry. If access was revoked, pair again in Settings."
-        : isOffline
-          ? "Machine offline or asleep. Showing saved threads."
-          : transport === "connecting"
-            ? "Connecting…"
-            : live
-              ? operate
-                ? "Live"
-                : "Read only"
-              : "Syncing…";
-  const label = `${registration.name} · ${status}`;
+const connections = new WeakMap<MachineClient, SettledConnection>();
 
+function connectionFor(machine: MachineClient) {
+  const known = connections.get(machine);
+  if (known) return known;
+  const connection = new SettledConnection(machine, announcePoliteHint);
+  connections.set(machine, connection);
+  return connection;
+}
+
+export function ConnectionTitle({
+  title,
+  align,
+  barButtons,
+  onSettings,
+}: {
+  readonly title: string;
+  readonly align?: "center" | "leading";
+  readonly barButtons?: number;
+  readonly onSettings?: () => void;
+}) {
+  const machine = useSession().machine!;
+  const connection = connectionFor(machine);
+  const kind = useSyncExternalStore(connection.subscribe, connection.getState);
+  const name = useSyncExternalStore(machine.subscribe, () => machine.getState().registration.name);
+  const { tone, status, spoken, detail, action } = connectionCopy(kind);
+  return (
+    <ConnectionIndicator
+      title={title}
+      machine={name}
+      status={status}
+      tone={tone}
+      align={align}
+      barButtons={barButtons}
+      accessibilityLabel={`${title}, ${name}, ${spoken}`}
+      menuTitle={`${name}\n${detail}`}
+      items={[
+        ...(action ? [{ id: "recover", title: action, icon: "arrow.clockwise" }] : []),
+        ...(onSettings ? [{ id: "settings", title: "Settings", icon: "gearshape" }] : []),
+        ...(!action && !onSettings ? [{ id: "status", title: spoken, disabled: true }] : []),
+      ]}
+      onSelect={(id) => {
+        if (id === "recover") connection.recover();
+        else onSettings?.();
+      }}
+    />
+  );
+}
+
+export function StorageNotice() {
+  const { cacheFailed, draftFailed } = useMachine();
+  if (!cacheFailed && !draftFailed) return null;
   return (
     <View style={styles.group}>
-      {isError ? (
-        <Notice
-          tone="error"
-          text={label}
-          action={
-            <Button
-              title="Retry"
-              variant="secondary"
-              size="compact"
-              onPress={() => machine.retryAuthentication()}
-            />
-          }
-        />
-      ) : isOffline ? (
-        <Notice tone="warn" text={label} />
-      ) : (
-        <View accessibilityLiveRegion="polite">
-          <StatusPill
-            label={label}
-            tone={live ? (operate ? "live" : "neutral") : "neutral"}
-            dot={live ? (operate ? "live" : "muted") : "muted"}
-            multiline
-          />
-        </View>
-      )}
       {draftFailed && (
-        <Notice
-          tone="error"
-          text="Could not save your drafts. Free up storage before closing Crowbar."
-        />
+        <Notice text="Could not save your drafts. Free up storage before closing Crowbar." />
       )}
-      {cacheFailed && (
-        <Notice tone="error" text="Could not save recent turns. Check available storage." />
-      )}
+      {cacheFailed && <Notice text="Could not save recent turns. Check available storage." />}
     </View>
   );
 }

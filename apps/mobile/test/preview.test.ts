@@ -226,6 +226,13 @@ test("offline, reconnecting, revoked and read-only samples enforce real client r
       if (scene === "error") machine.retryAuthentication();
       await tick(t, 6000);
       assert.equal(state().sync, scene === "offline" ? "cached" : "live");
+      if (scene === "offline") {
+        machine.reconnect();
+        await tick(t);
+        assert.equal(state().transport, "connecting");
+        await tick(t, 1500);
+        assert.equal(state().sync, "live");
+      }
     }
     machine.stop();
   }

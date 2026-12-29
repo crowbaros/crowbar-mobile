@@ -8,6 +8,7 @@ import {
   type InspectorTextState,
 } from "../src/features/inspectorLoader.ts";
 import { createColumnChange } from "../src/layout/columnChange.ts";
+import { connectionCopy, SettledConnection } from "../src/layout/connection.ts";
 import { createInspectorStore } from "../src/layout/inspectorStore.ts";
 import {
   classifyWidth,
@@ -34,6 +35,198 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
+
+function connection(scopes = ["lever:read", "lever:operate"]) {
+  const listeners = new Set<() => void>();
+  let state = { transport: "offline", sync: "cached", registration: { name: "Desk", scopes } };
+  const calls: string[] = [];
+  const spoken: string[] = [];
+  const set = (transport: string, sync = "cached") => {
+    state = { ...state, transport, sync };
+    for (const listener of listeners) listener();
+  };
+  const source = {
+    getState: () => state,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    reconnect: () => {
+      calls.push("reconnect");
+      // The real client saves drafts first, which reports the old state once more.
+      set(state.transport);
+      set("connecting");
+    },
+    retryAuthentication: () => {
+      calls.push("retry");
+      set("connecting");
+    },
+  } as unknown as ConstructorParameters<typeof SettledConnection>[0];
+  const settled = new SettledConnection(source, (message) => spoken.push(message));
+  return { settled, set, calls, spoken, listeners };
+}
+
+test("connection blips stay hidden for 800 ms while problems show at once", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { settled, set, spoken, listeners } = connection();
+  const release = settled.subscribe(() => {});
+  const shown = settled.getState;
+  assert.equal(shown(), null);
+  set("connecting");
+  t.mock.timers.tick(400);
+  set("online", "syncing");
+  t.mock.timers.tick(399);
+  assert.equal(shown(), null);
+  set("online", "live");
+  t.mock.timers.tick(5000);
+  assert.equal(shown(), "live");
+  assert.deepEqual(spoken, []);
+
+  set("online", "syncing");
+  t.mock.timers.tick(799);
+  assert.equal(shown(), "live");
+  t.mock.timers.tick(1);
+  assert.equal(shown(), "syncing");
+  set("connecting");
+  assert.equal(shown(), "connecting");
+
+  for (const problem of ["offline", "revoked", "unsupported"] as const) {
+    set(problem);
+    assert.equal(shown(), problem);
+  }
+  set("online", "live");
+  assert.deepEqual(spoken, [
+    "Desk, Offline",
+    "Desk, Not authenticated",
+    "Desk, Update needed",
+    "Desk, Live",
+  ]);
+  release();
+  assert.equal(listeners.size, 0);
+});
+
+test("a dropped socket that recovers on its first retry is neither shown nor spoken", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { settled, set, spoken } = connection();
+  const seen: unknown[] = [];
+  settled.subscribe(() => seen.push(settled.getState()));
+  set("online", "live");
+  set("offline");
+  t.mock.timers.tick(1000);
+  set("connecting");
+  t.mock.timers.tick(100);
+  set("online", "syncing");
+  set("online", "live");
+  t.mock.timers.tick(5000);
+  assert.deepEqual(seen, ["live"]);
+
+  set("online", "syncing");
+  t.mock.timers.tick(710);
+  set("offline");
+  t.mock.timers.tick(500);
+  set("connecting");
+  t.mock.timers.tick(40);
+  set("online", "live");
+  t.mock.timers.tick(5000);
+  assert.deepEqual(seen, ["live"]);
+
+  set("offline");
+  t.mock.timers.tick(700);
+  set("connecting");
+  t.mock.timers.tick(300);
+  set("online", "syncing");
+  set("online", "live");
+  assert.deepEqual(seen, ["live"]);
+
+  set("offline");
+  t.mock.timers.tick(1000);
+  set("connecting");
+  t.mock.timers.tick(300);
+  assert.equal(settled.getState(), "connecting");
+  set("offline");
+  assert.equal(settled.getState(), "offline");
+  assert.deepEqual(spoken, ["Desk, Offline"]);
+});
+
+test("a title that moves between bars keeps its status, and one that goes away falls silent", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { settled, set, spoken, listeners } = connection();
+  let release = settled.subscribe(() => {});
+  t.mock.timers.tick(800);
+  assert.equal(settled.getState(), "offline");
+  release();
+  release = settled.subscribe(() => {});
+  assert.equal(settled.getState(), "offline");
+  t.mock.timers.tick(5000);
+  assert.deepEqual(spoken, ["Desk, Offline"]);
+
+  set("online", "live");
+  set("offline");
+  release();
+  assert.equal(listeners.size, 0);
+  t.mock.timers.tick(5000);
+  assert.equal(settled.getState(), null);
+  assert.deepEqual(spoken, ["Desk, Offline", "Desk, Live"]);
+});
+
+test("offline and its Reconnect outlast automatic retries that hang until the machine answers", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { settled, set, calls, spoken } = connection();
+  settled.subscribe(() => {});
+  t.mock.timers.tick(800);
+  for (let retry = 0; retry < 3; retry++) {
+    set("connecting");
+    t.mock.timers.tick(15_000);
+    assert.equal(settled.getState(), "offline");
+    set("offline");
+  }
+  assert.deepEqual(spoken, ["Desk, Offline"]);
+
+  set("connecting");
+  settled.recover();
+  assert.equal(settled.getState(), "connecting");
+  assert.deepEqual(calls, ["reconnect"]);
+  set("offline");
+  assert.equal(settled.getState(), "offline");
+  set("connecting");
+  assert.equal(settled.getState(), "offline");
+  set("online", "live");
+  assert.equal(settled.getState(), "live");
+  assert.deepEqual(spoken, ["Desk, Offline", "Desk, Offline", "Desk, Live"]);
+});
+
+test("a machine offline from the start appears after the blip, and read-only stays named", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { settled, set } = connection(["lever:read"]);
+  settled.subscribe(() => {});
+  t.mock.timers.tick(799);
+  assert.equal(settled.getState(), null);
+  t.mock.timers.tick(1);
+  assert.equal(settled.getState(), "offline");
+  set("online", "live");
+  assert.equal(settled.getState(), "read-only");
+  assert.equal(connectionCopy("read-only").status, "Read only");
+});
+
+test("recovering picks the action for the problem, shows progress at once and speaks the outcome", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { settled, set, calls, spoken } = connection();
+  settled.subscribe(() => {});
+  for (const [problem, call] of [
+    ["offline", "reconnect"],
+    ["revoked", "retry"],
+    ["unsupported", "retry"],
+  ] as const) {
+    set(problem);
+    t.mock.timers.tick(1300);
+    spoken.length = 0;
+    settled.recover();
+    assert.equal(calls.at(-1), call);
+    assert.equal(settled.getState(), "connecting");
+    set(problem);
+    assert.equal(spoken.length, 1);
+  }
+});
 
 test("width classes partition Compact, Medium, and Expanded at exact fractional boundaries", () => {
   assert.equal(classifyWidth(0), "compact");
