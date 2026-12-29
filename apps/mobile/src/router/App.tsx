@@ -22,7 +22,6 @@ import {
 } from "../design/tokens";
 import { SessionContext } from "../layout/session";
 import { WorkspaceShell, useWorkspaceLayout } from "../layout/workspace";
-import { InspectorView } from "../features/Inspector";
 import { Pair, Settings } from "../features/Pair";
 import { ThreadListContent, Threads, Thread } from "../features/Threads";
 import { New } from "../features/NewThread";
@@ -231,9 +230,6 @@ export function Workspace({
                   onSettings={() => openSettingsFromRoot(navigation)}
                 />
               ) : null
-            }
-            renderInspector={(payload, cacheKey) =>
-              machine ? <InspectorView payload={payload} cacheKey={cacheKey} /> : null
             }
           >
             <IncomingPairCoordinator

@@ -1,5 +1,6 @@
 export type WidthClass = "compact" | "medium" | "expanded";
 
+/** Column widths are always positive, because UIKit reads a zero column width as a fraction. */
 export type WorkspaceMetrics = {
   readonly width: number;
   readonly height: number;
@@ -30,7 +31,6 @@ export function classifyWidth(width: number): WidthClass {
 export function deriveWorkspaceMetrics(
   width: number,
   height: number,
-  inspectorOpen: boolean,
   horizontalInset = 0,
 ): WorkspaceMetrics {
   const safeWidth = Math.max(0, width);
@@ -46,9 +46,9 @@ export function deriveWorkspaceMetrics(
       showSidebar: false,
       persistentSidebar: false,
       canToggleSidebar: false,
-      sidebarWidth: 0,
+      sidebarWidth: MEDIUM_SIDEBAR_IDEAL,
       inspectorMode: "sheet",
-      inspectorWidth: 0,
+      inspectorWidth: EXPANDED_INSPECTOR_IDEAL,
     };
   }
 
@@ -66,7 +66,7 @@ export function deriveWorkspaceMetrics(
       canToggleSidebar: true,
       sidebarWidth,
       inspectorMode: "sheet",
-      inspectorWidth: 0,
+      inspectorWidth: EXPANDED_INSPECTOR_IDEAL,
     };
   }
 
@@ -79,10 +79,9 @@ export function deriveWorkspaceMetrics(
   );
   const remainingForInspector = Math.max(0, maxAuxTotal - sidebarWidth);
   const canDockInspector = remainingForInspector >= MIN_INSPECTOR_COLUMN_WIDTH;
-  const inspectorWidth =
-    inspectorOpen && canDockInspector
-      ? Math.min(EXPANDED_INSPECTOR_IDEAL, remainingForInspector)
-      : 0;
+  const inspectorWidth = canDockInspector
+    ? Math.min(EXPANDED_INSPECTOR_IDEAL, remainingForInspector)
+    : EXPANDED_INSPECTOR_IDEAL;
 
   return {
     width: Math.floor(safeWidth),

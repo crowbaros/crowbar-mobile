@@ -1,0 +1,169 @@
+import type { ReactNode } from "react";
+import { Platform, StyleSheet, View, type ViewProps } from "react-native";
+import { requireNativeView, requireOptionalNativeModule } from "expo";
+import {
+  FormSheet,
+  ScreenStack,
+  ScreenStackItem,
+  Split,
+  type ScreenStackHeaderConfigProps,
+} from "react-native-screens";
+import {
+  SafeAreaProvider,
+  useSafeAreaFrame,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import { fonts, useTheme } from "../design/tokens";
+import type { WorkspaceMetrics } from "./widthClass";
+
+/** The only file that touches react-native-screens' split and sheet APIs, which are still in beta. */
+
+export const supportsInspectorColumn =
+  Platform.OS === "ios" && Number.parseInt(String(Platform.Version), 10) >= 26;
+
+const NativeSplitContainer =
+  Platform.OS === "ios" && requireOptionalNativeModule("CrowbarNativeUI") != null
+    ? requireNativeView<ViewProps & { compactContent: boolean }>(
+        "CrowbarNativeUI",
+        "SplitContainer",
+      )
+    : null;
+
+/** Gives a natively placed subtree insets measured where it is, not where it is declared. */
+function PaneInsets({ children }: { readonly children: ReactNode }) {
+  const frame = useSafeAreaFrame();
+  const insets = useSafeAreaInsets();
+  return <SafeAreaProvider initialMetrics={{ frame, insets }}>{children}</SafeAreaProvider>;
+}
+
+export type PaneHeader = Omit<
+  ScreenStackHeaderConfigProps,
+  "hidden" | "backgroundColor" | "titleFontFamily" | "titleColor" | "color"
+>;
+
+/** Hosts pane content under its own navigation bar. Search bars and custom views go in `children` of the header. */
+export function PaneStack({
+  id,
+  header,
+  children,
+}: {
+  readonly id: string;
+  readonly header?: PaneHeader;
+  readonly children: ReactNode;
+}) {
+  const theme = useTheme();
+  return (
+    <ScreenStack style={paneStyles.fill}>
+      <ScreenStackItem
+        screenId={id}
+        activityState={2}
+        style={StyleSheet.absoluteFill}
+        contentStyle={{ backgroundColor: theme.bg.canvas }}
+        headerConfig={{
+          ...header,
+          hidden: header === undefined,
+          hideShadow: true,
+          backgroundColor: "transparent",
+          titleFontFamily: fonts.bold,
+          titleColor: theme.text.primary,
+          color: theme.accent,
+        }}
+      >
+        <PaneInsets>{children}</PaneInsets>
+      </ScreenStackItem>
+    </ScreenStack>
+  );
+}
+
+export function WorkspaceSplit({
+  metrics,
+  sidebarVisible,
+  inspectorVisible,
+  onSidebarVisibleChange,
+  onInspectorHide,
+  sidebar,
+  detail,
+  inspector,
+}: {
+  readonly metrics: WorkspaceMetrics;
+  readonly sidebarVisible: boolean;
+  readonly inspectorVisible: boolean;
+  readonly onSidebarVisibleChange: (visible: boolean) => void;
+  readonly onInspectorHide: () => void;
+  readonly sidebar: ReactNode;
+  readonly detail: ReactNode;
+  readonly inspector: ReactNode;
+}) {
+  const theme = useTheme();
+  const tiled = metrics.persistentSidebar;
+  const host = (
+    <Split.Host
+      colorScheme={theme.mode === "Dark" ? "dark" : "light"}
+      displayModeButtonVisibility="never"
+      presentsWithGesture={metrics.canToggleSidebar}
+      preferredSplitBehavior={tiled ? "tile" : "overlay"}
+      preferredDisplayMode={
+        sidebarVisible ? (tiled ? "oneBesideSecondary" : "oneOverSecondary") : "secondaryOnly"
+      }
+      topColumnForCollapsing="secondary"
+      showInspector={inspectorVisible}
+      columnMetrics={{
+        minimumPrimaryColumnWidth: metrics.sidebarWidth,
+        maximumPrimaryColumnWidth: metrics.sidebarWidth,
+        preferredPrimaryColumnWidthOrFraction: metrics.sidebarWidth,
+        minimumInspectorColumnWidth: metrics.inspectorWidth,
+        maximumInspectorColumnWidth: metrics.inspectorWidth,
+        preferredInspectorColumnWidthOrFraction: metrics.inspectorWidth,
+      }}
+      onDisplayModeWillChange={({ nativeEvent }) => {
+        if (nativeEvent.nextDisplayMode === "secondaryOnly") onSidebarVisibleChange(false);
+        else if (nativeEvent.nextDisplayMode === "oneOverSecondary") onSidebarVisibleChange(true);
+      }}
+      onInspectorHide={onInspectorHide}
+    >
+      <Split.Column>
+        <PaneInsets>{sidebar}</PaneInsets>
+      </Split.Column>
+      <Split.Column>
+        <PaneInsets>{detail}</PaneInsets>
+      </Split.Column>
+      <Split.Inspector>
+        <PaneInsets>{inspector}</PaneInsets>
+      </Split.Inspector>
+    </Split.Host>
+  );
+  if (!NativeSplitContainer) return <View style={paneStyles.fill}>{host}</View>;
+  return (
+    <NativeSplitContainer compactContent={metrics.widthClass === "compact"} style={paneStyles.fill}>
+      {host}
+    </NativeSplitContainer>
+  );
+}
+
+export function InspectorSheet({
+  open,
+  onDismissed,
+  onNativeDismiss,
+  children,
+}: {
+  readonly open: boolean;
+  readonly onDismissed: () => void;
+  readonly onNativeDismiss: () => void;
+  readonly children: ReactNode;
+}) {
+  const theme = useTheme();
+  return (
+    <FormSheet
+      isOpen={open}
+      nativeContainerStyle={{ backgroundColor: theme.bg.canvas }}
+      onDismiss={onDismissed}
+      onNativeDismiss={onNativeDismiss}
+    >
+      <PaneInsets>{children}</PaneInsets>
+    </FormSheet>
+  );
+}
+
+const paneStyles = StyleSheet.create({
+  fill: { flex: 1 },
+});

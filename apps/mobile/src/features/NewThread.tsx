@@ -14,6 +14,7 @@ import {
 import { announcePoliteHint } from "../layout/platform";
 import { Status, useAction, useMachine } from "../layout/session";
 import { replaceWithThread } from "../router/navigation";
+import { cancelButton } from "../router/routeOptions";
 import type { Screen } from "../router/routes";
 import { useChoices } from "./choices";
 import { decodeOptionId, encodeOptionId, namedOption, NULL_MENU_ID } from "./content";
@@ -47,15 +48,7 @@ export function New({ navigation }: Screen<"New">) {
   useLayoutEffect(() => {
     navigation.setOptions({
       gestureEnabled: !busy,
-      headerLeft: () => (
-        <Button
-          title="Cancel"
-          variant="ghost"
-          size="compact"
-          disabled={busy}
-          onPress={() => navigation.goBack()}
-        />
-      ),
+      ...cancelButton(() => navigation.goBack(), busy),
     });
   }, [navigation, busy]);
 

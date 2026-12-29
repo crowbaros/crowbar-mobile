@@ -17,6 +17,7 @@ import {
 } from "../components/ui";
 import { useAction, useMachine } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
+import type { InspectorPayload } from "./Inspector";
 import { interleave, partKey, readOutput, subagentItems } from "./content";
 import { Markdown } from "./Markdown";
 
@@ -51,6 +52,7 @@ function TextDetail({
   status = "neutral",
   summary,
   preview,
+  onInspect,
   onExpand,
 }: {
   readonly turn: Turn;
@@ -59,10 +61,10 @@ function TextDetail({
   readonly status?: "neutral" | "done" | "running" | "warn" | "error";
   readonly summary?: string;
   readonly preview?: string;
+  readonly onInspect: (payload: InspectorPayload) => void;
   readonly onExpand?: () => void;
 }) {
   const { machine, live } = useMachine();
-  const { openInspector } = useWorkspaceLayout();
   const { busy, error, run } = useAction();
   const [open, setOpen] = useState(false);
   const [output, setOutput] = useState<{
@@ -139,7 +141,7 @@ function TextDetail({
             size="compact"
             disabled={busy}
             onPress={() =>
-              openInspector({
+              onInspect({
                 kind: "text",
                 thread: turn.thread,
                 turn: turn.turn,
@@ -159,10 +161,12 @@ function TextDetail({
 function Fold({
   row,
   turn,
+  onInspect,
   onExpand,
 }: {
   readonly row: Row;
   readonly turn: Turn;
+  readonly onInspect: (payload: InspectorPayload) => void;
   readonly onExpand?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -185,6 +189,7 @@ function Fold({
         status={workStatus(row.work.state)}
         summary={workSummary(row.work.state, row.work.preview)}
         preview={row.work.preview}
+        onInspect={onInspect}
         onExpand={onExpand}
       />
     );
@@ -196,6 +201,7 @@ function Fold({
         source={{ type: "thought", id: row.id }}
         label="Reasoning"
         preview={row.preview}
+        onInspect={onInspect}
         onExpand={onExpand}
       />
     );
@@ -222,6 +228,7 @@ function Fold({
                 status={workStatus(item.work.state)}
                 summary={workSummary(item.work.state, item.work.preview)}
                 preview={item.work.preview}
+                onInspect={onInspect}
                 onExpand={onExpand}
                 source={{
                   type: "subagent_work",
@@ -243,6 +250,7 @@ function Fold({
                 <TextDetail
                   turn={turn}
                   label="Full message"
+                  onInspect={onInspect}
                   onExpand={onExpand}
                   source={{
                     type: "subagent_message",
@@ -259,9 +267,16 @@ function Fold({
   );
 }
 
-function Changes({ turn, onExpand }: { readonly turn: Turn; readonly onExpand?: () => void }) {
+function Changes({
+  turn,
+  onInspect,
+  onExpand,
+}: {
+  readonly turn: Turn;
+  readonly onInspect: (payload: InspectorPayload) => void;
+  readonly onExpand?: () => void;
+}) {
   const { machine, live } = useMachine();
-  const { openInspector } = useWorkspaceLayout();
   const { busy, error, run } = useAction();
   const [open, setOpen] = useState(false);
   const [files, setFiles] = useState<ChangedFile[]>();
@@ -333,7 +348,7 @@ function Changes({ turn, onExpand }: { readonly turn: Turn; readonly onExpand?: 
             size="compact"
             disabled={busy}
             onPress={() =>
-              openInspector({
+              onInspect({
                 kind: "changes",
                 thread: turn.thread,
                 turn: turn.turn,
@@ -458,9 +473,11 @@ function Picture({
 
 export function TurnView({
   turn,
+  onInspect,
   onExpandDisclosure,
 }: {
   readonly turn: Turn;
+  readonly onInspect: (payload: InspectorPayload) => void;
   readonly onExpandDisclosure?: () => void;
 }) {
   const parts = interleave(turn);
@@ -482,6 +499,7 @@ export function TurnView({
             turn={turn}
             source={{ type: "message" }}
             label="Full message"
+            onInspect={onInspect}
             onExpand={onExpandDisclosure}
           />
         )}
@@ -495,7 +513,13 @@ export function TurnView({
             typeof part === "string" ? (
               <Markdown key={partKey(part, i)} text={part} />
             ) : (
-              <Fold key={partKey(part, i)} row={part} turn={turn} onExpand={onExpandDisclosure} />
+              <Fold
+                key={partKey(part, i)}
+                row={part}
+                turn={turn}
+                onInspect={onInspect}
+                onExpand={onExpandDisclosure}
+              />
             ),
           )}
           {turn.cut.some((s) => s.type === "answer") && (
@@ -503,6 +527,7 @@ export function TurnView({
               turn={turn}
               source={{ type: "answer" }}
               label="Full answer"
+              onInspect={onInspect}
               onExpand={onExpandDisclosure}
             />
           )}
@@ -513,7 +538,7 @@ export function TurnView({
               ))}
             </View>
           )}
-          <Changes turn={turn} onExpand={onExpandDisclosure} />
+          <Changes turn={turn} onInspect={onInspect} onExpand={onExpandDisclosure} />
           {turn.queued.map((item) => (
             <Copy key={item.id} kind="note">
               {item.state} · {item.text}

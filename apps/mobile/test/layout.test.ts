@@ -7,6 +7,7 @@ import {
   type InspectorChangesState,
   type InspectorTextState,
 } from "../src/features/inspectorLoader.ts";
+import { createInspectorStore } from "../src/layout/inspectorStore.ts";
 import {
   classifyWidth,
   deriveWorkspaceMetrics,
@@ -41,37 +42,38 @@ test("width classes partition Compact, Medium, and Expanded at exact fractional 
   assert.equal(classifyWidth(EXPANDED_MIN_WIDTH), "expanded");
   assert.equal(classifyWidth(1194), "expanded");
 
-  assert.equal(deriveWorkspaceMetrics(599.5, 844, true).widthClass, "compact");
-  assert.equal(deriveWorkspaceMetrics(839.5, 844, true).widthClass, "medium");
+  assert.equal(deriveWorkspaceMetrics(599.5, 844).widthClass, "compact");
+  assert.equal(deriveWorkspaceMetrics(839.5, 844).widthClass, "medium");
 });
 
 test("workspace metrics respect safe-area insets and keep detail column readable", () => {
-  const compact = deriveWorkspaceMetrics(390, 844, true);
+  const compact = deriveWorkspaceMetrics(390, 844);
   assert.equal(compact.widthClass, "compact");
   assert.equal(compact.showSidebar, false);
   assert.equal(compact.inspectorMode, "sheet");
 
-  const medium = deriveWorkspaceMetrics(700, 820, true);
+  const medium = deriveWorkspaceMetrics(700, 820);
   assert.equal(medium.widthClass, "medium");
   assert.equal(medium.showSidebar, true);
   assert.equal(medium.persistentSidebar, false);
   assert.equal(medium.canToggleSidebar, true);
   assert.equal(medium.inspectorMode, "sheet");
 
-  const landscapeIphone = deriveWorkspaceMetrics(956, 440, true, 124);
+  const landscapeIphone = deriveWorkspaceMetrics(956, 440, 124);
   assert.equal(landscapeIphone.widthClass, "expanded");
   assert.equal(landscapeIphone.persistentSidebar, true);
   assert.equal(landscapeIphone.inspectorMode, "sheet");
   assert.ok(956 - 124 - landscapeIphone.sidebarWidth >= 360);
 
-  const wideExpanded = deriveWorkspaceMetrics(1194, 834, true, 0);
+  const wideExpanded = deriveWorkspaceMetrics(1194, 834);
   assert.equal(wideExpanded.widthClass, "expanded");
   assert.equal(wideExpanded.inspectorMode, "column");
   assert.ok(wideExpanded.inspectorWidth >= 260 && wideExpanded.inspectorWidth <= 320);
   assert.ok(1194 - wideExpanded.sidebarWidth - wideExpanded.inspectorWidth >= 360);
 
-  const fractionalBoundary = deriveWorkspaceMetrics(885.5, 800, true, 0);
-  assert.ok(885.5 - fractionalBoundary.sidebarWidth - fractionalBoundary.inspectorWidth >= 360);
+  const fractionalBoundary = deriveWorkspaceMetrics(885.5, 800);
+  assert.equal(fractionalBoundary.inspectorMode, "sheet");
+  assert.ok(885.5 - fractionalBoundary.sidebarWidth >= 360);
 });
 
 test("router state helpers detect active thread, modal presence, and normalize thread resets", () => {
@@ -258,4 +260,50 @@ test("inspector loader recovers cleanly when cancelled mid-load and reseeded aft
   await resumed;
   assert.equal(states.at(-1)?.status, "ready");
   assert.equal(states.at(-1)?.text, "recovered");
+});
+
+test("inspector store holds other presentations until UIKit has dismissed the sheet", () => {
+  const store = createInspectorStore<string>();
+  const log: string[] = [];
+  const pane = (owner: string) => ({
+    owner,
+    title: owner,
+    content: owner,
+    onClose: () => {
+      log.push(`close ${owner}`);
+      store.retract(owner);
+    },
+  });
+
+  store.publish(pane("a"));
+  store.requestSheet(true);
+  store.closeAndRun(() => log.push("present"));
+  assert.deepEqual(log, ["close a"]);
+  assert.equal(store.isOpen(), false);
+  assert.equal(store.getShown()?.owner, "a", "content stays mounted while the sheet animates out");
+  store.sheetDismissed();
+  assert.deepEqual(log, ["close a", "present"]);
+  assert.equal(store.getShown(), null);
+
+  store.publish(pane("b"));
+  store.requestSheet(true);
+  store.sheetDismissedByUser();
+  assert.equal(store.isOpen(), false);
+  assert.equal(log.at(-1), "close b", "a native swipe reaches the screen that owns the pane");
+
+  store.publish(pane("c"));
+  store.requestSheet(true);
+  store.retract("c");
+  store.closeAndRun(() => log.push("stale"));
+  store.publish(pane("d"));
+  store.requestSheet(true);
+  store.sheetDismissed();
+  assert.equal(store.isSheetGone(), false, "UIKit re-presents a pane reopened mid-dismissal");
+  assert.equal(log.includes("stale"), false);
+
+  store.close();
+  store.sheetDismissed();
+  store.publish(pane("e"));
+  store.closeAndRun(() => log.push("beside column"));
+  assert.deepEqual(log.slice(-2), ["close e", "beside column"]);
 });

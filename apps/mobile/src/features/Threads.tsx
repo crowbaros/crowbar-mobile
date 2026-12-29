@@ -10,7 +10,6 @@ import {
   ComposerBar,
   Copy,
   GroupedItemFrame,
-  HeaderMenuButton,
   IconButton,
   KeyboardPage,
   ListRow,
@@ -28,8 +27,9 @@ import {
 } from "../components/ui";
 import { promptForText } from "../layout/platform";
 import { Status, useAction, useMachine } from "../layout/session";
-import { useWorkspaceLayout } from "../layout/workspace";
+import { Inspector, useWorkspaceLayout } from "../layout/workspace";
 import { leaveThreadIfTop, openNewThread, openSettings, selectThread } from "../router/navigation";
+import { headerActions, sidebarToggle, type HeaderAction } from "../router/routeOptions";
 import type { Screen } from "../router/routes";
 import { useChoices } from "./choices";
 import {
@@ -45,6 +45,7 @@ import {
   replyControls,
   seenForOpenThread,
 } from "./content";
+import { InspectorView, type InspectorPayload } from "./Inspector";
 import { TurnView } from "./Turn";
 import { PromptView } from "./Prompts";
 import { promptAccess } from "./promptAccess";
@@ -325,36 +326,24 @@ export function Threads({ navigation }: Screen<"Threads">) {
   useLayoutEffect(() => {
     navigation.setOptions({
       title: metrics.showSidebar ? "" : "Threads",
-      headerLeft: metrics.canToggleSidebar
-        ? () => (
-            <IconButton
-              icon="sidebar.left"
-              accessibilityLabel="Toggle sidebar"
-              variant="plain"
-              onPress={toggleSidebar}
-            />
-          )
-        : undefined,
-      headerRight: metrics.showSidebar
-        ? undefined
-        : () => (
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
-              {canStartNew && (
-                <IconButton
-                  icon="square.and.pencil"
-                  accessibilityLabel={newLabel}
-                  variant="plain"
-                  onPress={() => openNewThread(navigation)}
-                />
-              )}
-              <IconButton
-                icon="gearshape"
-                accessibilityLabel="Settings"
-                variant="plain"
-                onPress={() => openSettings(navigation)}
-              />
-            </View>
-          ),
+      ...sidebarToggle(metrics.canToggleSidebar ? toggleSidebar : undefined),
+      ...headerActions(
+        metrics.showSidebar
+          ? []
+          : [
+              ...(canStartNew
+                ? [
+                    {
+                      label: newLabel,
+                      icon: "square.and.pencil" as const,
+                      onPress: () => openNewThread(navigation),
+                    },
+                  ]
+                : []),
+              { label: "Settings", icon: "gearshape", onPress: () => openSettings(navigation) },
+            ],
+        { collapsed: false, menuLabel: "Thread list actions" },
+      ),
     });
   }, [
     navigation,
@@ -415,6 +404,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     transport,
   } = useMachine();
   const { metrics, toggleSidebar, closeInspectorAndRun } = useWorkspaceLayout();
+  const [inspected, setInspected] = useState<InspectorPayload | null>(null);
   const theme = useTheme();
   const thread = snapshot.threads.find((t) => t.id === id);
   const turns = snapshot.turns.filter((t) => t.thread === id);
@@ -460,94 +450,76 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync thread title, sidebar toggle, and native overflow menu into navigation header
   useLayoutEffect(() => {
-    const headerMenuItems: MenuItem[] = hasThread
-      ? [
-          { id: "rename", title: "Rename thread", icon: "pencil", disabled: menuDisabled },
-          ...(!threadArchived
-            ? [
-                {
-                  id: "mark_unread",
-                  title: "Mark unread",
-                  icon: "envelope.badge",
-                  disabled: menuDisabled,
-                },
-              ]
-            : []),
-          {
-            id: "archive",
-            title: threadArchived ? "Restore thread" : "Archive thread",
-            icon: threadArchived ? "tray.and.arrow.up" : "archivebox",
-            disabled: menuDisabled,
+    function rename() {
+      closeInspectorAndRun(() => {
+        promptForText({
+          title: "Rename thread",
+          defaultValue: threadTitle,
+          confirmLabel: "Rename",
+          appearance: theme.mode,
+          onConfirm: (nextTitle) => {
+            if (nextTitle !== threadTitle) {
+              void run(async () => {
+                await machine.request({ type: "rename", thread: id, title: nextTitle });
+              });
+            }
           },
-        ]
-      : [];
-
-    function onMenuSelect(actionId: string) {
-      if (!hasThread) return;
-      if (actionId === "rename") {
-        closeInspectorAndRun(() => {
-          promptForText({
-            title: "Rename thread",
-            defaultValue: threadTitle,
-            confirmLabel: "Rename",
-            appearance: theme.mode,
-            onConfirm: (nextTitle) => {
-              if (nextTitle !== threadTitle) {
-                void run(async () => {
-                  await machine.request({ type: "rename", thread: id, title: nextTitle });
-                });
-              }
-            },
-          });
         });
-        return;
-      }
-      if (actionId === "mark_unread") {
-        void run(async () => {
-          suppressSeenRef.current = true;
-          try {
-            await machine.request({ type: "mark_unread", thread: id });
-            leaveThreadIfTop(navigation, id, route.key);
-          } catch (reason) {
-            suppressSeenRef.current = false;
-            throw reason;
-          }
-        });
-        return;
-      }
-      if (actionId === "archive") {
-        void run(async () => {
-          await machine.request({ type: "archive", thread: id, archived: !threadArchived });
-          leaveThreadIfTop(navigation, id, route.key);
-        });
-      }
+      });
     }
+
+    function markUnread() {
+      void run(async () => {
+        suppressSeenRef.current = true;
+        try {
+          await machine.request({ type: "mark_unread", thread: id });
+          leaveThreadIfTop(navigation, id, route.key);
+        } catch (reason) {
+          suppressSeenRef.current = false;
+          throw reason;
+        }
+      });
+    }
+
+    function toggleArchived() {
+      void run(async () => {
+        await machine.request({ type: "archive", thread: id, archived: !threadArchived });
+        leaveThreadIfTop(navigation, id, route.key);
+      });
+    }
+
+    const actions: HeaderAction[] =
+      operate && hasThread
+        ? [
+            { label: "Rename thread", icon: "pencil", disabled: menuDisabled, onPress: rename },
+            ...(threadArchived
+              ? []
+              : [
+                  {
+                    label: "Mark unread",
+                    icon: "envelope.badge" as const,
+                    disabled: menuDisabled,
+                    onPress: markUnread,
+                  },
+                ]),
+            {
+              label: threadArchived ? "Restore thread" : "Archive thread",
+              icon: threadArchived ? "tray.and.arrow.up" : "archivebox",
+              disabled: menuDisabled,
+              onPress: toggleArchived,
+            },
+          ]
+        : [];
 
     navigation.setOptions({
       title: threadTitle || "Thread",
       headerBackVisible: !metrics.showSidebar,
       gestureEnabled: !metrics.showSidebar,
-      headerLeft: metrics.canToggleSidebar
-        ? () => (
-            <IconButton
-              icon="sidebar.left"
-              accessibilityLabel="Toggle sidebar"
-              variant="plain"
-              onPress={toggleSidebar}
-            />
-          )
-        : undefined,
-      headerRight:
-        operate && hasThread
-          ? () => (
-              <HeaderMenuButton
-                accessibilityLabel="Thread actions"
-                disabled={menuDisabled}
-                items={headerMenuItems}
-                onSelect={onMenuSelect}
-              />
-            )
-          : undefined,
+      ...sidebarToggle(metrics.canToggleSidebar ? toggleSidebar : undefined),
+      ...headerActions(actions, {
+        collapsed: metrics.widthClass === "compact",
+        menuLabel: "Thread actions",
+      }),
     });
   }, [
     navigation,
@@ -562,6 +534,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     menuDisabled,
     metrics.showSidebar,
     metrics.canToggleSidebar,
+    metrics.widthClass,
     toggleSidebar,
     closeInspectorAndRun,
     run,
@@ -712,6 +685,13 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
 
   return (
     <KeyboardPage headerOffset={header}>
+      <Inspector
+        open={inspected !== null}
+        title={inspected?.title ?? ""}
+        onClose={() => setInspected(null)}
+      >
+        {inspected ? <InspectorView payload={inspected} /> : null}
+      </Inspector>
       <Status />
       <Notice text={visibleSeenError} />
       <View style={{ flex: 1 }}>
@@ -791,6 +771,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           renderItem={({ item }) => (
             <TurnView
               turn={item}
+              onInspect={setInspected}
               onExpandDisclosure={() => {
                 follow.current = false;
               }}

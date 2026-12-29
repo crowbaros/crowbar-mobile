@@ -1,29 +1,27 @@
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
-import { Keyboard, Modal, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
-import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
-import type { TextSource } from "@crowbar/contracts";
+import {
+  createContext,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { Keyboard, StyleSheet, View } from "react-native";
+import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../design/tokens";
-import { Copy, IconButton } from "../components/ui";
+import { createInspectorStore } from "./inspectorStore";
+import {
+  InspectorSheet,
+  PaneStack,
+  supportsInspectorColumn,
+  WorkspaceSplit,
+  type PaneHeader,
+} from "./split";
 import { deriveWorkspaceMetrics, type WidthClass, type WorkspaceMetrics } from "./widthClass";
 
-export type InspectorPayload =
-  | {
-      readonly kind: "text";
-      readonly thread: string;
-      readonly turn: string;
-      readonly title: string;
-      readonly source: TextSource;
-      readonly preview?: string;
-    }
-  | {
-      readonly kind: "changes";
-      readonly thread: string;
-      readonly turn: string;
-      readonly title: string;
-      readonly count: number;
-      readonly incomplete: boolean;
-      readonly withOthers: number;
-    };
+type InspectorStore = ReturnType<typeof createInspectorStore<ReactNode>>;
 
 type WorkspaceLayoutValue = {
   readonly metrics: WorkspaceMetrics;
@@ -36,9 +34,6 @@ type WorkspaceLayoutValue = {
   readonly setThreadArchivedFilter: (archived: boolean) => void;
   readonly getThreadListOffset: (archived: boolean) => number;
   readonly setThreadListOffset: (archived: boolean, offset: number) => void;
-  readonly inspector: InspectorPayload | null;
-  readonly openInspector: (payload: InspectorPayload) => void;
-  readonly closeInspector: () => void;
   readonly closeInspectorAndRun: (action: () => void) => void;
   readonly getInspectorCache: (key: string) => unknown;
   readonly setInspectorCache: (key: string, value: unknown) => void;
@@ -47,11 +42,72 @@ type WorkspaceLayoutValue = {
 };
 
 const WorkspaceLayoutContext = createContext<WorkspaceLayoutValue | null>(null);
+const InspectorStoreContext = createContext<InspectorStore | null>(null);
 
 export function useWorkspaceLayout(): WorkspaceLayoutValue {
   const value = useContext(WorkspaceLayoutContext);
   if (!value) throw new Error("WorkspaceLayoutProvider missing");
   return value;
+}
+
+function useInspectorStore(): InspectorStore {
+  const store = useContext(InspectorStoreContext);
+  if (!store) throw new Error("WorkspaceLayoutProvider missing");
+  return store;
+}
+
+/**
+ * Declares a screen's inspector pane. Render it once per screen and drive it with `open`. The shell
+ * shows it in the trailing column or a form sheet, and calls `onClose` however it is dismissed.
+ * `children` mount in the shell, so they can use session and workspace context but not navigation.
+ */
+export function Inspector({
+  open,
+  title,
+  onClose,
+  children,
+}: {
+  readonly open: boolean;
+  readonly title: string;
+  readonly onClose: () => void;
+  readonly children: ReactNode;
+}) {
+  const store = useInspectorStore();
+  const owner = useId();
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- hand the declared pane to the native column or sheet that UIKit presents
+  useLayoutEffect(() => {
+    if (open) store.publish({ owner, title, content: children, onClose });
+    else store.retract(owner);
+  }, [store, owner, open, title, children, onClose]);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- dismiss the native pane when its screen unmounts
+  useLayoutEffect(() => () => store.retract(owner), [store, owner]);
+
+  return null;
+}
+
+function InspectorPaneHost({ id }: { readonly id: string }) {
+  const store = useInspectorStore();
+  const pane = useSyncExternalStore(store.subscribe, store.getShown);
+  return (
+    <PaneStack
+      id={id}
+      header={{
+        title: pane?.title ?? "",
+        headerRightBarButtonItems: [
+          {
+            type: "button",
+            icon: { type: "sfSymbol", name: "xmark" },
+            accessibilityLabel: "Close inspector",
+            onPress: store.close,
+          },
+        ],
+      }}
+    >
+      {pane?.content}
+    </PaneStack>
+  );
 }
 
 export function WorkspaceShell({
@@ -60,7 +116,7 @@ export function WorkspaceShell({
   selectedThreadId,
   hasActiveModal,
   sidebar,
-  renderInspector,
+  sidebarHeader,
   children,
 }: {
   readonly machineId: string | null;
@@ -68,13 +124,16 @@ export function WorkspaceShell({
   readonly selectedThreadId: string | null;
   readonly hasActiveModal: boolean;
   readonly sidebar: ReactNode;
-  readonly renderInspector: (payload: InspectorPayload, cacheKey: string) => ReactNode;
+  readonly sidebarHeader?: PaneHeader;
   readonly children: ReactNode;
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const { width, height } = useSafeAreaFrame();
   const hasMachine = machineId !== null;
+  const [inspectorStore] = useState(() => createInspectorStore<ReactNode>());
+  const inspectorOpen = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isOpen);
+  const sheetGone = useSyncExternalStore(inspectorStore.subscribe, inspectorStore.isSheetGone);
 
   const [sidebarState, setSidebarState] = useState<{
     readonly widthEpoch: number;
@@ -84,21 +143,7 @@ export function WorkspaceShell({
     readonly machineId: string | null;
     readonly archived: boolean;
   }>({ machineId, archived: false });
-  const [inspectorEntry, setInspectorEntry] = useState<{
-    readonly scopeId: number;
-    readonly machineId: string;
-    readonly payload: InspectorPayload;
-  } | null>(null);
-  const [retainedSheet, setRetainedSheet] = useState<{
-    readonly payload: InspectorPayload;
-    readonly cacheKey: string;
-  } | null>(null);
-  const [sheetTransition, setSheetTransition] = useState<{
-    readonly visible: boolean;
-    readonly dismissing: boolean;
-  }>({ visible: false, dismissing: false });
 
-  const pendingAfterSheetDismiss = useRef<(() => void) | null>(null);
   const inspectorCacheRef = useRef<{
     machineId: string | null;
     scopeId: number;
@@ -115,22 +160,7 @@ export function WorkspaceShell({
     offsets: new Map(),
   });
 
-  const activeInspector =
-    inspectorEntry &&
-    machineId !== null &&
-    selectedThreadId !== null &&
-    inspectorEntry.machineId === machineId &&
-    inspectorEntry.scopeId === scopeId &&
-    inspectorEntry.payload.thread === selectedThreadId
-      ? inspectorEntry.payload
-      : null;
-
-  const metrics = deriveWorkspaceMetrics(
-    width,
-    height,
-    activeInspector !== null,
-    insets.left + insets.right,
-  );
+  const metrics = deriveWorkspaceMetrics(width, height, insets.left + insets.right);
   const [widthEpochState, setWidthEpochState] = useState<{
     readonly widthClass: WidthClass;
     readonly epoch: number;
@@ -153,35 +183,16 @@ export function WorkspaceShell({
     sidebarState !== null &&
     sidebarState.widthEpoch === currentWidthEpoch &&
     sidebarState.machineId === machineId;
-  const showInspectorColumn =
-    hasMachine && metrics.inspectorMode === "column" && activeInspector !== null;
-  const showInspectorSheet =
-    hasMachine && metrics.inspectorMode === "sheet" && activeInspector !== null && !hasActiveModal;
+  const inspectorInColumn = metrics.inspectorMode === "column" && supportsInspectorColumn;
+  const showInspectorColumn = inspectorOpen && inspectorInColumn;
+  const showInspectorSheet = inspectorOpen && !inspectorInColumn && !hasActiveModal;
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- record that UIKit is about to present or dismiss the sheet, so other presentations wait for it
+  useLayoutEffect(() => {
+    inspectorStore.requestSheet(showInspectorSheet);
+  }, [inspectorStore, showInspectorSheet]);
 
   const threadArchivedFilter = filterState.machineId === machineId ? filterState.archived : false;
-
-  const activeCacheKey = activeInspector
-    ? activeInspector.kind === "text"
-      ? `${machineId}:${scopeId}:text:${activeInspector.thread}:${activeInspector.turn}:${JSON.stringify(activeInspector.source)}`
-      : `${machineId}:${scopeId}:changes:${activeInspector.thread}:${activeInspector.turn}`
-    : "";
-
-  const sheetContent =
-    showInspectorSheet && activeInspector
-      ? { payload: activeInspector, cacheKey: activeCacheKey }
-      : retainedSheet;
-
-  if (sheetTransition.visible !== showInspectorSheet) {
-    setSheetTransition({
-      visible: showInspectorSheet,
-      dismissing: !showInspectorSheet && sheetTransition.visible,
-    });
-  }
-  const isDismissingSheet =
-    !showInspectorSheet &&
-    (retainedSheet !== null ||
-      sheetTransition.dismissing ||
-      (sheetTransition.visible && !showInspectorSheet));
 
   function ensureScopedInspectorCache() {
     if (
@@ -257,57 +268,16 @@ export function WorkspaceShell({
     ensureScopedInspectorCache().scrollOffsets.set(key, offset);
   }
 
-  function openInspector(payload: InspectorPayload) {
-    if (machineId === null || selectedThreadId === null || payload.thread !== selectedThreadId) {
-      return;
-    }
-    setSidebarState(null);
-    pendingAfterSheetDismiss.current = null;
-    setInspectorEntry({ scopeId, machineId, payload });
-  }
-
-  function closeInspector() {
-    if (showInspectorSheet && activeInspector) {
-      setRetainedSheet({ payload: activeInspector, cacheKey: activeCacheKey });
-    }
-    setInspectorEntry(null);
-  }
-
   function closeInspectorAndRun(action: () => void) {
     setSidebarState(null);
-    if (showInspectorSheet && activeInspector) {
-      setRetainedSheet({ payload: activeInspector, cacheKey: activeCacheKey });
-      pendingAfterSheetDismiss.current = action;
-      setInspectorEntry(null);
-      return;
-    }
-    if (isDismissingSheet) {
-      pendingAfterSheetDismiss.current = action;
-      setInspectorEntry(null);
-      return;
-    }
-    setInspectorEntry(null);
-    action();
+    inspectorStore.closeAndRun(action);
   }
 
-  function handleSheetDismiss() {
-    setSheetTransition({ visible: false, dismissing: false });
-    setRetainedSheet(null);
-    const pending = pendingAfterSheetDismiss.current;
-    pendingAfterSheetDismiss.current = null;
-    pending?.();
+  function onSidebarVisibleChange(visible: boolean) {
+    if (!metrics.canToggleSidebar) return;
+    if (visible) openSidebar();
+    else closeSidebar();
   }
-
-  const sidebarInsets = { ...insets, right: 0 };
-  const mainInsets = hasActiveModal
-    ? insets
-    : {
-        ...insets,
-        left: showPersistentSidebar ? 0 : insets.left,
-        right: showInspectorColumn ? 0 : insets.right,
-      };
-  const inspectorInsets = { ...insets, left: 0 };
-  const sheetInsets = { top: 0, bottom: insets.bottom, left: insets.left, right: insets.right };
 
   return (
     <WorkspaceLayoutContext.Provider
@@ -322,9 +292,6 @@ export function WorkspaceShell({
         setThreadArchivedFilter,
         getThreadListOffset,
         setThreadListOffset,
-        inspector: activeInspector,
-        openInspector,
-        closeInspector,
         closeInspectorAndRun,
         getInspectorCache,
         setInspectorCache,
@@ -332,195 +299,40 @@ export function WorkspaceShell({
         setInspectorScrollOffset,
       }}
     >
-      <View style={[shellStyles.root, { backgroundColor: theme.bg.canvas }]}>
-        {showPersistentSidebar ? (
-          <SafeAreaInsetsContext.Provider key="sidebar-pane" value={sidebarInsets}>
-            <View
-              style={[
-                shellStyles.sidebarPane,
-                {
-                  width: metrics.sidebarWidth + insets.left,
-                  backgroundColor: theme.bg.canvas,
-                  borderRightColor: theme.border.subtle,
-                },
-              ]}
-            >
-              {sidebar}
-            </View>
-          </SafeAreaInsetsContext.Provider>
-        ) : null}
-
-        <SafeAreaInsetsContext.Provider key="main-pane" value={mainInsets}>
-          <View style={shellStyles.mainPane}>
-            <View
-              style={shellStyles.flex}
-              accessibilityElementsHidden={showFloatingSidebar}
-              importantForAccessibility={showFloatingSidebar ? "no-hide-descendants" : "auto"}
-            >
-              {children}
-            </View>
-            {showFloatingSidebar ? (
-              <View
-                style={shellStyles.overlayRoot}
-                accessibilityViewIsModal
-                onAccessibilityEscape={closeSidebar}
-                pointerEvents="box-none"
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Close sidebar"
-                  onPress={closeSidebar}
-                  style={[shellStyles.scrim, { backgroundColor: theme.bg.canvas }]}
-                />
-                <SafeAreaInsetsContext.Provider value={sidebarInsets}>
-                  <View
-                    style={[
-                      shellStyles.floatingSidebar,
-                      {
-                        width: metrics.sidebarWidth + insets.left,
-                        backgroundColor: theme.bg.canvas,
-                        borderRightColor: theme.border.subtle,
-                      },
-                    ]}
-                  >
-                    {sidebar}
-                  </View>
-                </SafeAreaInsetsContext.Provider>
-              </View>
-            ) : null}
-          </View>
-        </SafeAreaInsetsContext.Provider>
-
-        {showInspectorColumn && activeInspector ? (
-          <SafeAreaInsetsContext.Provider key="inspector-pane" value={inspectorInsets}>
-            <View
-              style={[
-                shellStyles.inspectorPane,
-                {
-                  width: metrics.inspectorWidth + insets.right,
-                  backgroundColor: theme.bg.canvas,
-                  borderLeftColor: theme.border.subtle,
-                },
-              ]}
-            >
-              <View
-                style={[
-                  shellStyles.inspectorHeader,
-                  {
-                    paddingTop: insets.top,
-                    paddingRight: Math.max(6, insets.right),
-                    backgroundColor: theme.bg.surface,
-                    borderBottomColor: theme.border.subtle,
-                  },
-                ]}
-              >
-                <Copy kind="label" numberOfLines={1} style={shellStyles.flex}>
-                  {activeInspector.title}
-                </Copy>
-                <IconButton
-                  icon="xmark"
-                  accessibilityLabel="Close inspector"
-                  variant="plain"
-                  onPress={closeInspector}
-                />
-              </View>
-              <View style={shellStyles.flex}>
-                {renderInspector(activeInspector, activeCacheKey)}
-              </View>
-            </View>
-          </SafeAreaInsetsContext.Provider>
-        ) : null}
-      </View>
-
-      <Modal
-        visible={showInspectorSheet}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={closeInspector}
-        onDismiss={handleSheetDismiss}
-      >
-        {sheetContent ? (
-          <SafeAreaInsetsContext.Provider value={sheetInsets}>
-            <View style={[shellStyles.flex, { backgroundColor: theme.bg.canvas }]}>
-              <View
-                style={[
-                  shellStyles.inspectorHeader,
-                  {
-                    paddingLeft: Math.max(16, insets.left),
-                    paddingRight: Math.max(6, insets.right),
-                    backgroundColor: theme.bg.surface,
-                    borderBottomColor: theme.border.subtle,
-                  },
-                ]}
-              >
-                <Copy kind="label" numberOfLines={1} style={shellStyles.flex}>
-                  {sheetContent.payload.title}
-                </Copy>
-                <IconButton
-                  icon="xmark"
-                  accessibilityLabel="Close inspector"
-                  variant="plain"
-                  onPress={closeInspector}
-                />
-              </View>
-              <View style={shellStyles.flex}>
-                {renderInspector(sheetContent.payload, sheetContent.cacheKey)}
-              </View>
-            </View>
-          </SafeAreaInsetsContext.Provider>
-        ) : null}
-      </Modal>
+      <InspectorStoreContext.Provider value={inspectorStore}>
+        <View style={[shellStyles.root, { backgroundColor: theme.bg.canvas }]}>
+          <WorkspaceSplit
+            metrics={metrics}
+            sidebarVisible={showPersistentSidebar || showFloatingSidebar}
+            inspectorVisible={showInspectorColumn}
+            onSidebarVisibleChange={onSidebarVisibleChange}
+            onInspectorHide={() => {
+              if (showInspectorColumn) inspectorStore.close();
+              else inspectorStore.columnHidden();
+            }}
+            sidebar={
+              metrics.showSidebar ? (
+                <PaneStack id="sidebar" header={sidebarHeader}>
+                  {sidebar}
+                </PaneStack>
+              ) : null
+            }
+            detail={children}
+            inspector={inspectorInColumn ? <InspectorPaneHost id="inspector-column" /> : null}
+          />
+          <InspectorSheet
+            open={showInspectorSheet}
+            onDismissed={inspectorStore.sheetDismissed}
+            onNativeDismiss={inspectorStore.sheetDismissedByUser}
+          >
+            {showInspectorSheet || !sheetGone ? <InspectorPaneHost id="inspector-sheet" /> : null}
+          </InspectorSheet>
+        </View>
+      </InspectorStoreContext.Provider>
     </WorkspaceLayoutContext.Provider>
   );
 }
 
 const shellStyles = StyleSheet.create({
-  root: {
-    flex: 1,
-    flexDirection: "row",
-  },
-  flex: {
-    flex: 1,
-  },
-  sidebarPane: {
-    borderRightWidth: StyleSheet.hairlineWidth,
-    flexShrink: 0,
-  },
-  mainPane: {
-    flex: 1,
-    minWidth: 0,
-  },
-  overlayRoot: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
-    flexDirection: "row",
-  },
-  scrim: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
-    opacity: 0.55,
-  },
-  floatingSidebar: {
-    height: "100%",
-    borderRightWidth: StyleSheet.hairlineWidth,
-  },
-  inspectorPane: {
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    flexShrink: 0,
-  },
-  inspectorHeader: {
-    minHeight: 52,
-    paddingLeft: 16,
-    paddingRight: 6,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
+  root: { flex: 1 },
 });

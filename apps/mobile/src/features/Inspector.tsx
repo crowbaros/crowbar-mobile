@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
+import type { TextSource } from "@crowbar/contracts";
 import {
   Button,
   CodeBlock,
@@ -11,7 +12,7 @@ import {
   styles,
 } from "../components/ui";
 import { useMachine } from "../layout/session";
-import { useWorkspaceLayout, type InspectorPayload } from "../layout/workspace";
+import { useWorkspaceLayout } from "../layout/workspace";
 import {
   createChangesLoader,
   createTextLoader,
@@ -20,6 +21,25 @@ import {
   type InspectorChangesState,
   type InspectorTextState,
 } from "./inspectorLoader";
+
+export type InspectorPayload =
+  | {
+      readonly kind: "text";
+      readonly thread: string;
+      readonly turn: string;
+      readonly title: string;
+      readonly source: TextSource;
+      readonly preview?: string;
+    }
+  | {
+      readonly kind: "changes";
+      readonly thread: string;
+      readonly turn: string;
+      readonly title: string;
+      readonly count: number;
+      readonly incomplete: boolean;
+      readonly withOthers: number;
+    };
 
 function normalizeCachedText(cached: InspectorTextState | undefined): InspectorTextState {
   if (!cached) return initialTextState();
@@ -250,15 +270,11 @@ function ChangesInspector({
   );
 }
 
-export function InspectorView({
-  payload,
-  cacheKey,
-}: {
-  readonly payload: InspectorPayload;
-  readonly cacheKey: string;
-}) {
+export function InspectorView({ payload }: { readonly payload: InspectorPayload }) {
   if (payload.kind === "text") {
+    const cacheKey = `text:${payload.thread}:${payload.turn}:${JSON.stringify(payload.source)}`;
     return <TextInspector key={cacheKey} payload={payload} cacheKey={cacheKey} />;
   }
+  const cacheKey = `changes:${payload.thread}:${payload.turn}`;
   return <ChangesInspector key={cacheKey} payload={payload} cacheKey={cacheKey} />;
 }
