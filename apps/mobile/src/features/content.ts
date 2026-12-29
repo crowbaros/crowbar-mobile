@@ -343,9 +343,9 @@ export function textWindow(text: string, limit: number, fromEnd: boolean) {
   return { pieces, hidden };
 }
 
-/** The line that says most in one row: the first, or for a failure the last, where tools report it. */
-export function telling(preview: string, failed: boolean): string | undefined {
-  const nearby = failed ? preview.slice(-2000).split("\n").reverse() : preview.split("\n", 20);
+/** One line for a closed row. Tools report progress and failures last, and everything else first. */
+export function telling(preview: string, fromEnd: boolean): string | undefined {
+  const nearby = fromEnd ? preview.slice(-2000).split("\n").reverse() : preview.split("\n", 20);
   return nearby
     .map((line) => line.trim())
     .find(Boolean)

@@ -29,7 +29,12 @@ export function DisclosureStack({ children }: { readonly children: ReactNode }) 
 
 /** The rows inside an opened row. */
 export function DisclosureList({ children }: { readonly children: ReactNode }) {
-  return <View style={disclosureStyles.list}>{children}</View>;
+  const theme = useTheme();
+  return (
+    <View style={[disclosureStyles.list, { borderLeftColor: theme.border.subtle }]}>
+      {children}
+    </View>
+  );
 }
 
 /**
@@ -233,6 +238,9 @@ const disclosureStyles = StyleSheet.create({
     gap: spacing.sm,
   },
   list: {
-    paddingLeft: spacing.lg,
+    marginLeft: ICON_SLOT / 2,
+    marginBottom: spacing.xs,
+    paddingLeft: spacing.md,
+    borderLeftWidth: 1,
   },
 });

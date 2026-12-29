@@ -176,7 +176,7 @@ export function StepRow({
   const { status, label } = stepState(step.state);
   const thought = step.kind === "thought";
   const running = thought ? live : status === "running";
-  const line = telling(step.preview, status === "error");
+  const line = telling(step.preview, status === "error" || status === "running");
   const summary = thought ? line?.replace(/[*#`]+/g, "") : line;
 
   function inspect() {

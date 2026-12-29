@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import type { Turn } from "@crowbar/contracts";
+import { spacing } from "../design/tokens";
 import {
   Copy,
   DisclosureList,
@@ -82,14 +83,16 @@ function Burst({
   const count = countSteps(steps.length);
   const failures = countFailures(steps);
   // Next to "1 failed", the name of the last step would read as the one that did.
-  const last = expanded || failures ? undefined : lastStep(steps, (step) => step.kind === "work");
+  const last = failures ? undefined : lastStep(steps, (step) => step.kind === "work");
   const earlier = showAll ? 0 : Math.max(0, steps.length - SHOWN_AT_ONCE);
   const shown = steps.slice(earlier);
 
   return (
     <DisclosureRow
-      title={current ? (current.kind === "thought" ? "Thinking" : current.title) : count}
-      summary={current ? count : last?.title}
+      title={
+        current && !expanded ? (current.kind === "thought" ? "Thinking" : current.title) : count
+      }
+      summary={expanded ? undefined : current ? count : last?.title}
       alert={failureLabel(failures)}
       status={current ? "running" : "neutral"}
       icon="list.bullet"
@@ -143,7 +146,7 @@ function SubagentMessage({
 }) {
   const label = roleLabel(part.role);
   return (
-    <View style={styles.group}>
+    <View style={[styles.group, { paddingVertical: spacing.xs }]}>
       <Copy kind="note" tone="agent">
         {label}
       </Copy>
