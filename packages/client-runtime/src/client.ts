@@ -131,6 +131,9 @@ export class MachineClient {
     readonly turns: readonly Turn[];
     readonly threads: ReadonlyMap<string, ThreadTurns>;
   };
+  /** Threads whose newest turns were read since the last snapshot that replaced this view. */
+  private caughtUp = new Set<string>();
+  private bridged = new Map<string, { own: ThreadTurns; offline: Turn[]; turns: ThreadTurns }>();
   private checkpoint?: Timer;
   private pendingDrafts = new Set<string>();
   private sentDrafts = new Set<string>();
@@ -192,12 +195,27 @@ export class MachineClient {
     };
   };
 
-  /** Lets a transcript row follow its own turn instead of every machine state. */
+  /**
+   * Lets a transcript row follow its own turn instead of every machine state. A new snapshot holds
+   * little more than each thread's latest turn, so the saved ones stay until the thread is read
+   * again. Without them the reader would lose their place.
+   */
   threadTurns(thread: string): ThreadTurns {
-    const { turns } = this.visible.snapshot;
+    const { snapshot, sync } = this.visible;
+    const { turns } = snapshot;
     if (this.indexed?.turns !== turns)
       this.indexed = { turns, threads: turnsByThread(turns, this.indexed?.threads) };
-    return this.indexed.threads.get(thread) ?? noTurns;
+    const own = this.indexed.threads.get(thread) ?? noTurns;
+    if (sync !== "live" || this.caughtUp.has(thread)) return own;
+    const { offline } = this;
+    const known = this.bridged.get(thread);
+    if (known?.own === own && known.offline === offline) return known.turns;
+    const saved = offline.filter((turn) => turn.thread === thread);
+    const merged = mergeTurns({ ...snapshot, turns: saved }, Array.from(own.byId.values()));
+    const previous = known && new Map([[thread, known.turns]]);
+    const result = turnsByThread(merged.turns, previous).get(thread) ?? noTurns;
+    this.bridged.set(thread, { own, offline, turns: result });
+    return result;
   }
 
   private update(change: Partial<MachineState>) {
@@ -584,6 +602,10 @@ export class MachineClient {
       this.offline = previous.turns.filter(
         (turn) => turn.state !== "running" && ids.has(turn.thread) && !current.has(turnKey(turn)),
       );
+      if (!unchanged) {
+        this.caughtUp.clear();
+        this.bridged.clear();
+      }
       this.save(snapshot, cursor, this.state.snapshotVersion + (unchanged ? 0 : 1));
       this.live();
       return;
@@ -700,14 +722,33 @@ export class MachineClient {
       this.changed.set(key, reply.cursor.sequence);
       return turn;
     });
-    this.save(mergeTurns(snapshot, merged), cursor);
-    if (!reply.more) return undefined;
     const boundary = reply.turns
       .filter((turn) => turn.thread === thread)
       .sort(compareTurns)[0]?.turn;
+    let kept: Turn[] = [];
+    if (!before) {
+      if (reply.more && boundary) kept = this.savedUpTo(thread, boundary);
+      this.caughtUp.add(thread);
+      this.bridged.delete(thread);
+    }
+    this.save(mergeTurns({ ...snapshot, turns: [...kept, ...snapshot.turns] }, merged), cursor);
+    if (!reply.more) return undefined;
     if (!boundary || (before && BigInt(boundary) >= BigInt(before)))
       throw new Error("Invalid history page.");
-    return boundary;
+    return kept.at(-1)?.turn ?? boundary;
+  }
+
+  /** The saved turns that lead up to `boundary` without a gap, newest first. */
+  private savedUpTo(thread: string, boundary: string) {
+    const saved = new Map(
+      this.offline.flatMap((turn) => (turn.thread === thread ? [[turn.turn, turn]] : [])),
+    );
+    const turns: Turn[] = [];
+    for (let at = BigInt(boundary) - 1n; ; at--) {
+      const turn = saved.get(String(at));
+      if (!turn) return turns;
+      turns.push(turn);
+    }
   }
 
   private waitFor(cursor: Cursor, revision: number) {

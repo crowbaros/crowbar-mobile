@@ -852,6 +852,53 @@ test("offline history survives a host epoch but never fills the live view or rev
   assert.deepEqual(new Client(cache, auth).machine(registration.id).getState().snapshot.turns, []);
 });
 
+test("a thread keeps its saved turns through a new snapshot until its newest page connects to them", async (t) => {
+  const { start, machine, auth } = setup(t);
+  const socket = await start();
+  const done = (n: number, answer = "") => ({
+    ...turn,
+    turn: String(n),
+    state: "done" as const,
+    answer,
+  });
+  const shown = () => machine.threadTurns(thread.id).ids.map(Number);
+  const page = (turns: Turn[], more: boolean) => {
+    auth.request = async () => ({
+      type: "turns",
+      cursor: machine.getState().cursor!,
+      turns,
+      more,
+    });
+    return machine.history(thread.id);
+  };
+  const restart = (epoch: string, latest: number) =>
+    socket.receive({
+      type: "resync",
+      cursor: cursor(0, epoch.repeat(32)),
+      snapshot: { ...snapshot, turns: [done(latest)] },
+    });
+  socket.receive(initial(0, { ...snapshot, turns: [1, 2, 3, 4, 5].map((n) => done(n)) }));
+
+  restart("c", 6);
+  assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6]);
+  assert.equal(machine.threadTurns(thread.id), machine.threadTurns(thread.id));
+  auth.request = async () => ({ type: "error", message: "Busy" });
+  await assert.rejects(machine.history(thread.id));
+  assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6]);
+
+  assert.equal(await page([done(4, "new"), done(5, "new"), done(6)], true), "1");
+  assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6]);
+  assert.equal(machine.threadTurns(thread.id).byId.get("4")!.answer, "new");
+
+  restart("d", 10);
+  assert.equal(await page([done(9), done(10)], true), "9");
+  assert.deepEqual(shown(), [9, 10]);
+
+  restart("e", 10);
+  assert.equal(await page([done(10)], false), undefined);
+  assert.deepEqual(shown(), [10]);
+});
+
 test("history returns the page boundary even if an older active turn is already in the snapshot", async (t) => {
   const { start, machine, auth } = setup(t);
   const socket = await start();
