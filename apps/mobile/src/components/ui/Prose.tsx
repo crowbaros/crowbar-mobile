@@ -61,9 +61,10 @@ function proseStyle(theme: ThemeTokens, fontScale: number): MarkdownStyle {
       ...body,
       bulletColor: theme.text.muted,
       markerColor: theme.text.muted,
-      // Bullets, numbers and checkboxes share one column, which grows with the text.
-      markerMinWidth: 24 * fontScale,
-      gapWidth: spacing.sm * fontScale,
+      // Bullets, numbers and checkboxes share one column. It grows with the text, up to a point: at the
+      // largest sizes the words need the width more.
+      markerMinWidth: 24 * Math.min(fontScale, 1.5),
+      gapWidth: spacing.sm * Math.min(fontScale, 1.5),
       itemSpacing: spacing.xs,
     },
     taskList: {

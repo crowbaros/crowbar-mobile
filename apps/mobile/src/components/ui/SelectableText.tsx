@@ -35,7 +35,13 @@ export function SelectableText({
       style={[
         code ? styles.code : styles.body,
         // A text view puts the extra line height above the letters; the offset centers them again.
-        { color: theme.text.primary, padding: 0, paddingTop: 0, paddingBottom: 0, top: -2 },
+        {
+          color: theme.text.primary,
+          padding: 0,
+          paddingTop: 0,
+          paddingBottom: 0,
+          top: -2 * fontScale,
+        },
         style,
       ]}
     >

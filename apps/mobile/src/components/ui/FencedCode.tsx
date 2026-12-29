@@ -67,7 +67,7 @@ export function FencedCode({
         </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Wrap lines"
+          accessibilityLabel={`Wrap ${label} code`}
           accessibilityState={{ selected: wrapped }}
           onPress={() => onWrappedChange(!wrapped)}
           style={({ pressed }) => [

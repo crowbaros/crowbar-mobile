@@ -23,11 +23,18 @@ export function MessageBubble({
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
   const maxHeight =
-    expanded === false ? collapsedLines * styles.body.lineHeight * fontScale : undefined;
+    expanded === false
+      ? collapsedLines * styles.body.lineHeight * fontScale + bubbleStyles.text.paddingTop
+      : undefined;
   return (
     <View style={[bubbleStyles.bubble, { backgroundColor: theme.bg.surface }]}>
       <View style={{ maxHeight, overflow: "hidden" }}>
-        <SelectableText text={text} />
+        <SelectableText
+          text={text}
+          style={
+            expanded === undefined ? bubbleStyles.text : { ...bubbleStyles.text, paddingBottom: 0 }
+          }
+        />
       </View>
       {expanded !== undefined ? (
         <View style={bubbleStyles.more}>
@@ -39,7 +46,7 @@ export function MessageBubble({
           />
         </View>
       ) : null}
-      {children}
+      {children ? <View style={bubbleStyles.details}>{children}</View> : null}
     </View>
   );
 }
@@ -49,10 +56,16 @@ const bubbleStyles = StyleSheet.create({
     alignSelf: "flex-end",
     maxWidth: 560,
     marginLeft: spacing.xxl + spacing.lg,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm + 2,
     borderRadius: radius.xl,
     borderCurve: "continuous",
+    overflow: "hidden",
   },
-  more: { alignSelf: "flex-start", marginLeft: -spacing.md, marginBottom: -spacing.sm },
+  // On the text itself, so pressing anywhere in the bubble starts a selection.
+  text: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm + 2,
+    paddingBottom: spacing.sm + 2,
+  },
+  more: { alignSelf: "flex-start", marginLeft: spacing.xs },
+  details: { paddingHorizontal: spacing.sm, paddingBottom: spacing.sm },
 });

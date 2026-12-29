@@ -152,7 +152,7 @@ export function markdownSample(streaming: boolean) {
     turns: streaming
       ? [turn("markdown", 1, "Write the station guide.", "", { state: "running" })]
       : [
-          turn("markdown", 1, question, prose),
+          turn("markdown", 1, question, prose, { cut: [{ type: "message" }] }),
           turn("markdown", 2, "What if a page tries something odd?", untrusted),
           turn("markdown", 3, "Now show me the code.", code),
         ],
