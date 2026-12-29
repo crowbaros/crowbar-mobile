@@ -324,15 +324,18 @@ test("offline-and-reconnecting reconnects from the status menu and keeps the dra
     draftValue: string,
     editable = true,
     afterReconnect: "Live" | "Offline" = "Live",
+    slowStatus: "Connecting" | "Live" = "Connecting",
   ): ScenarioDriver => {
     let scene = "offline";
     let menuOpen = false;
     let reconnected = false;
+    let settled = false;
     let theme: "light" | "dark" = "light";
     return {
       openScene(nextScene, nextTheme) {
         scene = nextScene;
         theme = nextTheme;
+        reconnected = settled = false;
       },
       snapshot() {
         const marker = {
@@ -409,7 +412,7 @@ test("offline-and-reconnecting reconnects from the status menu and keeps the dra
               index: 1,
               parentIndex: 0,
               kind: "static-text",
-              label: "Threads, Sample desktop, Live",
+              label: `Threads, Sample desktop, ${settled ? "Live" : slowStatus}`,
               rect: { x: 16, y: 80, width: 240, height: 24 },
             },
           ],
@@ -422,7 +425,9 @@ test("offline-and-reconnecting reconnects from the status menu and keeps the dra
       fill() {},
       scroll() {},
       swipe() {},
-      waitForText() {},
+      waitForText(pattern) {
+        if (scene === "reconnecting" && pattern.endsWith("Live")) settled = true;
+      },
       waitForSelector() {},
       waitForAbsent() {},
     };
@@ -437,6 +442,10 @@ test("offline-and-reconnecting reconnects from the status menu and keeps the dra
   assert.throws(
     () => scenario.run(makeDriver("Keep the station names on one line.", true, "Offline")),
     /offline-recovered/,
+  );
+  assert.throws(
+    () => scenario.run(makeDriver("Keep the station names on one line.", true, "Live", "Live")),
+    /reconnecting/,
   );
   assert.doesNotThrow(() => scenario.run(makeDriver("Keep the station names on one line.")));
 });

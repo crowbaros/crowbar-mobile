@@ -53,6 +53,8 @@ function connection(scopes = ["lever:read", "lever:operate"]) {
     },
     reconnect: () => {
       calls.push("reconnect");
+      // The real client saves drafts first, which reports the old state once more.
+      set(state.transport);
       set("connecting");
     },
     retryAuthentication: () => {

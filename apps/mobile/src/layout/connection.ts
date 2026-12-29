@@ -80,7 +80,6 @@ export class SettledConnection {
   private shown: ConnectionKind | null = null;
   private announced?: ConnectionKind | null;
   private blip?: ReturnType<typeof setTimeout>;
-  private recovering = false;
   private listeners = new Set<() => void>();
   private release?: () => void;
 
@@ -105,23 +104,21 @@ export class SettledConnection {
       this.clear();
       this.shown = null;
       this.announced = undefined;
-      this.recovering = false;
     };
   };
 
   recover() {
-    this.announced = null;
-    this.recovering = true;
     const kind = connectionKind(this.source);
     if (kind === "offline") this.source.reconnect();
     else if (kind === "revoked" || kind === "unsupported") this.source.retryAuthentication();
+    this.announced = null;
     this.show();
   }
 
   private settle() {
     const kind = connectionKind(this.source);
     // Automatic retries to a sleeping machine can hang, so Offline and its Reconnect stay up.
-    if (kind === "connecting" && this.shown === "offline" && !this.recovering) this.clear();
+    if (kind === "connecting" && this.shown === "offline") this.clear();
     else if (passing(this.shown) || kind === this.shown) this.show();
     else if (passing(kind) || kind === "offline") this.wait(BLIP_MS);
     else this.show();
@@ -148,7 +145,6 @@ export class SettledConnection {
       for (const listener of this.listeners) listener();
     }
     if (passing(kind)) return;
-    this.recovering = false;
     if (kind === this.announced) return;
     const { action, spoken } = copy[kind];
     if (action || this.announced !== undefined) {

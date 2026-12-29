@@ -343,39 +343,44 @@ export const scenarios: readonly Scenario[] = [
     id: "offline-and-reconnecting",
     summary: "Reconnect from the offline status menu, and watch a slow connection return to Live",
     run(driver) {
-      const offline = openAndVerifyPreview(driver, "offline", "light", "Offline");
-      assertCleanLayout(offline, "offline");
-      const status = findRef(offline, /Sample desktop, Offline$/);
-      assertTextPresent(
-        offline,
-        /Check the route card|useful offline|Central Station/i,
-        "offline-saved-turn",
-      );
-      assertEditableValue(
-        offline,
-        /Draft saved on this device/i,
-        /Keep the station names on one line/i,
-        "offline-draft-text",
-      );
+      for (const theme of ["light", "dark"] as const) {
+        const offline = openAndVerifyPreview(driver, "offline", theme, "Offline");
+        assertCleanLayout(offline, "offline");
+        const status = findRef(offline, /Sample desktop, Offline$/);
+        assertTextPresent(
+          offline,
+          /Check the route card|useful offline|Central Station/i,
+          "offline-saved-turn",
+        );
+        assertEditableValue(
+          offline,
+          /Draft saved on this device/i,
+          /Keep the station names on one line/i,
+          "offline-draft-text",
+        );
 
-      driver.press(status);
-      driver.waitForText("Reconnect", 10_000);
-      driver.press(findRef(snapshotInPreview(driver, "offline", "light"), /^Reconnect$/));
-      driver.waitForText("Sample desktop, Live", 10_000);
-      const recovered = snapshotInPreview(driver, "offline", "light");
-      assertCleanLayout(recovered, "offline-recovered");
-      assertTextAbsent(recovered, /Offline$|Machine offline/, "offline-recovered");
-      assertEditableValue(
-        recovered,
-        /Reply/i,
-        /Keep the station names on one line/i,
-        "offline-recovered-draft",
-      );
+        driver.press(status);
+        driver.waitForText("Reconnect", 10_000);
+        driver.press(findRef(snapshotInPreview(driver, "offline", theme), /^Reconnect$/));
+        driver.waitForText("Sample desktop, Live", 10_000);
+        const recovered = snapshotInPreview(driver, "offline", theme);
+        assertCleanLayout(recovered, "offline-recovered");
+        assertTextAbsent(recovered, /Offline$|Machine offline/, "offline-recovered");
+        assertEditableValue(
+          recovered,
+          /Reply/i,
+          /Keep the station names on one line/i,
+          "offline-recovered-draft",
+        );
 
-      const live = openAndVerifyPreview(driver, "reconnecting", "dark", "Sample desktop, Live");
-      assertCleanLayout(live, "reconnected-live");
-      assertTextPresent(live, /Sample desktop, Live$/, "reconnected-live");
-      assertTextAbsent(live, /Connecting/, "reconnected-live");
+        const connecting = openAndVerifyPreview(driver, "reconnecting", theme, "Connecting");
+        assertTextPresent(connecting, /Sample desktop, Connecting$/, "reconnecting");
+        driver.waitForText("Sample desktop, Live", 10_000);
+        const live = snapshotInPreview(driver, "reconnecting", theme);
+        assertCleanLayout(live, "reconnected-live");
+        assertTextPresent(live, /Sample desktop, Live$/, "reconnected-live");
+        assertTextAbsent(live, /Connecting/, "reconnected-live");
+      }
     },
   },
   {
