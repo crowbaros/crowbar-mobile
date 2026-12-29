@@ -32,8 +32,14 @@ final class CrowbarSplitContainerView: ExpoView {
     }.first
   }
 
-  private func configureColumns() {
-    guard let split = splitController else { return }
+  private func configureColumns(retry: Bool = true) {
+    guard let split = splitController else {
+      // The host can attach its controller after this view's last layout.
+      if retry, window != nil {
+        DispatchQueue.main.async { [weak self] in self?.configureColumns(retry: false) }
+      }
+      return
+    }
     var columns: [UISplitViewController.Column] = [.primary, .secondary]
     if #available(iOS 26.0, *) { columns.append(.inspector) }
     for column in columns {
@@ -56,12 +62,19 @@ final class CrowbarSplitContainerView: ExpoView {
   private func hideColumnBar(of navigation: UINavigationController) {
     let coordinatorKey = "headerCoordinator"
     let flagSetter = NSSelectorFromString("setShowsNavigationBarWithoutHeaderConfig:")
-    if let root = navigation.viewControllers.first,
-      root.responds(to: NSSelectorFromString(coordinatorKey)),
-      let coordinator = root.value(forKey: coordinatorKey) as? NSObject,
-      coordinator.responds(to: flagSetter)
-    {
-      coordinator.setValue(false, forKey: "showsNavigationBarWithoutHeaderConfig")
+    let flagKey = "showsNavigationBarWithoutHeaderConfig"
+    if let root = navigation.viewControllers.first {
+      if root.responds(to: NSSelectorFromString(coordinatorKey)),
+        let coordinator = root.value(forKey: coordinatorKey) as? NSObject,
+        coordinator.responds(to: NSSelectorFromString(flagKey)),
+        coordinator.responds(to: flagSetter)
+      {
+        if coordinator.value(forKey: flagKey) as? Bool != false {
+          coordinator.setValue(false, forKey: flagKey)
+        }
+      } else {
+        assertionFailure("react-native-screens changed how a plain split column shows its bar")
+      }
     }
     if !navigation.isNavigationBarHidden {
       navigation.setNavigationBarHidden(true, animated: false)
