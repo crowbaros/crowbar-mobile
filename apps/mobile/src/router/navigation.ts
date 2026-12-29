@@ -57,6 +57,16 @@ export function leaveThreadFromRoot(navigation: RootNav, id: string): void {
   navigation.dispatch(CommonActions.reset(resetToThreadsRoot(state?.routes)));
 }
 
+export function leaveThreadIfTop<Name extends keyof Routes>(
+  navigation: StackNav<Name>,
+  id: string,
+  routeKey?: string,
+): void {
+  const state = navigation.getState();
+  if (!isTopThread(state, id, routeKey)) return;
+  navigation.dispatch(CommonActions.reset(resetToThreadsRoot(state.routes)));
+}
+
 export function replaceWithThread<Name extends keyof Routes>(
   navigation: StackNav<Name>,
   id: string,
@@ -71,13 +81,6 @@ export function openNewThread<Name extends keyof Routes>(navigation: StackNav<Na
 
 export function openNewThreadFromRoot(navigation: RootNav): void {
   if (navigation.isReady()) navigation.navigate("New");
-}
-
-export function openThreadOptions<Name extends keyof Routes>(
-  navigation: StackNav<Name>,
-  id: string,
-): void {
-  navigation.navigate("Options", { id });
 }
 
 export function openSettings<Name extends keyof Routes>(navigation: StackNav<Name>): void {

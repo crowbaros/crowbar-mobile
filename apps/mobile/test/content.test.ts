@@ -3,6 +3,9 @@ import { test } from "node:test";
 import { type Row, type Thread } from "@crowbar/contracts";
 import {
   activity,
+  decodeOptionId,
+  encodeOptionId,
+  NULL_MENU_ID,
   relativeActivity,
   replyControls,
   readOutput,
@@ -36,6 +39,14 @@ function thread(id: string, project: string | null, updated: string): Thread {
     effort: null,
   };
 }
+
+test("nullable menu option IDs round-trip without colliding with sentinel values", () => {
+  assert.equal(decodeOptionId(NULL_MENU_ID), null);
+  for (const raw of ["__none__", "__default__", "none", "id:nested", "app"]) {
+    assert.notEqual(encodeOptionId(raw), NULL_MENU_ID);
+    assert.equal(decodeOptionId(encodeOptionId(raw)), raw);
+  }
+});
 
 test("relativeActivity formats Unix seconds/ms concisely and ignores small sort keys", () => {
   const nowMs = 1_800_003_600_000;

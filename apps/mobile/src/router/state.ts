@@ -6,7 +6,7 @@ type RouteEntry = {
 
 type RouteState = { readonly routes?: readonly RouteEntry[] } | undefined;
 
-const MODAL_ROUTES = new Set(["New", "Options", "Settings", "Pair"]);
+const MODAL_ROUTES = new Set(["New", "Settings", "Pair"]);
 
 export function activeThreadFromState(state: RouteState): string | null {
   const routes = state?.routes;
@@ -45,9 +45,10 @@ export function resetToThreadRoutes(
   };
 }
 
-export function isTopThread(state: RouteState, id: string): boolean {
+export function isTopThread(state: RouteState, id: string, routeKey?: string): boolean {
   const top = state?.routes?.at(-1);
   if (top?.name !== "Thread") return false;
+  if (routeKey && top.key !== routeKey) return false;
   return (top.params as { readonly id?: unknown } | undefined)?.id === id;
 }
 

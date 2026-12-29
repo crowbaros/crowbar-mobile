@@ -3,34 +3,44 @@ import { AppState, FlatList, SectionList, View } from "react-native";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Turn } from "@crowbar/contracts";
+import type { Request, Turn } from "@crowbar/contracts";
+import { useTheme } from "../design/tokens";
 import {
-  Action,
   Button,
+  ComposerBar,
   Copy,
-  Field,
   GroupedItemFrame,
+  HeaderMenuButton,
   IconButton,
   KeyboardPage,
   ListRow,
+  MenuPill,
   Notice,
+  PromptCard,
   SectionHeader,
   SegmentedControl,
   StatusDot,
   StatusPill,
   SwipeableRow,
   styles,
+  type MenuItem,
   type SwipeAction,
 } from "../components/ui";
+import { promptForText } from "../layout/platform";
 import { Status, useAction, useMachine } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
-import { openNewThread, openSettings, openThreadOptions, selectThread } from "../router/navigation";
+import { leaveThreadIfTop, openNewThread, openSettings, selectThread } from "../router/navigation";
 import type { Screen } from "../router/routes";
+import { useChoices } from "./choices";
 import {
   activity,
+  decodeOptionId,
+  encodeOptionId,
   grouped,
   historyPager,
   type HistoryPage,
+  namedOption,
+  NULL_MENU_ID,
   relativeActivity,
   replyControls,
   seenForOpenThread,
@@ -405,15 +415,27 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     transport,
   } = useMachine();
   const { metrics, toggleSidebar, closeInspectorAndRun } = useWorkspaceLayout();
+  const theme = useTheme();
   const thread = snapshot.threads.find((t) => t.id === id);
   const turns = snapshot.turns.filter((t) => t.thread === id);
   const { field, action, stopTurn } = replyControls(live ? turns.at(-1) : undefined);
+  const {
+    instances,
+    loading: choicesLoading,
+    failed: choicesFailed,
+    retry: retryChoices,
+  } = useChoices(thread?.project ?? null, id);
   const key = "thread:" + id;
   const text = drafts.get(key) ?? "";
-  const { run, busy, error } = useAction();
+  const { run, busy, pending, error } = useAction();
   const list = useRef<FlatList<Turn>>(null);
   const [readingBack, setReadingBack] = useState(false);
   const follow = useRef(true);
+  const draggingRef = useRef(false);
+  const momentumRef = useRef(false);
+  const scrollInteractionGenRef = useRef(0);
+  const scrollMetricsRef = useRef({ offset: 0, content: 0, viewport: 0 });
+  const suppressSeenRef = useRef(false);
   const focused = useIsFocused();
   const header = useHeaderHeight();
   const [foreground, setForeground] = useState(AppState.currentState === "active");
@@ -425,10 +447,84 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const [shouldMarkSeen] = useState(seenForOpenThread);
   const pagerRef = useRef<ReturnType<typeof historyPager> | null>(null);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync thread title, sidebar toggle, and Options button into native navigation header
+  function updateThread(request: Request) {
+    void run(async () => {
+      await machine.request(request);
+    });
+  }
+
+  const hasThread = Boolean(thread);
+  const threadTitle = thread?.title ?? "";
+  const threadArchived = Boolean(thread?.archived);
+  const menuDisabled = !live || !operate || busy;
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync thread title, sidebar toggle, and native overflow menu into navigation header
   useLayoutEffect(() => {
+    const headerMenuItems: MenuItem[] = hasThread
+      ? [
+          { id: "rename", title: "Rename thread", icon: "pencil", disabled: menuDisabled },
+          ...(!threadArchived
+            ? [
+                {
+                  id: "mark_unread",
+                  title: "Mark unread",
+                  icon: "envelope.badge",
+                  disabled: menuDisabled,
+                },
+              ]
+            : []),
+          {
+            id: "archive",
+            title: threadArchived ? "Restore thread" : "Archive thread",
+            icon: threadArchived ? "tray.and.arrow.up" : "archivebox",
+            disabled: menuDisabled,
+          },
+        ]
+      : [];
+
+    function onMenuSelect(actionId: string) {
+      if (!hasThread) return;
+      if (actionId === "rename") {
+        closeInspectorAndRun(() => {
+          promptForText({
+            title: "Rename thread",
+            defaultValue: threadTitle,
+            confirmLabel: "Rename",
+            appearance: theme.mode,
+            onConfirm: (nextTitle) => {
+              if (nextTitle !== threadTitle) {
+                void run(async () => {
+                  await machine.request({ type: "rename", thread: id, title: nextTitle });
+                });
+              }
+            },
+          });
+        });
+        return;
+      }
+      if (actionId === "mark_unread") {
+        void run(async () => {
+          suppressSeenRef.current = true;
+          try {
+            await machine.request({ type: "mark_unread", thread: id });
+            leaveThreadIfTop(navigation, id, route.key);
+          } catch (reason) {
+            suppressSeenRef.current = false;
+            throw reason;
+          }
+        });
+        return;
+      }
+      if (actionId === "archive") {
+        void run(async () => {
+          await machine.request({ type: "archive", thread: id, archived: !threadArchived });
+          leaveThreadIfTop(navigation, id, route.key);
+        });
+      }
+    }
+
     navigation.setOptions({
-      title: thread?.title || "Thread",
+      title: threadTitle || "Thread",
       headerBackVisible: !metrics.showSidebar,
       gestureEnabled: !metrics.showSidebar,
       headerLeft: metrics.canToggleSidebar
@@ -441,24 +537,34 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
             />
           )
         : undefined,
-      headerRight: operate
-        ? () => (
-            <Action
-              title="Options"
-              onPress={() => closeInspectorAndRun(() => openThreadOptions(navigation, id))}
-            />
-          )
-        : undefined,
+      headerRight:
+        operate && hasThread
+          ? () => (
+              <HeaderMenuButton
+                accessibilityLabel="Thread actions"
+                disabled={menuDisabled}
+                items={headerMenuItems}
+                onSelect={onMenuSelect}
+              />
+            )
+          : undefined,
     });
   }, [
     navigation,
+    machine,
     id,
-    thread?.title,
+    route.key,
+    hasThread,
+    threadTitle,
+    threadArchived,
+    theme.mode,
     operate,
+    menuDisabled,
     metrics.showSidebar,
     metrics.canToggleSidebar,
     toggleSidebar,
     closeInspectorAndRun,
+    run,
   ]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- subscribe to OS AppState foreground changes
@@ -469,6 +575,11 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- dispatch remote Seen acknowledgement when an unread thread is active in foreground
   useEffect(() => {
+    if (!focused) {
+      suppressSeenRef.current = false;
+      return;
+    }
+    if (suppressSeenRef.current) return;
     if (shouldMarkSeen(thread?.unread, live && focused && foreground && operate)) {
       void machine.request({ type: "seen", thread: id }).catch(() => {
         if (machine.getState().snapshot.threads.some((t) => t.id === id && t.unread)) {
@@ -496,136 +607,382 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   }, [live, snapshotVersion, machine, id]);
 
   function send() {
-    void run(async () => {
-      const reply = await machine.request({
-        type: "send",
-        target: { type: "thread", thread: id },
-        text,
-      });
-      if ((reply.type !== "sent" && reply.type !== "queued") || reply.thread !== id) {
-        throw new Error();
-      }
-      if (machine.getState().drafts.get(key) === text) machine.draft(key, "");
+    const startGen = scrollInteractionGenRef.current;
+    void run(
+      async () => {
+        const reply = await machine.request({
+          type: "send",
+          target: { type: "thread", thread: id },
+          text,
+        });
+        if ((reply.type !== "sent" && reply.type !== "queued") || reply.thread !== id) {
+          throw new Error();
+        }
+        if (machine.getState().drafts.get(key) === text) machine.draft(key, "");
+        if (scrollInteractionGenRef.current === startGen && !draggingRef.current) {
+          momentumRef.current = false;
+          follow.current = true;
+          setReadingBack(false);
+          list.current?.scrollToEnd({ animated: true });
+        }
+      },
+      undefined,
+      "send",
+    );
+  }
+
+  function stopCurrentTurn() {
+    if (!stopTurn) return;
+    void run(
+      async () => {
+        await machine.request({
+          type: "stop",
+          thread: id,
+          turn: stopTurn,
+        });
+      },
+      undefined,
+      "stop",
+    );
+  }
+
+  const showComposer = Boolean(thread && operate && !thread.archived && transport !== "revoked");
+  const currentInstance = instances.find((i) => i.id === thread?.instance);
+  const pickerInstance = currentInstance ?? instances[0];
+  const currentModel = currentInstance?.models.find((m) => m.id === thread?.model);
+
+  const harnessItems: MenuItem[] = instances.map((i) => ({
+    ...namedOption(i),
+    selected: i.id === currentInstance?.id,
+    disabled: !i.models.some((m) => m.id.trim()),
+  }));
+
+  const modelItems: MenuItem[] = (pickerInstance?.models ?? [])
+    .filter((m) => m.id.trim())
+    .map((m) => ({
+      ...namedOption(m),
+      selected: Boolean(currentInstance) && m.id === thread?.model,
+    }));
+
+  const effortItems: MenuItem[] = currentModel
+    ? [
+        { id: NULL_MENU_ID, title: "Default", selected: !thread?.effort },
+        ...currentModel.efforts.map((e) => ({
+          id: encodeOptionId(e.id),
+          title: e.label,
+          selected: e.id === thread?.effort,
+        })),
+      ]
+    : [];
+  const activeEffortLabel =
+    currentModel?.efforts.find((e) => e.id === thread?.effort)?.label ??
+    (thread?.effort || "Default");
+
+  const modeItems: MenuItem[] = (currentInstance?.modes ?? [])
+    .filter((m) => m.id.trim())
+    .map((m) => ({
+      id: m.id,
+      title: m.label,
+      selected: m.id === thread?.mode,
+    }));
+  const activeModeLabel =
+    currentInstance?.modes.find((m) => m.id === thread?.mode)?.label ??
+    (thread?.mode || "Choose access");
+
+  const composerDisabled = !live || busy;
+  const missingHarness =
+    !choicesLoading && Boolean(thread?.instance) && !currentInstance && instances.length > 0;
+  const showHarnessPill = instances.length > 1 || (instances.length > 0 && !currentInstance);
+
+  function syncFollowFromOffset(offsetY: number, contentHeight: number, viewportHeight: number) {
+    scrollMetricsRef.current = {
+      offset: offsetY,
+      content: contentHeight,
+      viewport: viewportHeight,
+    };
+    const atBottom = offsetY + viewportHeight >= contentHeight - 64;
+    if (draggingRef.current || momentumRef.current) {
+      follow.current = atBottom;
+      setReadingBack(!atBottom);
+    } else if (atBottom && readingBack) {
       follow.current = true;
-    });
+      setReadingBack(false);
+    }
   }
 
   return (
     <KeyboardPage headerOffset={header}>
       <Status />
       <Notice text={visibleSeenError} />
-      <FlatList
-        data={turns}
-        ref={list}
-        keyExtractor={(turn) => turn.turn}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingVertical: 12, gap: 24 }}
-        onContentSizeChange={() => {
-          if (follow.current) list.current?.scrollToEnd({ animated: false });
-        }}
-        onScroll={(event) => {
-          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-          follow.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 64;
-          setReadingBack(!follow.current);
-        }}
-        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-        ListHeaderComponent={
-          <View>
-            <Notice text={loadError} />
-            {live && (page.before || loading || loadError !== "") && (
-              <Action
-                disabled={loading}
-                title={loading ? "Loading…" : loadError ? "Try again" : "Earlier turns"}
-                onPress={() => void pagerRef.current?.load(page.before)}
-              />
-            )}
-          </View>
-        }
-        renderItem={({ item }) => <TurnView turn={item} />}
-        ListEmptyComponent={
-          !loading && !loadError ? (
-            <Copy kind="note">{live ? "No turns yet." : "No saved turns."}</Copy>
-          ) : undefined
-        }
-        ListFooterComponent={
-          <View style={{ gap: 16 }}>
-            {thread?.desktop_waiting.map((wait) => (
-              <Copy key={wait} kind="label">
-                Waiting on desktop ·{" "}
-                {wait === "root_ask" ? "Administrator approval" : "Window share"}
-              </Copy>
-            ))}
-            {thread?.pending.map((prompt) => (
-              <PromptView
-                key={JSON.stringify([cursor?.epoch, prompt.id])}
-                prompt={prompt}
-                thread={id}
-                access={promptAccess(
-                  prompt.type,
-                  registration.scopes,
-                  transport,
-                  live && focused && foreground,
-                )}
-              />
-            ))}
-          </View>
-        }
-      />
-      {readingBack && (
-        <Action
-          title="Latest turn"
-          onPress={() => {
-            follow.current = true;
-            list.current?.scrollToEnd({ animated: false });
-          }}
-        />
-      )}
-      <Notice text={error} />
-      {thread && operate && !thread.archived && transport !== "revoked" && (
-        <View style={styles.group}>
-          <Field
-            label={
-              live ? field : unsavedDrafts.has(key) ? "Unsaved draft" : "Draft saved on this device"
+      <View style={{ flex: 1 }}>
+        <FlatList
+          data={turns}
+          ref={list}
+          keyExtractor={(turn) => turn.turn}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingVertical: 12, gap: 24 }}
+          onLayout={(event) => {
+            scrollMetricsRef.current.viewport = event.nativeEvent.layout.height;
+            if (follow.current && !draggingRef.current && !momentumRef.current) {
+              list.current?.scrollToEnd({ animated: false });
             }
-            value={text}
-            multiline
-            onChangeText={(value) => machine.draft(key, value)}
-            style={{ maxHeight: 112 }}
-          />
-          <View style={[styles.row, { justifyContent: "flex-end" }]}>
-            {thread.model && (
-              <Copy
-                kind="note"
-                numberOfLines={1}
-                accessibilityLabel={`Model ${thread.model}`}
-                style={{ flex: 1 }}
-              >
-                {thread.model}
-              </Copy>
-            )}
-            {stopTurn && (
-              <Action
-                title="Stop"
-                disabled={!live || busy}
-                onPress={() =>
-                  void run(async () => {
-                    await machine.request({
-                      type: "stop",
-                      thread: id,
-                      turn: stopTurn,
-                    });
-                  })
-                }
-              />
-            )}
-            <Action
-              title={busy ? "Working…" : action}
-              primary
-              disabled={!text.trim() || !live || busy}
-              onPress={send}
+          }}
+          onContentSizeChange={(_w, contentHeight) => {
+            scrollMetricsRef.current.content = contentHeight;
+            if (follow.current && !draggingRef.current && !momentumRef.current) {
+              list.current?.scrollToEnd({ animated: false });
+            } else if (
+              !follow.current &&
+              !readingBack &&
+              scrollMetricsRef.current.viewport > 0 &&
+              scrollMetricsRef.current.offset + scrollMetricsRef.current.viewport <
+                contentHeight - 64
+            ) {
+              setReadingBack(true);
+            }
+          }}
+          onScrollBeginDrag={() => {
+            scrollInteractionGenRef.current += 1;
+            draggingRef.current = true;
+            follow.current = false;
+          }}
+          onScroll={(event) => {
+            const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+            syncFollowFromOffset(contentOffset.y, contentSize.height, layoutMeasurement.height);
+          }}
+          onScrollEndDrag={(event) => {
+            const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+            syncFollowFromOffset(contentOffset.y, contentSize.height, layoutMeasurement.height);
+            draggingRef.current = false;
+          }}
+          onMomentumScrollBegin={() => {
+            momentumRef.current = true;
+          }}
+          onMomentumScrollEnd={(event) => {
+            const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+            syncFollowFromOffset(contentOffset.y, contentSize.height, layoutMeasurement.height);
+            momentumRef.current = false;
+          }}
+          onScrollToTop={() => {
+            scrollInteractionGenRef.current += 1;
+            draggingRef.current = false;
+            momentumRef.current = false;
+            follow.current = false;
+            setReadingBack(true);
+          }}
+          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+          ListHeaderComponent={
+            <View style={{ gap: 8, alignItems: "center" }}>
+              <Notice text={loadError} />
+              {live && (page.before || loading || loadError !== "") && (
+                <Button
+                  title={loading ? "Loading…" : loadError ? "Try again" : "Earlier turns"}
+                  variant="ghost"
+                  size="compact"
+                  loading={loading}
+                  onPress={() => {
+                    if (page.before) follow.current = false;
+                    void pagerRef.current?.load(page.before);
+                  }}
+                />
+              )}
+            </View>
+          }
+          renderItem={({ item }) => (
+            <TurnView
+              turn={item}
+              onExpandDisclosure={() => {
+                follow.current = false;
+              }}
+            />
+          )}
+          ListEmptyComponent={
+            !loading && !loadError ? (
+              <Copy kind="note">{live ? "No turns yet." : "No saved turns."}</Copy>
+            ) : undefined
+          }
+          ListFooterComponent={
+            thread && (thread.desktop_waiting.length > 0 || thread.pending.length > 0) ? (
+              <View style={{ gap: 16, paddingTop: 4 }}>
+                {thread.desktop_waiting.map((wait) => (
+                  <PromptCard
+                    key={wait}
+                    kind="desktop-wait"
+                    eyebrow="Waiting on desktop"
+                    title={wait === "root_ask" ? "Administrator approval" : "Window share"}
+                    subtitle="Approve or cancel this request on your CrowbarOS machine."
+                  />
+                ))}
+                {thread.pending.map((prompt) => (
+                  <PromptView
+                    key={JSON.stringify([cursor?.epoch, prompt.id])}
+                    prompt={prompt}
+                    thread={id}
+                    access={promptAccess(
+                      prompt.type,
+                      registration.scopes,
+                      transport,
+                      live && focused && foreground,
+                    )}
+                  />
+                ))}
+              </View>
+            ) : undefined
+          }
+        />
+        {readingBack && (
+          <View
+            pointerEvents="box-none"
+            style={{ position: "absolute", bottom: 8, left: 0, right: 0, alignItems: "center" }}
+          >
+            <Button
+              title="Latest turn"
+              icon="arrow.down"
+              variant="secondary"
+              size="compact"
+              onPress={() => {
+                draggingRef.current = false;
+                momentumRef.current = false;
+                follow.current = true;
+                setReadingBack(false);
+                list.current?.scrollToEnd({ animated: true });
+              }}
             />
           </View>
-        </View>
+        )}
+      </View>
+      {!showComposer && <Notice text={error} />}
+      {showComposer && thread && (
+        <ComposerBar
+          value={text}
+          onChangeText={(value) => machine.draft(key, value)}
+          inputLabel={
+            live ? field : unsavedDrafts.has(key) ? "Unsaved draft" : "Draft saved on this device"
+          }
+          placeholder={
+            live
+              ? action === "Steer"
+                ? "Steer this turn…"
+                : "Reply to Lever…"
+              : "Draft saved on this device"
+          }
+          statusHint={
+            !live
+              ? unsavedDrafts.has(key)
+                ? "Unsaved draft — free up storage"
+                : "Draft saved on this device"
+              : undefined
+          }
+          error={error || undefined}
+          actionLabel={busy && pending === "send" ? "Working…" : action}
+          actionDisabled={!text.trim() || !live || busy}
+          actionLoading={busy && pending === "send"}
+          onAction={send}
+          stopLabel="Stop"
+          stopDisabled={!live || busy}
+          stopLoading={busy && pending === "stop"}
+          onStop={stopTurn ? stopCurrentTurn : undefined}
+          toolbar={
+            <>
+              {showHarnessPill ? (
+                <MenuPill
+                  label={
+                    currentInstance
+                      ? currentInstance.name || currentInstance.id
+                      : thread.instance || "Choose harness"
+                  }
+                  menuTitle="Harness"
+                  tone={currentInstance ? "default" : "warn"}
+                  disabled={composerDisabled}
+                  items={harnessItems}
+                  onSelect={(nextInstanceId) => {
+                    if (nextInstanceId === currentInstance?.id) return;
+                    const nextInstance = instances.find((i) => i.id === nextInstanceId);
+                    const nextModel = nextInstance?.models.find((m) => m.id.trim());
+                    if (nextInstance && nextModel) {
+                      updateThread({
+                        type: "set_model",
+                        thread: id,
+                        instance: nextInstance.id,
+                        model: nextModel.id,
+                      });
+                    }
+                  }}
+                />
+              ) : null}
+              {modelItems.length > 0 && pickerInstance ? (
+                <MenuPill
+                  label={currentModel?.name || thread.model || "Choose model"}
+                  icon="sparkles"
+                  menuTitle={
+                    currentInstance
+                      ? "Model"
+                      : `Model · ${pickerInstance.name || pickerInstance.id}`
+                  }
+                  tone={currentInstance ? "default" : "warn"}
+                  disabled={composerDisabled}
+                  items={modelItems}
+                  onSelect={(modelId) => {
+                    if (currentInstance && modelId === thread.model) return;
+                    updateThread({
+                      type: "set_model",
+                      thread: id,
+                      instance: pickerInstance.id,
+                      model: modelId,
+                    });
+                  }}
+                />
+              ) : thread.model ? (
+                <MenuPill
+                  label={thread.model}
+                  icon="sparkles"
+                  menuTitle="Model"
+                  disabled
+                  items={[{ id: thread.model, title: thread.model, selected: true }]}
+                  onSelect={() => {}}
+                />
+              ) : null}
+              {currentModel && currentModel.efforts.length > 0 ? (
+                <MenuPill
+                  label={activeEffortLabel}
+                  menuTitle="Effort"
+                  disabled={composerDisabled}
+                  items={effortItems}
+                  onSelect={(selected) => {
+                    const nextEffort = decodeOptionId(selected);
+                    if (nextEffort === (thread.effort ?? null)) return;
+                    updateThread({
+                      type: "set_effort",
+                      thread: id,
+                      effort: nextEffort,
+                    });
+                  }}
+                />
+              ) : null}
+              {modeItems.length > 0 ? (
+                <MenuPill
+                  label={activeModeLabel}
+                  menuTitle="Mode"
+                  tone={thread.mode ? "accent" : "warn"}
+                  disabled={composerDisabled}
+                  items={modeItems}
+                  onSelect={(modeId) => {
+                    if (modeId === thread.mode) return;
+                    updateThread({ type: "set_mode", thread: id, mode: modeId });
+                  }}
+                />
+              ) : null}
+              {(choicesFailed || missingHarness) && live ? (
+                <Button
+                  title="Retry models"
+                  variant="ghost"
+                  size="compact"
+                  onPress={retryChoices}
+                />
+              ) : null}
+            </>
+          }
+        />
       )}
     </KeyboardPage>
   );

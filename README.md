@@ -89,8 +89,10 @@ credentials, profiles, local team settings or device identifiers.
    displayed origin with the desktop before choosing **Pair**. A code
    works once for five minutes. Use `--read-only` to limit the session.
 3. Select a project thread or start one. Use **Settings** to pair or
-   switch machines. **Options** changes the Model, effort and mode.
-   Use the iOS keyboard microphone to dictate a message.
+   switch machines. Use the inline composer menus to change the Model,
+   effort and mode, and the header overflow menu to rename, mark unread
+   or archive a thread. Use the iOS keyboard microphone to dictate a
+   message.
 4. If a machine sleeps, browse saved threads and edit drafts. Check the
    thread after reconnecting before manually resending an uncertain reply.
    The app never queues offline actions. Only the desktop can authorize

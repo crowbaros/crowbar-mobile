@@ -12,7 +12,6 @@ export {
 export { PromptCard } from "./PromptCard";
 export { SwipeableRow, type SwipeAction } from "./SwipeableRow";
 export {
-  Action,
   CodeBlock,
   Copy,
   Field,

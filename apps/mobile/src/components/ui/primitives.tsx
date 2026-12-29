@@ -37,14 +37,6 @@ export const styles = StyleSheet.create({
   label: { fontFamily: fonts.label, fontSize: 16, lineHeight: 22 },
   note: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20 },
   code: { fontFamily: fonts.mono, fontSize: 14, lineHeight: 21 },
-  action: {
-    minHeight: 44,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-    justifyContent: "center",
-    flexShrink: 1,
-  },
   field: {
     minHeight: 44,
     maxHeight: 144,
@@ -169,67 +161,6 @@ export function ImageTrigger({
 }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}>
-      {children}
-    </Pressable>
-  );
-}
-
-type ActionProps = {
-  title: string;
-  onPress: () => void;
-  primary?: boolean;
-  disabled?: boolean;
-  selected?: boolean;
-  expanded?: boolean;
-  children?: ReactNode;
-};
-
-export function Action({
-  title,
-  onPress,
-  primary,
-  disabled,
-  selected,
-  expanded,
-  children,
-}: ActionProps) {
-  const theme = useTheme();
-  const [focus, setFocus] = useState(false);
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled, selected, expanded }}
-      onFocus={() => setFocus(true)}
-      onBlur={() => setFocus(false)}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.action,
-        {
-          backgroundColor:
-            primary && !disabled
-              ? theme.accent
-              : pressed || selected || disabled
-                ? theme.bg.surface
-                : "transparent",
-          outlineColor: theme.focus,
-          outlineWidth: focus ? 2 : 0,
-          outlineOffset: 2,
-          opacity: pressed ? 0.72 : 1,
-        },
-      ]}
-    >
-      <Copy
-        kind="label"
-        style={{
-          color: disabled ? theme.text.muted : primary ? theme.text.onAccent : theme.accent,
-          textAlign: primary ? "center" : "left",
-        }}
-      >
-        {selected ? "✓ " : ""}
-        {title}
-        {expanded === undefined ? "" : expanded ? "  −" : "  +"}
-      </Copy>
       {children}
     </Pressable>
   );

@@ -30,6 +30,7 @@ final class CrowbarMenuButtonView: ExpoView {
     didSet {
       guard disabled != oldValue else { return }
       button.isEnabled = !disabled
+      button.accessibilityTraits = disabled ? [.button, .notEnabled] : .button
       updateHighlight(false)
     }
   }

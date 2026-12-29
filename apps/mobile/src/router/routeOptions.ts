@@ -35,10 +35,15 @@ export function sheetRoute(
 }
 
 export function modalRoute(
-  options: { readonly title?: string; readonly dismissible?: boolean } = {},
+  options: {
+    readonly title?: string;
+    readonly dismissible?: boolean;
+    readonly fullScreen?: boolean;
+  } = {},
 ): NativeStackNavigationOptions {
   return {
-    presentation: options.dismissible === false ? "card" : "modal",
+    presentation:
+      options.dismissible === false ? "card" : options.fullScreen ? "fullScreenModal" : "modal",
     headerBackVisible: false,
     ...(options.title === undefined ? {} : { title: options.title }),
   };

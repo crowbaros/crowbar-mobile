@@ -78,17 +78,17 @@ test("router state helpers detect active thread, modal presence, and normalize t
   assert.equal(activeThreadFromState(undefined), null);
   assert.equal(hasModalRoute(undefined), false);
 
-  const threadWithOptions = {
+  const threadWithSettings = {
     routes: [
       { key: "threads-root", name: "Threads" },
       { key: "thread-a", name: "Thread", params: { id: "t-1" } },
-      { key: "options-a", name: "Options", params: { id: "t-1" } },
+      { key: "settings-a", name: "Settings" },
     ],
   };
-  assert.equal(activeThreadFromState(threadWithOptions), "t-1");
-  assert.equal(hasModalRoute(threadWithOptions), true);
+  assert.equal(activeThreadFromState(threadWithSettings), "t-1");
+  assert.equal(hasModalRoute(threadWithSettings), true);
 
-  const normalized = resetToThreadRoutes(threadWithOptions.routes, "t-2");
+  const normalized = resetToThreadRoutes(threadWithSettings.routes, "t-2");
   assert.deepEqual(normalized, {
     index: 1,
     routes: [
@@ -97,13 +97,13 @@ test("router state helpers detect active thread, modal presence, and normalize t
     ],
   });
 
-  const leftThread = resetToThreadsRoot(threadWithOptions.routes);
+  const leftThread = resetToThreadsRoot(threadWithSettings.routes);
   assert.deepEqual(leftThread, {
     index: 0,
     routes: [{ key: "threads-root", name: "Threads" }],
   });
 
-  assert.equal(isTopThread(threadWithOptions, "t-1"), false);
+  assert.equal(isTopThread(threadWithSettings, "t-1"), false);
   assert.equal(
     isTopThread(
       {
@@ -126,8 +126,22 @@ test("router state helpers detect active thread, modal presence, and normalize t
         ],
       },
       "t-1",
+      "thread-a",
     ),
     true,
+  );
+  assert.equal(
+    isTopThread(
+      {
+        routes: [
+          { key: "threads-root", name: "Threads" },
+          { key: "thread-reopened", name: "Thread", params: { id: "t-1" } },
+        ],
+      },
+      "t-1",
+      "thread-a",
+    ),
+    false,
   );
   assert.equal(
     isTopThread(
