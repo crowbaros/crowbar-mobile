@@ -178,5 +178,27 @@ public final class CrowbarNativeUIModule: Module {
       Prop("open") { (view: CrowbarImageViewerView, value: Bool) in view.open = value }
       OnViewDidUpdateProps { (view: CrowbarImageViewerView) in view.sync() }
     }
+
+    View(CrowbarComposerActionView.self) {
+      ViewName("ComposerAction")
+      Events("onAct", "onMenuSelect")
+      Prop("action") { (view: CrowbarComposerActionView, value: String) in view.action = value }
+      Prop("guarded") { (view: CrowbarComposerActionView, value: Bool) in view.guarded = value }
+      Prop("icon") { (view: CrowbarComposerActionView, value: String) in view.icon = value }
+      Prop("label") { (view: CrowbarComposerActionView, value: String) in view.label = value }
+      Prop("fill") { (view: CrowbarComposerActionView, value: UIColor) in view.fill = value }
+      Prop("symbolColor") { (view: CrowbarComposerActionView, value: UIColor) in
+        view.symbolColor = value
+      }
+      Prop("disabled") { (view: CrowbarComposerActionView, value: Bool) in view.disabled = value }
+      Prop("loading") { (view: CrowbarComposerActionView, value: Bool) in view.loading = value }
+      Prop("menuItems") { (view: CrowbarComposerActionView, value: [[String: Any]]) in
+        view.menuItems = value
+      }
+      Prop("appearance") { (view: CrowbarComposerActionView, value: String) in
+        view.appearance = value
+      }
+      OnViewDidUpdateProps { (view: CrowbarComposerActionView) in view.sync() }
+    }
   }
 }

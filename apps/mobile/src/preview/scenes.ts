@@ -16,6 +16,7 @@ export const scenes = [
   "private",
   "desktop",
   "composer",
+  "model",
   "offline",
   "reconnecting",
   "error",
@@ -53,6 +54,8 @@ export function previewRoutes(scene: Scene): Route[] {
       return [list, { name: "Settings" }];
     case "new":
       return [list, { name: "New" }];
+    case "model":
+      return [list, thread("thread"), { name: "Model", params: { thread: "thread" } }];
     case "composer":
     case "offline":
     case "read-only":

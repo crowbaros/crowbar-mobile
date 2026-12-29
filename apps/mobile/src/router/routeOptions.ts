@@ -25,10 +25,20 @@ export function pageRoute(
 }
 
 export function sheetRoute(
-  options: { readonly title?: string } = {},
+  options: {
+    readonly title?: string;
+    /** Shares of the screen's height where the sheet can rest, lowest first. */
+    readonly detents?: number[];
+  } = {},
 ): NativeStackNavigationOptions {
   return {
-    presentation: "modal",
+    ...(options.detents
+      ? {
+          presentation: "formSheet",
+          sheetAllowedDetents: options.detents,
+          sheetGrabberVisible: true,
+        }
+      : { presentation: "modal" }),
     headerBackVisible: false,
     ...(options.title === undefined ? {} : { title: options.title }),
   };

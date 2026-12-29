@@ -22,12 +22,14 @@ export function newThreadChoices(
   return { ...choices, project, projectGone, instance, harnessGone, level, hint };
 }
 
-export function pickHarness(harness: string, shown: string | undefined) {
-  return harness === shown ? { harness } : { harness, model: null, effort: null, mode: null };
-}
-
-export function pickModel(harness: string, model: string, shown: string | undefined) {
-  return model === shown ? { harness, model } : { harness, model, effort: null };
+/** Effort belongs to a model and access to a harness, so neither follows to another one. */
+export function pickModel(
+  harness: string,
+  model: string,
+  shown: { readonly instance: string | null; readonly model: string | null },
+): Partial<NewThreadSelection> {
+  if (harness !== shown.instance) return { harness, model, effort: null, mode: null };
+  return model === shown.model ? { harness, model } : { harness, model, effort: null };
 }
 
 export function firstMessageChoices(

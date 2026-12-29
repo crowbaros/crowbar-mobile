@@ -15,7 +15,13 @@ import {
   useMachineValue,
 } from "../layout/session";
 import { Inspector, useWorkspaceLayout } from "../layout/workspace";
-import { leaveThread, openNewThread, openSettings, selectThread } from "../router/navigation";
+import {
+  leaveThread,
+  openModelSheet,
+  openNewThread,
+  openSettings,
+  selectThread,
+} from "../router/navigation";
 import { headerActions, sidebarToggle, type HeaderAction } from "../router/headerItems";
 import type { Screen } from "../router/routes";
 import { useAutoSelect, useThreadExit } from "./autoSelect";
@@ -342,6 +348,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
             action={action}
             onEngage={engage}
             onStop={stopTurn ? stopCurrentTurn : undefined}
+            onChoose={() => closeInspectorAndRun(() => openModelSheet(navigation, id))}
             followSend={() => transcript.current?.followSend()}
           />
         </ComposerDock>

@@ -46,7 +46,6 @@ const inputStyles = StyleSheet.create({
     minHeight: 44,
     maxHeight: 128,
     paddingHorizontal: spacing.sm,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.xs,
+    paddingVertical: 11,
   },
 });
