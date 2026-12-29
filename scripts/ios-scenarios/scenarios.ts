@@ -22,6 +22,7 @@ export type ScenarioDriver = {
   readonly scroll: (direction: "up" | "down" | "top" | "bottom", amount?: number) => void;
   readonly scrollTo: (selector: string) => void;
   readonly swipe: (x1: number, y1: number, x2: number, y2: number) => void;
+  readonly rotate: (to: "portrait" | "landscape-left" | "landscape-right") => void;
   readonly waitForText: (pattern: string, timeoutMs?: number) => void;
   readonly waitForSelector: (selector: string, timeoutMs?: number) => void;
   readonly waitForAbsent: (selector: string, timeoutMs?: number) => void;
@@ -194,6 +195,17 @@ function assertHeld(before: number, snapshot: Snapshot, pattern: RegExp, context
   }
 }
 
+/** How wide the scroll area around this turn is. */
+function widthAround(snapshot: Snapshot, pattern: RegExp, context: string): number {
+  let node: SnapshotNode | undefined = findNode(snapshot, pattern);
+  while (node && node.kind !== "scroll-area") {
+    const parent: number | undefined = node.parentIndex;
+    node = snapshot.nodes.find(({ index }) => index === parent);
+  }
+  if (!node?.rect) throw new Error(`Expected a scroll area around ${pattern} (${context})`);
+  return node.rect.width;
+}
+
 /** Loads one page of Earlier turns from the top of the list, and checks `anchor` stays put. */
 function pageEarlierTurns(
   driver: ScenarioDriver,
@@ -293,6 +305,10 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
         String(Math.round(y2)),
         "--settle",
       ]);
+    },
+    rotate(to) {
+      run(["orientation", to]);
+      run(["wait", "stable", "400", "10000"]);
     },
     waitForText(pattern, timeoutMs = 10_000) {
       run(["wait", "text", pattern, String(timeoutMs)], timeoutMs + 5000);
@@ -691,6 +707,46 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForAbsent('label="Latest turn"', 10_000);
       driver.waitForText("17 minutes", 10_000);
       assertCleanLayout(snapshotInPreview(driver, "stream", "dark"), "read-back-returned");
+    },
+  },
+  {
+    id: "thread-rotate",
+    summary:
+      "Turn the device on each side and back, and keep the text's width and the reader's place",
+    run(driver) {
+      const reading = /^Check the route card at larger text sizes/;
+      function turn(to: "portrait" | "landscape-left" | "landscape-right") {
+        driver.rotate(to);
+        const snapshot = snapshotInPreview(driver, "thread", "light");
+        const { width, height } = snapshot.viewport;
+        if (width > height !== (to !== "portrait")) throw new Error(`Expected ${to}`);
+        return snapshot;
+      }
+      const start = openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
+      const upright = start.viewport.width < start.viewport.height;
+      try {
+        if (!upright) {
+          turn("portrait");
+          // Opened sideways, the text could be too narrow already, and count as what is right.
+          openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
+        }
+        driver.scroll("up", 0.35);
+        const before = snapshotInPreview(driver, "thread", "light");
+        const top = topOf(before, reading, "rotate-before");
+        const width = widthAround(before, reading, "rotate-before");
+        for (const side of ["landscape-left", "landscape-right"] as const) {
+          turn(side);
+          const back = turn("portrait");
+          const context = `rotate-back-from-${side}`;
+          assertCleanLayout(back, context);
+          const now = widthAround(back, reading, context);
+          if (now !== width)
+            throw new Error(`Expected a width of ${width}, not ${now} (${context})`);
+          assertHeld(top, back, reading, context);
+        }
+      } finally {
+        driver.rotate(upright ? "portrait" : "landscape-left");
+      }
     },
   },
   {
