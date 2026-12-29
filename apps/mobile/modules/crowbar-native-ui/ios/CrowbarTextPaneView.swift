@@ -78,7 +78,8 @@ final class CrowbarTextPaneView: ExpoView, UITextViewDelegate {
   }
 
   /// Puts the end of the text at the bottom. Laying out what comes into view can move that end, so
-  /// this approaches it until it holds still.
+  /// this approaches it until it holds still. Where text was added out of view, TextKit can hold on
+  /// to positions that do not add up, and the end is only reached once it drops them.
   private func settleAtEnd() {
     move {
       UIView.performWithoutAnimation {
@@ -86,8 +87,13 @@ final class CrowbarTextPaneView: ExpoView, UITextViewDelegate {
           let end = maxOffset
           textView.setContentOffset(CGPoint(x: 0, y: end), animated: false)
           textView.layoutIfNeeded()
-          textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
-          if abs(maxOffset - end) < 1, abs(textView.contentOffset.y - end) < 1 { break }
+          guard let manager = textView.textLayoutManager else { break }
+          let viewport = manager.textViewportLayoutController
+          viewport.layoutViewport()
+          guard abs(maxOffset - end) < 1, abs(textView.contentOffset.y - end) < 1 else { continue }
+          let whole = manager.documentRange
+          if viewport.viewportRange?.endLocation.compare(whole.endLocation) == .orderedSame { break }
+          manager.invalidateLayout(for: whole)
         }
       }
     }
