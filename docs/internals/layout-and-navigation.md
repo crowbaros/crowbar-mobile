@@ -22,6 +22,8 @@ Opening a destination has two distinct intents—do not blur them with raw `navi
 - **Select** switches the active detail view (for example, choosing a thread from the list). On Compact it pushes/replaces cleanly; on Medium/Expanded it updates the detail pane in place without piling duplicate routes onto the stack.
 - **Drill in / Present** pushes a deeper view or opens a sheet/modal (`Pair`, `Settings`, inspector detail) so Back or dismiss always returns to the exact prior context.
 
+With nothing open on Medium/Expanded, the top current thread is auto-selected. Auto-selected threads aren't marked read until the user engages with them, and until then a return to Compact closes them.
+
 Use the explicit navigation helpers in `apps/mobile/src/router/navigation.ts`. Direct `navigation.navigate("Thread", ...)` is banned by lint (`crowbar/no-ambiguous-detail-navigation`).
 
 ## Traps

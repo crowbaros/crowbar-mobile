@@ -27,9 +27,10 @@ import {
 import { promptForText } from "../layout/platform";
 import { ConnectionTitle, StorageNotice, useAction, useMachine } from "../layout/session";
 import { Inspector, useWorkspaceLayout } from "../layout/workspace";
-import { leaveThreadIfTop, openNewThread, openSettings, selectThread } from "../router/navigation";
+import { leaveThread, openNewThread, openSettings, selectThread } from "../router/navigation";
 import { headerActions, sidebarToggle, type HeaderAction } from "../router/headerItems";
 import type { Screen } from "../router/routes";
+import { useAutoSelect, useThreadExit } from "./autoSelect";
 import { useChoices } from "./choices";
 import {
   activity,
@@ -61,7 +62,7 @@ export function ThreadListContent({
   inSidebar = false,
 }: {
   readonly onSelectThread: (id: string) => void;
-  readonly onLeaveThread?: (id: string) => void;
+  readonly onLeaveThread?: (id: string, reason: "archive" | "unread") => () => void;
   readonly selectedThreadId?: string | null;
   readonly inSidebar?: boolean;
 }) {
@@ -215,7 +216,7 @@ export function ThreadListContent({
                           icon: "envelope.badge",
                           tone: "accent" as const,
                           onPress: () => {
-                            if (selectedThreadId === item.id) onLeaveThread?.(item.id);
+                            onLeaveThread?.(item.id, "unread")();
                             void run(async () => {
                               await machine.request({ type: "mark_unread", thread: item.id });
                             });
@@ -228,17 +229,17 @@ export function ThreadListContent({
                     label: item.archived ? "Restore" : "Archive",
                     icon: item.archived ? "tray.and.arrow.up" : "archivebox",
                     tone: "neutral" as const,
-                    onPress: () =>
+                    onPress: () => {
+                      const leave = item.archived ? undefined : onLeaveThread?.(item.id, "archive");
                       void run(async () => {
                         await machine.request({
                           type: "archive",
                           thread: item.id,
                           archived: !item.archived,
                         });
-                        if (!item.archived && selectedThreadId === item.id) {
-                          onLeaveThread?.(item.id);
-                        }
-                      }),
+                        leave?.();
+                      });
+                    },
                   },
                 ]
               : [];
@@ -279,8 +280,9 @@ export function ThreadListContent({
   );
 }
 
-export function Threads({ navigation }: Screen<"Threads">) {
-  const { drafts, operate, transport } = useMachine();
+export function Threads({ navigation, route }: Screen<"Threads">) {
+  const { drafts, live, operate, transport } = useMachine();
+  const { pending } = useAutoSelect({ navigation, route });
   const { metrics, sidebarOpen, toggleSidebar } = useWorkspaceLayout();
   const insets = useSafeAreaInsets();
   const canStartNew = operate && transport !== "revoked";
@@ -335,6 +337,7 @@ export function Threads({ navigation }: Screen<"Threads">) {
   ]);
 
   if (metrics.showSidebar) {
+    if (pending) return null;
     return (
       <View
         style={{
@@ -346,12 +349,16 @@ export function Threads({ navigation }: Screen<"Threads">) {
       >
         <View style={[styles.page, { flex: 1, justifyContent: "center", alignItems: "center" }]}>
           <Copy kind="title" accessibilityRole="header">
-            Select a thread
+            {live ? "No current threads" : "No saved threads"}
           </Copy>
-          <Copy kind="note">Choose a conversation from the sidebar, or start a new thread.</Copy>
+          <Copy kind="note">
+            {operate
+              ? "Ask the Agent to work on your machine."
+              : "Threads started on your machine will appear here."}
+          </Copy>
           {operate && transport !== "revoked" && (
             <Button
-              title={drafts.has("new") ? "Continue new thread" : "New thread"}
+              title={drafts.has("new") ? "Continue draft" : "Start a thread"}
               variant="primary"
               onPress={() => openNewThread(navigation)}
             />
@@ -365,7 +372,7 @@ export function Threads({ navigation }: Screen<"Threads">) {
 }
 
 export function Thread({ navigation, route }: Screen<"Thread">) {
-  const { id } = route.params;
+  const { id, auto } = route.params;
   const {
     machine,
     snapshot,
@@ -380,6 +387,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   } = useMachine();
   const { metrics, headerActionsCollapsed, sidebarOpen, toggleSidebar, closeInspectorAndRun } =
     useWorkspaceLayout();
+  const threadExit = useThreadExit();
   const [inspected, setInspected] = useState<InspectorPayload | null>(null);
   const theme = useTheme();
   const thread = snapshot.threads.find((t) => t.id === id);
@@ -413,7 +421,12 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const [shouldMarkSeen] = useState(seenForOpenThread);
   const pagerRef = useRef<ReturnType<typeof historyPager> | null>(null);
 
+  function engage() {
+    if (auto) navigation.setParams({ auto: undefined });
+  }
+
   function updateThread(request: Request) {
+    engage();
     void run(async () => {
       await machine.request(request);
     });
@@ -426,7 +439,13 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync thread title, sidebar toggle, and native overflow menu into navigation header
   useLayoutEffect(() => {
+    // Mark unread doesn't count, because the thread is about to be left unread.
+    function opened() {
+      if (auto) navigation.setParams({ auto: undefined });
+    }
+
     function rename() {
+      opened();
       closeInspectorAndRun(() => {
         promptForText({
           title: "Rename thread",
@@ -449,7 +468,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         suppressSeenRef.current = true;
         try {
           await machine.request({ type: "mark_unread", thread: id });
-          leaveThreadIfTop(navigation, id, route.key);
+          leaveThread(navigation, id, route.key, threadExit(id, "unread"));
         } catch (reason) {
           suppressSeenRef.current = false;
           throw reason;
@@ -458,9 +477,11 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     }
 
     function toggleArchived() {
+      opened();
       void run(async () => {
         await machine.request({ type: "archive", thread: id, archived: !threadArchived });
-        leaveThreadIfTop(navigation, id, route.key);
+        const reason = threadArchived ? "restore" : "archive";
+        leaveThread(navigation, id, route.key, threadExit(id, reason));
       });
     }
 
@@ -508,6 +529,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
               onSettings={() => closeInspectorAndRun(() => openSettings(navigation))}
             />
           ),
+      animation: metrics.showSidebar ? "none" : "default",
       headerBackVisible: !metrics.showSidebar,
       gestureEnabled: !metrics.showSidebar,
       ...sidebarToggle(metrics.canToggleSidebar ? toggleSidebar : undefined),
@@ -520,6 +542,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     navigation,
     machine,
     id,
+    auto,
     route.key,
     hasThread,
     threadTitle,
@@ -534,6 +557,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     toggleSidebar,
     closeInspectorAndRun,
     run,
+    threadExit,
   ]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- subscribe to OS AppState foreground changes
@@ -549,14 +573,14 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       return;
     }
     if (suppressSeenRef.current) return;
-    if (shouldMarkSeen(thread?.unread, live && focused && foreground && operate)) {
+    if (shouldMarkSeen(thread?.unread, !auto && live && focused && foreground && operate)) {
       void machine.request({ type: "seen", thread: id }).catch(() => {
         if (machine.getState().snapshot.threads.some((t) => t.id === id && t.unread)) {
           setSeenError("Could not mark as read. Reopen this thread to try again.");
         }
       });
     }
-  }, [machine, id, live, focused, foreground, operate, thread?.unread, shouldMarkSeen]);
+  }, [machine, id, auto, live, focused, foreground, operate, thread?.unread, shouldMarkSeen]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind thread history pager lifecycle to machine/thread identity
   useLayoutEffect(() => {
@@ -576,6 +600,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   }, [live, snapshotVersion, machine, id]);
 
   function send() {
+    engage();
     const startGen = scrollInteractionGenRef.current;
     void run(
       async () => {
@@ -602,6 +627,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
 
   function stopCurrentTurn() {
     if (!stopTurn) return;
+    engage();
     void run(
       async () => {
         await machine.request({
@@ -690,7 +716,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       </Inspector>
       <StorageNotice />
       <Notice text={visibleSeenError} />
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }} onTouchStart={engage}>
         <FlatList
           data={turns}
           ref={list}
@@ -832,7 +858,11 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       {showComposer && thread && (
         <ComposerBar
           value={text}
-          onChangeText={(value) => machine.draft(key, value)}
+          onChangeText={(value) => {
+            engage();
+            machine.draft(key, value);
+          }}
+          onFocus={engage}
           inputLabel={
             live ? field : unsavedDrafts.has(key) ? "Unsaved draft" : "Draft saved on this device"
           }
@@ -873,7 +903,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   disabled={composerDisabled}
                   items={harnessItems}
                   onSelect={(nextInstanceId) => {
-                    if (nextInstanceId === currentInstance?.id) return;
+                    if (nextInstanceId === currentInstance?.id) return engage();
                     const nextInstance = instances.find((i) => i.id === nextInstanceId);
                     const nextModel = nextInstance?.models.find((m) => m.id.trim());
                     if (nextInstance && nextModel) {
@@ -900,7 +930,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   disabled={composerDisabled}
                   items={modelItems}
                   onSelect={(modelId) => {
-                    if (currentInstance && modelId === thread.model) return;
+                    if (currentInstance && modelId === thread.model) return engage();
                     updateThread({
                       type: "set_model",
                       thread: id,
@@ -926,6 +956,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   disabled={composerDisabled}
                   items={effortItems}
                   onSelect={(selected) => {
+                    engage();
                     const nextEffort = decodeOptionId(selected);
                     if (nextEffort === (thread.effort ?? null)) return;
                     updateThread({
@@ -944,6 +975,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   disabled={composerDisabled}
                   items={modeItems}
                   onSelect={(modeId) => {
+                    engage();
                     if (modeId === thread.mode) return;
                     updateThread({ type: "set_mode", thread: id, mode: modeId });
                   }}

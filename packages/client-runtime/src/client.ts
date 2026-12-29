@@ -7,6 +7,7 @@ import {
   type Reply,
   type Request,
   type Snapshot,
+  type Target,
 } from "@crowbar/contracts";
 import {
   AuthError,
@@ -17,6 +18,13 @@ import {
   type Registration,
 } from "./auth.ts";
 import type { Cache } from "./cache.ts";
+import {
+  newThreadChoices,
+  newThreadText,
+  readSelection,
+  writeSelection,
+  type NewThreadSelection,
+} from "./newThread.ts";
 import {
   apply,
   compareTurns,
@@ -38,6 +46,7 @@ export interface MachineState extends View {
   sync: "cached" | "syncing" | "live";
   drafts: ReadonlyMap<string, string>;
   unsavedDrafts: ReadonlySet<string>;
+  newThread: "idle" | "sending" | "unconfirmed";
 }
 
 type Connection = Pick<Auth, "request" | "renew" | "socket">;
@@ -103,6 +112,7 @@ export class MachineClient {
   private visible: MachineState;
   private checkpoint?: Timer;
   private pendingDrafts = new Set<string>();
+  private sentDrafts = new Set<string>();
   private generation = 0;
   private socket?: WebSocket;
   private retry?: Timer;
@@ -136,6 +146,7 @@ export class MachineClient {
       ...view,
       drafts: cache.drafts(registration.id),
       unsavedDrafts: new Set<string>(),
+      newThread: "idle",
     };
     this.visible = this.display();
   }
@@ -169,12 +180,55 @@ export class MachineClient {
     if (text) drafts.set(key, text);
     else drafts.delete(key);
     this.pendingDrafts.add(key);
+    const emptied = key === newThreadText && !text && this.state.newThread === "unconfirmed";
+    this.saveDrafts(drafts, emptied ? "idle" : this.state.newThread);
+  }
+
+  private saveDrafts(drafts: ReadonlyMap<string, string>, newThread: MachineState["newThread"]) {
     const saved = this.writeDrafts(drafts);
     this.update({
       drafts,
       draftFailed: !saved,
       unsavedDrafts: new Set(this.pendingDrafts),
+      newThread,
     });
+  }
+
+  chooseNewThread(change: Partial<NewThreadSelection>) {
+    const next = { ...readSelection(this.state.drafts), ...change };
+    this.draft(newThreadChoices, writeSelection(next));
+  }
+
+  async sendNewThread(target: Extract<Target, { type: "new" }>): Promise<string | null> {
+    const sent = this.state.drafts;
+    const text = sent.get(newThreadText);
+    if (!text || this.removed || this.state.newThread === "sending") return null;
+    this.update({ newThread: "sending" });
+    let thread: string;
+    try {
+      const reply = await this.request({ type: "send", target, text });
+      if (reply.type !== "sent" && reply.type !== "queued") throw new Error("Unexpected reply.");
+      thread = reply.thread;
+    } catch {
+      if (!this.removed) this.update({ newThread: "unconfirmed" });
+      return null;
+    }
+    if (!this.removed) this.settleNewThread(sent);
+    return thread;
+  }
+
+  private settleNewThread(sent: ReadonlyMap<string, string>) {
+    const drafts = new Map(this.state.drafts);
+    if (drafts.get(newThreadText) === sent.get(newThreadText)) {
+      const keys = [newThreadText];
+      if (drafts.get(newThreadChoices) === sent.get(newThreadChoices)) keys.push(newThreadChoices);
+      for (const key of keys) {
+        drafts.delete(key);
+        this.pendingDrafts.add(key);
+        this.sentDrafts.add(key);
+      }
+    }
+    this.saveDrafts(drafts, "idle");
   }
 
   draftUnsaved(key: string) {
@@ -182,7 +236,17 @@ export class MachineClient {
   }
 
   private writeDrafts(drafts: ReadonlyMap<string, string>) {
+    if (this.sentDrafts.size) {
+      try {
+        this.cache.clearDrafts(this.state.registration.id, [...this.sentDrafts]);
+        for (const key of this.sentDrafts) if (!drafts.has(key)) this.pendingDrafts.delete(key);
+        this.sentDrafts.clear();
+      } catch {
+        // Retried as one on the next write, before any newer text under the same keys.
+      }
+    }
     for (const key of this.pendingDrafts) {
+      if (this.sentDrafts.has(key)) continue;
       try {
         this.cache.draft(this.state.registration.id, key, drafts.get(key) ?? "");
       } catch {
@@ -228,7 +292,9 @@ export class MachineClient {
     this.removed = true;
     this.stop();
     this.pendingDrafts.clear();
+    this.sentDrafts.clear();
     this.update({
+      newThread: "idle",
       drafts: new Map(),
       unsavedDrafts: new Set(),
       draftFailed: false,

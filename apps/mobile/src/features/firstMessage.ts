@@ -1,5 +1,34 @@
-import type { Instance } from "@crowbar/contracts";
+import type { NewThreadSelection } from "@crowbar/client-runtime";
+import type { Instance, Snapshot } from "@crowbar/contracts";
 import { newThreadMode } from "./content";
+
+export function newThreadChoices(
+  projects: Snapshot["projects"],
+  instances: readonly Instance[],
+  saved: NewThreadSelection,
+) {
+  const project = projects.find((p) => p.id === saved.project);
+  const projectGone = saved.project !== null && !project;
+  const instance =
+    saved.harness === null ? instances[0] : instances.find((i) => i.id === saved.harness);
+  const harnessGone = instances.length > 0 && !instance;
+  const choices = firstMessageChoices(instance, saved.model, saved.mode);
+  const level = choices.model?.efforts.find((e) => e.id === saved.effort)?.id ?? null;
+  const hint = projectGone
+    ? "Your saved project is no longer available. Choose a project before sending."
+    : harnessGone
+      ? "Your saved harness is no longer available. Choose a harness before sending."
+      : choices.hint;
+  return { ...choices, project, projectGone, instance, harnessGone, level, hint };
+}
+
+export function pickHarness(harness: string, shown: string | undefined) {
+  return harness === shown ? { harness } : { harness, model: null, effort: null, mode: null };
+}
+
+export function pickModel(harness: string, model: string, shown: string | undefined) {
+  return model === shown ? { harness, model } : { harness, model, effort: null };
+}
 
 export function firstMessageChoices(
   instance: Instance | undefined,

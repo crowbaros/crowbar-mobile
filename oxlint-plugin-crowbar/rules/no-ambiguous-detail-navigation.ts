@@ -4,7 +4,7 @@ import { getPropertyName, unwrapExpression } from "../utils.ts";
 const DETAIL_ROUTES = new Set(["Thread"]);
 
 const MESSAGE =
-  'Ambiguous `navigate("Thread", ...)` pushes or updates in place depending on the top route. Use explicit helpers in router/navigation.ts (selectThread / replaceWithThread).';
+  'Ambiguous `navigate("Thread", ...)` pushes or updates in place depending on the top route. Use explicit helpers in router/navigation.ts (selectThread / replaceNewWithThread).';
 
 function calleeName(callee: ESTree.Node): string | null {
   const expr = unwrapExpression(callee);

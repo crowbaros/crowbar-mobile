@@ -32,6 +32,8 @@ type InspectorStore = ReturnType<typeof createInspectorStore<ReactNode>>;
 
 type WorkspaceLayoutValue = {
   readonly metrics: WorkspaceMetrics;
+  /** `metrics.showSidebar` as it is now, for replies that outlive the render that asked. */
+  readonly showsSidebarNow: () => boolean;
   /** The detail's bar is too narrow for one button per action beside its title. */
   readonly headerActionsCollapsed: boolean;
   readonly selectedThreadId: string | null;
@@ -197,6 +199,11 @@ export function WorkspaceShell({
   });
 
   const metrics = deriveWorkspaceMetrics(width, height, insets.left + insets.right);
+  const shownMetricsRef = useRef(metrics);
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- let host replies that outlive a render read the layout UIKit has since given the shell
+  useLayoutEffect(() => {
+    shownMetricsRef.current = metrics;
+  }, [metrics]);
   const [widthEpochState, setWidthEpochState] = useState<{
     readonly widthClass: WidthClass;
     readonly epoch: number;
@@ -253,6 +260,10 @@ export function WorkspaceShell({
       };
     }
     return inspectorCacheRef.current;
+  }
+
+  function showsSidebarNow() {
+    return shownMetricsRef.current.showSidebar;
   }
 
   function openSidebar() {
@@ -329,6 +340,7 @@ export function WorkspaceShell({
     <WorkspaceLayoutContext.Provider
       value={{
         metrics,
+        showsSidebarNow,
         headerActionsCollapsed: collapsesHeaderActions(metrics, showInspectorColumn),
         selectedThreadId,
         sidebarOpen: showFloatingSidebar || showPersistentSidebar,

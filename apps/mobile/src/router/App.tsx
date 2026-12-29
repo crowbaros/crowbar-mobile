@@ -26,16 +26,18 @@ import { PaneInsets } from "../layout/split";
 import { WorkspaceShell, useWorkspaceLayout } from "../layout/workspace";
 import { Pair, Settings } from "../features/Pair";
 import { ThreadListContent, Threads, Thread } from "../features/Threads";
+import { useThreadExit } from "../features/autoSelect";
 import { New } from "../features/NewThread";
 import {
   leaveThreadFromRoot,
   openNewThreadFromRoot,
   openSettingsFromRoot,
+  openThreadKey,
   selectThreadFromRoot,
 } from "./navigation";
 import { baseHeaderOptions, modalRoute, pageRoute, sheetRoute } from "./routeOptions";
 import type { Routes } from "./routes";
-import { activeThreadFromState, hasModalRoute } from "./state";
+import { activeThreadFromState, hasModalRoute, type ThreadExit } from "./state";
 
 const Stack = createNativeStackNavigator<Routes>();
 
@@ -49,9 +51,10 @@ function SidebarPane({
   onLeaveThread,
 }: {
   readonly onSelectThread: (id: string) => void;
-  readonly onLeaveThread: (id: string) => void;
+  readonly onLeaveThread: (id: string) => (exit: ThreadExit | null) => void;
 }) {
   const { selectedThreadId, closeSidebar } = useWorkspaceLayout();
+  const threadExit = useThreadExit();
   return (
     <ThreadListContent
       inSidebar
@@ -60,7 +63,10 @@ function SidebarPane({
         closeSidebar();
         onSelectThread(id);
       }}
-      onLeaveThread={onLeaveThread}
+      onLeaveThread={(id, reason) => {
+        const leave = onLeaveThread(id);
+        return () => leave(threadExit(id, reason));
+      }}
     />
   );
 }
@@ -269,7 +275,10 @@ export function Workspace({
               machine ? (
                 <SidebarPane
                   onSelectThread={(id) => selectThreadFromRoot(navigation, id)}
-                  onLeaveThread={(id) => leaveThreadFromRoot(navigation, id)}
+                  onLeaveThread={(id) => {
+                    const key = openThreadKey(navigation, id);
+                    return (exit) => leaveThreadFromRoot(navigation, id, key, exit);
+                  }}
                 />
               ) : null
             }
@@ -317,7 +326,7 @@ export function Workspace({
                     <Stack.Screen
                       name="New"
                       component={New}
-                      options={modalRoute({ title: "New thread", fullScreen: true })}
+                      options={pageRoute({ title: "New thread" })}
                     />
                     <Stack.Screen
                       name="Settings"

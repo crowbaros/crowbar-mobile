@@ -34,7 +34,7 @@ export function previewSpec(url: string): PreviewSpec | undefined {
 }
 
 type Route = {
-  [K in keyof Routes]: Routes[K] extends undefined ? { name: K } : { name: K; params: Routes[K] };
+  [K in keyof Routes]: undefined extends Routes[K] ? { name: K } : { name: K; params: Routes[K] };
 }[keyof Routes];
 
 export function previewRoutes(scene: Scene): Route[] {

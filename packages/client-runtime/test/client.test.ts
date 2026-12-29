@@ -18,6 +18,7 @@ import {
   Client,
   RevokedError,
   backoff,
+  readSelection,
   type Registration,
 } from "../src/index.ts";
 import { follows } from "../src/view.ts";
@@ -907,4 +908,127 @@ test("a reconnect racing successful removal cannot recreate the registration", a
   await flush();
   assert.equal(client.list().length, 0);
   assert.equal(sockets.length, 0);
+});
+
+const newTarget = {
+  type: "new",
+  project: "p1",
+  instance: "h",
+  model: "m",
+  effort: "high",
+  mode: "plan",
+} as const;
+
+test("New thread choices survive a restart per machine and clear only with the message they were sent with", async (t) => {
+  const { cache, client, machine, auth, db, sockets } = setup(t);
+  const other = { ...registration, id: "c".repeat(32) };
+  cache.register(other);
+  const chosen = { project: "p1", harness: "h", model: "m", effort: "high", mode: "plan" };
+  const none = { project: null, harness: null, model: null, effort: null, mode: null };
+  const saved = (id = registration.id) => readSelection(cache.drafts(id));
+  machine.draft("new", "Plan a walk");
+  machine.chooseNewThread({ project: "p1", harness: "h", model: "m" });
+  machine.chooseNewThread({ effort: "high", mode: "plan" });
+
+  const restart = new Client(cache, auth);
+  const restored = restart.machine(registration.id);
+  assert.deepEqual(readSelection(restored.getState().drafts), chosen);
+  assert.equal(restored.getState().drafts.get("new"), "Plan a walk");
+  assert.deepEqual(readSelection(client.machine(other.id).getState().drafts), none);
+
+  t.after(() => restored.stop());
+  restored.start();
+  await flush();
+  const socket = sockets.at(-1)!;
+  socket.onopen?.();
+  socket.receive(initial());
+  let edit = () => {};
+  auth.request = async () => {
+    edit();
+    return { type: "sent", thread: "t9" };
+  };
+
+  edit = () => restored.draft("new", "Plan a longer walk");
+  assert.equal(await restored.sendNewThread(newTarget), "t9");
+  assert.equal(cache.drafts(registration.id).get("new"), "Plan a longer walk");
+  assert.deepEqual(saved(), chosen);
+
+  edit = () => restored.chooseNewThread({ mode: "ask-first" });
+  await restored.sendNewThread(newTarget);
+  assert.equal(cache.drafts(registration.id).has("new"), false);
+  assert.deepEqual(saved(), { ...chosen, mode: "ask-first" });
+
+  edit = () => {};
+  restored.draft("new", "Another");
+  await restored.sendNewThread(newTarget);
+  assert.equal(cache.drafts(registration.id).size, 0);
+
+  for (const damaged of ["{", "null", "[]", '{"project":7,"gone":true}']) {
+    db.prepare("INSERT OR REPLACE INTO drafts(machine,key,text) VALUES(?,?,?)").run(
+      registration.id,
+      "new:choices",
+      damaged,
+    );
+    assert.deepEqual(saved(), none);
+  }
+});
+
+test("a first message in flight cannot be sent twice and a lost confirmation stays visible until a deliberate resend", async (t) => {
+  const { client, machine, auth, start } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  const sends: { resolve: (reply: Reply) => void; reject: (error: Error) => void }[] = [];
+  auth.request = () => new Promise((resolve, reject) => sends.push({ resolve, reject }));
+  const reopened = () => client.machine(registration.id);
+
+  machine.draft("new", "Plan a walk");
+  const first = machine.sendNewThread(newTarget);
+  assert.equal(reopened().getState().newThread, "sending");
+  assert.equal(await reopened().sendNewThread(newTarget), null);
+  assert.equal(sends.length, 1);
+
+  sends[0]!.reject(new Error("lost"));
+  assert.equal(await first, null);
+  assert.equal(reopened().getState().newThread, "unconfirmed");
+  assert.equal(reopened().getState().drafts.get("new"), "Plan a walk");
+
+  const again = reopened().sendNewThread(newTarget);
+  assert.equal(sends.length, 2);
+  sends[1]!.resolve({ type: "sent", thread: "t9" });
+  assert.equal(await again, "t9");
+  assert.equal(reopened().getState().newThread, "idle");
+  assert.equal(reopened().getState().drafts.size, 0);
+});
+
+test("a confirmed first message clears its saved text and choices together or not at all", async (t) => {
+  const { machine, cache, db, auth, start } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  auth.request = async () => ({ type: "sent", thread: "t9" });
+  const saved = () => [...cache.drafts(registration.id).keys()].sort();
+
+  for (const stuck of ["new", "new:choices"]) {
+    machine.draft("new", "Plan a walk");
+    machine.chooseNewThread({ project: "p1" });
+    db.exec(
+      `CREATE TRIGGER stuck BEFORE DELETE ON drafts WHEN old.key = '${stuck}' BEGIN SELECT RAISE(ABORT, 'full'); END`,
+    );
+    await machine.sendNewThread(newTarget);
+    assert.equal(machine.getState().drafts.size, 0);
+    assert.equal(machine.getState().draftFailed, true);
+    assert.deepEqual(saved(), ["new", "new:choices"]);
+    machine.draft("new", "Next");
+    machine.draft("thread:other", "Independent");
+    machine.flush();
+    assert.deepEqual(saved(), ["new", "new:choices", "thread:other"]);
+    assert.equal(cache.drafts(registration.id).get("new"), "Plan a walk");
+
+    db.exec("DROP TRIGGER stuck");
+    machine.flush();
+    assert.equal(machine.getState().draftFailed, false);
+    assert.deepEqual(saved(), ["new", "thread:other"]);
+    assert.equal(cache.drafts(registration.id).get("new"), "Next");
+    machine.draft("new", "");
+    machine.draft("thread:other", "");
+  }
 });
