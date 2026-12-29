@@ -8,7 +8,6 @@ function setting(
   let current = false;
   const subscribe = (changed: () => void) => {
     const set = (on: boolean) => {
-      if (on === current) return;
       current = on;
       changed();
     };
