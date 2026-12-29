@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect } from "react";
 import { ScrollView, View } from "react-native";
 import { useHeaderHeight } from "@react-navigation/elements";
+import { useIsFocused } from "@react-navigation/native";
 import { readSelection } from "@crowbar/client-runtime";
 import {
   Button,
@@ -13,7 +14,7 @@ import {
   type MenuItem,
 } from "../components/ui";
 import { announcePoliteHint } from "../layout/platform";
-import { ConnectionTitle, StorageNotice, useMachine } from "../layout/session";
+import { ConnectionTitle, StorageNotice, useAccess, useMachineValue } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import { headerActions, sidebarToggle } from "../router/headerItems";
 import { openSettings, replaceNewWithThread } from "../router/navigation";
@@ -23,12 +24,13 @@ import { decodeOptionId, encodeOptionId, namedOption, NULL_MENU_ID } from "./con
 import { newThreadChoices, pickHarness, pickModel } from "./firstMessage";
 
 export function New({ navigation }: Screen<"New">) {
-  const { snapshot, machine, drafts, newThread, live, operate } = useMachine();
+  const { machine, live, operate } = useAccess();
+  const projects = useMachineValue((state) => state.snapshot.projects);
+  const drafts = useMachineValue((state) => state.drafts);
+  const newThread = useMachineValue((state) => state.newThread);
   const { metrics, sidebarOpen, toggleSidebar, closeInspectorAndRun } = useWorkspaceLayout();
   const selection = readSelection(drafts);
-  const savedProject = snapshot.projects.some((p) => p.id === selection.project)
-    ? selection.project
-    : null;
+  const savedProject = projects.some((p) => p.id === selection.project) ? selection.project : null;
   const {
     instances,
     loading: choicesLoading,
@@ -46,8 +48,9 @@ export function New({ navigation }: Screen<"New">) {
     activeMode,
     level,
     hint,
-  } = newThreadChoices(snapshot.projects, instances, selection);
+  } = newThreadChoices(projects, instances, selection);
   const header = useHeaderHeight();
+  const focused = useIsFocused();
   const busy = newThread === "sending";
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- announce first-message access hint to VoiceOver
@@ -124,7 +127,7 @@ export function New({ navigation }: Screen<"New">) {
 
   const projectItems: MenuItem[] = [
     { id: NULL_MENU_ID, title: "No project", selected: selection.project === null },
-    ...snapshot.projects.map((p) => ({
+    ...projects.map((p) => ({
       id: encodeOptionId(p.id),
       title: p.name || p.id,
       selected: p.id === project?.id,
@@ -166,7 +169,7 @@ export function New({ navigation }: Screen<"New">) {
   const activeModeLabel = modes.find((m) => m.id === activeMode)?.label;
 
   return (
-    <KeyboardPage headerOffset={header}>
+    <KeyboardPage headerOffset={header} active={focused}>
       <StorageNotice />
       <ScrollView
         style={{ flex: 1 }}

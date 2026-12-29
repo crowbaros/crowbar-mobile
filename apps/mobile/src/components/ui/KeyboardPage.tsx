@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  Dimensions,
   Keyboard,
   LayoutAnimation,
   View,
@@ -16,13 +17,20 @@ const HIDDEN = Infinity;
 // Native's own "keyboard" curve is linear over all of it, which leaves the composer behind.
 const MOVING_SHARE = 0.56;
 
+/** Only a docked keyboard pushes content up. A floating, split or undocked one is moved by hand. */
+function dockedTop({ endCoordinates: { screenY, width, height } }: KeyboardEvent) {
+  const window = Dimensions.get("window");
+  const docked = width >= window.width - 1 && screenY + height >= window.height - 1;
+  return docked && screenY < window.height ? screenY : HIDDEN;
+}
+
 const KeyboardDragContext = createContext<(fingerY: number) => void>(() => {});
 
 /**
  * Where the keyboard's top edge is on screen. UIKit reports it only at rest, so while a scroll
  * view drags the keyboard down it comes from the finger, which UIKit keeps the edge under.
  */
-function useKeyboardTop() {
+function useKeyboardTop(active: boolean) {
   const rest = useRef(HIDDEN);
   const shown = useRef(HIDDEN);
   const [top, setTop] = useState(HIDDEN);
@@ -37,32 +45,29 @@ function useKeyboardTop() {
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- follow the system keyboard
   useEffect(() => {
     let frame = 0;
-    function settle(next: number, { duration }: KeyboardEvent) {
-      rest.current = next;
+    // Behind a sheet the keyboard belongs to someone else, but its leaving still counts.
+    const follow = () => show(active ? rest.current : Math.max(shown.current, rest.current));
+    follow();
+    // Showing, hiding, undocking and a drag that is let go all come with this one.
+    const listener = Keyboard.addListener("keyboardWillChangeFrame", (event) => {
+      rest.current = dockedTop(event);
       cancelAnimationFrame(frame);
       // The next commit to mount takes the animation. Focus changes the field just before this, so
       // without the wait that commit could take it and the composer would jump.
       frame = requestAnimationFrame(() => {
-        if (!show(next) || !duration) return;
-        const moving = duration * MOVING_SHARE;
+        if (!follow() || !event.duration) return;
+        const moving = event.duration * MOVING_SHARE;
         LayoutAnimation.configureNext({
           duration: moving,
           update: { duration: moving, type: "easeOut" },
         });
       });
-    }
-    const listeners = [
-      // With cross-fade transitions UIKit can report the edge at zero.
-      Keyboard.addListener("keyboardWillShow", (event) =>
-        settle(event.endCoordinates.screenY || HIDDEN, event),
-      ),
-      Keyboard.addListener("keyboardWillHide", (event) => settle(HIDDEN, event)),
-    ];
+    });
     return () => {
       cancelAnimationFrame(frame);
-      listeners.forEach((listener) => listener.remove());
+      listener.remove();
     };
-  }, []);
+  }, [active]);
 
   function drag(fingerY: number) {
     if (rest.current !== HIDDEN) show(Math.max(rest.current, fingerY));
@@ -74,13 +79,16 @@ function useKeyboardTop() {
 /** Keeps its content, and a docked composer at the bottom of it, above the keyboard. */
 export function KeyboardPage({
   headerOffset,
+  active,
   children,
 }: {
   headerOffset: number;
+  /** The screen is the one in front, so the keyboard is up for a field on it. */
+  active: boolean;
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
-  const { top, drag } = useKeyboardTop();
+  const { top, drag } = useKeyboardTop(active);
   const [height, setHeight] = useState(0);
   const covered = Math.max(0, headerOffset + height + spacing.sm - top);
   return (

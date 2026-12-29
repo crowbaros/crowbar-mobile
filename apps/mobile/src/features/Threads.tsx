@@ -413,7 +413,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const showHarnessPill = instances.length > 1 || (instances.length > 0 && !currentInstance);
 
   return (
-    <KeyboardPage headerOffset={header}>
+    <KeyboardPage headerOffset={header} active={focused}>
       <Inspector
         open={inspected !== null}
         title={inspected?.title ?? ""}
