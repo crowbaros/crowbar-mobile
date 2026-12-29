@@ -28,7 +28,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
 
 - Drives multi-step user journeys on the real iOS Simulator against the deterministic scripted desktop host (no live LLM calls, no network flakiness) and asserts concrete post-action state transitions:
   - `threads-filter` & `threads-swipe-archive`: switching between Current and Archived threads, searching them from the native search bar, and swiping to Archive (with Undo) and Restore rows.
-  - `composer-keyboard` & `draft-persistence`: focusing the seeded draft above the software keyboard, and preserving drafts across thread navigation.
+  - `composer-keyboard` & `draft-persistence`: focusing the seeded draft with the composer resting on the software keyboard, and preserving drafts across thread navigation.
   - `stream-stop` & `stream-steer`: stopping a live streaming turn and steering an active turn in place from the docked composer.
   - `stream-read-back`: reading back while a turn streams, holding the reading position until it finishes, and returning via `Latest turn`.
   - `stream-earlier-turns`: paging back to the first turn while a turn streams, holding the reading position until it finishes.

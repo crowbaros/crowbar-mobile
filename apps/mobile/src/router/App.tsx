@@ -27,7 +27,7 @@ import {
   type AppearancePreference,
 } from "../design/tokens";
 import { IconButton, styles } from "../components/ui";
-import { ConnectionTitle, SessionContext, useAccess, useMachineValue } from "../layout/session";
+import { ConnectionTitle, SessionProvider, useAccess, useMachineValue } from "../layout/session";
 import { PaneInsets } from "../layout/split";
 import { WorkspaceShell, useWorkspaceLayout } from "../layout/workspace";
 import { Pair, Settings } from "../features/Pair";
@@ -182,6 +182,9 @@ export function Workspace({
   const [streamHaptics, changeStreamHaptics] = useState(
     () => preferences?.getItemSync("stream-haptics") === "on",
   );
+  const [returnSends, changeReturnSends] = useState(
+    () => preferences?.getItemSync("return-sends") === "on",
+  );
   const [revision, setRevision] = useState(0);
   const [navState, setNavState] = useState(() => ({
     threadId: activeThreadFromState(initialState),
@@ -257,6 +260,10 @@ export function Workspace({
     preferences?.setItemSync("stream-haptics", on ? "on" : "off");
     changeStreamHaptics(on);
   }
+  function setReturnSends(on: boolean) {
+    preferences?.setItemSync("return-sends", on ? "on" : "off");
+    changeReturnSends(on);
+  }
   const resolved: Appearance =
     appearance === "System" ? (scheme === "light" ? "Light" : "Dark") : appearance;
   const dark = resolved === "Dark";
@@ -276,7 +283,7 @@ export function Workspace({
   return (
     <SafeAreaProvider>
       <ThemeContext.Provider value={tokens}>
-        <SessionContext.Provider
+        <SessionProvider
           value={{
             client,
             machine,
@@ -287,6 +294,8 @@ export function Workspace({
             setAppearance,
             streamHaptics,
             setStreamHaptics,
+            returnSends,
+            setReturnSends,
           }}
         >
           <StatusBar style={dark ? "light" : "dark"} />
@@ -375,7 +384,7 @@ export function Workspace({
               </NavigationContainer>
             </WorkspaceShell>
           </DisclosureProvider>
-        </SessionContext.Provider>
+        </SessionProvider>
       </ThemeContext.Provider>
     </SafeAreaProvider>
   );

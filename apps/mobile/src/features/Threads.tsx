@@ -1,20 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppState, View } from "react-native";
-import { useHeaderHeight } from "@react-navigation/elements";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Request } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
-import {
-  Button,
-  ComposerBar,
-  Copy,
-  KeyboardPage,
-  MenuPill,
-  Notice,
-  styles,
-  type MenuItem,
-} from "../components/ui";
+import { Button, ComposerDock, Copy, KeyboardPage, Notice, styles } from "../components/ui";
 import { promptForText } from "../layout/platform";
 import {
   ConnectionTitle,
@@ -29,18 +18,10 @@ import { leaveThread, openNewThread, openSettings, selectThread } from "../route
 import { headerActions, sidebarToggle, type HeaderAction } from "../router/headerItems";
 import type { Screen } from "../router/routes";
 import { useAutoSelect, useThreadExit } from "./autoSelect";
-import { useChoices } from "./choices";
-import {
-  decodeOptionId,
-  encodeOptionId,
-  namedOption,
-  NULL_MENU_ID,
-  replyControls,
-  seenForOpenThread,
-} from "./content";
+import { replyControls, seenForOpenThread } from "./content";
 import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
-import { idLabel } from "./stateLabels";
+import { ThreadComposer } from "./ThreadComposer";
 import { Transcript, type TranscriptHandle } from "./Transcript";
 
 export function Threads({ navigation, route }: Screen<"Threads">) {
@@ -147,21 +128,12 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const theme = useTheme();
   const thread = useMachineValue((state) => state.snapshot.threads.find((t) => t.id === id));
   const latest = useLatestTurn(id);
-  const { field, action, stopTurn } = replyControls(live ? latest : undefined);
-  const {
-    instances,
-    loading: choicesLoading,
-    failed: choicesFailed,
-    retry: retryChoices,
-  } = useChoices(thread?.project ?? null, id);
-  const key = "thread:" + id;
-  const text = useMachineValue((state) => state.drafts.get(key) ?? "");
-  const unsaved = useMachineValue((state) => state.unsavedDrafts.has(key));
-  const { run, busy, pending, error } = useAction();
+  const { stopTurn } = replyControls(live ? latest : undefined);
+  const action = useAction();
+  const { run, busy, error } = action;
   const transcript = useRef<TranscriptHandle>(null);
   const suppressSeenRef = useRef(false);
   const focused = useIsFocused();
-  const header = useHeaderHeight();
   const [foreground, setForeground] = useState(AppState.currentState === "active");
   const [seenError, setSeenError] = useState("");
   const visibleSeenError = thread?.unread === false ? "" : seenError;
@@ -169,13 +141,6 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
 
   function engage() {
     if (auto) navigation.setParams({ auto: undefined });
-  }
-
-  function updateThread(request: Request) {
-    engage();
-    void run(async () => {
-      await machine.request(request);
-    });
   }
 
   const hasThread = Boolean(thread);
@@ -328,27 +293,6 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     }
   }, [machine, id, auto, live, focused, foreground, operate, thread?.unread, shouldMarkSeen]);
 
-  function send() {
-    engage();
-    const follow = transcript.current?.followSend();
-    void run(
-      async () => {
-        const reply = await machine.request({
-          type: "send",
-          target: { type: "thread", thread: id },
-          text,
-        });
-        if ((reply.type !== "sent" && reply.type !== "queued") || reply.thread !== id) {
-          throw new Error();
-        }
-        if (machine.getState().drafts.get(key) === text) machine.draft(key, "");
-        follow?.();
-      },
-      undefined,
-      "send",
-    );
-  }
-
   function stopCurrentTurn() {
     if (!stopTurn) return;
     engage();
@@ -366,55 +310,9 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   }
 
   const showComposer = Boolean(thread && operate && !thread.archived && transport !== "revoked");
-  const currentInstance = instances.find((i) => i.id === thread?.instance);
-  const pickerInstance = currentInstance ?? instances[0];
-  const currentModel = currentInstance?.models.find((m) => m.id === thread?.model);
-
-  const harnessItems: MenuItem[] = instances.map((i) => ({
-    ...namedOption(i),
-    selected: i.id === currentInstance?.id,
-    disabled: !i.models.some((m) => m.id.trim()),
-  }));
-
-  const modelItems: MenuItem[] = (pickerInstance?.models ?? [])
-    .filter((m) => m.id.trim())
-    .map((m) => ({
-      ...namedOption(m),
-      selected: Boolean(currentInstance) && m.id === thread?.model,
-    }));
-
-  const effortItems: MenuItem[] = currentModel
-    ? [
-        { id: NULL_MENU_ID, title: "Default", selected: !thread?.effort },
-        ...currentModel.efforts.map((e) => ({
-          id: encodeOptionId(e.id),
-          title: e.label,
-          selected: e.id === thread?.effort,
-        })),
-      ]
-    : [];
-  const activeEffortLabel =
-    currentModel?.efforts.find((e) => e.id === thread?.effort)?.label ??
-    (thread?.effort ? idLabel(thread.effort) : "Default");
-
-  const modeItems: MenuItem[] = (currentInstance?.modes ?? [])
-    .filter((m) => m.id.trim())
-    .map((m) => ({
-      id: m.id,
-      title: m.label,
-      selected: m.id === thread?.mode,
-    }));
-  const activeModeLabel =
-    currentInstance?.modes.find((m) => m.id === thread?.mode)?.label ??
-    (thread?.mode ? idLabel(thread.mode) : "Choose access");
-
-  const composerDisabled = !live || busy;
-  const missingHarness =
-    !choicesLoading && Boolean(thread?.instance) && !currentInstance && instances.length > 0;
-  const showHarnessPill = instances.length > 1 || (instances.length > 0 && !currentInstance);
 
   return (
-    <KeyboardPage headerOffset={header} active={focused}>
+    <KeyboardPage>
       <Inspector
         open={inspected !== null}
         title={inspected ? inspectorTitle(inspected) : ""}
@@ -433,145 +331,19 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         onTouch={engage}
         onInspect={setInspected}
       />
-      {!showComposer && <Notice text={error} />}
-      {showComposer && thread && (
-        <ComposerBar
-          value={text}
-          onChangeText={(value) => {
-            engage();
-            machine.draft(key, value);
-          }}
-          onFocus={engage}
-          inputLabel={live ? field : unsaved ? "Unsaved draft" : "Draft saved on this device"}
-          placeholder={
-            live
-              ? action === "Steer"
-                ? "Steer this turn…"
-                : "Reply to Lever…"
-              : "Draft saved on this device"
-          }
-          statusHint={
-            !live
-              ? unsaved
-                ? "Unsaved draft — free up storage"
-                : "Draft saved on this device"
-              : undefined
-          }
-          error={error || undefined}
-          actionLabel={busy && pending === "send" ? "Working…" : action}
-          actionDisabled={!text.trim() || !live || busy}
-          actionLoading={busy && pending === "send"}
-          onAction={send}
-          stopLabel="Stop"
-          stopDisabled={!live || busy}
-          stopLoading={busy && pending === "stop"}
-          onStop={stopTurn ? stopCurrentTurn : undefined}
-          toolbar={
-            <>
-              {showHarnessPill ? (
-                <MenuPill
-                  label={
-                    currentInstance
-                      ? currentInstance.name || currentInstance.id
-                      : thread.instance
-                        ? idLabel(thread.instance)
-                        : "Choose harness"
-                  }
-                  menuTitle="Harness"
-                  tone={currentInstance ? "default" : "warn"}
-                  disabled={composerDisabled}
-                  items={harnessItems}
-                  onSelect={(nextInstanceId) => {
-                    if (nextInstanceId === currentInstance?.id) return engage();
-                    const nextInstance = instances.find((i) => i.id === nextInstanceId);
-                    const nextModel = nextInstance?.models.find((m) => m.id.trim());
-                    if (nextInstance && nextModel) {
-                      updateThread({
-                        type: "set_model",
-                        thread: id,
-                        instance: nextInstance.id,
-                        model: nextModel.id,
-                      });
-                    }
-                  }}
-                />
-              ) : null}
-              {modelItems.length > 0 && pickerInstance ? (
-                <MenuPill
-                  label={currentModel?.name || thread.model || "Choose model"}
-                  icon="sparkles"
-                  menuTitle={
-                    currentInstance
-                      ? "Model"
-                      : `Model · ${pickerInstance.name || pickerInstance.id}`
-                  }
-                  tone={currentInstance ? "default" : "warn"}
-                  disabled={composerDisabled}
-                  items={modelItems}
-                  onSelect={(modelId) => {
-                    if (currentInstance && modelId === thread.model) return engage();
-                    updateThread({
-                      type: "set_model",
-                      thread: id,
-                      instance: pickerInstance.id,
-                      model: modelId,
-                    });
-                  }}
-                />
-              ) : thread.model ? (
-                <MenuPill
-                  label={thread.model}
-                  icon="sparkles"
-                  menuTitle="Model"
-                  disabled
-                  items={[{ id: thread.model, title: thread.model, selected: true }]}
-                  onSelect={() => {}}
-                />
-              ) : null}
-              {currentModel && currentModel.efforts.length > 0 ? (
-                <MenuPill
-                  label={activeEffortLabel}
-                  menuTitle="Effort"
-                  disabled={composerDisabled}
-                  items={effortItems}
-                  onSelect={(selected) => {
-                    engage();
-                    const nextEffort = decodeOptionId(selected);
-                    if (nextEffort === (thread.effort ?? null)) return;
-                    updateThread({
-                      type: "set_effort",
-                      thread: id,
-                      effort: nextEffort,
-                    });
-                  }}
-                />
-              ) : null}
-              {modeItems.length > 0 ? (
-                <MenuPill
-                  label={activeModeLabel}
-                  menuTitle="Mode"
-                  tone={thread.mode ? "accent" : "warn"}
-                  disabled={composerDisabled}
-                  items={modeItems}
-                  onSelect={(modeId) => {
-                    engage();
-                    if (modeId === thread.mode) return;
-                    updateThread({ type: "set_mode", thread: id, mode: modeId });
-                  }}
-                />
-              ) : null}
-              {(choicesFailed || missingHarness) && live ? (
-                <Button
-                  title="Retry models"
-                  variant="ghost"
-                  size="compact"
-                  onPress={retryChoices}
-                />
-              ) : null}
-            </>
-          }
-        />
-      )}
+      <ComposerDock>
+        {!showComposer && <Notice text={error} />}
+        {showComposer && thread && (
+          <ThreadComposer
+            thread={thread}
+            latest={latest}
+            action={action}
+            onEngage={engage}
+            onStop={stopTurn ? stopCurrentTurn : undefined}
+            followSend={() => transcript.current?.followSend()}
+          />
+        )}
+      </ComposerDock>
     </KeyboardPage>
   );
 }
