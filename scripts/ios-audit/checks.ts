@@ -194,11 +194,6 @@ export function keyboardRect(snapshot: Snapshot): Rect | undefined {
   return snapshot.nodes.find((node) => node.type === "Keyboard" || node.kind === "keyboard")?.rect;
 }
 
-/** UIKit reports only the text line of a system search field, inside a taller tappable capsule. */
-function isSystemSearchField(node: SnapshotNode): boolean {
-  return node.role === "UISearchBarTextField";
-}
-
 function isNativeSwitchNoise(node: SnapshotNode): boolean {
   const kind = (node.kind ?? node.type ?? node.role ?? "").toLowerCase();
   return kind.includes("switch") && (node.rect?.height ?? 0) >= 24 && (node.rect?.width ?? 0) >= 48;
@@ -302,7 +297,6 @@ export function evaluateLayout(snapshot: Snapshot, bundleId: string): LayoutChec
     : [];
 
   const smallTargets = controls.filter((node) => {
-    if (isSystemSearchField(node)) return false;
     if (isNativeSwitchNoise(node) || isUndersizedDueToScrollClip(node, snapshot)) return false;
     const rect = node.rect!;
     const visible = intersection(rect, viewport);

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { MEDIUM_MIN_WIDTH } from "../../apps/mobile/src/layout/widthClass.ts";
 import {
   assertPreviewSceneLoaded,
   evaluateLayout,
@@ -229,8 +230,7 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
 export const scenarios: readonly Scenario[] = [
   {
     id: "threads-filter",
-    summary:
-      "Switch between Current and Archived threads, and search them where there is a search bar",
+    summary: "Switch between Current and Archived threads, and search them (required on Compact)",
     run(driver) {
       const before = openAndVerifyPreview(driver, "threads", "light", "Sample desktop");
       assertCleanLayout(before, "threads-current");
@@ -249,7 +249,10 @@ export const scenarios: readonly Scenario[] = [
       const search = restored.nodes.find(
         (n) => n.ref && isEditableNode(n) && /Search threads/i.test(`${n.label} ${n.value}`),
       );
-      if (!search?.ref) return;
+      if (!search?.ref) {
+        if (restored.viewport.width >= MEDIUM_MIN_WIDTH) return;
+        throw new Error("Expected a thread search field on Compact (threads-search)");
+      }
       driver.fill(search.ref, "wayfinder map");
       driver.waitForAbsent('label="Field notes"', 10_000);
       const matched = snapshotInPreview(driver, "threads", "light");
