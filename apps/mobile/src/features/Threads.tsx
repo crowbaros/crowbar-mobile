@@ -10,7 +10,6 @@ import {
   ComposerBar,
   Copy,
   GroupedItemFrame,
-  IconButton,
   KeyboardPage,
   ListRow,
   MenuPill,
@@ -58,15 +57,11 @@ const THREAD_FILTER_OPTIONS = [
 export function ThreadListContent({
   onSelectThread,
   onLeaveThread,
-  onNewThread,
-  onSettings,
   selectedThreadId,
   inSidebar = false,
 }: {
   readonly onSelectThread: (id: string) => void;
   readonly onLeaveThread?: (id: string) => void;
-  readonly onNewThread: () => void;
-  readonly onSettings?: () => void;
   readonly selectedThreadId?: string | null;
   readonly inSidebar?: boolean;
 }) {
@@ -138,7 +133,6 @@ export function ThreadListContent({
   }, [archived, getThreadListOffset]);
 
   const canOperate = live && operate && transport !== "revoked" && !busy;
-  const canStartNew = operate && transport !== "revoked";
 
   return (
     <View
@@ -150,29 +144,6 @@ export function ThreadListContent({
       }}
     >
       <View style={[styles.page, { gap: 12, flex: 1, paddingTop: 12, paddingBottom: 0 }]}>
-        {inSidebar && (
-          <View style={[styles.row, { justifyContent: "space-between", flexWrap: "nowrap" }]}>
-            <ConnectionTitle title="Threads" align="leading" onSettings={onSettings} />
-            <View style={[styles.row, { gap: 0, flexWrap: "nowrap", flexShrink: 0 }]}>
-              {canStartNew && (
-                <IconButton
-                  icon="square.and.pencil"
-                  accessibilityLabel={drafts.has("new") ? "Continue new thread" : "New thread"}
-                  variant="plain"
-                  onPress={onNewThread}
-                />
-              )}
-              {onSettings && (
-                <IconButton
-                  icon="gearshape"
-                  accessibilityLabel="Settings"
-                  variant="plain"
-                  onPress={onSettings}
-                />
-              )}
-            </View>
-          </View>
-        )}
         <StorageNotice />
         <SegmentedControl
           options={THREAD_FILTER_OPTIONS}
@@ -310,7 +281,7 @@ export function ThreadListContent({
 
 export function Threads({ navigation }: Screen<"Threads">) {
   const { drafts, operate, transport } = useMachine();
-  const { metrics, toggleSidebar } = useWorkspaceLayout();
+  const { metrics, sidebarOpen, toggleSidebar } = useWorkspaceLayout();
   const insets = useSafeAreaInsets();
   const canStartNew = operate && transport !== "revoked";
   const newLabel = drafts.has("new") ? "Continue new thread" : "New thread";
@@ -319,7 +290,7 @@ export function Threads({ navigation }: Screen<"Threads">) {
   useLayoutEffect(() => {
     navigation.setOptions({
       title: metrics.showSidebar ? "" : "Threads",
-      headerTitle: metrics.persistentSidebar
+      headerTitle: sidebarOpen
         ? undefined
         : () => <ConnectionTitle title="Threads" onSettings={() => openSettings(navigation)} />,
       ...sidebarToggle(metrics.canToggleSidebar ? toggleSidebar : undefined),
@@ -350,7 +321,7 @@ export function Threads({ navigation }: Screen<"Threads">) {
   }, [
     navigation,
     metrics.showSidebar,
-    metrics.persistentSidebar,
+    sidebarOpen,
     metrics.canToggleSidebar,
     toggleSidebar,
     canStartNew,
@@ -384,12 +355,7 @@ export function Threads({ navigation }: Screen<"Threads">) {
     );
   }
 
-  return (
-    <ThreadListContent
-      onSelectThread={(id) => selectThread(navigation, id)}
-      onNewThread={() => openNewThread(navigation)}
-    />
-  );
+  return <ThreadListContent onSelectThread={(id) => selectThread(navigation, id)} />;
 }
 
 export function Thread({ navigation, route }: Screen<"Thread">) {
@@ -406,7 +372,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     registration,
     transport,
   } = useMachine();
-  const { metrics, headerActionsCollapsed, toggleSidebar, closeInspectorAndRun } =
+  const { metrics, headerActionsCollapsed, sidebarOpen, toggleSidebar, closeInspectorAndRun } =
     useWorkspaceLayout();
   const [inspected, setInspected] = useState<InspectorPayload | null>(null);
   const theme = useTheme();
@@ -525,12 +491,15 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
 
     navigation.setOptions({
       title: threadTitle || "Thread",
-      headerTitle: () => (
-        <ConnectionTitle
-          title={threadTitle || "Thread"}
-          onSettings={() => closeInspectorAndRun(() => openSettings(navigation))}
-        />
-      ),
+      headerTitle: sidebarOpen
+        ? undefined
+        : () => (
+            <ConnectionTitle
+              title={threadTitle || "Thread"}
+              barButtons={1 + (headerActionsCollapsed ? 1 : actions.length)}
+              onSettings={() => closeInspectorAndRun(() => openSettings(navigation))}
+            />
+          ),
       headerBackVisible: !metrics.showSidebar,
       gestureEnabled: !metrics.showSidebar,
       ...sidebarToggle(metrics.canToggleSidebar ? toggleSidebar : undefined),
@@ -553,6 +522,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     metrics.showSidebar,
     metrics.canToggleSidebar,
     headerActionsCollapsed,
+    sidebarOpen,
     toggleSidebar,
     closeInspectorAndRun,
     run,

@@ -4,6 +4,7 @@ import { requireNativeView, requireOptionalNativeModule } from "expo";
 import {
   FormSheet,
   ScreenStack,
+  ScreenStackHeaderCenterView,
   ScreenStackHeaderRightView,
   ScreenStackItem,
   Split,
@@ -39,6 +40,8 @@ export function PaneInsets({ children }: { readonly children: ReactNode }) {
 
 export type PaneHeader = {
   readonly title: string;
+  /** Drawn in the bar in place of `title`. */
+  readonly titleView?: ReactNode;
   readonly trailing?: ReactNode;
   /** A `ScreenStackHeaderSearchBarView` for a native search field in the bar. */
   readonly search?: ReactNode;
@@ -66,6 +69,9 @@ export function PaneStack({
           title: header?.title,
           children: (
             <>
+              {header?.titleView ? (
+                <ScreenStackHeaderCenterView>{header.titleView}</ScreenStackHeaderCenterView>
+              ) : null}
               {header?.trailing ? (
                 <ScreenStackHeaderRightView>{header.trailing}</ScreenStackHeaderRightView>
               ) : null}

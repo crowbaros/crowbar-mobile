@@ -1,13 +1,16 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Animated, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Animated, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import { spacing, typography, useTheme } from "../../design/tokens";
 import { MenuTrigger, SFSymbol, type MenuItem } from "./NativeControls";
 import { StatusDot } from "./StatusBadge";
 
 type ConnectionTone = "live" | "muted" | "warn" | "danger";
 
-const BAR_ITEMS_WIDTH = 144;
+const BAR_BUTTON_WIDTH = 48;
+const BAR_MARGINS = 48;
 const MAX_WIDTH = 420;
+const BOTH_FIT_WIDTH = 240;
 const MAX_FONT_SCALE = 1.15;
 
 function FadeIn({ children }: { readonly children: ReactNode }) {
@@ -31,6 +34,7 @@ export function ConnectionIndicator({
   items,
   onSelect,
   align = "center",
+  barButtons = 2,
 }: {
   readonly title: string;
   readonly machine: string;
@@ -40,11 +44,18 @@ export function ConnectionIndicator({
   readonly menuTitle: string;
   readonly items: readonly MenuItem[];
   readonly onSelect: (id: string) => void;
+  /** `leading` keeps the title in place where UIKit would shift it to fit a changing status. */
   readonly align?: "center" | "leading";
+  /** How many buttons share the bar, so a long title stops short of them. */
+  readonly barButtons?: number;
 }) {
   const theme = useTheme();
-  const { width } = useWindowDimensions();
-  const alignItems = align === "center" ? "center" : "flex-start";
+  // The nearest safe area provider is the column's, so this follows the column and not the window.
+  const { width } = useSafeAreaFrame();
+  const { left, right } = useSafeAreaInsets();
+  const room = width - left - right - BAR_MARGINS - barButtons * BAR_BUTTON_WIDTH;
+  // A narrow column drops the name before it squeezes the status. The menu still has both.
+  const showMachine = !status || room >= BOTH_FIT_WIDTH;
   const statusColor =
     tone === "warn"
       ? theme.status.warn
@@ -53,7 +64,10 @@ export function ConnectionIndicator({
         : theme.text.muted;
   return (
     <View
-      style={[indicatorStyles.host, { maxWidth: Math.min(MAX_WIDTH, width - BAR_ITEMS_WIDTH) }]}
+      style={[
+        indicatorStyles.host,
+        align === "leading" ? { width: room } : { maxWidth: Math.min(MAX_WIDTH, room) },
+      ]}
     >
       <MenuTrigger
         menuTitle={menuTitle}
@@ -62,7 +76,7 @@ export function ConnectionIndicator({
         accessibilityLabel={accessibilityLabel}
         heading
       >
-        <View style={[indicatorStyles.content, { alignItems }]}>
+        <View style={[indicatorStyles.content, align === "leading" && indicatorStyles.leading]}>
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={MAX_FONT_SCALE}
@@ -72,13 +86,15 @@ export function ConnectionIndicator({
           </Text>
           <View style={indicatorStyles.detail}>
             <StatusDot tone={tone} size={6} />
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={MAX_FONT_SCALE}
-              style={[indicatorStyles.machine, { color: theme.text.muted }]}
-            >
-              {machine}
-            </Text>
+            {showMachine ? (
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_FONT_SCALE}
+                style={[indicatorStyles.machine, { color: theme.text.muted }]}
+              >
+                {machine}
+              </Text>
+            ) : null}
             {status ? (
               <FadeIn key={status}>
                 <Text
@@ -86,7 +102,7 @@ export function ConnectionIndicator({
                   maxFontSizeMultiplier={MAX_FONT_SCALE}
                   style={[indicatorStyles.statusText, { color: statusColor }]}
                 >
-                  {`·  ${status}`}
+                  {showMachine ? `·  ${status}` : status}
                 </Text>
               </FadeIn>
             ) : null}
@@ -100,7 +116,13 @@ export function ConnectionIndicator({
 
 const indicatorStyles = StyleSheet.create({
   host: { flexShrink: 1 },
-  content: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.xs },
+  content: {
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: spacing.xs,
+  },
+  leading: { alignItems: "flex-start" },
   title: { ...typography.bold, fontSize: 16, lineHeight: 20 },
   detail: { flexDirection: "row", alignItems: "center", gap: spacing.xs, maxWidth: "100%" },
   machine: { ...typography.body, fontSize: 12, lineHeight: 16, flexShrink: 1 },

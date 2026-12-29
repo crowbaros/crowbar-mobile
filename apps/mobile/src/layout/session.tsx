@@ -44,10 +44,12 @@ function connectionFor(machine: MachineClient) {
 export function ConnectionTitle({
   title,
   align,
+  barButtons,
   onSettings,
 }: {
   readonly title: string;
   readonly align?: "center" | "leading";
+  readonly barButtons?: number;
   readonly onSettings?: () => void;
 }) {
   const machine = useSession().machine!;
@@ -62,6 +64,7 @@ export function ConnectionTitle({
       status={status}
       tone={tone}
       align={align}
+      barButtons={barButtons}
       accessibilityLabel={`${title}, ${name}, ${spoken}`}
       menuTitle={`${name}\n${detail}`}
       items={[

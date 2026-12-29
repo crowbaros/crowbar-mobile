@@ -240,7 +240,6 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   machine="Sample desktop"
                   status={status}
                   tone={tone}
-                  align="leading"
                   accessibilityLabel={`Threads, Sample desktop, ${spoken}`}
                   menuTitle={`Sample desktop\n${spoken}`}
                   items={[{ id: "settings", title: "Settings", icon: "gearshape" }]}

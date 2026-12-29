@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AppState, Linking, useColorScheme } from "react-native";
+import { AppState, Linking, useColorScheme, View } from "react-native";
 import {
   NavigationContainer,
   useNavigationContainerRef,
@@ -20,7 +20,8 @@ import {
   type Appearance,
   type AppearancePreference,
 } from "../design/tokens";
-import { SessionContext } from "../layout/session";
+import { IconButton, styles } from "../components/ui";
+import { ConnectionTitle, SessionContext, useMachine } from "../layout/session";
 import { PaneInsets } from "../layout/split";
 import { WorkspaceShell, useWorkspaceLayout } from "../layout/workspace";
 import { Pair, Settings } from "../features/Pair";
@@ -46,15 +47,11 @@ export function App() {
 function SidebarPane({
   onSelectThread,
   onLeaveThread,
-  onNewThread,
-  onSettings,
 }: {
   readonly onSelectThread: (id: string) => void;
   readonly onLeaveThread: (id: string) => void;
-  readonly onNewThread: () => void;
-  readonly onSettings: () => void;
 }) {
-  const { selectedThreadId, closeSidebar, closeInspectorAndRun } = useWorkspaceLayout();
+  const { selectedThreadId, closeSidebar } = useWorkspaceLayout();
   return (
     <ThreadListContent
       inSidebar
@@ -64,9 +61,47 @@ function SidebarPane({
         onSelectThread(id);
       }}
       onLeaveThread={onLeaveThread}
-      onNewThread={() => closeInspectorAndRun(onNewThread)}
+    />
+  );
+}
+
+function SidebarTitle({ onSettings }: { readonly onSettings: () => void }) {
+  const { closeInspectorAndRun } = useWorkspaceLayout();
+  return (
+    <ConnectionTitle
+      title="Threads"
+      align="leading"
       onSettings={() => closeInspectorAndRun(onSettings)}
     />
+  );
+}
+
+function SidebarActions({
+  onNewThread,
+  onSettings,
+}: {
+  readonly onNewThread: () => void;
+  readonly onSettings: () => void;
+}) {
+  const { drafts, operate, transport } = useMachine();
+  const { closeInspectorAndRun } = useWorkspaceLayout();
+  return (
+    <View style={[styles.row, { gap: 0, flexWrap: "nowrap" }]}>
+      {operate && transport !== "revoked" && (
+        <IconButton
+          icon="square.and.pencil"
+          accessibilityLabel={drafts.has("new") ? "Continue new thread" : "New thread"}
+          variant="plain"
+          onPress={() => closeInspectorAndRun(onNewThread)}
+        />
+      )}
+      <IconButton
+        icon="gearshape"
+        accessibilityLabel="Settings"
+        variant="plain"
+        onPress={() => closeInspectorAndRun(onSettings)}
+      />
+    </View>
   );
 }
 
@@ -227,10 +262,20 @@ export function Workspace({
                 <SidebarPane
                   onSelectThread={(id) => selectThreadFromRoot(navigation, id)}
                   onLeaveThread={(id) => leaveThreadFromRoot(navigation, id)}
-                  onNewThread={() => openNewThreadFromRoot(navigation)}
-                  onSettings={() => openSettingsFromRoot(navigation)}
                 />
               ) : null
+            }
+            sidebarHeader={
+              machine && {
+                title: "Threads",
+                titleView: <SidebarTitle onSettings={() => openSettingsFromRoot(navigation)} />,
+                trailing: (
+                  <SidebarActions
+                    onNewThread={() => openNewThreadFromRoot(navigation)}
+                    onSettings={() => openSettingsFromRoot(navigation)}
+                  />
+                ),
+              }
             }
           >
             <IncomingPairCoordinator
