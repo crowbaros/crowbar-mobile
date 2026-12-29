@@ -79,7 +79,9 @@ export function createThreadChanges(
       set(id, { status: "changing", step: "checking", choice });
       settle();
     };
-    if (machine.getState().sync === "live") ask();
+    const { sync, transport } = machine.getState();
+    // Without a connection, any copy will be asked for on the next one, and so after this.
+    if (sync === "live" || transport !== "online") ask();
     else void machine.refresh().then(ask);
   }
 
