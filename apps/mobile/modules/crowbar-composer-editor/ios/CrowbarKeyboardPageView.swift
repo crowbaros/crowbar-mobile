@@ -275,6 +275,10 @@ final class CrowbarUnderDockView: ExpoView {
     }
     inset.top = top
     inset.bottom = covered
+    // The list doesn't follow while it holds a turn, but the keyboard must not cover its last lines.
+    let wasLast = fitted.map {
+      $0.content == now.content && before >= $0.content + $0.covered - $0.height - 1
+    }
     // UIKit may move the offset to fit the insets, which is not a scroll.
     fitted = nil
     if scrollView.contentInset != inset { scrollView.contentInset = inset }
@@ -284,7 +288,7 @@ final class CrowbarUnderDockView: ExpoView {
     // The finger, or the bounce after it, already moves toward these insets.
     if !isDragged, moved || !scrollView.isDecelerating {
       let last = max(-top, end)
-      let stays = rest == .end && followsEnd && atEnd
+      let stays = rest == .end && (followsEnd ? atEnd : moved && wasLast == true)
       let target = stays ? last : min(max(before, -top), last)
       if scrollView.contentOffset.y != target { scrollView.contentOffset.y = target }
     }
