@@ -18,6 +18,7 @@ import {
   StatusDot,
   StatusPill,
   SwipeableRow,
+  colorSearchPlaceholder,
   styles,
   type MenuItem,
   type SwipeAction,
@@ -82,8 +83,11 @@ export function useThreadSearchBar(
           }
         : undefined,
     });
-    if (!shown || !latestQuery.current) return;
-    const frame = requestAnimationFrame(() => bar.current?.setText(latestQuery.current));
+    if (!shown) return;
+    const frame = requestAnimationFrame(() => {
+      colorSearchPlaceholder(theme.text.muted);
+      if (latestQuery.current) bar.current?.setText(latestQuery.current);
+    });
     return () => cancelAnimationFrame(frame);
   }, [navigation, shown, setThreadQuery, theme]);
 }
@@ -118,6 +122,7 @@ export function ThreadListContent({
     getThreadListOffset,
     setThreadListOffset,
   } = useWorkspaceLayout();
+  const query = threadQuery.trim();
   const theme = useTheme();
   const { run, busy, error } = useAction();
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -171,9 +176,9 @@ export function ThreadListContent({
     }
   }
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- restore saved list scroll offset when switching Current/Archived filters or mounting
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- start each search at the top, and restore the saved offset on mount, a filter switch or a cleared search
   useLayoutEffect(() => {
-    const target = getThreadListOffset(archived);
+    const target = query ? 0 : getThreadListOffset(archived);
     if (target <= 0) {
       pendingRestoreRef.current = null;
       listRef.current?.getScrollResponder()?.scrollTo({ y: 0, animated: false });
@@ -181,11 +186,10 @@ export function ThreadListContent({
     }
     pendingRestoreRef.current = target;
     listRef.current?.getScrollResponder()?.scrollTo({ y: target, animated: false });
-  }, [archived, getThreadListOffset]);
+  }, [archived, query, getThreadListOffset]);
 
   const canOperate = live && operate && transport !== "revoked";
   const canStartNew = operate && transport !== "revoked";
-  const query = threadQuery.trim();
   const undoable =
     undo && snapshot.threads.some((t) => t.id === undo.thread && t.archived === undo.archived)
       ? undo

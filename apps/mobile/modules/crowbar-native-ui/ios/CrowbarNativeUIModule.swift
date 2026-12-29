@@ -5,6 +5,10 @@ public final class CrowbarNativeUIModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CrowbarNativeUI")
 
+    AsyncFunction("colorSearchPlaceholder") { (color: UIColor) in
+      colorSearchPlaceholders(color)
+    }.runOnQueue(.main)
+
     View(CrowbarSymbolView.self) {
       ViewName("Symbol")
       Prop("name") { (view: CrowbarSymbolView, value: String) in view.name = value }

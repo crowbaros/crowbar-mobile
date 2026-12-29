@@ -66,8 +66,19 @@ type NativeMenuButtonProps = ViewProps & {
   children?: ReactNode;
 };
 
-export const hasNativeUI =
-  Platform.OS === "ios" && requireOptionalNativeModule("CrowbarNativeUI") != null;
+const nativeUI =
+  Platform.OS === "ios"
+    ? requireOptionalNativeModule<{ colorSearchPlaceholder?: (color: string) => Promise<void> }>(
+        "CrowbarNativeUI",
+      )
+    : null;
+
+export const hasNativeUI = nativeUI != null;
+
+/** Recolors the placeholder of every native search bar on screen. */
+export function colorSearchPlaceholder(color: string) {
+  void nativeUI?.colorSearchPlaceholder?.(color);
+}
 
 const NativeSymbol = hasNativeUI
   ? requireNativeView<NativeSymbolProps>("CrowbarNativeUI", "Symbol")
