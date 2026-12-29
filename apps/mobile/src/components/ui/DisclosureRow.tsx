@@ -167,12 +167,14 @@ export function DisclosureRow({
           )}
         </Pressable>
         {expanded && onInspect ? (
-          <IconButton
-            icon="arrow.up.left.and.arrow.down.right"
-            accessibilityLabel="Open in inspector"
-            variant="quiet"
-            onPress={onInspect}
-          />
+          <View style={{ marginTop: Math.max(0, (firstLine.height - 20) / 2) }}>
+            <IconButton
+              icon="arrow.up.left.and.arrow.down.right"
+              accessibilityLabel="Open in inspector"
+              variant="quiet"
+              onPress={onInspect}
+            />
+          </View>
         ) : null}
       </View>
       {expanded && children ? <View style={disclosureStyles.body}>{children}</View> : null}
