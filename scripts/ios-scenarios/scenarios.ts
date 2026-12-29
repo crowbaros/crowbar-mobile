@@ -217,6 +217,35 @@ function pageEarlierTurns(
   return before;
 }
 
+/** The prompt's button is in the dock: whole, and above the composer. */
+function assertDocked(snapshot: Snapshot, button: RegExp, context: string): void {
+  const { rect } = findNode(snapshot, button, (n) => n.kind === "button");
+  // Its placeholder, which is an element of its own.
+  const composer = snapshot.nodes.find((n) => /The request keeps waiting/.test(n.label ?? ""));
+  if (!rect || !composer?.rect) {
+    throw new Error(`Expected ${button} and the composer to have a rect (${context})`);
+  }
+  if (rect.height < 44 || rect.y + rect.height > composer.rect.y) {
+    throw new Error(`Expected ${button} to be whole and above the composer (${context})`);
+  }
+}
+
+/** Collapses the open prompt, and gives the chip that opens it again. */
+function collapsePrompt(
+  driver: ScenarioDriver,
+  scene: string,
+  theme: "light" | "dark",
+  chip: RegExp,
+  gone: RegExp,
+): string {
+  driver.press(findRef(snapshotInPreview(driver, scene, theme), /^Collapse$/));
+  driver.waitForAbsent('label="Collapse"', 10_000);
+  const collapsed = snapshotInPreview(driver, scene, theme);
+  assertCleanLayout(collapsed, `${scene}-collapsed`);
+  assertTextAbsent(collapsed, gone, `${scene}-collapsed`);
+  return findRef(collapsed, chip, (n) => n.kind === "button");
+}
+
 function rowSelector(row: SnapshotNode): string {
   return `label="${(row.label ?? "").replace(/"/g, '\\"')}"`;
 }
@@ -414,54 +443,137 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "prompts-permission",
-    summary: "Answer a permission request and verify the prompt clears while staying in the thread",
+    summary:
+      "Collapse and expand a permission above the composer, answer it, and stay in the thread",
     run(driver) {
       const initial = openAndVerifyPreview(driver, "permission", "dark", "Allow once");
       assertCleanLayout(initial, "permission-initial");
-      assertTextPresent(initial, /^Allow once$/, "permission-initial");
+      assertDocked(initial, /^Allow once$/, "permission-initial");
+      assertDocked(initial, /^Decline$/, "permission-initial");
 
-      driver.press(findRef(initial, /^Allow once$/));
+      const chip = collapsePrompt(
+        driver,
+        "permission",
+        "dark",
+        /^Permission: Run the timetable tests\?$/,
+        /^(Allow once|Decline)$/,
+      );
+      driver.press(chip);
+      driver.waitForSelector('label="Allow once"', 10_000);
+
+      driver.press(findRef(snapshotInPreview(driver, "permission", "dark"), /^Allow once$/));
       driver.waitForAbsent('label="Allow once"', 10_000);
       const resolved = snapshotInPreview(driver, "permission", "dark");
       assertCleanLayout(resolved, "permission-resolved");
-      assertTextAbsent(resolved, /^Allow once$/, "permission-resolved");
+      assertTextAbsent(resolved, /^Permission/, "permission-resolved");
       assertTextPresent(resolved, /Reply/i, "permission-resolved-thread");
     },
   },
   {
     id: "prompts-question",
-    summary: "Select an option, submit a question prompt, and verify it clears in the thread",
+    summary: "Keep a chosen option through collapsing, submit it, and verify the question clears",
     run(driver) {
       const initial = openAndVerifyPreview(driver, "question", "light", "Submit answer");
       assertCleanLayout(initial, "question-initial");
-      const choice = initial.nodes.find(
-        (n) =>
-          n.ref &&
-          n.hittable === true &&
-          n.kind === "button" &&
-          n.label &&
-          !/^(.*, Sample desktop, .*|Options|Thread actions|Submit answer|Send|Back|Copy message.*|Copy answer.*|Earlier turns|Latest turn|Model,.*|Effort,.*|Mode,.*|Harness,.*)$/i.test(
-            n.label,
-          ),
-      );
-      if (!choice?.ref || !choice.label) {
-        throw new Error("Could not find a selectable question option");
-      }
-      const choiceLabel = choice.label.replace(/^✓\s*/, "");
-      driver.press(choice.ref);
-      const selected = snapshotInPreview(driver, "question", "light");
-      assertSelected(
-        selected,
-        new RegExp(choiceLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
-        "question-selected",
-      );
+      assertTextAbsent(initial, /^Your answer$/, "question-no-open-field");
 
-      driver.press(findRef(selected, /^Submit answer$/));
+      driver.press(findRef(initial, /^Transit lines$/));
+      const selected = snapshotInPreview(driver, "question", "light");
+      assertSelected(selected, /^Transit lines$/, "question-selected");
+      assertDocked(selected, /^Submit answer$/, "question-selected");
+
+      const chip = collapsePrompt(
+        driver,
+        "question",
+        "light",
+        /^Question: Which map should open first\?$/,
+        /^(Transit lines|Submit answer)$/,
+      );
+      driver.press(chip);
+      driver.waitForSelector('label="Submit answer"', 10_000);
+      const expanded = snapshotInPreview(driver, "question", "light");
+      assertSelected(expanded, /^Transit lines$/, "question-selection-kept");
+
+      driver.press(findRef(expanded, /^Submit answer$/));
       driver.waitForAbsent('label="Submit answer"', 10_000);
       const resolved = snapshotInPreview(driver, "question", "light");
       assertCleanLayout(resolved, "question-resolved");
       assertTextAbsent(resolved, /^Submit answer$/, "question-resolved");
       assertTextPresent(resolved, /Reply/i, "question-resolved-thread");
+    },
+  },
+  {
+    id: "prompts-collapse",
+    summary:
+      "Read back past several collapsed questions, and find the choice, the written answer and the place again",
+    run(driver) {
+      const initial = openAndVerifyPreview(driver, "questions", "light", "Submit answers");
+      assertCleanLayout(initial, "collapse-initial");
+      driver.press(findRef(initial, /^The one with the shorter walk to its platform$/));
+
+      // The scroll driver takes the transcript, so this drags inside the card.
+      const { rect: top } = findNode(initial, /^4 questions$/);
+      const { rect: end } = findNode(initial, /^0 of 4 answered$/);
+      if (!top || !end) throw new Error("Expected the card to have a header and a footer");
+      for (let drags = 0; drags < 4; drags++) {
+        driver.swipe(end.x + 160, end.y - 24, end.x + 160, top.y + top.height + 24);
+      }
+      const field = () =>
+        findRef(snapshotInPreview(driver, "questions", "light"), /^Your answer$/, isEditableNode);
+      // The card moves up with the keyboard, and `fill` doesn't follow it.
+      driver.press(field());
+      driver.fill(field(), "Show the way");
+      const written = snapshotInPreview(driver, "questions", "light");
+      assertEditableValue(written, /^Your answer$/, /Show the way/, "collapse-written");
+      // No layout check here, because the iPad keyboard has a narrow Undo key of its own.
+      const keyboard = keyboardRect(written);
+      const submit = findNode(written, /^Submit answers$/);
+      if (keyboard && (!submit.rect || submit.rect.y + submit.rect.height > keyboard.y + 1)) {
+        throw new Error("Expected Submit answers above the keyboard (collapse-written)");
+      }
+
+      collapsePrompt(
+        driver,
+        "questions",
+        "light",
+        /^4 questions$/,
+        /^(Your answer|Submit answers)$/,
+      );
+      driver.scroll("top");
+      driver.waitForText("What do riders ask for most?", 10_000);
+      driver.press(findRef(snapshotInPreview(driver, "questions", "light"), /^4 questions$/));
+      driver.waitForSelector('label="Submit answers"', 10_000);
+      const expanded = snapshotInPreview(driver, "questions", "light");
+      assertCleanLayout(expanded, "collapse-expanded");
+      assertDocked(expanded, /^Submit answers$/, "collapse-expanded");
+      assertTextPresent(expanded, /^2 of 4 answered$/, "collapse-progress-kept");
+      assertEditableValue(expanded, /^Your answer$/, /Show the way/, "collapse-answer-kept");
+    },
+  },
+  {
+    id: "prompts-queue",
+    summary:
+      "Step through several requests one at a time, and answer one without moving the others",
+    run(driver) {
+      const first = openAndVerifyPreview(driver, "prompts", "dark", "Allow once");
+      assertCleanLayout(first, "queue-first");
+      assertDocked(first, /^Allow once$/, "queue-first");
+      assertDocked(first, /^Always allow$/, "queue-first");
+      assertDocked(first, /^Refuse$/, "queue-first");
+
+      driver.press(findRef(first, /^1 of 3$/));
+      driver.waitForSelector('label="2 of 3"', 10_000);
+      const second = snapshotInPreview(driver, "prompts", "dark");
+      assertTextPresent(second, /^4 questions$/, "queue-second");
+      assertTextAbsent(second, /^Allow once$/, "queue-one-at-a-time");
+
+      driver.press(findRef(second, /^2 of 3$/));
+      driver.waitForSelector('label="3 of 3"', 10_000);
+      driver.press(findRef(snapshotInPreview(driver, "prompts", "dark"), /^Allow once$/));
+      driver.waitForSelector('label="1 of 2"', 10_000);
+      const left = snapshotInPreview(driver, "prompts", "dark");
+      assertCleanLayout(left, "queue-left");
+      assertTextPresent(left, /^Check the spring timetable against winter/, "queue-left");
     },
   },
   {
@@ -680,6 +792,45 @@ export const scenarios: readonly Scenario[] = [
     },
   },
   {
+    id: "prompts-private-retry",
+    summary: "Keep a dummy private value through collapsing and a failed send, then send it again",
+    run(driver) {
+      const secret = /sample-dummy-token/;
+      const initial = openAndVerifyPreview(driver, "private-retry", "light", "Send privately");
+      assertCleanLayout(initial, "retry-initial");
+      driver.fill(findRef(initial, /^Sample key$/, isEditableNode), "sample-dummy-token");
+      assertTextAbsent(snapshotInPreview(driver, "private-retry", "light"), secret, "retry-masked");
+
+      const chip = collapsePrompt(
+        driver,
+        "private-retry",
+        "light",
+        /^Private request: /,
+        /^(Sample key|Send privately)$/,
+      );
+      driver.press(chip);
+      driver.waitForSelector('label="Send privately"', 10_000);
+      driver.press(
+        findRef(
+          snapshotInPreview(driver, "private-retry", "light"),
+          /^Send privately$/,
+          (n) => n.enabled !== false,
+        ),
+      );
+      driver.waitForText("Could not confirm that this arrived", 10_000);
+      const failed = snapshotInPreview(driver, "private-retry", "light");
+      assertCleanLayout(failed, "retry-failed");
+      assertTextAbsent(failed, secret, "retry-failed-no-leak");
+
+      driver.press(findRef(failed, /^Send privately$/, (n) => n.enabled !== false));
+      driver.waitForAbsent('label="Send privately"', 10_000);
+      const resolved = snapshotInPreview(driver, "private-retry", "light");
+      assertCleanLayout(resolved, "retry-resolved");
+      assertTextAbsent(resolved, /^Private request/, "retry-resolved");
+      assertTextAbsent(resolved, secret, "retry-resolved-no-leak");
+    },
+  },
+  {
     id: "thread-paging-and-disclosure",
     summary:
       "Open a work row's loaded text in the Inspector without a new request, page Earlier turns twice without moving, and return to Latest",
@@ -749,20 +900,87 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "thread-composer-menu",
-    summary: "Change thread Effort in place from the docked inline native UIMenu pill",
+    summary: "Change Effort, Mode and Model from the composer's sheet while it stays open",
     run(driver) {
-      const initial = openAndVerifyPreview(driver, "thread", "dark", "Effort, High");
+      const chip = /^Model and access, /;
+      const initial = openAndVerifyPreview(driver, "thread", "dark", "Model and access");
       assertCleanLayout(initial, "composer-menu-initial");
 
-      driver.press(findRef(initial, /^Effort, High$/));
-      driver.waitForText("Medium", 10_000);
-      const menuOpen = snapshotInPreview(driver, "thread", "dark");
-      driver.press(findRef(menuOpen, /^Medium$/));
-      driver.waitForText("Effort, Medium", 10_000);
+      driver.press(findRef(initial, chip));
+      driver.waitForSelector('label="Effort, High"', 10_000);
+      const sheet = driver.snapshot();
+      assertCleanLayout(sheet, "composer-menu-sheet");
 
+      driver.press(findRef(sheet, /^Effort, High$/));
+      driver.waitForSelector('label="Medium"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^Medium$/));
+      driver.waitForSelector('label="Effort, Medium"', 10_000);
+
+      driver.press(findRef(driver.snapshot(), /^Mode, Workspace write$/));
+      driver.waitForSelector('label="Full access"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^Full access$/));
+      driver.waitForSelector('label="Mode, Full access"', 10_000);
+
+      driver.press(findRef(driver.snapshot(), /^Claude Code$/));
+      driver.waitForText("Choose a model to move this thread to Claude Code", 10_000);
+      const browsed = driver.snapshot();
+      assertCleanLayout(browsed, "composer-menu-browsed");
+      assertTextPresent(browsed, /^Codex, in use$/, "composer-menu-browsing-changes-nothing");
+      driver.press(findRef(browsed, /^Codex, in use$/));
+      driver.waitForSelector('label="GPT-6.3 Mini"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^GPT-6.3 Mini$/));
+      const chosen = driver.snapshot();
+      assertSelected(chosen, /^GPT-6.3 Mini$/, "composer-menu-model");
+
+      driver.press(findRef(chosen, /^Done$/));
+      driver.waitForAbsent('label="Done"', 10_000);
       const updated = snapshotInPreview(driver, "thread", "dark");
       assertCleanLayout(updated, "composer-menu-updated");
-      assertTextPresent(updated, /^Effort, Medium$/, "composer-menu-effort-updated");
+      assertTextPresent(
+        updated,
+        /^Model and access, Codex, GPT-6.3 Mini, Medium, Full access$/,
+        "composer-menu-updated",
+      );
+    },
+  },
+  {
+    id: "thread-access-change",
+    summary:
+      "Send nothing while access changes, and hear of a refused change with the sheet closed",
+    run(driver) {
+      const chip = /^Model and access, /;
+      const underWay = "Changing access to Read only…";
+      const isSend = ({ kind }: SnapshotNode) => kind === "button";
+      const chooseReadOnly = () => {
+        driver.press(findRef(snapshotInPreview(driver, "full-access", "dark"), chip));
+        driver.waitForSelector('label="Mode, Full access"', 10_000);
+        driver.press(findRef(driver.snapshot(), /^Mode, Full access$/));
+        driver.waitForSelector('label="Read only"', 10_000);
+        driver.press(findRef(driver.snapshot(), /^Read only$/));
+        driver.press(findRef(driver.snapshot(), /^Done$/));
+        driver.waitForAbsent('label="Done"', 10_000);
+      };
+
+      openAndVerifyPreview(driver, "full-access", "dark", "Model and access");
+      chooseReadOnly();
+      driver.waitForText("Could not confirm the change of access to Read only", 30_000);
+      const refused = snapshotInPreview(driver, "full-access", "dark");
+      assertCleanLayout(refused, "access-refused");
+      assertTextPresent(refused, /^Model and access, .*Full access$/, "access-refused");
+
+      chooseReadOnly();
+      driver.fill(findRef(driver.snapshot(), /^Reply$/, isEditableNode), "List what is left");
+      const changing = snapshotInPreview(driver, "full-access", "dark");
+      assertTextPresent(changing, new RegExp(underWay), "access-changing");
+      assertTextAbsent(changing, /Could not confirm/, "access-changing");
+      if (findNode(changing, /^Send$/, isSend).enabled !== false)
+        throw new Error("Expected Send to wait for the change of access");
+
+      driver.waitForAbsent(`label="${underWay}"`, 30_000);
+      const changed = snapshotInPreview(driver, "full-access", "dark");
+      assertTextPresent(changed, /^Model and access, .*Read only$/, "access-changed");
+      driver.press(findRef(changed, /^Send$/, isSend));
+      driver.waitForText("This reply stays in the preview", 10_000);
     },
   },
   {
@@ -777,12 +995,12 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForAbsent('label="Image 2 of 4, could not load"', 10_000);
 
       const loaded = snapshotInPreview(driver, "images", "light");
-      assertTextPresent(loaded, /Reply to Lever/, "images-composer-before-viewer");
+      assertTextPresent(loaded, /^Model and access/, "images-composer-before-viewer");
       driver.press(findRef(loaded, /^Image 2 of 5$/));
       driver.waitForSelector('label="Share"', 10_000);
       const opened = driver.snapshot();
       assertTextPresent(opened, /^2 of 5$/, "images-viewer-counter");
-      assertTextAbsent(opened, /Reply to Lever/, "images-viewer-covers-thread");
+      assertTextAbsent(opened, /^Model and access/, "images-viewer-covers-thread");
 
       const page = findNode(opened, /^Image 2 of 5$/);
       if (!page.rect) throw new Error("Expected a rect for the open image");

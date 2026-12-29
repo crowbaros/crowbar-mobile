@@ -330,6 +330,13 @@ const cases: Case[] = [
     valid: false,
   },
   {
+    name: "no-secret-persistence covers the module that holds the values",
+    rule: "crowbar/no-secret-persistence",
+    filename: "apps/mobile/src/features/privateValues.ts",
+    code: 'import type { SecretField } from "@crowbar/contracts";\nexport function privateValues(fields: SecretField[]) { console.log(fields); }\n',
+    valid: false,
+  },
+  {
     name: "no-secret-persistence catches case 'secret': handlers",
     rule: "crowbar/no-secret-persistence",
     filename: "apps/mobile/src/features/Prompts.tsx",

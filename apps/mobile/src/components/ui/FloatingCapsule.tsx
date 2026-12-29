@@ -45,14 +45,17 @@ interface CapsuleStatus {
 /**
  * Glass above the composer: what is going on, and a button to the latest turn that parts from it.
  * The status has a row of its own, so that it never covers the last line. The button alone takes
- * none, as it covers only text that the reader has scrolled away from.
+ * none, as it covers only text that the reader has scrolled away from, unless `ownRow` says that
+ * something else is above it.
  */
 export function FloatingCapsule({
   status,
   onLatest,
+  ownRow = false,
 }: {
   readonly status?: CapsuleStatus;
   readonly onLatest?: () => void;
+  readonly ownRow?: boolean;
 }) {
   const still = useReduceMotion();
   // `capsule` and `button` are what is on screen. Each outlasts what it is for until it has faded.
@@ -74,7 +77,7 @@ export function FloatingCapsule({
   return (
     <View
       pointerEvents="box-none"
-      style={[capsuleStyles.row, !status && capsuleStyles.overContent]}
+      style={[capsuleStyles.row, !status && !ownRow && capsuleStyles.overContent]}
     >
       <GlassGroup reach={GAP} style={capsuleStyles.group}>
         {button ? (

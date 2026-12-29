@@ -17,11 +17,12 @@ import { announcePoliteHint } from "../layout/platform";
 import { ConnectionTitle, StorageNotice, useAccess, useMachineValue } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import { headerActions, sidebarToggle } from "../router/headerItems";
-import { openSettings, replaceNewWithThread } from "../router/navigation";
+import { openModelSheet, openSettings, replaceNewWithThread } from "../router/navigation";
 import type { Screen } from "../router/routes";
 import { useChoices } from "./choices";
-import { decodeOptionId, encodeOptionId, namedOption, NULL_MENU_ID } from "./content";
-import { newThreadChoices, pickHarness, pickModel } from "./firstMessage";
+import { decodeOptionId, encodeOptionId, NULL_MENU_ID } from "./content";
+import { newThreadChoices, newThreadTarget } from "./firstMessage";
+import { chipState } from "./modelChoice";
 
 export function New({ navigation }: Screen<"New">) {
   const { machine, live, operate } = useAccess();
@@ -33,22 +34,17 @@ export function New({ navigation }: Screen<"New">) {
   const savedProject = projects.some((p) => p.id === selection.project) ? selection.project : null;
   const {
     instances,
+    names,
     loading: choicesLoading,
     failed: choicesFailed,
+    asking,
     retry,
+    now: choicesNow,
   } = useChoices(savedProject, null);
-  const {
-    project,
-    projectGone,
-    instance,
-    harnessGone,
-    models,
-    modes,
-    model,
-    activeMode,
-    level,
-    hint,
-  } = newThreadChoices(projects, instances, selection);
+  const { project, projectGone, harnessGone, instance, model, activeMode, level, hint } =
+    newThreadChoices(projects, instances, selection);
+  // What was offered before keeps the chip in place while the choices arrive, and only then.
+  const likely = newThreadChoices(projects, choicesLoading ? names : instances, selection);
   const busy = newThread === "sending";
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- announce first-message access hint to VoiceOver
@@ -97,23 +93,30 @@ export function New({ navigation }: Screen<"New">) {
   ]);
 
   const text = drafts.get("new") ?? "";
-  const ready = live && operate && !busy && !projectGone && !!instance && !!model && !!activeMode;
+  const ready =
+    live &&
+    operate &&
+    !busy &&
+    newThreadTarget({ project, projectGone, instance, model, activeMode, level }) !== null;
+
+  /** What a message would be sent with now, unless that is no longer what is on screen. */
+  function target() {
+    const { drafts: saved, snapshot, newThread: sending } = machine.getState();
+    const now = newThreadChoices(snapshot.projects, choicesNow(), readSelection(saved));
+    const chosen = newThreadTarget(now);
+    const shown = newThreadTarget({ project, projectGone, instance, model, activeMode, level });
+    const same = JSON.stringify(chosen) === JSON.stringify(shown);
+    return sending !== "sending" && same ? chosen : null;
+  }
 
   function send() {
     // An edit reaches the store at once, but this screen only with its next render.
-    if (!ready || !machine.getState().drafts.get("new")?.trim()) return;
-    void machine
-      .sendNewThread({
-        type: "new",
-        project: project?.id ?? null,
-        instance: instance.id,
-        model: model.id,
-        effort: level,
-        mode: activeMode,
-      })
-      .then((thread) => {
-        if (thread) replaceNewWithThread(navigation, thread);
-      });
+    if (!machine.getState().drafts.get("new")?.trim()) return;
+    const chosen = target();
+    if (!chosen) return;
+    void machine.sendNewThread(chosen).then((thread) => {
+      if (thread) replaceNewWithThread(navigation, thread);
+    });
   }
 
   const projectItems: MenuItem[] = [
@@ -129,35 +132,6 @@ export function New({ navigation }: Screen<"New">) {
     : project
       ? project.name || project.id
       : "No project";
-
-  const harnessItems: MenuItem[] = instances.map((i) => ({
-    ...namedOption(i),
-    selected: i.id === instance?.id,
-  }));
-
-  const modelItems: MenuItem[] = models.map((m) => ({
-    ...namedOption(m),
-    selected: m.id === model?.id,
-  }));
-
-  const effortItems: MenuItem[] = model
-    ? [
-        { id: NULL_MENU_ID, title: "Default", selected: level === null },
-        ...model.efforts.map((e) => ({
-          id: encodeOptionId(e.id),
-          title: e.label,
-          selected: e.id === level,
-        })),
-      ]
-    : [];
-  const activeEffortLabel = model?.efforts.find((e) => e.id === level)?.label ?? "Default";
-
-  const modeItems: MenuItem[] = modes.map((m) => ({
-    id: m.id,
-    title: m.label,
-    selected: m.id === activeMode,
-  }));
-  const activeModeLabel = modes.find((m) => m.id === activeMode)?.label;
 
   return (
     <KeyboardPage>
@@ -188,13 +162,48 @@ export function New({ navigation }: Screen<"New">) {
             )}
             {live && operate && hint ? (
               <View accessibilityLiveRegion="polite">
-                <Notice tone="info" text={hint} />
+                <Notice
+                  tone="info"
+                  text={hint}
+                  action={
+                    harnessGone ? (
+                      <Button
+                        title="Look again"
+                        variant="secondary"
+                        size="compact"
+                        loading={asking}
+                        onPress={retry}
+                      />
+                    ) : undefined
+                  }
+                />
               </View>
             ) : null}
           </View>
         </ScrollView>
       </UnderDock>
       <ComposerDock>
+        <View style={{ flexDirection: "row" }}>
+          <MenuPill
+            label={activeProjectLabel}
+            icon="folder"
+            menuTitle="Project"
+            tone={projectGone ? "warn" : "default"}
+            disabled={busy}
+            items={projectItems}
+            onSelect={(selected) => {
+              const nextProject = decodeOptionId(selected);
+              if (nextProject === selection.project) return;
+              machine.chooseNewThread({
+                project: nextProject,
+                harness: null,
+                model: null,
+                effort: null,
+                mode: null,
+              });
+            }}
+          />
+        </View>
         <ComposerBar
           value={text}
           onChangeText={(value) => machine.draft("new", value)}
@@ -206,85 +215,30 @@ export function New({ navigation }: Screen<"New">) {
               ? "Could not confirm the new thread. Check the thread list before trying again."
               : undefined
           }
-          actionLabel={busy ? "Sending…" : "Send"}
-          actionDisabled={!ready || !text.trim()}
-          actionLoading={busy}
+          chip={{
+            ...chipState(
+              names,
+              {
+                instance: likely.instance?.id ?? selection.harness,
+                model: likely.model?.id ?? selection.model,
+                effort: likely.level,
+                mode: likely.activeMode ?? (likely.instance ? null : selection.mode),
+              },
+              instance && !activeMode ? "Choose access" : undefined,
+            ),
+            disabled: busy || !live,
+            onPress: () => closeInspectorAndRun(() => openModelSheet(navigation, null)),
+          }}
+          action={{
+            id: "send",
+            icon: "arrow.up",
+            label: busy ? "Sending…" : "Send",
+            tone: "accent",
+            disabled: !ready || !text.trim(),
+            loading: busy,
+          }}
           onAction={send}
-          toolbar={
-            <>
-              {instances.length > 1 || harnessGone ? (
-                <MenuPill
-                  label={instance ? instance.name || instance.id : "Choose harness"}
-                  menuTitle="Harness"
-                  tone={instance ? "default" : "warn"}
-                  disabled={busy || !live}
-                  items={harnessItems}
-                  onSelect={(selected) =>
-                    machine.chooseNewThread(pickHarness(selected, instance?.id))
-                  }
-                />
-              ) : null}
-              {instance && models.length > 0 ? (
-                <MenuPill
-                  label={model?.name || model?.id || "Choose model"}
-                  icon="sparkles"
-                  menuTitle="Model"
-                  tone={model ? "default" : "warn"}
-                  disabled={busy || !live}
-                  items={modelItems}
-                  onSelect={(selected) =>
-                    machine.chooseNewThread(pickModel(instance.id, selected, model?.id))
-                  }
-                />
-              ) : null}
-              {instance && modes.length > 0 ? (
-                <MenuPill
-                  label={activeModeLabel ?? "Choose access"}
-                  menuTitle="Mode"
-                  tone={activeMode ? "accent" : "warn"}
-                  disabled={busy || !live}
-                  items={modeItems}
-                  onSelect={(selected) =>
-                    machine.chooseNewThread({ harness: instance.id, mode: selected })
-                  }
-                />
-              ) : null}
-              <MenuPill
-                label={activeProjectLabel}
-                icon="folder"
-                menuTitle="Project"
-                tone={projectGone ? "warn" : "default"}
-                disabled={busy}
-                items={projectItems}
-                onSelect={(selected) => {
-                  const nextProject = decodeOptionId(selected);
-                  if (nextProject === selection.project) return;
-                  machine.chooseNewThread({
-                    project: nextProject,
-                    harness: null,
-                    model: null,
-                    effort: null,
-                    mode: null,
-                  });
-                }}
-              />
-              {instance && model && model.efforts.length > 0 ? (
-                <MenuPill
-                  label={activeEffortLabel}
-                  menuTitle="Effort"
-                  disabled={busy || !live}
-                  items={effortItems}
-                  onSelect={(selected) =>
-                    machine.chooseNewThread({
-                      harness: instance.id,
-                      model: model.id,
-                      effort: decodeOptionId(selected),
-                    })
-                  }
-                />
-              ) : null}
-            </>
-          }
+          onSubmit={send}
         />
       </ComposerDock>
     </KeyboardPage>

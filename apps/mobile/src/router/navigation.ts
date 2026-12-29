@@ -117,6 +117,13 @@ export function openSettingsFromRoot(navigation: RootNav): void {
   if (navigation.isReady()) navigation.navigate("Settings");
 }
 
+export function openModelSheet<Name extends "Thread" | "New">(
+  navigation: StackNav<Name>,
+  thread: string | null,
+): void {
+  navigation.navigate("Model", { thread });
+}
+
 export function openPair<Name extends keyof Routes>(navigation: StackNav<Name>): void {
   navigation.navigate("Pair");
 }

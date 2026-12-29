@@ -22,11 +22,14 @@ import {
   DisclosureStack,
   Field,
   FloatingCapsule,
+  HarnessRail,
   HeaderMenuButton,
   IconButton,
   ImageThumbnail,
   ListChoiceRow,
+  ListMenuRow,
   ListRow,
+  ListRows,
   ListSection,
   ListSwitchRow,
   MenuPill,
@@ -36,6 +39,9 @@ import {
   OutputWell,
   Page,
   PromptCard,
+  PromptChip,
+  PromptInset,
+  SearchField,
   SegmentedControl,
   SFSymbol,
   StatusDot,
@@ -46,6 +52,7 @@ import {
   type MenuItem,
 } from "../components/ui";
 import { ChangeKind, DesktopWait, QueuedState, State } from "@crowbar/contracts";
+import { composerAction } from "../features/composerAction";
 import { Markdown } from "../features/Markdown";
 import { changeKinds, desktopWaits, stepState } from "../features/stateLabels";
 import { QueuedMessage, TurnStatus } from "../features/TurnStatus";
@@ -209,6 +216,9 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
   const [changesOpen, setChangesOpen] = useState(false);
   const [loadingDemo, setLoadingDemo] = useState(false);
   const [streamingComposer, setStreamingComposer] = useState(false);
+  const [fullAccess, setFullAccess] = useState(false);
+  const [query, setQuery] = useState("");
+  const [shownHarness, setShownHarness] = useState("local");
   const [messageOpen, setMessageOpen] = useState(false);
   const [retried, setRetried] = useState(false);
   const [draft, setDraft] = useState("Keep station names on a single line.");
@@ -597,40 +607,38 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
 
             <View style={styles.group}>
               <Copy kind="label" accessibilityRole="header">
-                Inline prompt cards
+                Prompts above the composer
               </Copy>
               <PromptCard
                 kind="permission"
-                eyebrow="Permission request"
+                label="Permission"
+                position={{ at: 1, of: 3, onNext: () => {} }}
+                onCollapse={() => {}}
                 title="Run the timetable tests?"
+                notes={["Always allow: The Agent may do this again without asking."]}
                 detail="pnpm test timetable"
-                actions={
-                  <>
-                    <Button title="Decline" variant="secondary" size="compact" onPress={() => {}} />
-                    <Button
-                      title="Allow once"
-                      variant="primary"
-                      size="compact"
-                      onPress={() => {}}
-                    />
-                  </>
-                }
+                actions={[
+                  <Button key="no" title="Refuse" onPress={() => {}} />,
+                  <Button key="always" title="Always allow" onPress={() => {}} />,
+                  <Button key="once" title="Allow once" variant="primary" onPress={() => {}} />,
+                ]}
               />
               <PromptCard
                 kind="question"
-                eyebrow="Question"
+                label="Question"
+                onCollapse={() => {}}
                 title="Which map should open first?"
                 error="Sample validation notice on a prompt card."
-                actions={
+                actions={[
                   <Button
+                    key="submit"
                     title="Submit answer"
                     variant="primary"
-                    size="compact"
                     onPress={() => {}}
-                  />
-                }
+                  />,
+                ]}
               >
-                <ListSection>
+                <ListRows>
                   <ListChoiceRow
                     key="street"
                     title="Street map"
@@ -644,8 +652,11 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                     selected={selectedChoice === "transit"}
                     onPress={() => setSelectedChoice("transit")}
                   />
-                </ListSection>
-                <ListSection title="Multi-select options">
+                </ListRows>
+                <PromptInset>
+                  <Copy kind="note">Choose all that apply.</Copy>
+                </PromptInset>
+                <ListRows>
                   <ListChoiceRow
                     key="offline"
                     title="Keep saved timetables offline"
@@ -660,44 +671,59 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                     selected={multiChoice.includes("walk")}
                     onPress={() => toggleMulti("walk")}
                   />
-                </ListSection>
+                </ListRows>
               </PromptCard>
+              <PromptChip
+                kind="question"
+                label="2 questions"
+                waiting={3}
+                arrived={0}
+                onExpand={() => {}}
+              />
+              <PromptChip
+                kind="permission"
+                label="Permission: Run the timetable tests?"
+                waiting={2}
+                arrived={1}
+                onExpand={() => {}}
+              />
               <PromptCard
                 kind="secret"
-                eyebrow="Private request"
+                label="Private request"
                 title="Provide a sample token"
                 subtitle="Never enter your CrowbarOS login or administrator password."
-                actions={
-                  <>
-                    <Button title="Decline" variant="secondary" size="compact" onPress={() => {}} />
-                    <Button
-                      title="Send privately"
-                      variant="primary"
-                      size="compact"
-                      disabled={!secret}
-                      onPress={() => setSecret("")}
-                    />
-                  </>
-                }
+                status="Reconnect to answer."
+                actions={[
+                  <Button key="decline" title="Decline" onPress={() => {}} />,
+                  <Button
+                    key="provide"
+                    title="Send privately"
+                    variant="primary"
+                    disabled={!secret}
+                    onPress={() => setSecret("")}
+                  />,
+                ]}
               >
-                <Field
-                  label="Sample token"
-                  secureTextEntry
-                  autoCorrect={false}
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  autoComplete="off"
-                  textContentType="none"
-                  value={secret}
-                  placeholder="Dummy token only"
-                  onChangeText={setSecret}
-                />
+                <PromptInset>
+                  <Field
+                    label="Sample token"
+                    secureTextEntry
+                    autoCorrect={false}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    autoComplete="off"
+                    textContentType="none"
+                    value={secret}
+                    placeholder="Dummy token only"
+                    onChangeText={setSecret}
+                  />
+                </PromptInset>
               </PromptCard>
               {DesktopWait.options.map((wait) => (
                 <PromptCard
                   key={wait}
                   kind="desktop-wait"
-                  eyebrow="Waiting on desktop"
+                  label="Waiting on desktop"
                   title={desktopWaits[wait]}
                   subtitle="Approve or cancel this request on your CrowbarOS machine."
                 />
@@ -714,48 +740,89 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 value={draft}
                 onChangeText={setDraft}
                 inputLabel="Catalog reply"
-                placeholder="Ask Lever or steer this turn…"
-                statusHint={streamingComposer ? "Streaming — ready to steer" : undefined}
-                toolbar={
-                  <>
-                    <MenuPill
-                      label={activeModelLabel}
-                      icon="sparkles"
-                      menuTitle="Model"
-                      items={modelMenu}
-                      onSelect={setSelectedModel}
-                    />
-                    <MenuPill
-                      label={activeEffortLabel}
-                      menuTitle="Effort"
-                      items={effortMenu}
-                      onSelect={setSelectedEffort}
-                    />
-                    <MenuPill
-                      label={activeModeLabel}
-                      menuTitle="Mode"
-                      items={modeMenu}
-                      onSelect={setSelectedMode}
-                    />
-                  </>
-                }
-                actionLabel={streamingComposer ? "Steer" : "Send"}
-                actionDisabled={!draft.trim()}
-                actionLoading={loadingDemo}
+                placeholder="Reply…"
+                chip={{
+                  model: activeModelLabel,
+                  effort: activeEffortLabel,
+                  accessibilityLabel: "Sample model and access",
+                  disabled: false,
+                  onPress: () => setFullAccess(!fullAccess),
+                  warning: fullAccess ? "Full access" : undefined,
+                }}
+                action={composerAction({
+                  thread: "catalog",
+                  draft,
+                  stopTurn: streamingComposer ? "1" : undefined,
+                  live: true,
+                  pending: loadingDemo ? "send" : null,
+                  busy: loadingDemo,
+                  changing: false,
+                  blocked: false,
+                })}
                 onAction={() => setStreamingComposer(!streamingComposer)}
-                onStop={streamingComposer ? () => setStreamingComposer(false) : undefined}
+                onSubmit={() => setDraft("")}
               />
               <ComposerBar
-                value="Queued draft while offline"
+                value="A saved draft that needs the whole width of the composer"
                 onChangeText={() => {}}
                 editable={false}
                 inputLabel="Read-only draft"
+                placeholder="Reply…"
                 statusHint="Draft saved on this device"
                 error="Could not confirm this message. Try again when connected."
-                actionLabel="Send offline"
-                actionDisabled
+                chip={{
+                  model: activeModelLabel,
+                  warning: "Full access",
+                  accessibilityLabel: "Offline model and access",
+                  disabled: true,
+                  onPress: () => {},
+                }}
+                action={composerAction({
+                  thread: "catalog",
+                  draft: "",
+                  stopTurn: undefined,
+                  live: false,
+                  pending: null,
+                  busy: false,
+                  changing: false,
+                  blocked: false,
+                })}
                 onAction={() => {}}
+                onSubmit={() => {}}
               />
+            </View>
+
+            <View style={styles.group}>
+              <Copy kind="label" accessibilityRole="header">
+                Model sheet parts
+              </Copy>
+              <SearchField value={query} onChangeText={setQuery} placeholder="Search samples" />
+              <View style={{ flexDirection: "row" }}>
+                <HarnessRail
+                  items={[
+                    { id: "codex", name: "Codex", active: true },
+                    { id: "local", name: "Local agent", active: false },
+                  ]}
+                  shown={shownHarness}
+                  onShow={setShownHarness}
+                />
+              </View>
+              <ListSection>
+                <ListMenuRow
+                  title="Effort"
+                  value={activeEffortLabel}
+                  items={effortMenu}
+                  loading={loadingDemo}
+                  onSelect={setSelectedEffort}
+                />
+                <ListMenuRow
+                  title="Mode"
+                  value="Full access"
+                  warn
+                  items={modeMenu}
+                  onSelect={setSelectedMode}
+                />
+              </ListSection>
             </View>
 
             <View style={styles.group}>

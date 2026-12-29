@@ -32,8 +32,10 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
   - `stream-stop` & `stream-steer`: stopping a live streaming turn and steering an active turn in place from the docked composer.
   - `stream-read-back`: reading back while a turn streams, holding the reading position until it finishes, and returning via `Latest turn`.
   - `stream-earlier-turns`: paging back to the first turn while a turn streams, holding the reading position until it finishes.
-  - `prompts-permission`, `prompts-question`, & `prompts-private`: answering permission, structured question, and masked dummy private prompts and confirming they clear without leaking values.
-  - `thread-paging-and-disclosure`, `work-burst-and-paged-output` & `thread-composer-menu`: opening a work row's loaded text in the Inspector without a second request, folding a long burst with its failure visible, retrying a page of long output, paging `Earlier turns` twice with the visible turn held within 1pt, returning via `Latest turn`, and changing Effort from the inline native `UIMenu`.
+  - `prompts-permission`, `prompts-question`, & `prompts-private`: answering permission, structured question, and masked dummy private prompts above the composer and confirming they clear without leaking values.
+  - `prompts-collapse`, `prompts-queue`, & `prompts-private-retry`: collapsing prompts to read back without losing answers, stepping through several requests, and sending a private value again after a send that was not confirmed.
+  - `thread-paging-and-disclosure`, `work-burst-and-paged-output` & `thread-composer-menu`: opening a work row's loaded text in the Inspector without a second request, folding a long burst with its failure visible, retrying a page of long output, paging `Earlier turns` twice with the visible turn held within 1pt, returning via `Latest turn`, and changing Effort, Mode and Model from the composer's sheet.
+  - `thread-access-change`: sending nothing while a change of access is under way, and hearing of a refused one after the sheet has closed.
   - `copy-whole-text`: copying a message and an answer the host cut, and being asked before only a part is copied.
   - `offline-and-reconnecting`: browsing offline state, choosing `Reconnect` from the navigation bar status, and waiting for `reconnecting` to return to `Live`.
   - `catalog-themes`: toggling `Light` and `Dark` in the Component Catalog.

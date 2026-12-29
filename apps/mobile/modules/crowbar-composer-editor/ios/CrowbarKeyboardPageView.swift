@@ -14,8 +14,15 @@ final class CrowbarKeyboardPageView: ExpoView {
   private let edge = UIView()
   private var keyboard: CGFloat = 0
   private var reported: (bottom: CGFloat, room: CGFloat)?
+  private var placed: Placed?
   fileprivate weak var dock: CrowbarDockView?
   fileprivate weak var content: CrowbarUnderDockView?
+
+  private struct Placed {
+    let page: CGSize
+    let keyboard: CGFloat
+    let dock: CGFloat
+  }
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -66,7 +73,16 @@ final class CrowbarKeyboardPageView: ExpoView {
     if keyboardLayoutGuide.keyboardDismissPadding != padding {
       keyboardLayoutGuide.keyboardDismissPadding = padding
     }
-    content?.cover(from: top, in: self)
+    let before = placed
+    placed = Placed(page: bounds.size, keyboard: keyboard, dock: padding)
+    // The keyboard and a rotation bring an animation of their own. A dock that grows does not.
+    var growth: CGFloat = 0
+    if let before, before.dock > 0, padding > 0, before.page == bounds.size,
+      before.keyboard == keyboard
+    {
+      growth = padding - before.dock
+    }
+    content?.cover(from: top, in: self, dockGrowth: growth)
     report(bottom: bounds.height - bottom, room: bottom)
   }
 
@@ -220,13 +236,27 @@ final class CrowbarUnderDockView: ExpoView {
     DispatchQueue.main.async { [weak self] in self?.page?.setNeedsLayout() }
   }
 
-  fileprivate func cover(from line: CGFloat, in page: UIView) {
+  fileprivate func cover(from line: CGFloat, in page: UIView, dockGrowth: CGFloat) {
     covered = max(0, bounds.height - convert(CGPoint(x: 0, y: line), from: page).y)
     if !isDragged, told.last != covered {
       told = told.suffix(1) + [covered]
       onCoveredChange(["covered": covered])
     }
-    fit()
+    fit(dockGrowth: dockGrowth)
+  }
+
+  /// Shows the turns on their way while the offset is already where they will rest, so the list and
+  /// text that streams in can move it meanwhile. It keeps time with the composer's own animation in
+  /// `CrowbarComposerCapsuleView`.
+  private func glide(_ scrollView: UIScrollView, by distance: CGFloat) {
+    guard distance != 0, !UIAccessibility.isReduceMotionEnabled else { return }
+    let animation = CABasicAnimation(keyPath: "bounds.origin.y")
+    animation.fromValue = -distance
+    animation.toValue = 0
+    animation.isAdditive = true
+    animation.duration = 0.26
+    animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    scrollView.layer.add(animation, forKey: nil)
   }
 
   private var end: CGFloat { end(above: covered) }
@@ -258,7 +288,7 @@ final class CrowbarUnderDockView: ExpoView {
       rest: rest)
   }
 
-  private func fit() {
+  private func fit(dockGrowth: CGFloat) {
     guard let scrollView, scrollView.bounds.height > 0 else { return }
     let now = geometry(of: scrollView)
     guard now != fitted else { return }
@@ -275,6 +305,10 @@ final class CrowbarUnderDockView: ExpoView {
     }
     inset.top = top
     inset.bottom = covered
+    // The list doesn't follow while it holds a turn, but the keyboard must not cover its last lines.
+    let wasLast = fitted.map {
+      $0.content == now.content && before >= $0.content + $0.covered - $0.height - 1
+    }
     // UIKit may move the offset to fit the insets, which is not a scroll.
     fitted = nil
     if scrollView.contentInset != inset { scrollView.contentInset = inset }
@@ -284,9 +318,13 @@ final class CrowbarUnderDockView: ExpoView {
     // The finger, or the bounce after it, already moves toward these insets.
     if !isDragged, moved || !scrollView.isDecelerating {
       let last = max(-top, end)
-      let stays = rest == .end && followsEnd && atEnd
+      let stays = rest == .end && (followsEnd ? atEnd : moved && wasLast == true)
       let target = stays ? last : min(max(before, -top), last)
       if scrollView.contentOffset.y != target { scrollView.contentOffset.y = target }
+      // At the end the turns rest on the dock, even if one arrives as the dock changes.
+      let range = min(0, dockGrowth)...max(0, dockGrowth)
+      let shown = min(max(target - before, range.lowerBound), range.upperBound)
+      glide(scrollView, by: stays ? dockGrowth : shown)
     }
     fitted = now
     offset = scrollView.contentOffset.y

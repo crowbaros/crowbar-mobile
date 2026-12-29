@@ -1,0 +1,230 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
+import type { MachineClient, MachineState } from "@crowbar/client-runtime";
+import type { Instance, Reply, Request, Thread } from "@crowbar/contracts";
+import { createChoiceStore } from "../src/features/choiceStore";
+import { tapped } from "../src/features/composerAction";
+import { createThreadChanges } from "../src/features/threadChanges";
+import { harnesses } from "../src/preview/harnesses";
+import { thread } from "../src/preview/fixtures";
+
+type Machine = Pick<MachineClient, "request" | "getState" | "subscribe" | "threadTurns">;
+
+/** A host whose answers and events come when the test says so. */
+function desk(change: Partial<Thread> = {}) {
+  const item = thread("t", "Thread", { instance: "codex", mode: "unrestricted", ...change });
+  const listeners = new Set<() => void>();
+  const asked: { request: Request; answer: (reply?: Reply) => void; refuse: () => void }[] = [];
+  let running = false;
+  let state = {
+    sync: "live",
+    transport: "online",
+    liveGeneration: 1,
+    cursor: { epoch: "a", sequence: "1" },
+    registration: { scopes: ["lever:read", "lever:operate"] },
+    snapshot: { projects: [], threads: [item], turns: [] },
+  } as unknown as MachineState;
+  const machine: Machine = {
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    threadTurns: () =>
+      running
+        ? { ids: ["1"], byId: new Map([["1", { turn: "1", state: "running" } as never]]) }
+        : { ids: [], byId: new Map() },
+    request: (request) =>
+      new Promise((resolve, reject) => {
+        asked.push({
+          request,
+          answer: (reply = { type: "ok" }) => resolve(reply),
+          refuse: () => reject(new Error("Refused")),
+        });
+      }),
+  };
+  function update(next: Partial<MachineState>) {
+    state = { ...state, ...next };
+    for (const listener of listeners) listener();
+  }
+  return {
+    machine,
+    asked,
+    update,
+    show(next: Partial<Thread>) {
+      const threads = state.snapshot.threads.map((t) => ({ ...t, ...next }));
+      update({ snapshot: { ...state.snapshot, threads } });
+    },
+    run(on: boolean) {
+      running = on;
+    },
+  };
+}
+
+const mode = (id: string) => ({ type: "mode", mode: id }) as const;
+
+/** Whether a message would go out now, by the composer's own rule. */
+function sends(changes: ReturnType<typeof createThreadChanges>) {
+  return tapped("send", "t", changes.moment("t")) === "send";
+}
+
+test("no message goes out from a change of access until the thread shows it", async () => {
+  const { machine, asked, show } = desk();
+  const changes = createThreadChanges(machine);
+  assert.equal(sends(changes), true);
+  void changes.choose("t", mode("read-only"));
+  assert.equal(sends(changes), false);
+  let sent = 0;
+  await changes.whileSending("t", async () => void sent++);
+  asked[0]!.answer();
+  await flush();
+  assert.equal(sends(changes), false, "the host agreed, but the thread still shows full access");
+  void changes.choose("t", mode("workspace-write"));
+  assert.deepEqual([asked.length, sent], [1, 0], "one change at a time, and no message under it");
+  show({ mode: "read-only" });
+  assert.equal(changes.get("t"), undefined);
+  assert.equal(sends(changes), true);
+  void changes.choose("t", mode("unrestricted"));
+  assert.equal(asked.length, 2, "undoing a change is compared with that change");
+});
+
+test("a change always ends, and says so if the thread may not have it", async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const endings: Record<string, [(d: ReturnType<typeof desk>) => void, "done" | "failed"]> = {
+    "event first": [
+      (d) => {
+        d.show({ mode: "read-only" });
+        d.asked[0]!.answer();
+      },
+      "done",
+    ],
+    refused: [(d) => d.asked[0]!.refuse(), "failed"],
+    "lost answer to a change that was made": [
+      (d) => {
+        d.show({ mode: "read-only" });
+        d.asked[0]!.refuse();
+      },
+      "done",
+    ],
+    "no event": [(d) => d.asked[0]!.answer(), "failed"],
+    "another device's change": [
+      (d) => {
+        d.asked[0]!.answer();
+        d.show({ mode: "workspace-write" });
+      },
+      "failed",
+    ],
+    "dropped socket": [
+      (d) => {
+        d.update({ sync: "cached", transport: "offline" });
+        d.asked[0]!.refuse();
+      },
+      "failed",
+    ],
+    "revoked access": [(d) => d.update({ sync: "cached", transport: "revoked" }), "done"],
+    archived: [(d) => d.show({ archived: true }), "done"],
+    "removed thread": [
+      (d) => d.update({ snapshot: { projects: [], threads: [], turns: [] } }),
+      "done",
+    ],
+  };
+  for (const [name, [end, expected]] of Object.entries(endings)) {
+    const host = desk();
+    const changes = createThreadChanges(host.machine);
+    void changes.choose("t", mode("read-only"));
+    end(host);
+    await flush();
+    t.mock.timers.tick(5000);
+    assert.equal(changes.get("t")?.status, expected === "done" ? undefined : "failed", name);
+    host.asked[0]!.answer();
+    await flush();
+    assert.equal(changes.moment("t").changing, false, name + ", then a late answer");
+  }
+});
+
+test("a change that failed can be asked for again, undone, or turn out to have worked", async () => {
+  for (const next of ["read-only", "unrestricted"]) {
+    const { machine, asked } = desk();
+    const changes = createThreadChanges(machine);
+    void changes.choose("t", mode("read-only"));
+    asked[0]!.refuse();
+    await flush();
+    void changes.choose("t", mode(next));
+    assert.deepEqual(asked[1]?.request, { type: "set_mode", thread: "t", mode: next });
+  }
+  const { machine, asked, show } = desk();
+  const changes = createThreadChanges(machine);
+  void changes.choose("t", mode("read-only"));
+  asked[0]!.refuse();
+  await flush();
+  show({ mode: "read-only" });
+  assert.equal(changes.get("t"), undefined);
+});
+
+test("a choice from a menu that stayed open is checked as it arrives", () => {
+  const cases: ((d: ReturnType<typeof desk>) => void)[] = [
+    (d) => d.update({ sync: "cached" }),
+    (d) => d.update({ transport: "offline" }),
+    (d) => d.update({ registration: { scopes: ["lever:read"] } as never }),
+    (d) => d.run(true),
+    (d) => d.show({ working: true }),
+    (d) => d.show({ archived: true }),
+    (d) => d.show({ mode: "read-only" }),
+  ];
+  for (const change of cases) {
+    const host = desk();
+    const changes = createThreadChanges(host.machine);
+    change(host);
+    void changes.choose("t", mode("read-only"));
+    assert.deepEqual(host.asked, [], String(change));
+  }
+});
+
+test("access does not change under a message that is on its way", async () => {
+  const { machine, asked } = desk();
+  const changes = createThreadChanges(machine);
+  let finish = () => {};
+  const sending = changes.whileSending("t", () => new Promise((resolve) => (finish = resolve)));
+  void changes.choose("t", mode("read-only"));
+  assert.equal(asked.length, 0);
+  finish();
+  await sending;
+  void changes.choose("t", mode("read-only"));
+  assert.equal(asked.length, 1);
+});
+
+test("only this connection's own answer can be chosen from, and revoking drops every one", async () => {
+  const { machine, asked, update } = desk();
+  const store = createChoiceStore(machine);
+  const reply = (instances: readonly Instance[]) =>
+    ({ type: "choices", cursor: { epoch: "a", sequence: "1" }, instances }) as Reply;
+  const ready = () => store.ready(null, "t").length;
+  store.load(null, "t");
+  asked[0]!.answer(reply(harnesses.slice(0, 1)));
+  await flush();
+  assert.equal(ready(), 1);
+
+  store.load(null, "t");
+  assert.equal(asked.length, 1, "known");
+  store.load(null, "t", true);
+  assert.equal(ready(), 1, "still usable while asked again");
+  asked[1]!.answer(reply(harnesses));
+  await flush();
+  assert.equal(ready(), harnesses.length, "a harness that was slow is there now");
+  store.load(null, "t", true);
+  asked[2]!.refuse();
+  await flush();
+  assert.equal(ready(), harnesses.length, "asking again in vain loses nothing");
+
+  update({ liveGeneration: 2 });
+  assert.equal(ready(), 0);
+  assert.equal(store.getNames().length, harnesses.length, "still names what is in use");
+  store.load(null, "t");
+  update({ transport: "revoked" });
+  asked[3]!.answer(reply(harnesses));
+  await flush();
+  assert.deepEqual([store.getNames(), store.get('[null,"t"]')], [[], undefined]);
+  store.load(null, "t", true);
+  assert.equal(asked.length, 4);
+});

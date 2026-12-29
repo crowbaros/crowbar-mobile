@@ -1,6 +1,5 @@
 import {
   compareThreads,
-  type Question,
   type Instance,
   type SubagentItem,
   type Row,
@@ -20,10 +19,6 @@ export function encodeOptionId(id: string): string {
 
 export function decodeOptionId(encoded: string): string | null {
   return encoded.startsWith("id:") ? encoded.slice(3) : null;
-}
-
-export function namedOption({ id, name }: { readonly id: string; readonly name: string }) {
-  return { id, title: name || id };
 }
 
 function searchable(text: string) {
@@ -112,13 +107,6 @@ export function interleave({ answer, rows }: Pick<Turn, "answer" | "rows">) {
   return parts;
 }
 
-export function choose(current: string[], option: string, multi: boolean) {
-  if (!multi) return [option];
-  return current.includes(option)
-    ? current.filter((item) => item !== option)
-    : [...current, option];
-}
-
 export function seenForOpenThread() {
   let submitted = false;
   return (unread: boolean | undefined, viewingLive: boolean) => {
@@ -127,16 +115,6 @@ export function seenForOpenThread() {
     submitted = true;
     return true;
   };
-}
-
-export function questionResponses(
-  questions: Question[],
-  selected: Map<string, string[]>,
-  custom: Map<string, string>,
-) {
-  return Object.fromEntries(
-    questions.map(({ id }) => [id, custom.get(id)?.trim() || selected.get(id)?.join(", ") || ""]),
-  );
 }
 
 type Output = { text: string; next_offset: number | null };

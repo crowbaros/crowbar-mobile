@@ -22,7 +22,7 @@ const SINK_METHODS = new Set([
 const BARE_SINKS = new Set(["draft"]);
 
 function mentionsSecretContext(text: string): boolean {
-  return /\b(?:answer_secret|PrivateAnswer|secretValues|secretAnswer)\b|\btype\s*[!=]==?\s*["']secret["']|\bcase\s+["']secret["']\s*:/.test(
+  return /\b(?:answer_secret|PrivateAnswer|privateValues|PrivateEntry|SecretAnswer|SecretField|secretValues|secretAnswer)\b|\btype\s*[!=]==?\s*["']secret["']|\bcase\s+["']secret["']\s*:/.test(
     text,
   );
 }
