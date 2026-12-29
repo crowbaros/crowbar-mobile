@@ -67,6 +67,7 @@ export function ConnectionTitle({
       items={[
         ...(action ? [{ id: "recover", title: action, icon: "arrow.clockwise" }] : []),
         ...(onSettings ? [{ id: "settings", title: "Settings", icon: "gearshape" }] : []),
+        ...(!action && !onSettings ? [{ id: "status", title: spoken, disabled: true }] : []),
       ]}
       onSelect={(id) => {
         if (id === "recover") connection.recover();

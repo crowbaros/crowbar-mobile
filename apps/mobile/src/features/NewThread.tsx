@@ -13,7 +13,7 @@ import {
 } from "../components/ui";
 import { announcePoliteHint } from "../layout/platform";
 import { ConnectionTitle, StorageNotice, useAction, useMachine } from "../layout/session";
-import { openSettings, replaceWithThread } from "../router/navigation";
+import { replaceWithThread } from "../router/navigation";
 import type { Screen } from "../router/routes";
 import { useChoices } from "./choices";
 import { decodeOptionId, encodeOptionId, namedOption, NULL_MENU_ID } from "./content";
@@ -47,9 +47,7 @@ export function New({ navigation }: Screen<"New">) {
   useLayoutEffect(() => {
     navigation.setOptions({
       gestureEnabled: !busy,
-      headerTitle: () => (
-        <ConnectionTitle title="New thread" onSettings={() => openSettings(navigation)} />
-      ),
+      headerTitle: () => <ConnectionTitle title="New thread" />,
       headerLeft: () => (
         <Button
           title="Cancel"
