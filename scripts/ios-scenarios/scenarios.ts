@@ -38,7 +38,9 @@ function findNode(
   predicate?: (n: SnapshotNode) => boolean,
 ): SnapshotNode {
   const node = snapshot.nodes.find(
-    (item) => pattern.test(item.label ?? "") && (predicate ? predicate(item) : true),
+    (item) =>
+      (pattern.test(item.label ?? "") || pattern.test(item.value ?? "")) &&
+      (predicate ? predicate(item) : true),
   );
   if (!node) {
     throw new Error(`Could not find element matching ${pattern}`);
@@ -678,6 +680,35 @@ export const scenarios: readonly Scenario[] = [
       const updated = snapshotInPreview(driver, "thread", "dark");
       assertCleanLayout(updated, "composer-menu-updated");
       assertTextPresent(updated, /^Effort, Medium$/, "composer-menu-effort-updated");
+    },
+  },
+  {
+    id: "turn-images",
+    summary: "Retry a failed turn image, open the full-screen viewer, page, and close it again",
+    run(driver) {
+      const initial = openAndVerifyPreview(driver, "images", "light", "anything left");
+      assertCleanLayout(initial, "images-inline");
+      driver.waitForSelector('label="Image 2 of 4, could not load"', 10_000);
+      const failed = snapshotInPreview(driver, "images", "light");
+      driver.press(findRef(failed, /^Image 2 of 4, could not load$/));
+      driver.waitForAbsent('label="Image 2 of 4, could not load"', 10_000);
+
+      const loaded = snapshotInPreview(driver, "images", "light");
+      driver.press(findRef(loaded, /^Image 2 of 5$/));
+      driver.waitForSelector('label="Share"', 10_000);
+      const opened = driver.snapshot();
+      assertTextPresent(opened, /^2 of 5$/, "images-viewer-counter");
+      assertTextAbsent(opened, /Reply to Lever/, "images-viewer-covers-thread");
+
+      const page = findNode(opened, /^Image 2 of 5$/);
+      if (!page.rect) throw new Error("Expected a rect for the open image");
+      const { x, y, width, height } = page.rect;
+      driver.swipe(x + width * 0.8, y + height / 2, x + width * 0.2, y + height / 2);
+      driver.waitForText("3 of 5", 10_000);
+
+      driver.press(findRef(driver.snapshot(), /^Close$/));
+      driver.waitForAbsent('label="Share"', 10_000);
+      assertCleanLayout(snapshotInPreview(driver, "images", "light"), "images-closed");
     },
   },
   {

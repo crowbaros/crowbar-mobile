@@ -6,6 +6,7 @@ Crowbar mobile talks directly to a user's CrowbarOS machine over Tailscale HTTPS
 
 - **Keychain / Secure Enclave (`apps/mobile/modules/crowbar-signing`, `apps/mobile/src/native/auth.ts`):** Holds device-only session credentials and wrapped P-256 signing keys for DPoP proofs.
 - **SQLite cache (`apps/mobile/src/native/cache.ts`, `packages/client-runtime/src/cache.ts`):** Stores machine metadata, projects, threads, recent turns, replay cursors, and unsent drafts inside the app sandbox. Treat all cached content as private.
+- **Turn images:** Held in memory only and dropped when the machine is forgotten, revoked, or switched. A 64 MB budget covers originals and thumbnails, except what is in use: the thumbnails of mounted rows and the originals of the open full-screen page and its neighbours. Treat their bytes as hostile: check the real type and pixel size before decoding. Sharing writes one copy with complete file protection and deletes it when the share sheet closes.
 - **Origin pinning:** Every registration is pinned to its `machineId` and HTTPS origin. A changed origin must trigger `OriginChangedError` and require explicit forgetting and fresh pairing—never silently follow a redirect or new host.
 - **No offline action queue:** While offline, users may browse cached turns and edit local drafts, but mutations (`send`, `stop`, `answer`, `answer_secret`, `archive`, etc.) are never queued silently for later replay.
 
@@ -17,6 +18,20 @@ Private credential prompts have strict invariants enforced in code review and li
 - Fields must use `secureTextEntry`, `autoCorrect={false}`, `autoCapitalize="none"`, `spellCheck={false}`, `autoComplete="off"`, and `textContentType="none"`.
 - Values must clear immediately on submit, decline, and component unmount.
 - Desktop-only approvals (`root_ask`, `window_share`) are never answerable from the phone; UI renders passive status only.
+
+## Agent text is untrusted
+
+An answer comes from a model that may have read hostile text, so rendering it must not contact anyone or act on its own.
+
+- **Images are never loaded.** An image URL can carry private data to its host. The parser turns every image into a link, so no image node exists for native code to fetch.
+- **Links open only on a tap, and only `http`, `https`, and `mailto`** (`features/links.ts`). Every other scheme is refused and shown to the reader, including Crowbar's own. There are no link previews, which would fetch the page on a long press.
+- **A link's words can lie, so its real address is shown.** It heads the long-press menu, and VoiceOver reads it except in a table, which the library gives it only as whole rows. A tap asks first when the words give a web address on another host.
+- **Hostile text must not hang or crash the app.** The parser caps nesting, because everything after it recurses and each quote or list moves its text further off a phone's screen. The highlighter (`components/ui/highlight.ts`) has a fixed amount of work per block and shows the rest plain.
+- **Raw HTML is shown as text.**
+
+These rest on `patches/react-native-enriched-markdown@1.2.0.patch`, because upstream loads images, drops HTML blocks, lets UIKit open links itself, previews a link's page on a long press and titles its menu with the link's words, and has no nesting limit. The same patch moves code out of lists and keeps copied text true to its source: tabs in code, hard breaks and escaped characters, and a selection that lasts while an answer streams. pnpm refuses to install if the version moves without the patch. When upgrading, carry the patch over and repeat the checks in the `markdown` preview scene.
+
+**Never allow that package's install script.** It downloads tree-sitter grammars from npm by version with no hash to check them against, and they would be compiled into the app. Highlighting uses `@codemirror/legacy-modes` instead, pinned by the lockfile like any other dependency.
 
 ## Preview build isolation
 

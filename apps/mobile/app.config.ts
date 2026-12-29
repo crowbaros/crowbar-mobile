@@ -21,6 +21,7 @@ const config: ExpoConfig = {
     appleTeamId: personal ? process.env.PERSONAL_TEAM_ID : process.env.APPLE_TEAM_ID,
     infoPlist: {
       NSCameraUsageDescription: "Scan a pairing code from your CrowbarOS machine.",
+      NSPhotoLibraryAddUsageDescription: "Save an image from a thread to your photos.",
     },
   },
   android: { package: identifier + suffix },

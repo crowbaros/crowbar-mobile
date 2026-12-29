@@ -1,6 +1,5 @@
 import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import {
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -92,33 +91,6 @@ export function Copy({
   return <Text {...props} style={[styles[kind], { color }, style]} />;
 }
 
-export function InlineText({
-  bold,
-  italic,
-  code,
-  children,
-}: {
-  bold?: boolean;
-  italic?: boolean;
-  code?: boolean;
-  children: ReactNode;
-}) {
-  const theme = useTheme();
-  if (code) {
-    return <Text style={[styles.code, { color: theme.focus }]}>{children}</Text>;
-  }
-  return (
-    <Text
-      style={{
-        fontWeight: bold ? typography.bold.fontWeight : undefined,
-        fontStyle: italic ? "italic" : "normal",
-      }}
-    >
-      {children}
-    </Text>
-  );
-}
-
 export function CodeBlock({ children, inset = false }: { children: string; inset?: boolean }) {
   const theme = useTheme();
   const backgroundColor = inset && theme.mode === "Dark" ? theme.bg.canvas : theme.bg.surface;
@@ -145,22 +117,6 @@ export function Surface({ children, style }: { children: ReactNode; style?: View
   const theme = useTheme();
   return (
     <View style={[styles.surface, { backgroundColor: theme.bg.surface }, style]}>{children}</View>
-  );
-}
-
-export function ImageTrigger({
-  label,
-  onPress,
-  children,
-}: {
-  label: string;
-  onPress: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}>
-      {children}
-    </Pressable>
   );
 }
 

@@ -67,6 +67,9 @@ type Listener = () => void;
 const noTurns: ThreadTurns = { ids: [], byId: new Map() };
 type Timer = ReturnType<typeof setTimeout>;
 
+/** Reads whose timeout says nothing about the connection. */
+const slow: ReadonlySet<Request["type"]> = new Set(["choices", "read_image"]);
+
 export class Client {
   private machines = new Map<string, MachineClient>();
 
@@ -626,7 +629,7 @@ export class MachineClient {
     if (this.target && reached(cursor, this.target)) this.live();
   }
 
-  async request(request: Request): Promise<Reply> {
+  async request(request: Request, signal?: AbortSignal): Promise<Reply> {
     const { sync, registration } = this.state;
     if (sync !== "live") throw new Error("Wait for this machine to reconnect.");
     if (!registration.scopes.includes(requiredScope(request))) throw new AuthError(403);
@@ -634,7 +637,7 @@ export class MachineClient {
     const revision = this.revision;
     const staleHistory = () => request.type === "turns" && revision !== this.revision;
     try {
-      const reply = await this.auth.request(registration, request);
+      const reply = await this.auth.request(registration, request, signal);
       if (staleHistory()) throw new Error("History changed. Try again.");
       if (generation !== this.generation)
         throw new Error("The connection changed. Check the thread before trying again.");
@@ -645,10 +648,10 @@ export class MachineClient {
       }
       return reply;
     } catch (error) {
+      const harmless = signal?.aborted || slow.has(request.type) || staleHistory();
       if (
         error instanceof AuthError &&
-        (error.status === 401 ||
-          (!staleHistory() && request.type !== "choices" && [0, 503].includes(error.status)))
+        (error.status === 401 || (!harmless && [0, 503].includes(error.status)))
       )
         this.fail(generation, error);
       throw error;

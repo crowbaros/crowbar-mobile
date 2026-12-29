@@ -262,3 +262,36 @@ export const directions = [
   "If you have a few minutes, stop at the fountain. The benches there are level with the pavement, and you can see the station clock from both of them.",
   "Allow **17 minutes** with a suitcase. That leaves time for the crossing by the library, which can take a full minute to change.",
 ].join("\n\n");
+
+/** Only the `images` scene adds these, so every other scene keeps its list. */
+export function imageThread() {
+  return {
+    thread: thread("images", "Collect the station screens", { project: "notes", updated: "0" }),
+    turns: [
+      turn(
+        "images",
+        1,
+        "How does the departures board look now?",
+        "The next train sits at the top, with its platform on the right.",
+        { images: ["wide"] },
+      ),
+      turn(
+        "images",
+        2,
+        "Show me the other screens too.",
+        "Here are the phone screen, the map, the station mark, the full timetable and the loading animation.",
+        { images: ["tall", "map", "transparent", "long", "moving"] },
+      ),
+      turn(
+        "images",
+        3,
+        "Is anything left in the folder?",
+        "Four more. The first is still being copied, and some of the others may be damaged.",
+        {
+          images: ["slow", "failing", "corrupt", "huge"],
+          changes: { files: 2, incomplete: false, with_others: 0 },
+        },
+      ),
+    ],
+  };
+}

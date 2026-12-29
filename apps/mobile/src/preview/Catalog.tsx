@@ -21,13 +21,13 @@ import {
   Field,
   HeaderMenuButton,
   IconButton,
-  ImageTrigger,
-  InlineText,
+  ImageThumbnail,
   ListChoiceRow,
   ListRow,
   ListSection,
   ListSwitchRow,
   MenuPill,
+  MessageBubble,
   Notice,
   Page,
   PromptCard,
@@ -40,6 +40,8 @@ import {
   styles,
   type MenuItem,
 } from "../components/ui";
+import { Markdown } from "../features/Markdown";
+import { catalogMarkdown } from "./markdown";
 
 const themeOptions = [
   { value: "Light" as const, label: "Light" },
@@ -56,6 +58,8 @@ const disabledSegmentOptions = [
   { value: "unread" as const, label: "Unread" },
   { value: "drafts" as const, label: "Drafts" },
 ];
+
+const imageStatuses = ["loading", "offline", "failed", "unsupported"] as const;
 
 const connectionStates = [
   { status: undefined, tone: "live" as const, spoken: "Live" },
@@ -141,7 +145,8 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
   const [changesOpen, setChangesOpen] = useState(false);
   const [loadingDemo, setLoadingDemo] = useState(false);
   const [streamingComposer, setStreamingComposer] = useState(false);
-  const [imageOpened, setImageOpened] = useState(false);
+  const [messageOpen, setMessageOpen] = useState(false);
+  const [retried, setRetried] = useState(false);
   const [draft, setDraft] = useState("Keep station names on a single line.");
   const [secret, setSecret] = useState("");
   const [openedAt] = useState(() => Date.now());
@@ -671,11 +676,6 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               <Copy kind="label">Label in SF Pro</Copy>
               <Copy kind="note">Note in SF Pro</Copy>
               <Copy kind="code">{"SF Mono 0O 1lI {} => 0123456789"}</Copy>
-              <Copy kind="body">
-                Body prose with <InlineText bold>bold</InlineText>,{" "}
-                <InlineText italic>italic</InlineText>, and{" "}
-                <InlineText code>inline_code()</InlineText>.
-              </Copy>
               <Copy kind="label" tone="agent">
                 Agent label
               </Copy>
@@ -683,17 +683,6 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 <Copy kind="label">Quiet surface</Copy>
                 <Copy>User turns sit on a calm surface without nested borders.</Copy>
               </Surface>
-              <ImageTrigger
-                label="Preview sample image"
-                onPress={() => setImageOpened(!imageOpened)}
-              >
-                <Surface>
-                  <Copy kind="label">ImageTrigger</Copy>
-                  <Copy kind="note">
-                    {imageOpened ? "Image preview toggled open." : "Tap to test image trigger."}
-                  </Copy>
-                </Surface>
-              </ImageTrigger>
               <Notice
                 text="Sample error notice explaining what happened and how to recover."
                 action={
@@ -716,6 +705,52 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
 
             <View style={styles.group}>
               <Copy kind="label" accessibilityRole="header">
+                Conversation text
+              </Copy>
+              <MessageBubble text="Show the next train first." onExpandedChange={() => {}} />
+              <MessageBubble
+                text={"A long message is shortened until you ask for the rest.\n".repeat(17).trim()}
+                expanded={messageOpen}
+                onExpandedChange={setMessageOpen}
+              />
+              <Markdown text={catalogMarkdown} />
+            </View>
+
+            <View style={styles.group}>
+              <Copy kind="label" accessibilityRole="header">
+                Turn images
+              </Copy>
+              <Copy kind="note">{retried ? "Asked for the image again." : "Every state"}</Copy>
+              <View style={styles.row}>
+                {imageStatuses.map((status) => (
+                  <ImageThumbnail
+                    key={status}
+                    label="Sample strip image"
+                    size="strip"
+                    status={status}
+                    source={`strip-${status}`}
+                    onOpen={() => {}}
+                    onRetry={() => setRetried(!retried)}
+                  />
+                ))}
+              </View>
+              <View style={styles.row}>
+                {imageStatuses.map((status) => (
+                  <ImageThumbnail
+                    key={status}
+                    label="Sample preview image"
+                    size="preview"
+                    status={status}
+                    source={`preview-${status}`}
+                    onOpen={() => {}}
+                    onRetry={() => setRetried(!retried)}
+                  />
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.group}>
+              <Copy kind="label" accessibilityRole="header">
                 Color tokens
               </Copy>
               <Copy kind="note">Surfaces</Copy>
@@ -734,6 +769,8 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   ...tokens.status,
                 }}
               />
+              <Copy kind="note">Code</Copy>
+              <Swatches colors={tokens.syntax} />
             </View>
           </Page>
         </SafeAreaView>

@@ -3,5 +3,9 @@ packages:
   - apps/*
 onlyBuiltDependencies:
   - esbuild
+ignoredBuiltDependencies:
+  # Its install script downloads code it does not check. See docs/internals/security-and-protocol.md.
+  - react-native-enriched-markdown
 patchedDependencies:
+  react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch
   "@legendapp/list@3.10.0": patches/@legendapp__list@3.10.0.patch
