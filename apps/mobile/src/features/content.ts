@@ -57,18 +57,6 @@ export function grouped({ threads, projects }: Snapshot, archived: boolean, quer
   }));
 }
 
-/** Threads whose latest cached turn failed. v1 threads carry no failed state of their own. */
-export function failedThreads({ turns }: Snapshot): ReadonlySet<string> {
-  const latest = new Map<string, Turn>();
-  for (const turn of turns) {
-    const current = latest.get(turn.thread);
-    if (!current || BigInt(turn.turn) > BigInt(current.turn)) latest.set(turn.thread, turn);
-  }
-  return new Set(
-    Array.from(latest.values()).flatMap((turn) => (turn.state === "failed" ? [turn.thread] : [])),
-  );
-}
-
 /** Everything true of a thread, most pressing first. Rows show the first and announce them all. */
 export function threadStatuses(thread: Thread, latestFailed: boolean) {
   return [

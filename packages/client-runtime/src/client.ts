@@ -28,6 +28,7 @@ import {
 import {
   apply,
   compareTurns,
+  failedThreads,
   follows,
   mergeTurns,
   ordered,
@@ -50,6 +51,8 @@ export interface MachineState extends View {
   newThread: "idle" | "sending" | "unconfirmed";
   /** When this client saw a turn start live, keyed by thread. v1 sends no start times. */
   runStarts: ReadonlyMap<string, RunStart>;
+  /** From the host's own turns only. Saved offline turns can predate a later success. */
+  failedThreads: ReadonlySet<string>;
 }
 
 export interface RunStart {
@@ -156,6 +159,7 @@ export class MachineClient {
       unsavedDrafts: new Set<string>(),
       newThread: "idle",
       runStarts: new Map(),
+      failedThreads: failedThreads(view.snapshot),
     };
     this.visible = this.display();
   }
@@ -178,7 +182,10 @@ export class MachineClient {
   };
 
   private update(change: Partial<MachineState>) {
+    const { snapshot } = this.state;
     this.state = { ...this.state, ...change };
+    if (this.state.snapshot !== snapshot)
+      this.state.failedThreads = failedThreads(this.state.snapshot);
     this.visible = this.display();
     for (const listener of this.listeners) listener();
   }

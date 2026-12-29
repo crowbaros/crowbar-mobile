@@ -25,7 +25,7 @@ import {
 import { announcePoliteHint, promptForText } from "../layout/platform";
 import { Status, useAction, useMachine } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
-import { failedThreads, grouped, relativeActivity, threadStatuses } from "./content";
+import { grouped, relativeActivity, threadStatuses } from "./content";
 
 const THREAD_FILTER_OPTIONS = [
   { value: "current" as const, label: "Current" },
@@ -109,7 +109,8 @@ export function ThreadListContent({
   readonly selectedThreadId?: string | null;
   readonly inSidebar?: boolean;
 }) {
-  const { machine, snapshot, drafts, runStarts, live, operate, transport } = useMachine();
+  const { machine, snapshot, drafts, runStarts, failedThreads, live, operate, transport } =
+    useMachine();
   const {
     threadArchivedFilter: archived,
     setThreadArchivedFilter: setArchived,
@@ -185,7 +186,6 @@ export function ThreadListContent({
   const canOperate = live && operate && transport !== "revoked";
   const canStartNew = operate && transport !== "revoked";
   const query = threadQuery.trim();
-  const failed = failedThreads(snapshot);
   const undoable =
     undo && snapshot.threads.some((t) => t.id === undo.thread && t.archived === undo.archived)
       ? undo
@@ -371,7 +371,7 @@ export function ThreadListContent({
           }}
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} topSpacing />}
           renderItem={({ item, index, section }) => {
-            const statuses = threadStatuses(item, failed.has(item.id));
+            const statuses = threadStatuses(item, failedThreads.has(item.id));
             const [status] = statuses;
             const shown = status && STATUS_STYLE[status];
             const subtitle = [

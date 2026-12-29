@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { type Row, type Thread, type Turn } from "@crowbar/contracts";
+import { type Row, type Thread } from "@crowbar/contracts";
 import {
   decodeOptionId,
   encodeOptionId,
@@ -9,7 +9,6 @@ import {
   replyControls,
   readOutput,
   choose,
-  failedThreads,
   grouped,
   historyPager,
   type HistoryPage,
@@ -109,7 +108,7 @@ test("search matches every word across title, project and model within the chose
   assert.deepEqual(found("route missing"), []);
 });
 
-test("a thread shows its most pressing status, and only its latest settled turn can mark it failed", () => {
+test("a thread shows its most pressing status, and a working one is not shown as failed", () => {
   const idle = thread("a", null, "1");
   const everything: Thread = {
     ...idle,
@@ -126,26 +125,6 @@ test("a thread shows its most pressing status, and only its latest settled turn 
     "Unread",
   ]);
   assert.deepEqual(threadStatuses(idle, false), []);
-
-  const row = (turn: string, state: Turn["state"]): Turn => ({
-    thread: "a",
-    turn,
-    state,
-    message: "",
-    answer: "",
-    error: null,
-    rows: [],
-    queued: [],
-    cut: [],
-    images: [],
-    changes: null,
-  });
-  const failed = (...turns: Turn[]) =>
-    failedThreads({ projects: [], threads: [idle], turns }).has("a");
-  assert.equal(failed(row("9", "done"), row("10", "failed")), true);
-  assert.equal(failed(row("10", "done"), row("9", "failed")), false);
-  assert.equal(failed(row("1", "interrupted")), false);
-  assert.equal(failed(), false);
 });
 
 test("a completed turn offers a reply even while the harness stays open", () => {

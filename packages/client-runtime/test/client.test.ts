@@ -448,6 +448,42 @@ test("a run start is known only for a turn seen starting live, and lasts until t
   assert.deepEqual(starts(), []);
 });
 
+test("failed follows the host's latest turn and never a saved offline one", async (t) => {
+  const { cache, auth, machine, start } = setup(t);
+  const failed = () => Array.from(machine.getState().failedThreads);
+  const row = (n: number, state: Turn["state"]): Turn => ({ ...turn, turn: String(n), state });
+  const event = (sequence: number, next: Turn) => ({
+    type: "event",
+    cursor: cursor(sequence),
+    event: { type: "turn", turn: next },
+  });
+  const socket = await start();
+  socket.receive(initial(0, { ...snapshot, turns: [row(9, "failed")] }));
+  assert.deepEqual(failed(), [thread.id]);
+  socket.receive(event(1, row(10, "done")));
+  assert.deepEqual(failed(), []);
+  socket.receive(event(2, row(11, "failed")));
+  assert.deepEqual(failed(), [thread.id]);
+  machine.stop();
+  assert.deepEqual(failed(), [thread.id]);
+
+  // Turn 12 succeeds while this client is away, then a restarted host sends no idle turns.
+  const again = await start();
+  again.receive({
+    type: "resync",
+    cursor: cursor(0, "c".repeat(32)),
+    snapshot: { ...snapshot, turns: [] },
+  });
+  assert.equal(machine.getState().sync, "live");
+  assert.deepEqual(failed(), []);
+  machine.stop();
+  assert.equal(machine.getState().snapshot.turns.at(-1)?.state, "failed");
+  assert.deepEqual(failed(), []);
+  const reopened = new Client(cache, auth).machine(registration.id).getState();
+  assert.equal(reopened.snapshot.turns.at(-1)?.state, "failed");
+  assert.equal(reopened.failedThreads.size, 0);
+});
+
 test("a cold open uses SQLite immediately, with no credentials or private answers in its rows", async (t) => {
   const { db, cache, machine, start, auth } = setup(t);
   const socket = await start();

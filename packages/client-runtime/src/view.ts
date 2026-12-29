@@ -35,6 +35,18 @@ export function mergeTurns(snapshot: Snapshot, incoming: Turn[]): Snapshot {
   return { ...snapshot, turns: Array.from(turns.values()).sort(compareTurns) };
 }
 
+/** Threads whose latest turn failed. v1 threads carry no failed state of their own. */
+export function failedThreads({ turns }: Snapshot): ReadonlySet<string> {
+  const latest = new Map<string, Turn>();
+  for (const turn of turns) {
+    const current = latest.get(turn.thread);
+    if (!current || compareTurns(turn, current) > 0) latest.set(turn.thread, turn);
+  }
+  return new Set(
+    Array.from(latest.values()).flatMap((turn) => (turn.state === "failed" ? [turn.thread] : [])),
+  );
+}
+
 /** Drops the start of every turn that is no longer running. */
 export function runningStarts<Start extends { readonly turn: string }>(
   starts: ReadonlyMap<string, Start>,
