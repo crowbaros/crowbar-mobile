@@ -43,6 +43,8 @@ final class CrowbarComposerCapsuleView: ExpoView {
     outline.isUserInteractionEnabled = false
     outline.layer.borderWidth = 1
     outline.layer.cornerCurve = .continuous
+    // React can resize this view while it is laying itself out, and UIKit then skips another pass.
+    outline.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     addSubview(outline)
   }
 
