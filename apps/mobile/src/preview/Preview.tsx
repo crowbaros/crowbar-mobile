@@ -31,11 +31,12 @@ export function Preview() {
       listener.remove();
     };
   }, []);
-  const marker = `crowbar-preview:${selection.spec.scene}:${selection.spec.appearance.toLowerCase()}`;
+  const { scene, appearance, held } = selection.spec;
+  const marker = `crowbar-preview:${scene}:${appearance.toLowerCase()}${held ? ":held" : ""}`;
   return (
     <View style={{ flex: 1 }} testID={marker}>
-      {selection.spec.scene === "catalog" ? (
-        <Catalog key={selection.revision} initialAppearance={selection.spec.appearance} />
+      {scene === "catalog" ? (
+        <Catalog key={selection.revision} initialAppearance={appearance} />
       ) : (
         <Sample key={selection.revision} {...selection.spec} />
       )}
@@ -43,10 +44,10 @@ export function Preview() {
   );
 }
 
-function Sample({ scene, appearance }: PreviewSpec) {
+function Sample({ scene, appearance, held }: PreviewSpec) {
   const [session] = useState(() => {
     const db = openDatabaseSync(":memory:", { useNewConnection: true });
-    return { db, client: sampleClient(cacheFor(db), scene) };
+    return { db, client: sampleClient(cacheFor(db), scene, held) };
   });
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- stop sample machines and close in-memory SQLite handle on unmount
   useEffect(() => {

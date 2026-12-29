@@ -224,6 +224,19 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         hittable: true,
         rect: { x: 16, y: 600, width: 358, height: 64 },
       },
+      {
+        index: 20,
+        parentIndex: 0,
+        kind: "scroll-area",
+        rect: { x: 0, y: 680, width: 390, height: 60 },
+      },
+      {
+        index: 21,
+        parentIndex: 20,
+        kind: "text",
+        label: "Check the route card at larger text sizes.",
+        rect: { x: 16, y: 690, width: 300, height: 20 },
+      },
     ],
   };
 }

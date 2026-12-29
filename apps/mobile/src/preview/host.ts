@@ -85,8 +85,8 @@ function accepts(prompt: Prompt, request: Answer) {
   return answered.sort().join() === asked.join();
 }
 
-export function sampleClient(cache: Cache, scene: Scene) {
-  const host = new SampleHost(scene);
+export function sampleClient(cache: Cache, scene: Scene, held = false) {
+  const host = new SampleHost(scene, held);
   const client = new Client(cache, host);
   if (scene !== "pair") {
     cache.register({
@@ -126,7 +126,10 @@ class SampleHost {
   private refusedChange = false;
   private failedImages = new Set<string>();
 
-  constructor(private scene: Scene) {
+  constructor(
+    private scene: Scene,
+    private held: boolean,
+  ) {
     this.asleep = scene === "offline";
     if (scene === "empty") this.data = { projects: [], threads: [], turns: [] };
     if (scene === "markdown") this.data = markdownSample(false);
@@ -195,8 +198,10 @@ class SampleHost {
         }
       },
     };
+    const stays = this.held && this.scene === "reconnecting";
     const open = setTimeout(
       () => {
+        if (stays) return;
         this.emit = receive;
         socket.onopen?.();
       },
@@ -242,8 +247,13 @@ class SampleHost {
     const remaining = this.remaining.get(item.id);
     if (!remaining || this.streams.has(item.id) || item.pending.length > 0) return;
     const timer = setInterval(() => {
-      const text = remaining.shift();
+      const text = remaining.splice(0, this.held ? Math.ceil(remaining.length / 2) : 1).join("");
       if (text) {
+        if (this.held) {
+          // Without text left, coming back after a lost connection says nothing more.
+          this.stopStream(item.id);
+          this.remaining.delete(item.id);
+        }
         row.answer += text;
         this.publish({
           type: "answer_delta",

@@ -2,14 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assertAnyPreviewMarker,
+  assertPreviewSheetLoaded,
   assertSafeScreenName,
   diffCaptures,
   evaluateLayout,
+  failedCapture,
   parseAuditEnvelope,
   parseSnapshotEnvelope,
   renderDiffReport,
   renderMarkdownReport,
+  withoutScrollClipped,
   type AuditCapture,
+  type AuditFinding,
   type Snapshot,
 } from "./checks.ts";
 
@@ -275,6 +279,92 @@ test("parseSnapshotEnvelope and parseAuditEnvelope fail closed on empty, truncat
   assert.deepEqual(audit, { findings: [], limitations: ["simulator contrast unavailable"] });
 });
 
+test("a small target is excused only where the edge of its scroll area hides the rest of it", () => {
+  const page = { x: 0, y: 124, width: 402, height: 750 };
+  const row = { x: 16, y: 400, width: 370, height: 20 };
+  const footer = { x: 16, y: 600, width: 370, height: 28 };
+  // [label, what the audit measures, the whole frame, parent]
+  const cases = [
+    ["Under the header", [124, 15], [95, 44], 1],
+    ["Below the edge", [864, 10], [864, 44], 1],
+    ["Small, and under the header", [124, 15], [111, 28], 1],
+    ["Barely small, and all of it in sight", [300, 43.6], [300, 43.6], 1],
+    ["Cut in the middle of the page", [300, 20], [300, 44], 1],
+    ["Cut by a fixed row", [400, 20], [400, 44], 2],
+    ["Cut in a pinned footer", [608, 20], [608, 50], 4],
+    ["Outside the scroll area", [124, 15], [95, 44], 0],
+  ] as const;
+  const findings = cases.map(([label, [y, height]]): AuditFinding => ({
+    kind: "small-target",
+    role: "button",
+    label,
+    rect: { x: 16, y, width: 44, height },
+  }));
+  const others: AuditFinding[] = [
+    { ...findings[0]!, kind: "missing-name" },
+    { ...findings[0]!, label: "Not in the snapshot" },
+  ];
+  const { findings: counted, clippedByScrolling } = withoutScrollClipped(
+    [...findings, ...others],
+    baseSnapshot([
+      { index: 0, kind: "application", rect: { x: 0, y: 0, width: 402, height: 874 } },
+      { index: 1, parentIndex: 0, kind: "scroll-area", rect: page },
+      { index: 2, parentIndex: 1, kind: "other", rect: row },
+      { index: 3, parentIndex: 0, kind: "other", identifier: "prompt-footer", rect: footer },
+      { index: 4, parentIndex: 3, kind: "scroll-area", rect: footer },
+      ...cases.map(([label, , [y, height], parentIndex], i) => ({
+        index: i + 5,
+        parentIndex,
+        kind: "button",
+        label,
+        rect: { x: 16, y, width: 44, height },
+      })),
+    ]),
+  );
+  assert.deepEqual(clippedByScrolling, findings.slice(0, 2));
+  assert.deepEqual(counted, [...findings.slice(2), ...others]);
+
+  const capture = { screen: "stream", viewport: { width: 402, height: 874 }, checks: [] };
+  const report = renderMarkdownReport([{ ...capture, findings: [], clippedByScrolling }]);
+  assert.match(report, /\| 0 \| PASS \|/);
+  assert.match(report, /clipped by scrolling \(Under the header\)/);
+});
+
+test("a scene that could not be captured fails the report and every comparison", () => {
+  const good = { ...failedCapture("busy-light", ""), checks: [] };
+  const failed = failedCapture("busy-light", "Command failed:\n  wait stable");
+  const finding = { kind: "small-target", label: "Send" };
+  assert.match(
+    renderMarkdownReport([failed]),
+    /FAIL\*\* scene captured: Command failed: wait stable/,
+  );
+  for (const before of [good, failed, { ...good, findings: [finding] }]) {
+    const { regressions, fixed } = diffCaptures(before, failed);
+    assert.deepEqual({ regressions, fixed }, { regressions: ["layout:not-captured"], fixed: [] });
+  }
+  assert.deepEqual(diffCaptures(failed, good).fixed, ["layout:not-captured"]);
+});
+
+test("a sheet scene needs the sheet itself, with a control that only a loaded one has", () => {
+  const sheet = { title: "Settings", control: "Sample desktop" };
+  const screen = (identifier: string, label: string) =>
+    baseSnapshot([
+      { index: 0, kind: "application", label: "Crowbar Dev" },
+      { index: 1, parentIndex: 0, kind: "navigation-bar", identifier },
+      { index: 2, parentIndex: 1, kind: "button", label: "Settings", identifier: "Settings" },
+      { index: 3, parentIndex: 0, kind: "button", label },
+    ]);
+  assert.doesNotThrow(() => assertPreviewSheetLoaded(screen("Settings", "Sample desktop"), sheet));
+  assert.throws(
+    () => assertPreviewSheetLoaded(screen("Threads", "Sample desktop"), sheet),
+    /"Settings" sheet/,
+  );
+  assert.throws(
+    () => assertPreviewSheetLoaded(screen("Settings", "Done"), sheet),
+    /"Sample desktop"/,
+  );
+});
+
 test("assertAnyPreviewMarker requires a recognized scene and light/dark theme", () => {
   const withMarker = (identifier: string) =>
     baseSnapshot([
@@ -300,9 +390,8 @@ test("assertAnyPreviewMarker requires a recognized scene and light/dark theme", 
   assert.throws(() =>
     assertAnyPreviewMarker(withMarker("crowbar-preview:threads:sepia"), ["threads"]),
   );
-  assert.doesNotThrow(() =>
-    assertAnyPreviewMarker(withMarker("crowbar-preview:threads:light"), ["threads"]),
-  );
+  for (const marker of ["crowbar-preview:threads:light", "crowbar-preview:threads:light:held"])
+    assert.doesNotThrow(() => assertAnyPreviewMarker(withMarker(marker), ["threads"]));
 });
 
 test("assertSafeScreenName rejects path traversal and accepts plain screen names", () => {

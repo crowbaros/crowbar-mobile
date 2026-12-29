@@ -225,24 +225,27 @@ test("an answer in progress lasts through deltas and goes with its request, epoc
 
 test("the dock never offers half a decision button, and never takes the composer from under a typist", () => {
   const composer = 98;
-  for (const fontScale of [1, 1.4, 3.1])
-    for (const room of [106, 175, 295, 335, 460, 900])
-      for (const focus of ["composer", "prompt", null] as DockFocus[]) {
-        const dock = { room, composer, fontScale, focus };
-        const at = JSON.stringify(dock);
-        const open = arrangeDock({ ...dock, collapsed: false });
-        const fits = room - composer - 8 >= leastCard(fontScale);
-        if (focus === "composer") {
-          assert.equal(open.composer, true, at);
-          assert.equal(open.card, fits, at);
-        } else assert.equal(open.card, true, at);
-        if (open.card) {
-          assert.equal(open.pinned, room >= leastCard(fontScale), at);
-          assert.ok(open.height + (open.composer ? composer + 8 : 0) <= room, at);
+  // With the run capsule above it while a turn runs.
+  const running = composer + 44 + 8;
+  for (const rest of [composer, running])
+    for (const fontScale of [1, 1.4, 3.1])
+      for (const room of [106, 175, 295, 335, 460, 900])
+        for (const focus of ["composer", "prompt", null] as DockFocus[]) {
+          const dock = { room, composer: rest, fontScale, focus };
+          const at = JSON.stringify(dock);
+          const open = arrangeDock({ ...dock, collapsed: false });
+          const fits = room - rest - 8 >= leastCard(fontScale);
+          if (focus === "composer") {
+            assert.equal(open.composer, true, at);
+            assert.equal(open.card, fits, at);
+          } else assert.equal(open.card, true, at);
+          if (open.card) {
+            assert.equal(open.pinned, room >= leastCard(fontScale), at);
+            assert.ok(open.height + (open.composer ? rest + 8 : 0) <= room, at);
+          }
+          const closed = arrangeDock({ ...dock, collapsed: true });
+          assert.deepEqual([closed.card, closed.composer], [false, true], at);
         }
-        const closed = arrangeDock({ ...dock, collapsed: true });
-        assert.deepEqual([closed.card, closed.composer], [false, true], at);
-      }
 
   // "Send privately" takes two lines, 159pt high, at the largest text size.
   const largest = { composer: 145, fontScale: 3.571, collapsed: false, focus: "composer" } as const;
@@ -253,6 +256,10 @@ test("the dock never offers half a decision button, and never takes the composer
   // Sideways with the keyboard up, not even a chip fits above the composer.
   assert.equal(arrangeDock({ ...phone, room: 106, focus: "composer" }).chip, "beside");
   assert.equal(arrangeDock({ ...phone, room: 175, focus: "composer" }).chip, "above");
+  assert.equal(
+    arrangeDock({ ...phone, composer: running, room: 175, focus: "composer" }).chip,
+    "beside",
+  );
   // Writing in a card takes the composer's room sooner than looking at it does.
   assert.equal(arrangeDock({ ...phone, room: 460, focus: "prompt" }).composer, false);
   assert.equal(arrangeDock({ ...phone, room: 460, focus: null }).composer, true);
