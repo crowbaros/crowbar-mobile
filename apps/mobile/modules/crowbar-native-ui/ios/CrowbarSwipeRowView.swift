@@ -101,6 +101,7 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
   private var armed = false
   /// The row width and actions width the open position was measured against.
   private var laidOut: (width: CGFloat, actions: CGFloat) = (0, 0)
+  private lazy var contextMenu = UIContextMenuInteraction(delegate: self)
   private var menuVisible = false
 
   var actions: [SwipeRowAction] = [] {
@@ -147,7 +148,7 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
     dismissTap.delegate = self
     addGestureRecognizer(dismissTap)
 
-    addInteraction(UIContextMenuInteraction(delegate: self))
+    addInteraction(contextMenu)
   }
 
   // MARK: Layout
@@ -201,6 +202,8 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
     observedScrollView = nil
     guard window != nil else {
       close(animated: false)
+      // React may reuse this view for another thread, which an open menu would then act on.
+      if menuVisible { contextMenu.dismissMenu() }
       return
     }
     var ancestor = superview
