@@ -382,8 +382,10 @@ export const scenarios: readonly Scenario[] = [
       ) {
         throw new Error("Expected Send button to remain hittable and above the software keyboard");
       }
-      const gap = kb.y - (sendBtn.rect.y + sendBtn.rect.height);
-      if (gap > COMPOSER_PADDING) {
+      // The keyboard's own rect leaves out the suggestions on top of it.
+      const suggestions = focused.nodes.find((n) => n.label === "Typing Predictions")?.rect;
+      const gap = (suggestions?.y ?? kb.y) - (sendBtn.rect.y + sendBtn.rect.height);
+      if (gap < 0 || gap > COMPOSER_PADDING) {
         throw new Error(`Expected the composer to rest on the software keyboard, found ${gap}pt`);
       }
     },
