@@ -129,7 +129,6 @@ export function Transcript({
   const scrolls = useRef(0);
   const keyboard = useKeyboardDrag();
   const header = useRef(0);
-  const footer = useRef(0);
   const [readingBack, setReadingBack] = useState(false);
   const held = useRef<Hold | null>(null);
   const width = useRef(0);
@@ -144,7 +143,7 @@ export function Transcript({
     const last = ids.length - 1;
     // The last row of a list that doesn't fit may not have been measured yet.
     const end = state.positionAtIndex(last) + (state.sizes.get(ids[last]!) ?? Infinity);
-    const spare = state.scrollLength - 2 * PADDING - footer.current - end;
+    const spare = state.scrollLength - 2 * PADDING - end;
     // Sums of fractional heights, so equal is never quite equal.
     return { ...state, ids, spare, fits: spare >= -1, top: state.sizes.get(TOP) ?? 0 };
   }
@@ -376,10 +375,7 @@ export function Transcript({
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingVertical: PADDING }}
-          onMetricsChange={({ footerSize }) => {
-            footer.current = footerSize;
-            showPosition();
-          }}
+          onMetricsChange={showPosition}
           onLayout={({ nativeEvent: { layout } }) => {
             // Every turn wraps anew at another width, so there is no place left to hold. The first
             // layout has none yet, and the list is about to scroll to the end.

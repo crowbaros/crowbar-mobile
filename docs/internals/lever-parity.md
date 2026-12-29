@@ -43,8 +43,11 @@ This describes where Wave 1 ends up, not what is built today.
 
 ### Prompts and desktop-only waits
 
-- **Permission and Question prompts** appear as structured, quiet inline cards directly above the composer: clear prompt summary, monospace detail when present, tappable list/choice rows (single- or multi-select) plus custom reply input when allowed, and one primary submit/decision action.
-- **Private requests (`answer_secret`)** render masked memory-only fields with clear guidance ("Never enter your CrowbarOS login or administrator password"), zero persistence, and immediate clear on confirmed submit, decline, or unmount. [#36](https://github.com/crowbaros/crowbar-mobile/issues/36) adds keeping the fields through a transient request error; until it lands, the stricter rule in [security-and-protocol.md](security-and-protocol.md) applies.
+- **Everything the Agent waits for sits in the dock, above the composer**, one at a time with a quiet `1 of 3`. It never scrolls away with the transcript. Only the text between a card's header and its buttons scrolls. A newcomer never takes the place of a request that can be answered, so nothing changes under a finger.
+- **Permission and Question prompts** show the request, monospace detail when present, and tappable rows (single- or multi-select). `Other…` opens a field for an answer of one's own, which every harness takes. Collapsing one leaves a glass chip and keeps every choice. A request that arrives meanwhile is counted there and announced, but does not open.
+- **Buttons follow what an answer does, not where it stands.** `v1` sends only an id and a label, so `features/promptAnswers.ts` names the ids Lever's harnesses use. Only an answer that allows just this one thing is prominent. A lasting grant, a refusal and an id the app does not know all stay neutral.
+- **A message does not answer a request.** The host passes it to the running turn or queues it, and the request keeps waiting, so the composer says so. Desktop Lever can also skip a question, which `v1` does not offer.
+- **Private requests (`answer_secret`)** render masked memory-only fields with clear guidance ("Never enter your CrowbarOS login or administrator password"). [security-and-protocol.md](security-and-protocol.md) has the rules for keeping and clearing them.
 - **Desktop-only waits (`root_ask`, `window_share`)** render as a calm passive status card (**Waiting on desktop**) with **no approval button**.
 
 ## Known v1 protocol gaps (tracked for `crowbaros`)

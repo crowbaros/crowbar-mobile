@@ -1,5 +1,4 @@
 import type { DesktopWait, Prompt, Question, Snapshot, Thread } from "@crowbar/contracts";
-import { plainLine } from "./plainLine";
 import { desktopWaits } from "./stateLabels";
 
 export type Waiting =
@@ -41,7 +40,7 @@ function subject(item: Waiting) {
 
 /** One line for the collapsed chip, and for VoiceOver when it arrives. */
 export function waitingSummary(item: Waiting) {
-  const about = subject(item).split("\n").map(plainLine).find(Boolean);
+  const about = subject(item).trim().split("\n", 1)[0];
   return about ? `${waitingKind(item)}: ${about}` : waitingKind(item);
 }
 
