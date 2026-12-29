@@ -725,7 +725,11 @@ export const scenarios: readonly Scenario[] = [
       const start = openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
       const upright = start.viewport.width < start.viewport.height;
       try {
-        turn("portrait");
+        if (!upright) {
+          turn("portrait");
+          // Opened sideways, the text could be too narrow already, and count as what is right.
+          openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
+        }
         driver.scroll("up", 0.35);
         const before = snapshotInPreview(driver, "thread", "light");
         const top = topOf(before, reading, "rotate-before");
