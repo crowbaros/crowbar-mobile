@@ -73,6 +73,7 @@ export function Status() {
             label={label}
             tone={live ? (operate ? "live" : "neutral") : "neutral"}
             dot={live ? (operate ? "live" : "muted") : "muted"}
+            multiline
           />
         </View>
       )}

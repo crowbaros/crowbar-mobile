@@ -5,7 +5,7 @@ import {
 } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { Routes } from "./routes";
-import { activeThreadFromState, resetToThreadRoutes } from "./state";
+import { activeThreadFromState, resetToThreadRoutes, resetToThreadsRoot } from "./state";
 
 type StackNav<Name extends keyof Routes> = NativeStackNavigationProp<Routes, Name>;
 type RootNav = NavigationContainerRefWithCurrent<Routes>;
@@ -43,6 +43,13 @@ export function selectThreadFromRoot(navigation: RootNav, id: string): void {
     return;
   }
   navigation.dispatch(CommonActions.reset(resetToThreadRoutes(state?.routes, id)));
+}
+
+export function leaveThreadFromRoot(navigation: RootNav, id: string): void {
+  if (!navigation.isReady()) return;
+  const state = navigation.getRootState();
+  if (activeThreadFromState(state) !== id) return;
+  navigation.dispatch(CommonActions.reset(resetToThreadsRoot(state?.routes)));
 }
 
 export function replaceWithThread<Name extends keyof Routes>(

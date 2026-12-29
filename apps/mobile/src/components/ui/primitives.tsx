@@ -417,7 +417,14 @@ export function Notice({
         },
       ]}
     >
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.sm, flex: 1 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "flex-start",
+          gap: spacing.sm,
+          flex: stackAction && action ? undefined : 1,
+        }}
+      >
         <View style={{ paddingTop: 2 }}>
           <SFSymbol name={icon} size={15} weight="semibold" tone={iconTone} />
         </View>

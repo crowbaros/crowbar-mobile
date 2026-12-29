@@ -26,6 +26,7 @@ const OWNED_PRIMITIVES = new Set([
   "Page",
   "PromptCard",
   "Row",
+  "SectionHeader",
   "SegmentedControl",
   "SFSymbol",
   "StatusDot",

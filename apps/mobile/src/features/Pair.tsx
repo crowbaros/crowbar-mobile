@@ -13,9 +13,11 @@ import {
   ListSection,
   Notice,
   Page,
+  SectionHeader,
   SegmentedControl,
   SFSymbol,
   Surface,
+  SwipeableRow,
   styles,
 } from "../components/ui";
 import { defaultDeviceName } from "../layout/platform";
@@ -284,7 +286,6 @@ export function Settings({ navigation }: Screen<"Settings">) {
   const { client, select, machine, appearance, setAppearance } = useSession();
   const machines = client.list();
   const current = machine?.getState().registration.id;
-  const activeMachine = machines.find((m) => m.id === current) ?? machines[0];
   const { run, busy, error } = useAction();
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync Done header button and lock modal swipe-dismiss while forgetting a machine
@@ -308,14 +309,27 @@ export function Settings({ navigation }: Screen<"Settings">) {
     <Page>
       <ListSection title={machines.length > 1 ? "Switch machine" : "Machine"}>
         {machines.map((m) => (
-          <ListRow
+          <SwipeableRow
             key={m.id}
-            title={m.name}
-            subtitle={m.origin}
             disabled={busy}
-            selected={current === m.id}
-            onPress={() => select(m.id)}
-          />
+            actions={[
+              {
+                id: "forget",
+                label: "Forget",
+                icon: "trash",
+                tone: "danger",
+                onPress: () => forget(m),
+              },
+            ]}
+          >
+            <ListRow
+              title={m.name}
+              subtitle={m.origin}
+              disabled={busy}
+              selected={current === m.id}
+              onPress={() => select(m.id)}
+            />
+          </SwipeableRow>
         ))}
         <ListRow
           key="pair-machine"
@@ -329,9 +343,7 @@ export function Settings({ navigation }: Screen<"Settings">) {
       <Notice text={error} />
 
       <View style={styles.group}>
-        <Copy kind="note" accessibilityRole="header" style={{ paddingHorizontal: 8 }}>
-          Appearance
-        </Copy>
+        <SectionHeader title="Appearance" />
         <SegmentedControl
           options={APPEARANCE_SEGMENTS}
           value={appearance}
@@ -339,19 +351,21 @@ export function Settings({ navigation }: Screen<"Settings">) {
         />
       </View>
 
-      {activeMachine && (
+      {machines.length > 0 && (
         <ListSection
           title="Remove access on this device"
           footer="To revoke access completely, also remove this device on the CrowbarOS machine."
         >
-          <ListRow
-            key={`forget-${activeMachine.id}`}
-            title={machines.length > 1 ? `Forget ${activeMachine.name}` : "Forget machine"}
-            leading={<SFSymbol name="trash" size={16} tone="danger" />}
-            tone="destructive"
-            disabled={busy}
-            onPress={() => forget(activeMachine)}
-          />
+          {machines.map((m) => (
+            <ListRow
+              key={`forget-${m.id}`}
+              title={machines.length > 1 ? `Forget ${m.name}` : "Forget machine"}
+              leading={<SFSymbol name="trash" size={16} tone="danger" />}
+              tone="destructive"
+              disabled={busy}
+              onPress={() => forget(m)}
+            />
+          ))}
         </ListSection>
       )}
     </Page>

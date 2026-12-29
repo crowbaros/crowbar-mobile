@@ -14,6 +14,7 @@ import {
   KeyboardPage,
   ListRow,
   Notice,
+  SectionHeader,
   SegmentedControl,
   StatusDot,
   StatusPill,
@@ -45,12 +46,14 @@ const THREAD_FILTER_OPTIONS = [
 
 export function ThreadListContent({
   onSelectThread,
+  onLeaveThread,
   onNewThread,
   onSettings,
   selectedThreadId,
   inSidebar = false,
 }: {
   readonly onSelectThread: (id: string) => void;
+  readonly onLeaveThread?: (id: string) => void;
   readonly onNewThread: () => void;
   readonly onSettings?: () => void;
   readonly selectedThreadId?: string | null;
@@ -71,12 +74,31 @@ export function ThreadListContent({
   const viewportHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- refresh relative activity clock when app returns to foreground
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- refresh relative activity clock periodically while active and on foreground return
   useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    function start() {
+      if (timer !== null) return;
+      timer = setInterval(() => setNowMs(Date.now()), 60_000);
+    }
+    function stop() {
+      if (timer === null) return;
+      clearInterval(timer);
+      timer = null;
+    }
+    if (AppState.currentState === "active") start();
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") setNowMs(Date.now());
+      if (state === "active") {
+        setNowMs(Date.now());
+        start();
+      } else {
+        stop();
+      }
     });
-    return () => sub.remove();
+    return () => {
+      stop();
+      sub.remove();
+    };
   }, []);
 
   function tryRestoreList() {
@@ -119,10 +141,15 @@ export function ThreadListContent({
       <View style={[styles.page, { gap: 12, flex: 1, paddingTop: 12, paddingBottom: 0 }]}>
         {inSidebar && (
           <View style={[styles.row, { justifyContent: "space-between", flexWrap: "nowrap" }]}>
-            <Copy kind="title" accessibilityRole="header">
+            <Copy
+              kind="title"
+              accessibilityRole="header"
+              numberOfLines={1}
+              style={{ flexShrink: 1 }}
+            >
               Threads
             </Copy>
-            <View style={[styles.row, { gap: 0, flexWrap: "nowrap" }]}>
+            <View style={[styles.row, { gap: 0, flexWrap: "nowrap", flexShrink: 0 }]}>
               {canStartNew && (
                 <IconButton
                   icon="square.and.pencil"
@@ -178,31 +205,24 @@ export function ThreadListContent({
             contentHeightRef.current = contentHeight;
             tryRestoreList();
           }}
-          renderSectionHeader={({ section }) => (
-            <Copy
-              kind="note"
-              accessibilityRole="header"
-              style={{ marginTop: 16, marginBottom: 6, paddingHorizontal: 8 }}
-            >
-              {section.title}
-            </Copy>
-          )}
+          renderSectionHeader={({ section }) => <SectionHeader title={section.title} topSpacing />}
           renderItem={({ item, index, section }) => {
             const hasDraft = drafts.has("thread:" + item.id);
-            const subtitle = [item.model, hasDraft && "Draft"].filter(Boolean).join(" · ");
-            const statusText = activity(item);
             const timestamp = relativeActivity(item.updated, nowMs);
+            const subtitle = [item.model, hasDraft && "Draft", timestamp]
+              .filter(Boolean)
+              .join(" · ");
+            const statusText = activity(item);
             const needsAttention = item.pending.length > 0;
             const waitingDesktop = !needsAttention && item.desktop_waiting.length > 0;
-            const leading =
-              needsAttention || waitingDesktop ? (
-                <StatusDot tone="warn" />
-              ) : item.working ? (
-                <StatusDot tone="working" />
-              ) : item.unread ? (
-                <StatusDot tone="unread" />
-              ) : undefined;
-            const trailing = needsAttention ? (
+            const leading = item.unread ? (
+              <StatusDot tone="unread" />
+            ) : needsAttention || waitingDesktop ? (
+              <StatusDot tone="warn" />
+            ) : item.working ? (
+              <StatusDot tone="working" />
+            ) : undefined;
+            const statusPill = needsAttention ? (
               <StatusPill label="Needs you" tone="warn" />
             ) : waitingDesktop ? (
               <StatusPill label="Desktop" tone="warn" />
@@ -219,10 +239,12 @@ export function ThreadListContent({
                           label: "Unread",
                           icon: "envelope.badge",
                           tone: "accent" as const,
-                          onPress: () =>
+                          onPress: () => {
+                            if (selectedThreadId === item.id) onLeaveThread?.(item.id);
                             void run(async () => {
                               await machine.request({ type: "mark_unread", thread: item.id });
-                            }),
+                            });
+                          },
                         },
                       ]
                     : []),
@@ -238,6 +260,9 @@ export function ThreadListContent({
                           thread: item.id,
                           archived: !item.archived,
                         });
+                        if (!item.archived && selectedThreadId === item.id) {
+                          onLeaveThread?.(item.id);
+                        }
                       }),
                   },
                 ]
@@ -250,10 +275,11 @@ export function ThreadListContent({
                     title={item.title || "Untitled thread"}
                     subtitle={subtitle || undefined}
                     statusLabel={statusText || undefined}
-                    detail={timestamp || undefined}
                     leading={leading}
-                    trailing={trailing}
+                    meta={inSidebar ? statusPill : undefined}
+                    trailing={inSidebar ? undefined : statusPill}
                     selected={inSidebar ? selectedThreadId === item.id : undefined}
+                    selectionStyle={inSidebar ? "highlight" : "checkmark"}
                     chevron={!inSidebar}
                     onPress={() => onSelectThread(item.id)}
                   />

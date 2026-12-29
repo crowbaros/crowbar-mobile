@@ -13,7 +13,12 @@ import {
   EXPANDED_MIN_WIDTH,
   MEDIUM_MIN_WIDTH,
 } from "../src/layout/widthClass.ts";
-import { activeThreadFromState, hasModalRoute, resetToThreadRoutes } from "../src/router/state.ts";
+import {
+  activeThreadFromState,
+  hasModalRoute,
+  resetToThreadRoutes,
+  resetToThreadsRoot,
+} from "../src/router/state.ts";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -89,6 +94,12 @@ test("router state helpers detect active thread, modal presence, and normalize t
       { key: "threads-root", name: "Threads" },
       { name: "Thread", params: { id: "t-2" } },
     ],
+  });
+
+  const leftThread = resetToThreadsRoot(threadWithOptions.routes);
+  assert.deepEqual(leftThread, {
+    index: 0,
+    routes: [{ key: "threads-root", name: "Threads" }],
   });
 });
 

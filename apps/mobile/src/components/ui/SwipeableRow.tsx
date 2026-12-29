@@ -1,5 +1,21 @@
-import { useRef, useState, type ComponentRef, type ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import {
+  createContext,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type AccessibilityActionEvent,
+  type AccessibilityActionInfo,
+} from "react-native";
 import { fonts, spacing, useTheme } from "../../design/tokens";
 import { SFSymbol, type SymbolTone } from "./NativeControls";
 
@@ -10,6 +26,13 @@ export type SwipeAction = {
   readonly tone: "accent" | "neutral" | "danger";
   readonly onPress: () => void;
 };
+
+export type SwipeAccessibilityProps = {
+  readonly accessibilityActions?: ReadonlyArray<AccessibilityActionInfo>;
+  readonly onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
+};
+
+export const SwipeAccessibilityContext = createContext<SwipeAccessibilityProps | null>(null);
 
 const BASE_ACTION_WIDTH = 84;
 
@@ -28,9 +51,19 @@ export function SwipeableRow({
   const [rowWidth, setRowWidth] = useState(0);
   const [revealed, setRevealed] = useState(false);
 
-  if (disabled || actions.length === 0) {
-    return <View>{children}</View>;
+  const canSwipe = !disabled && actions.length > 0;
+  const [prevCanSwipe, setPrevCanSwipe] = useState(canSwipe);
+  if (prevCanSwipe !== canSwipe) {
+    setPrevCanSwipe(canSwipe);
+    if (!canSwipe) setRevealed(false);
   }
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- reset native horizontal ScrollView offset when swipe actions become disabled
+  useEffect(() => {
+    if (!canSwipe) {
+      scrollRef.current?.scrollTo({ x: 0, animated: false });
+    }
+  }, [canSwipe]);
 
   const actionWidth = Math.min(
     116,
@@ -45,29 +78,34 @@ export function SwipeableRow({
   }
 
   function updateRevealed(offsetX: number) {
-    const next = offsetX > 8;
+    const next = canSwipe && offsetX > 8;
     if (next !== revealed) setRevealed(next);
   }
+
+  const swipeA11y: SwipeAccessibilityProps | null = canSwipe
+    ? {
+        accessibilityActions: actions.map((action) => ({
+          name: action.id,
+          label: action.label,
+        })),
+        onAccessibilityAction: (event) => {
+          const matched = actions.find((action) => action.id === event.nativeEvent.actionName);
+          if (matched) trigger(matched);
+        },
+      }
+    : null;
 
   return (
     <View
       onLayout={(event) => {
-        const nextWidth = Math.round(event.nativeEvent.layout.width);
-        if (nextWidth > 0 && nextWidth !== rowWidth) {
+        const nextWidth = event.nativeEvent.layout.width;
+        if (nextWidth > 0 && Math.abs(nextWidth - rowWidth) > 0.1) {
           if (rowWidth > 0) {
             setRevealed(false);
             scrollRef.current?.scrollTo({ x: 0, animated: false });
           }
           setRowWidth(nextWidth);
         }
-      }}
-      accessibilityActions={actions.map((action) => ({
-        name: action.id,
-        label: action.label,
-      }))}
-      onAccessibilityAction={(event) => {
-        const matched = actions.find((action) => action.id === event.nativeEvent.actionName);
-        if (matched) trigger(matched);
       }}
     >
       <ScrollView
@@ -76,9 +114,9 @@ export function SwipeableRow({
         bounces={false}
         showsHorizontalScrollIndicator={false}
         decelerationRate="fast"
-        snapToOffsets={[0, actionsWidth]}
+        snapToOffsets={canSwipe ? [0, actionsWidth] : undefined}
         keyboardShouldPersistTaps="handled"
-        scrollEnabled={rowWidth > 0}
+        scrollEnabled={canSwipe && rowWidth > 0}
         onScroll={(event) => updateRevealed(event.nativeEvent.contentOffset.x)}
         onScrollEndDrag={(event) => updateRevealed(event.nativeEvent.contentOffset.x)}
         onMomentumScrollEnd={(event) => updateRevealed(event.nativeEvent.contentOffset.x)}
@@ -86,9 +124,11 @@ export function SwipeableRow({
         contentContainerStyle={rowWidth > 0 ? undefined : swipeStyles.pendingContent}
       >
         <View style={rowWidth > 0 ? { width: rowWidth, flexShrink: 0 } : swipeStyles.pendingWidth}>
-          {children}
+          <SwipeAccessibilityContext.Provider value={swipeA11y}>
+            {children}
+          </SwipeAccessibilityContext.Provider>
         </View>
-        {rowWidth > 0 ? (
+        {canSwipe && rowWidth > 0 ? (
           <View
             accessibilityElementsHidden={!revealed}
             importantForAccessibility={revealed ? "yes" : "no-hide-descendants"}

@@ -569,7 +569,12 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   </Copy>
                 </Surface>
               </ImageTrigger>
-              <Notice text="Sample error notice explaining what happened and how to recover." />
+              <Notice
+                text="Sample error notice explaining what happened and how to recover."
+                action={
+                  <Button title="Retry" variant="secondary" size="compact" onPress={() => {}} />
+                }
+              />
               <Notice
                 tone="warn"
                 text="Sample warning notice for degraded connectivity or storage."
