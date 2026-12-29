@@ -19,9 +19,10 @@ const HEIGHT = 44;
 const GAP = spacing.md;
 /** How far the capsule makes way on one side for the button on the other. */
 const ASIDE = (HEIGHT + GAP) / 2;
-const ENTER_MS = 240;
-const EXIT_MS = 180;
+const MOVE_MS = 240;
 const MAX_FONT_SCALE = 1.6;
+/** The arrow shows only while its button is clear of what the capsule says. */
+const OUTSIDE = { inputRange: [0, 0.5, 1], outputRange: [0, 0, 1] };
 
 /** Stays mounted while it leaves. What is there from the start does not animate in. */
 function usePresence(present: boolean) {
@@ -33,7 +34,7 @@ function usePresence(present: boolean) {
   useEffect(() => {
     const fade = Animated.timing(shown, {
       toValue: present ? 1 : 0,
-      duration: present ? ENTER_MS : EXIT_MS,
+      duration: MOVE_MS,
       useNativeDriver: true,
     });
     fade.start(({ finished }) => {
@@ -45,15 +46,14 @@ function usePresence(present: boolean) {
   return { mounted, shown };
 }
 
-function useGlide(target: number) {
-  const still = useReduceMotion();
+function useGlide(target: number, still: boolean) {
   const [x] = useState(() => new Animated.Value(target));
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- run the native movement
   useEffect(() => {
     const move = Animated.timing(x, {
       toValue: target,
-      duration: still ? 0 : ENTER_MS,
+      duration: still ? 0 : MOVE_MS,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
@@ -82,8 +82,14 @@ export function FloatingCapsule({
   const [last, setLast] = useState(children);
   if (occupied && children !== last) setLast(children);
   const [width, setWidth] = useState(0);
-  const capsuleX = useGlide(occupied && onLatest ? -ASIDE : 0);
-  const latestX = useGlide(occupied ? width / 2 + (onLatest ? GAP / 2 : -HEIGHT / 2) : 0);
+  const still = useReduceMotion();
+  const capsuleX = useGlide(occupied && onLatest ? -ASIDE : 0, still);
+  // Back under the capsule, whose glass takes it in, unless it may only fade.
+  const merges = occupied && !still;
+  const latestX = useGlide(
+    occupied ? width / 2 + (onLatest || still ? GAP / 2 : -HEIGHT / 2) : 0,
+    still,
+  );
 
   if (!capsule.mounted && !latest.mounted) return null;
 
@@ -92,10 +98,7 @@ export function FloatingCapsule({
       pointerEvents="box-none"
       style={[capsuleStyles.row, !occupied && capsuleStyles.overContent]}
     >
-      <GlassGroup
-        reach={GAP}
-        style={latest.mounted ? capsuleStyles.groupWithLatest : capsuleStyles.group}
-      >
+      <GlassGroup reach={GAP} style={capsuleStyles.group}>
         {latest.mounted ? (
           <Animated.View
             pointerEvents={onLatest ? "box-none" : "none"}
@@ -104,10 +107,10 @@ export function FloatingCapsule({
           >
             <GlassSurface
               interactive
-              visible={onLatest !== undefined}
+              visible={onLatest !== undefined || merges}
               style={capsuleStyles.latestGlass}
             >
-              <Animated.View style={{ opacity: latest.shown }}>
+              <Animated.View style={{ opacity: latest.shown.interpolate(OUTSIDE) }}>
                 <LatestButton onPress={onLatest} />
               </Animated.View>
             </GlassSurface>
@@ -118,7 +121,11 @@ export function FloatingCapsule({
             pointerEvents={occupied ? "box-none" : "none"}
             accessibilityElementsHidden={!occupied}
             onLayout={({ nativeEvent: { layout } }) => setWidth(layout.width)}
-            style={[capsuleStyles.capsule, { transform: [{ translateX: capsuleX }] }]}
+            style={[
+              capsuleStyles.capsule,
+              latest.mounted && capsuleStyles.besideLatest,
+              { transform: [{ translateX: capsuleX }] },
+            ]}
           >
             <GlassSurface interactive visible={occupied} style={capsuleStyles.capsuleGlass}>
               <Animated.View style={{ opacity: capsule.shown }}>
@@ -252,16 +259,16 @@ const capsuleStyles = StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   group: {
+    minWidth: HEIGHT,
     minHeight: HEIGHT,
     maxWidth: "100%",
-  },
-  groupWithLatest: {
-    minHeight: HEIGHT,
-    maxWidth: "100%",
-    paddingHorizontal: ASIDE,
   },
   capsule: {
     flexShrink: 1,
+  },
+  /** Room for both to move in. A touch outside the group would reach neither. */
+  besideLatest: {
+    marginHorizontal: ASIDE,
   },
   capsuleGlass: {
     minHeight: HEIGHT,
@@ -273,8 +280,8 @@ const capsuleStyles = StyleSheet.create({
     position: "absolute",
     top: 0,
     bottom: 0,
-    left: "50%",
-    marginLeft: -HEIGHT / 2,
+    // Yoga takes a percentage here from the width before the group shrank to fit.
+    alignSelf: "center",
     width: HEIGHT,
     justifyContent: "center",
   },

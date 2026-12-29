@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { View } from "react-native";
+import { useEffect, useState } from "react";
+import { Appearance as NativeAppearance, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import {
@@ -13,6 +13,7 @@ import {
 import {
   ActionToast,
   Button,
+  CapsuleStatus,
   ComposerBar,
   ConnectionIndicator,
   Copy,
@@ -21,6 +22,7 @@ import {
   DisclosureRow,
   DisclosureStack,
   Field,
+  FloatingCapsule,
   HeaderMenuButton,
   IconButton,
   ImageThumbnail,
@@ -153,6 +155,60 @@ function Swatches({
   );
 }
 
+const stop = { onPress: () => {}, disabled: false, loading: false };
+
+function RunCapsules({ since }: { readonly since: number }) {
+  const [running, setRunning] = useState(true);
+  const [away, setAway] = useState(false);
+  return (
+    <View style={styles.group}>
+      <Copy kind="label" accessibilityRole="header">
+        Run capsule
+      </Copy>
+      <Copy kind="note">Try it: start a run and scroll away</Copy>
+      <View style={styles.row}>
+        <Button title="Start" size="compact" disabled={running} onPress={() => setRunning(true)} />
+        <Button title="Scroll away" size="compact" disabled={away} onPress={() => setAway(true)} />
+      </View>
+      <View style={{ height: 52, justifyContent: "flex-end" }}>
+        <View>
+          <FloatingCapsule onLatest={away ? () => setAway(false) : undefined}>
+            {running ? (
+              <CapsuleStatus
+                label="Working"
+                live
+                since={since}
+                stop={{ ...stop, onPress: () => setRunning(false) }}
+              />
+            ) : null}
+          </FloatingCapsule>
+        </View>
+      </View>
+      <Copy kind="note">Unknown start, queued, sending Stop, busy, not connected</Copy>
+      <FloatingCapsule>
+        <CapsuleStatus label="Working" live stop={stop} />
+      </FloatingCapsule>
+      <FloatingCapsule onLatest={() => {}}>
+        <CapsuleStatus label="Working" live since={since} waiting={2} stop={stop} />
+      </FloatingCapsule>
+      <FloatingCapsule>
+        <CapsuleStatus
+          label="Working"
+          live
+          since={since}
+          stop={{ ...stop, disabled: true, loading: true }}
+        />
+      </FloatingCapsule>
+      <FloatingCapsule>
+        <CapsuleStatus label="Working" live since={since} stop={{ ...stop, disabled: true }} />
+      </FloatingCapsule>
+      <FloatingCapsule>
+        <CapsuleStatus label="Last seen working" live={false} />
+      </FloatingCapsule>
+    </View>
+  );
+}
+
 export function Catalog({ initialAppearance }: { initialAppearance: Appearance }) {
   const [appearance, setAppearance] = useState<Appearance>(initialAppearance);
   const [filter, setFilter] = useState<"current" | "archived">("current");
@@ -175,6 +231,11 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
   const [switched, setSwitched] = useState(false);
   const tokens = palettes[appearance];
   const dark = appearance === "Dark";
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- give UIKit's glass and chrome the catalog's appearance
+  useEffect(() => {
+    NativeAppearance.setColorScheme(dark ? "dark" : "light");
+  }, [dark]);
 
   const modelMenu = modelItems.map((item) => ({
     ...item,
@@ -655,6 +716,8 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 />
               ))}
             </View>
+
+            <RunCapsules since={openedAt - 72_000} />
 
             <View style={styles.group}>
               <Copy kind="label" accessibilityRole="header">
