@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Linking, useColorScheme } from "react-native";
+import { AppState, Linking, useColorScheme } from "react-native";
 import {
   NavigationContainer,
   useNavigationContainerRef,
@@ -20,7 +20,6 @@ import {
   type Appearance,
   type AppearancePreference,
 } from "../design/tokens";
-import { useAppFonts } from "../design/useAppFonts";
 import { SessionContext } from "../layout/session";
 import { WorkspaceShell, useWorkspaceLayout } from "../layout/workspace";
 import { InspectorView } from "../features/Inspector";
@@ -113,7 +112,6 @@ export function Workspace({
   initialAppearance,
   initialState,
 }: WorkspaceProps) {
-  const fontsReady = useAppFonts();
   const [selected, setSelected] = useState<string | undefined>(() => {
     const previous = preferences?.getItemSync("machine");
     const machines = client.list();
@@ -204,7 +202,6 @@ export function Workspace({
       border: tokens.border.subtle,
     },
   };
-  if (!fontsReady) return <ActivityIndicator />;
   return (
     <SafeAreaProvider>
       <ThemeContext.Provider value={tokens}>

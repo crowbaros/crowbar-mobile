@@ -10,7 +10,7 @@ import {
   type ViewProps,
 } from "react-native";
 import { requireNativeView, requireOptionalNativeModule } from "expo";
-import { fonts, radius, spacing, useTheme, type ThemeTokens } from "../../design/tokens";
+import { radius, spacing, typography, useTheme, type ThemeTokens } from "../../design/tokens";
 
 export type SymbolTone =
   | "primary"
@@ -152,7 +152,7 @@ export function SFSymbol({
         color,
         fontSize: Math.max(12, size),
         lineHeight: size + 4,
-        fontFamily: fonts.label,
+        ...typography.label,
         textAlign: "center",
         minWidth: size,
       }}
@@ -418,7 +418,7 @@ const nativeStyles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
   },
   fallbackLabel: {
-    fontFamily: fonts.label,
+    ...typography.label,
     fontSize: 14,
     lineHeight: 18,
   },
@@ -447,7 +447,7 @@ const nativeStyles = StyleSheet.create({
     gap: spacing.xs + 2,
   },
   pillLabel: {
-    fontFamily: fonts.label,
+    ...typography.label,
     fontSize: 13,
     lineHeight: 18,
     flexShrink: 1,

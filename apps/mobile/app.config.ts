@@ -28,13 +28,12 @@ const config: ExpoConfig = {
     [
       "expo-build-properties",
       {
-        ios: { networkInspector: false },
+        ios: { deploymentTarget: "26.0", networkInspector: false },
         android: { networkInspector: false },
       },
     ],
     "expo-secure-store",
     "expo-sqlite",
-    "expo-font",
     ...(dev ? ["expo-dev-client"] : []),
   ],
   experiments: {

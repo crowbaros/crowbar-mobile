@@ -8,12 +8,20 @@ export type ThemeTokens = {
   readonly bg: {
     readonly canvas: string;
     readonly surface: string;
+    readonly card: string;
     readonly elevated: string;
     readonly pressed: string;
     readonly accentSurface: string;
     readonly agentSurface: string;
     readonly warnSurface: string;
     readonly dangerSurface: string;
+  };
+  readonly glass: {
+    readonly chrome: string;
+    readonly control: string;
+    readonly prominent: string;
+    readonly edge: string;
+    readonly solid: string;
   };
   readonly text: {
     readonly primary: string;
@@ -42,12 +50,20 @@ export const palettes: Record<Appearance, ThemeTokens> = {
     bg: {
       canvas: "#080D12",
       surface: "#17212B",
+      card: "#17212B",
       elevated: "#1E2B37",
       pressed: "#223140",
       accentSurface: "#102B33",
       agentSurface: "#291A28",
       warnSurface: "#2A2112",
       dangerSurface: "#2E1619",
+    },
+    glass: {
+      chrome: "rgba(23, 33, 43, 0.72)",
+      control: "rgba(30, 43, 55, 0.76)",
+      prominent: "rgba(73, 215, 232, 0.88)",
+      edge: "rgba(216, 229, 236, 0.16)",
+      solid: "#1E2B37",
     },
     text: {
       primary: "#D8E5EC",
@@ -74,12 +90,20 @@ export const palettes: Record<Appearance, ThemeTokens> = {
     bg: {
       canvas: "#F4F7F9",
       surface: "#EAF0F3",
+      card: "#FFFFFF",
       elevated: "#FFFFFF",
       pressed: "#E0E9EE",
       accentSurface: "#E3F2F5",
       agentSurface: "#F6E9F4",
       warnSurface: "#FCF4E1",
       dangerSurface: "#FCECEB",
+    },
+    glass: {
+      chrome: "rgba(244, 247, 249, 0.72)",
+      control: "rgba(255, 255, 255, 0.76)",
+      prominent: "rgba(8, 106, 120, 0.88)",
+      edge: "rgba(8, 13, 18, 0.12)",
+      solid: "#FFFFFF",
     },
     text: {
       primary: "#080D12",
@@ -105,11 +129,11 @@ export const palettes: Record<Appearance, ThemeTokens> = {
 
 export const appearanceOptions: readonly AppearancePreference[] = ["System", "Light", "Dark"];
 
-export const fonts = {
-  body: "Manrope_400Regular",
-  label: "Manrope_600SemiBold",
-  bold: "Manrope_700Bold",
-  mono: "IBMPlexMono_400Regular",
+export const typography = {
+  body: { fontFamily: "System", fontWeight: "400" },
+  label: { fontFamily: "System", fontWeight: "600" },
+  bold: { fontFamily: "System", fontWeight: "700" },
+  mono: { fontFamily: "ui-monospace", fontWeight: "400" },
 } as const;
 
 export const spacing = {

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { fonts, radius, spacing, useTheme } from "../../design/tokens";
+import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { SFSymbol, type SymbolTone } from "./NativeControls";
 import { CodeBlock, Notice } from "./primitives";
 
@@ -96,17 +96,17 @@ const promptStyles = StyleSheet.create({
     gap: 2,
   },
   eyebrow: {
-    fontFamily: fonts.label,
+    ...typography.label,
     fontSize: 12,
     lineHeight: 16,
   },
   title: {
-    fontFamily: fonts.label,
+    ...typography.label,
     fontSize: 16,
     lineHeight: 22,
   },
   subtitle: {
-    fontFamily: fonts.body,
+    ...typography.body,
     fontSize: 14,
     lineHeight: 20,
   },

@@ -1,9 +1,15 @@
 import { useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { ThemeContext, palettes, type Appearance } from "../design/tokens";
-import { useAppFonts } from "../design/useAppFonts";
+import {
+  ThemeContext,
+  palettes,
+  radius,
+  spacing,
+  useTheme,
+  type Appearance,
+} from "../design/tokens";
 import {
   Button,
   CodeBlock,
@@ -64,8 +70,55 @@ const modeItems: readonly MenuItem[] = [
   { id: "plan", title: "Plan", icon: "list.bullet.rectangle" },
 ];
 
+function Swatches({
+  colors,
+  overContent = false,
+}: {
+  readonly colors: Readonly<Record<string, string>>;
+  readonly overContent?: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={styles.row}>
+      {Object.entries(colors).map(([name, color]) => (
+        <View key={name} style={{ gap: spacing.xs, minWidth: 88 }}>
+          <View
+            style={{
+              height: 44,
+              flexDirection: "row",
+              overflow: "hidden",
+              borderRadius: radius.md,
+              borderCurve: "continuous",
+              borderWidth: 1,
+              borderColor: theme.border.strong,
+            }}
+          >
+            {overContent ? (
+              <>
+                <View style={{ flex: 1, backgroundColor: theme.bg.canvas }} />
+                <View style={{ flex: 1, backgroundColor: theme.agent }} />
+                <View style={{ flex: 1, backgroundColor: theme.text.primary }} />
+              </>
+            ) : null}
+            <View
+              style={{
+                position: "absolute",
+                top: 0,
+                right: 0,
+                bottom: 0,
+                left: 0,
+                backgroundColor: color,
+              }}
+            />
+          </View>
+          <Copy kind="note">{name}</Copy>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function Catalog({ initialAppearance }: { initialAppearance: Appearance }) {
-  const fontsReady = useAppFonts();
   const [appearance, setAppearance] = useState<Appearance>(initialAppearance);
   const [filter, setFilter] = useState<"current" | "archived">("current");
   const [selectedModel, setSelectedModel] = useState("gpt-6.3");
@@ -84,8 +137,6 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
   const [lastMenuAction, setLastMenuAction] = useState("None yet");
   const tokens = palettes[appearance];
   const dark = appearance === "Dark";
-
-  if (!fontsReady) return <ActivityIndicator />;
 
   const modelMenu = modelItems.map((item) => ({
     ...item,
@@ -546,6 +597,10 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               <Copy kind="label" accessibilityRole="header">
                 Typography, media, & notices
               </Copy>
+              <Copy kind="title">Title in SF Pro</Copy>
+              <Copy kind="label">Label in SF Pro</Copy>
+              <Copy kind="note">Note in SF Pro</Copy>
+              <Copy kind="code">{"SF Mono 0O 1lI {} => 0123456789"}</Copy>
               <Copy kind="body">
                 Body prose with <InlineText bold>bold</InlineText>,{" "}
                 <InlineText italic>italic</InlineText>, and{" "}
@@ -586,6 +641,28 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 value="all"
                 disabled
                 onChange={() => {}}
+              />
+            </View>
+
+            <View style={styles.group}>
+              <Copy kind="label" accessibilityRole="header">
+                Color tokens
+              </Copy>
+              <Copy kind="note">Surfaces</Copy>
+              <Swatches colors={tokens.bg} />
+              <Copy kind="note">Glass tints over sample content</Copy>
+              <Swatches colors={tokens.glass} overContent />
+              <Copy kind="note">Ink and borders</Copy>
+              <Swatches colors={{ ...tokens.text, ...tokens.border }} />
+              <Copy kind="note">Signals</Copy>
+              <Swatches
+                colors={{
+                  accent: tokens.accent,
+                  accentPressed: tokens.accentPressed,
+                  focus: tokens.focus,
+                  agent: tokens.agent,
+                  ...tokens.status,
+                }}
               />
             </View>
           </Page>

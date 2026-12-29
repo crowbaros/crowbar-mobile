@@ -8,7 +8,7 @@ import {
   type AccessibilityActionEvent,
   type AccessibilityActionInfo,
 } from "react-native";
-import { fonts, radius, spacing, useTheme } from "../../design/tokens";
+import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { SFSymbol } from "./NativeControls";
 import { SwipeAccessibilityContext } from "./SwipeableRow";
 
@@ -54,7 +54,7 @@ export function ListSection({
 }) {
   const theme = useTheme();
   const rows = Children.toArray(children).filter(Boolean);
-  const cardBg = theme.mode === "Light" ? theme.bg.elevated : theme.bg.surface;
+  const cardBg = theme.bg.card;
 
   return (
     <View style={listStyles.section}>
@@ -100,7 +100,7 @@ export function GroupedItemFrame({
   readonly children: ReactNode;
 }) {
   const theme = useTheme();
-  const cardBg = theme.mode === "Light" ? theme.bg.elevated : theme.bg.surface;
+  const cardBg = theme.bg.card;
   return (
     <View
       style={[
@@ -324,13 +324,13 @@ const listStyles = StyleSheet.create({
     marginBottom: spacing.xs + 2,
   },
   sectionTitle: {
-    fontFamily: fonts.label,
+    ...typography.label,
     fontSize: 13,
     lineHeight: 18,
     flexShrink: 1,
   },
   sectionFooter: {
-    fontFamily: fonts.body,
+    ...typography.body,
     fontSize: 13,
     lineHeight: 18,
     paddingHorizontal: spacing.sm,
@@ -389,12 +389,12 @@ const listStyles = StyleSheet.create({
     gap: 2,
   },
   rowTitle: {
-    fontFamily: fonts.label,
+    ...typography.label,
     fontSize: 16,
     lineHeight: 22,
   },
   rowSubtitle: {
-    fontFamily: fonts.body,
+    ...typography.body,
     fontSize: 14,
     lineHeight: 19,
   },
@@ -406,7 +406,7 @@ const listStyles = StyleSheet.create({
     marginTop: 2,
   },
   rowDetail: {
-    fontFamily: fonts.body,
+    ...typography.body,
     fontSize: 14,
     lineHeight: 19,
     maxWidth: "38%",

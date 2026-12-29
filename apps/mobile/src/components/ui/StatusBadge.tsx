@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from "react-native";
-import { fonts, radius, spacing, useTheme, type ThemeTokens } from "../../design/tokens";
+import { radius, spacing, typography, useTheme, type ThemeTokens } from "../../design/tokens";
 import { SFSymbol, type SymbolTone } from "./NativeControls";
 
 type StatusDotTone = "live" | "working" | "warn" | "danger" | "unread" | "muted";
@@ -123,7 +123,7 @@ const statusStyles = StyleSheet.create({
     flexShrink: 1,
   },
   label: {
-    fontFamily: fonts.label,
+    ...typography.label,
     fontSize: 12,
     lineHeight: 16,
     flexShrink: 1,
