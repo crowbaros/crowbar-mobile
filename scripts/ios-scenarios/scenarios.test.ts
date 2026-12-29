@@ -226,6 +226,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     waitForText() {},
     waitForSelector() {},
     waitForAbsent() {},
+    clipboard: () => "",
   };
 
   for (const id of [
@@ -241,6 +242,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "thread-paging-and-disclosure",
     "work-burst-and-paged-output",
     "thread-composer-menu",
+    "copy-whole-text",
     "threads-swipe-archive",
   ]) {
     const scenario = scenarios.find((s) => s.id === id);
@@ -273,6 +275,7 @@ test("stream-stop fails if Stop disappears naturally without a stopped state", (
     waitForText() {},
     waitForSelector() {},
     waitForAbsent() {},
+    clipboard: () => "",
   };
   const streamStop = scenarios.find((s) => s.id === "stream-stop")!;
   assert.throws(() => streamStop.run(naturalFinishDriver), /stopped/i);
@@ -293,6 +296,7 @@ test("scenarios refuse to press anything when preview scene marker is missing", 
     waitForText() {},
     waitForSelector() {},
     waitForAbsent() {},
+    clipboard: () => "",
   };
   const permission = scenarios.find((s) => s.id === "prompts-permission")!;
   assert.throws(() => permission.run(nonPreviewDriver), /crowbar-preview:permission:dark/);
@@ -318,6 +322,7 @@ test("scenarios refuse follow-up presses when preview marker disappears mid-flow
     waitForText() {},
     waitForSelector() {},
     waitForAbsent() {},
+    clipboard: () => "",
   };
   const question = scenarios.find((s) => s.id === "prompts-question")!;
   assert.throws(() => question.run(disappearingMarkerDriver), /crowbar-preview:question:light/);
@@ -436,6 +441,7 @@ test("offline-and-reconnecting reconnects from the status menu and keeps the dra
       },
       waitForSelector() {},
       waitForAbsent() {},
+      clipboard: () => "",
     };
   };
 
@@ -473,6 +479,7 @@ function scriptedDriver(snapshots: Snapshot[]): ScenarioDriver {
     waitForText() {},
     waitForSelector() {},
     waitForAbsent() {},
+    clipboard: () => "",
   };
 }
 

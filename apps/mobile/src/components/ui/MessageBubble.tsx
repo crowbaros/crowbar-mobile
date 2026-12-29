@@ -2,22 +2,28 @@ import type { ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { radius, spacing, useTheme } from "../../design/tokens";
 import { Button } from "./Button";
-import { styles } from "./primitives";
+import { SFSymbol } from "./NativeControls";
+import { Copy, styles } from "./primitives";
 import { SelectableText } from "./SelectableText";
 
 const collapsedLines = 10;
+/** Always left free beside the bubble. One icon and a 4pt gap fill it. */
+const GUTTER = 48;
 
 /** What the person wrote, set apart from the Agent's full-width prose by side and surface alone. */
 export function MessageBubble({
   text,
   expanded,
   onExpandedChange,
+  action,
   children,
 }: {
   readonly text: string;
   /** Leave out for a message short enough to always show in full. */
   readonly expanded?: boolean;
   readonly onExpandedChange: (expanded: boolean) => void;
+  /** One icon, in the empty space beside the bubble so that it takes no room of its own. */
+  readonly action?: ReactNode;
   /** More about this message. It waits until a long one is expanded, so there is one way to see more at a time. */
   readonly children?: ReactNode;
 }) {
@@ -27,48 +33,88 @@ export function MessageBubble({
     expanded === false
       ? collapsedLines * styles.body.lineHeight * fontScale + bubbleStyles.text.paddingTop
       : undefined;
+  // As tall as a bubble with one line, so the icon stays level with the first line at every text size.
+  const firstLine = styles.body.lineHeight * fontScale + 2 * bubbleStyles.text.paddingTop;
   return (
-    <View style={[bubbleStyles.bubble, { backgroundColor: theme.bg.surface }]}>
-      <View style={{ maxHeight, overflow: "hidden" }}>
-        <SelectableText
-          text={text}
-          style={
-            expanded === undefined ? bubbleStyles.text : { ...bubbleStyles.text, paddingBottom: 0 }
-          }
-        />
-        {expanded === false ? (
-          <View
-            pointerEvents="none"
-            style={[
-              bubbleStyles.fade,
-              {
-                height: 2 * styles.body.lineHeight * fontScale,
-                backgroundImage: `linear-gradient(to bottom, ${theme.bg.surface}00, ${theme.bg.surface})`,
-              },
-            ]}
+    <View style={[bubbleStyles.row, { paddingLeft: action ? spacing.xs : GUTTER }]}>
+      {action ? (
+        <View style={{ height: Math.max(44, firstLine), justifyContent: "center" }}>{action}</View>
+      ) : null}
+      <View style={[bubbleStyles.bubble, { backgroundColor: theme.bg.surface }]}>
+        <View style={{ maxHeight, overflow: "hidden" }}>
+          <SelectableText
+            text={text}
+            style={
+              expanded === undefined
+                ? bubbleStyles.text
+                : { ...bubbleStyles.text, paddingBottom: 0 }
+            }
           />
+          {expanded === false ? (
+            <View
+              pointerEvents="none"
+              style={[
+                bubbleStyles.fade,
+                {
+                  height: 2 * styles.body.lineHeight * fontScale,
+                  backgroundImage: `linear-gradient(to bottom, ${theme.bg.surface}00, ${theme.bg.surface})`,
+                },
+              ]}
+            />
+          ) : null}
+        </View>
+        {expanded !== undefined ? (
+          <View style={bubbleStyles.more}>
+            <Button
+              title={expanded ? "Show less" : "Show more"}
+              variant="ghost"
+              size="compact"
+              onPress={() => onExpandedChange(!expanded)}
+            />
+          </View>
+        ) : null}
+        {children && expanded !== false ? (
+          <View style={bubbleStyles.details}>{children}</View>
         ) : null}
       </View>
-      {expanded !== undefined ? (
-        <View style={bubbleStyles.more}>
-          <Button
-            title={expanded ? "Show less" : "Show more"}
-            variant="ghost"
-            size="compact"
-            onPress={() => onExpandedChange(!expanded)}
-          />
-        </View>
-      ) : null}
-      {children && expanded !== false ? <View style={bubbleStyles.details}>{children}</View> : null}
+    </View>
+  );
+}
+
+/** A line under the bubble that says what became of the message. */
+export function MessageNote({
+  icon,
+  tone = "muted",
+  children,
+}: {
+  readonly icon: string;
+  readonly tone?: "muted" | "warn";
+  readonly children: string;
+}) {
+  const { fontScale } = useWindowDimensions();
+  const size = 13 * Math.min(fontScale, 2);
+  return (
+    <View style={bubbleStyles.note}>
+      <View style={{ height: styles.note.lineHeight * fontScale, justifyContent: "center" }}>
+        <SFSymbol name={icon} size={size} tone={tone} />
+      </View>
+      <Copy kind="note" style={bubbleStyles.noteText}>
+        {children}
+      </Copy>
     </View>
   );
 }
 
 const bubbleStyles = StyleSheet.create({
-  bubble: {
+  row: {
     alignSelf: "flex-end",
+    maxWidth: "100%",
+    flexDirection: "row",
+    justifyContent: "flex-end",
+  },
+  bubble: {
     maxWidth: 560,
-    marginLeft: spacing.xxl + spacing.lg,
+    flexShrink: 1,
     borderRadius: radius.xl,
     borderCurve: "continuous",
     overflow: "hidden",
@@ -81,5 +127,13 @@ const bubbleStyles = StyleSheet.create({
   },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0 },
   more: { alignSelf: "flex-start", marginLeft: spacing.xs },
+  note: {
+    flexDirection: "row",
+    alignSelf: "flex-end",
+    gap: spacing.xs + 2,
+    paddingLeft: GUTTER,
+    paddingRight: spacing.xs,
+  },
+  noteText: { flexShrink: 1 },
   details: { paddingHorizontal: spacing.sm, paddingBottom: spacing.sm },
 });

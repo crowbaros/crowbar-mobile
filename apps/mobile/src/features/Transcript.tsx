@@ -26,6 +26,7 @@ import { historyPager, type HistoryPage } from "./content";
 import type { InspectorPayload } from "./Inspector";
 import { promptAccess } from "./promptAccess";
 import { PromptView } from "./Prompts";
+import { desktopWaits } from "./stateLabels";
 import { followStream } from "./streamHaptics";
 import { TurnView } from "./Turn";
 
@@ -430,7 +431,7 @@ export function Transcript({
                     key={wait}
                     kind="desktop-wait"
                     eyebrow="Waiting on desktop"
-                    title={wait === "root_ask" ? "Administrator approval" : "Window share"}
+                    title={desktopWaits[wait]}
                     subtitle="Approve or cancel this request on your CrowbarOS machine."
                   />
                 ))}

@@ -1,16 +1,31 @@
-import type { ChangeKind, Changes, State } from "@crowbar/contracts";
+import type {
+  ChangeKind,
+  Changes,
+  DesktopWait,
+  Queued,
+  QueuedState,
+  State,
+  Turn,
+} from "@crowbar/contracts";
 
-/** The one place that turns the protocol's states into words, tones and symbols for these rows. */
+/**
+ * The one place that turns the protocol's states into words, tones and symbols. Each record names
+ * every value, so a new one in the contract fails the type check. The host turns a state it does not
+ * know into `interrupted` or `uncertain` before it sends it.
+ */
 
 export type StepState = State | null;
 
 const stepStates: Record<
   State,
-  { readonly status: "running" | "done" | "warn" | "error"; readonly label: string | undefined }
+  {
+    readonly status: "running" | "done" | "stopped" | "warn" | "error";
+    readonly label: string | undefined;
+  }
 > = {
   running: { status: "running", label: undefined },
   done: { status: "done", label: undefined },
-  stopped: { status: "warn", label: "Stopped" },
+  stopped: { status: "stopped", label: "Stopped" },
   interrupted: { status: "warn", label: "Interrupted" },
   failed: { status: "error", label: "Failed" },
 };
@@ -19,6 +34,96 @@ const stepStates: Record<
 export function stepState(state: StepState) {
   return state ? stepStates[state] : { status: "neutral" as const, label: undefined };
 }
+
+type TurnLabel = {
+  readonly label: string;
+  readonly tone: "working" | "neutral" | "warn" | "error";
+  readonly icon?: string;
+  /** Said when the host gives no reason. A state without one needs none. */
+  readonly reason?: string;
+};
+
+const turnStates: Record<State, TurnLabel | null> = {
+  running: { label: "Working…", tone: "working" },
+  // The answer says it.
+  done: null,
+  stopped: { label: "Stopped", tone: "neutral", icon: "stop.circle" },
+  interrupted: {
+    label: "Interrupted",
+    tone: "warn",
+    reason: "Lever or the Agent went away before this turn finished.",
+  },
+  failed: { label: "Failed", tone: "error", reason: "Lever gave no reason." },
+};
+
+/** How a turn stands. `text` is only set when there is more to say than the label. */
+export function turnStanding({ state, error }: Pick<Turn, "state" | "error">) {
+  const standing = turnStates[state];
+  if (!standing) return error ? ({ tone: "error", text: error } as const) : null;
+  const reason = error || standing.reason;
+  return { ...standing, text: reason && `${standing.label}. ${reason}` };
+}
+
+type QueuedLabel = {
+  readonly label: string;
+  readonly icon: string;
+  readonly tone: "muted" | "warn";
+};
+
+/** Both mean that the Agent has it. It can still end up queued, or not arrive. */
+const onItsWay: QueuedLabel = {
+  label: "The Agent will read this when the current step ends.",
+  icon: "arrow.up.circle",
+  tone: "muted",
+};
+
+const queuedStates: Record<QueuedState, QueuedLabel | null> = {
+  queued: { label: "Queued for a later turn", icon: "clock", tone: "muted" },
+  steering: onItsWay,
+  confirming: onItsWay,
+  uncertain: {
+    label: "May not have arrived. Lever won’t send it again, so check the answer first.",
+    icon: "exclamationmark.triangle",
+    tone: "warn",
+  },
+  going: { label: "Starting a new turn…", icon: "arrow.up.circle", tone: "muted" },
+  dropped: { label: "Not sent.", icon: "xmark.circle", tone: "warn" },
+  sent: null,
+  removed: null,
+};
+
+/** Whether the message still belongs with its turn. */
+export function isLeftOver({ state }: Queued) {
+  return queuedStates[state] !== null;
+}
+
+/**
+ * What became of a message left with `turn`, or null when it went on as its own turn or was taken
+ * back. Whether a waiting one goes by itself depends on how the thread's `newest` turn ended.
+ */
+export function queuedStanding(state: QueuedState, turn: State, newest: State): QueuedLabel | null {
+  const standing = queuedStates[state];
+  if (!standing) return null;
+  if (state === "queued" && newest === "interrupted")
+    return {
+      ...standing,
+      label: "Waiting, because the last turn did not finish. Send another message to go on.",
+    };
+  // Lever holds the queue after some failures and goes on after others, and v1 does not say which.
+  if (state === "queued" && newest === "failed")
+    return {
+      ...standing,
+      label: "Queued, but the last turn failed. If this does not start soon, send another message.",
+    };
+  if (state === "dropped" && turn === "stopped")
+    return { ...standing, label: "Not sent. The turn was stopped." };
+  return standing;
+}
+
+export const desktopWaits: Record<DesktopWait, string> = {
+  root_ask: "Administrator approval",
+  window_share: "Window share",
+};
 
 /** Stands where a finished text says that it ended. */
 export function unfinishedLabel(state: StepState) {
@@ -83,6 +188,14 @@ export function changesLabel({ files, incomplete, with_others: shared }: Changes
   };
 }
 
+/** The protocol leaves roles open, so one this app does not know gets a plain word. */
 export function roleLabel(role: string) {
-  return role.charAt(0).toUpperCase() + role.slice(1);
+  if (role === "prompt") return "Prompt";
+  return role === "answer" ? "Answer" : "Message";
+}
+
+/** For a setting whose own label is not loaded or no longer offered. */
+export function idLabel(id: string) {
+  const words = id.replace(/[-_]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }

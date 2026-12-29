@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { requireNativeView, requireOptionalNativeModule } from "expo";
 import { radius, spacing, typography, useTheme, type ThemeTokens } from "../../design/tokens";
+import { createClipboard } from "./clipboard";
 
 export type SymbolTone =
   | "primary"
@@ -71,7 +72,8 @@ const nativeUI =
   Platform.OS === "ios"
     ? requireOptionalNativeModule<{
         prepareSearchField?: (placeholderColor: string) => Promise<void>;
-        copyText?: (text: string) => Promise<void>;
+        copyText?: (text: string, expectedChanges: number | null) => Promise<number | null>;
+        clipboardChanges?: () => number;
       }>("CrowbarNativeUI")
     : null;
 
@@ -82,17 +84,19 @@ export function prepareSearchField(placeholderColor: string) {
   void nativeUI?.prepareSearchField?.(placeholderColor);
 }
 
-/** Puts text on the system clipboard, where Universal Clipboard also shares it. */
-export async function copyText(text: string) {
-  if (!nativeUI?.copyText) throw new Error("This build cannot copy text.");
-  await nativeUI.copyText(text);
-}
+export const clipboard = createClipboard(nativeUI);
 
 const NativeSymbol = hasNativeUI
   ? requireNativeView<NativeSymbolProps>("CrowbarNativeUI", "Symbol")
   : null;
 const NativeSegmentedControl = hasNativeUI
   ? requireNativeView<NativeSegmentedProps>("CrowbarNativeUI", "SegmentedControl")
+  : null;
+const NativeSelectionMenu = hasNativeUI
+  ? requireNativeView<ViewProps & { title: string; onSelect: () => void }>(
+      "CrowbarNativeUI",
+      "SelectionMenu",
+    )
   : null;
 const NativeMenuButton = hasNativeUI
   ? requireNativeView<NativeMenuButtonProps>("CrowbarNativeUI", "MenuButton")
@@ -166,6 +170,8 @@ export function SFSymbol({
         weight={weight}
         color={color}
         rotation={rotation}
+        // UIKit names symbols by their picture, such as "close", and the text beside one says what it means.
+        accessibilityElementsHidden
         style={{ width: size + 2, height: size + 2 }}
       />
     );
@@ -334,6 +340,24 @@ export function MenuTrigger({
     >
       {children}
     </Pressable>
+  );
+}
+
+/** Offers one more action in the menu that iOS shows for text selected inside `children`. */
+export function SelectionMenu({
+  title,
+  onSelect,
+  children,
+}: {
+  readonly title: string;
+  readonly onSelect: () => void;
+  readonly children: ReactNode;
+}) {
+  if (!NativeSelectionMenu) return children;
+  return (
+    <NativeSelectionMenu title={title} onSelect={onSelect}>
+      {children}
+    </NativeSelectionMenu>
   );
 }
 

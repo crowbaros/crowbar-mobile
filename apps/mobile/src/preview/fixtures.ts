@@ -102,7 +102,7 @@ const exchanges = [
   ],
   [
     "Put the next departure above the route map.",
-    "The next train leaves **Central Station at 8:16** from track 4. The route now opens with that departure, followed by the map.\n\nI checked the short and long station names at both text sizes.",
+    "The next train leaves **Central Station at 8:16** from track 4. The route now opens with that departure, followed by the map.\n\nI checked the short and long station names at both text sizes. Nothing overlaps or gets cut off, in Light or in Dark.",
   ],
 ];
 
@@ -158,11 +158,20 @@ function departures(count: number) {
   }).join("\n");
 }
 
+function stopNames(count: number) {
+  return Array.from(
+    { length: count },
+    (_, i) => `- ${stations[i % stations.length]}, platform ${(i % 12) + 1}`,
+  ).join("\n");
+}
+
 /** Whole texts by the ID that names them. The turn records below carry only the start of these. */
 export const sampleOutputs: Record<string, string> = {
   card: "6 checks passed\nShort and long names fit at both sizes.\nNo overlap at the platform label.",
   replay: `Replaying one week of departures\n${departures(1800)}\n1800 departures replayed`,
   export: `Exporting platforms\n${departures(700)}\nExport finished`,
+  message: `Rewrite these stop names so that riders can read them aloud.\n\n${stopNames(400)}`,
+  answer: `Here is the whole list, **one stop on each line**.\n\n${stopNames(900)}`,
 };
 
 const start = (id: string) => sampleOutputs[id]!.slice(0, 1200);
@@ -209,7 +218,7 @@ function workTurns() {
     turn(
       "work",
       2,
-      "Now check the holiday timetables, and have someone review the change.",
+      "Now check the holiday timetables: May Day, Midsummer, Christmas Eve and New Year’s Eve. Have someone review the change at the same time.",
       "I’ll replay the holidays and ask for a review at the same time.",
       {
         state: "running",
@@ -400,8 +409,102 @@ export const directions = [
   "Allow **17 minutes** with a suitcase. That leaves time for the crossing by the library, which can take a full minute to change.",
 ].join("\n\n");
 
-/** Only the `images` scene adds these, so every other scene keeps its list. */
-export function imageThread() {
+/** Turns that did not finish, with every state a step, subagent or left-over message can have. */
+function outcomeThread() {
+  const subagent = (id: string, title: string, state: State): Row => ({
+    type: "subagent",
+    at: 0,
+    id,
+    title,
+    state,
+    items: [{ type: "message", role: "prompt", text: title }],
+  });
+  return {
+    thread: thread("outcomes", "Load the spring timetable", { project: "notes", updated: "0" }),
+    turns: [
+      turn(
+        "outcomes",
+        1,
+        "Load the spring timetable.",
+        "I found the file and started with the weekday trips.",
+        {
+          state: "interrupted",
+          rows: [
+            step("spring-1", "Read spring.csv", "1,204 rows"),
+            step("spring-2", "Imported the weekday trips", "", "interrupted"),
+          ],
+        },
+      ),
+      turn("outcomes", 2, "Try it again, with someone on each region.", "", {
+        state: "failed",
+        rows: [
+          {
+            type: "thought",
+            at: 0,
+            id: "regions",
+            preview:
+              "### Splitting the *regions* in `__init__.py`\n\nNorth and south share `stops.csv`.",
+          },
+          { type: "thought", at: 0, id: "silent", preview: "" },
+          subagent("north", "Import the northern region", "failed"),
+          subagent("south", "Import the southern region", "stopped"),
+          subagent("coast", "Import the coast", "interrupted"),
+        ],
+      }),
+      turn(
+        "outcomes",
+        3,
+        "Leave the regions. Just load the weekday trips.",
+        "The weekday trips are in:\n\n- Blue line, 412 trips\n- Red line, 388 trips\n- Green line, 97 trips\n- Airport line, 64 trips\n\nHolidays are next.",
+        {
+          state: "stopped",
+          rows: [step("weekdays", "Checked the holiday trips", "", "stopped")],
+          queued: [
+            { id: "u", text: "Skip the night buses.", state: "uncertain" },
+            { id: "d", text: "Then sort them by platform.", state: "dropped" },
+            { id: "s", text: "This went on as its own turn.", state: "sent" },
+            { id: "r", text: "This was taken back.", state: "removed" },
+          ],
+        },
+      ),
+    ],
+  };
+}
+
+/** Texts the host cut, then a running turn with messages on their way to it. */
+function queuedThread() {
+  return {
+    thread: thread("queued", "Make the stop names readable", {
+      project: "notes",
+      updated: "0",
+      working: true,
+    }),
+    turns: [
+      turn("queued", 1, start("message"), start("answer"), {
+        cut: [{ type: "message" }, { type: "answer" }],
+      }),
+      turn("queued", 2, "Now do the same for the buses.", "I’ll start with the city lines.", {
+        state: "running",
+        rows: [{ type: "steer", at: 0, text: "Leave out the ferry stops." }],
+        queued: [
+          { id: "g", text: "Use the short names.", state: "steering" },
+          { id: "c", text: "Keep the platform numbers.", state: "confirming" },
+          { id: "n", text: "When you’re done, print the list.", state: "going" },
+          { id: "q", text: "Then check the spelling of every name.", state: "queued" },
+        ],
+      }),
+    ],
+  };
+}
+
+/** Threads that only their own scene adds, so every other scene keeps its list. */
+export const sceneThreads = {
+  images: imageThread,
+  outcomes: outcomeThread,
+  queued: queuedThread,
+};
+
+function imageThread() {
   return {
     thread: thread("images", "Collect the station screens", { project: "notes", updated: "0" }),
     turns: [
@@ -419,16 +522,10 @@ export function imageThread() {
         "Here are the phone screen, the map, the station mark, the full timetable and the loading animation.",
         { images: ["tall", "map", "transparent", "long", "moving"] },
       ),
-      turn(
-        "images",
-        3,
-        "Is anything left in the folder?",
-        "Four more. The first is still being copied, and some of the others may be damaged.",
-        {
-          images: ["slow", "failing", "corrupt", "huge"],
-          changes: { files: 2, incomplete: false, with_others: 0 },
-        },
-      ),
+      turn("images", 3, "Is anything left in the folder?", "Four more, but some may be damaged.", {
+        images: ["slow", "failing", "corrupt", "huge"],
+        changes: { files: 2, incomplete: false, with_others: 0 },
+      }),
     ],
   };
 }

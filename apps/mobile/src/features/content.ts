@@ -10,6 +10,7 @@ import {
   type Thread,
   type Turn,
 } from "@crowbar/contracts";
+import { plainLine } from "./plainLine";
 
 export const NULL_MENU_ID = "none";
 
@@ -147,6 +148,8 @@ export async function readOutput(
   const reply = await read(start);
   if (reply.next_offset !== null && reply.next_offset <= start)
     throw new Error("Invalid output offset.");
+  // Reading on past pages like this might never end.
+  if (reply.next_offset !== null && !reply.text) throw new Error("Empty output page.");
   return {
     text: start ? current.text + reply.text : reply.text,
     next_offset: reply.next_offset,
@@ -230,10 +233,13 @@ export type Activity =
   | { readonly type: "steps"; readonly key: string; readonly steps: readonly Step[] }
   | { readonly type: "subagent"; readonly key: string; readonly row: SubagentRow };
 
-export type TurnPart =
-  | string
-  | Extract<Row, { type: "steer" }>
-  | { readonly type: "activity"; readonly key: string; readonly items: readonly Activity[] };
+export type ActivityPart = {
+  readonly type: "activity";
+  readonly key: string;
+  readonly items: readonly Activity[];
+};
+
+export type TurnPart = string | Extract<Row, { type: "steer" }> | ActivityPart;
 
 function workStep(
   work: { id: string; title: string; state: State; preview: string },
@@ -362,6 +368,22 @@ export function telling(preview: string, fromEnd: boolean): string | undefined {
     : preview.split("\n", 20);
   const line = nearby.map((text) => text.trim()).find(Boolean);
   return line?.slice(0, beforePair(line, 200));
+}
+
+/** What a text is about: its first line that says something. */
+export function openingLine(markdown: string): string | undefined {
+  for (const text of markdown.split("\n", 20)) {
+    const line = plainLine(text.slice(0, beforePair(text, 400)));
+    if (line) return line.slice(0, beforePair(line, 200));
+  }
+  return undefined;
+}
+
+/** Enough of a text to tell its controls from those of the texts around it. */
+export function openingWords(markdown: string) {
+  const line = openingLine(markdown) ?? "";
+  if (line.length <= 40) return line;
+  return line.slice(0, beforePair(line, 40)).replace(/\s+\S*$/, "") + "…";
 }
 
 /** An opened group starts at its newest items, so it never pushes the conversation far away. */

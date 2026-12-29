@@ -8,18 +8,18 @@ import {
   DisclosureRow,
   DisclosureStack,
   OutputWell,
-  Surface,
   styles,
 } from "../components/ui";
 import {
   countFailures,
   currentStep,
   lastStep,
+  sourceKey,
   subagentParts,
   turnText,
   type Activity,
   type Step,
-  type TurnPart,
+  type ActivityPart,
 } from "./content";
 import { useOpenGroup } from "./disclosures";
 import type { InspectorPayload } from "./Inspector";
@@ -140,7 +140,7 @@ function SubagentMessage({
         {label}
       </Copy>
       <OutputWell plain>
-        <Markdown text={part.text} rowKey={`${turn.thread}:${turn.turn}:${part.key}`} />
+        <Markdown text={part.text} turn={turn} rowKey={sourceKey(part.source)} />
       </OutputWell>
       {turnText(turn, part.source)?.cut ? (
         <TextDetail turn={turn} source={part.source} label="Full message" onInspect={onInspect} />
@@ -213,17 +213,7 @@ function Subagent({
   );
 }
 
-export function Fold({ part, ...rest }: RowProps & { readonly part: Exclude<TurnPart, string> }) {
-  if (part.type === "steer") {
-    return (
-      <Surface>
-        <Copy kind="note" tone="agent">
-          Steered
-        </Copy>
-        <Copy selectable>{part.text}</Copy>
-      </Surface>
-    );
-  }
+export function Fold({ part, ...rest }: RowProps & { readonly part: ActivityPart }) {
   const { live, ...row } = rest;
   const rows: ReactNode[] = part.items.map((item, index) =>
     item.type === "subagent" ? (

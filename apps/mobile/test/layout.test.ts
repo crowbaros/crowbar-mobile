@@ -3,12 +3,14 @@ import test from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 import type { MachineClient } from "@crowbar/client-runtime";
 import type { ChangedFile, Reply, Request, Snapshot, Thread } from "@crowbar/contracts";
+import { createClipboard } from "../src/components/ui/clipboard.ts";
 import { createExpansion } from "../src/features/expansion.ts";
 import {
   createOutputStore,
   isCurrent,
   outputKey,
   standsFor,
+  textRevision,
   type OutputItem,
 } from "../src/features/outputStore.ts";
 import { rootSelection, threadExit } from "../src/features/threadOrder.ts";
@@ -598,6 +600,102 @@ test("a read cut off by the connection resumes by itself, while a refused one wa
   assert.equal(shown("done").at(-1), "loading");
   await answer(" on");
   assert.deepEqual(shown("done"), ["read on", null, "current", "idle"]);
+});
+
+const cutText = (text: string) => ({ text, state: null, cut: true });
+
+test("a whole text is every page of it as its record stands, or nothing", async () => {
+  const { store, offsets, answer, fail, change } = outputHarness();
+  let wanted = true;
+  const whole = async (said: string, act = async () => {}) => {
+    const text = store.whole(output(), cutText(said), () => wanted);
+    await flush();
+    await act();
+    return text;
+  };
+  // A reader that has loaded all of it leaves nothing to ask for, even offline.
+  void store.ensure(output(), textRevision(cutText("one")));
+  await answer("one ", 4);
+  void store.more(output());
+  await answer("two ", 8);
+  change({ sync: "cached" });
+  assert.equal(await whole("one"), undefined);
+  change({ sync: "live" });
+  assert.equal(await whole("one", () => answer("three")), "one two three");
+  change({ sync: "cached" });
+  assert.equal(await whole("one"), "one two three");
+  assert.equal(await whole("other"), undefined);
+  assert.deepEqual(offsets(), [0, 4, 8]);
+
+  change({ sync: "live" });
+  const refused = async () => {
+    await answer("one ", 4);
+    await fail();
+  };
+  assert.equal(await whole("failed", refused), undefined, "not the text it had before");
+  change({ sync: "cached" });
+  assert.equal(await whole("failed"), undefined);
+  change({ sync: "live" });
+  assert.deepEqual(offsets().slice(3), [0, 4], "asked again only by a tap that can be answered");
+  const rest = async () => {
+    await answer("one ", 4);
+    await answer("two");
+  };
+  assert.equal(await whole("failed", rest), "one two");
+
+  const left = async () => {
+    wanted = false;
+    await answer("new ", 4);
+  };
+  assert.equal(await whole("left", left), undefined);
+  assert.deepEqual(offsets().slice(5), [0, 4, 0]);
+});
+
+test("a slow copy never replaces a newer one, or lands after it was dropped", async () => {
+  const written: string[] = [];
+  let changes = 0;
+  let refuse = false;
+  const clipboard = createClipboard({
+    clipboardChanges: () => changes,
+    copyText: async (text, expected) => {
+      await flush();
+      if (refuse) throw new Error("refused");
+      if (expected !== null && expected !== changes) return null;
+      written.push(text);
+      const after = ++changes;
+      if (text === "before a system copy") changes++;
+      return after;
+    },
+  });
+  const slow = clipboard.begin();
+  const slower = clipboard.begin();
+  assert.deepEqual([slow, slower].map(clipboard.awaits), [false, true]);
+  assert.equal(await clipboard.write("newer"), "copied");
+  assert.equal(clipboard.awaits(slower), false);
+
+  const besideSystemCopy = clipboard.begin();
+  changes++;
+  assert.equal(clipboard.awaits(besideSystemCopy), false);
+  assert.equal(clipboard.holds(besideSystemCopy), true, "a tap on what it offers is newer still");
+  assert.equal(await clipboard.write("late", clipboard.begin()), "copied");
+  assert.equal(await clipboard.write("too late", besideSystemCopy), "outdated");
+
+  const writing = clipboard.write("first");
+  const begunMeanwhile = clipboard.begin();
+  await writing;
+  assert.equal(clipboard.awaits(begunMeanwhile), true);
+  const crossed = clipboard.write("before a system copy");
+  const slowest = clipboard.begin();
+  await crossed;
+  assert.equal(clipboard.awaits(slowest), false);
+
+  const left = clipboard.begin();
+  clipboard.drop();
+  assert.deepEqual([clipboard.awaits(left), clipboard.holds(left)], [false, false]);
+
+  refuse = true;
+  assert.equal(await clipboard.write("lost"), "failed");
+  assert.deepEqual(written, ["newer", "late", "first", "before a system copy"]);
 });
 
 test("stored output stays within its limits, keeps what is on screen, and is dropped on request", async () => {

@@ -118,6 +118,7 @@ const code = [
   fence,
   "Central Station  08:16  4",
   "Lake Street      08:42  1",
+  "Mill Lane        09:05  2",
   fence,
 ].join("\n");
 

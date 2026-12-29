@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { MessageBubble } from "../components/ui";
-import { useRowOpen } from "./openRows";
+import { MessageBubble, SelectionMenu } from "../components/ui";
+import { useExpanded, type TurnRef } from "./disclosures";
+import { CopyTextButton, useTextCopy, type CopySource } from "./TurnCopy";
 
 // Long enough that the shortened bubble always hides something, even at its widest.
 function isLong(text: string) {
@@ -8,30 +9,38 @@ function isLong(text: string) {
 }
 
 export function UserMessage({
-  text,
-  rowKey,
+  turn,
+  source,
+  row = "message",
   onExpand,
   onShorten,
   children,
 }: {
-  readonly text: string;
-  readonly rowKey: string;
+  readonly turn: TurnRef;
+  readonly source: CopySource;
+  /** Names this message within the turn. */
+  readonly row?: string;
   readonly onExpand?: () => void;
   readonly onShorten?: () => void;
   readonly children?: ReactNode;
 }) {
-  const [open, setOpen] = useRowOpen(`${rowKey}:message`);
+  const { text } = source;
+  const [open, setOpen] = useExpanded(turn, row);
+  const copy = useTextCopy(turn, source, "message");
   return (
-    <MessageBubble
-      text={text}
-      expanded={isLong(text) ? open : undefined}
-      onExpandedChange={(next) => {
-        if (next) onExpand?.();
-        else onShorten?.();
-        setOpen(next);
-      }}
-    >
-      {children}
-    </MessageBubble>
+    <SelectionMenu title={copy.title} onSelect={copy.run}>
+      <MessageBubble
+        text={text}
+        expanded={isLong(text) ? open : undefined}
+        onExpandedChange={(next) => {
+          if (next) onExpand?.();
+          else onShorten?.();
+          setOpen(next);
+        }}
+        action={text ? <CopyTextButton copy={copy} place="beside" /> : null}
+      >
+        {children}
+      </MessageBubble>
+    </SelectionMenu>
   );
 }

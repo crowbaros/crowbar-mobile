@@ -16,6 +16,7 @@ import {
   ComposerBar,
   ConnectionIndicator,
   Copy,
+  CopyControl,
   DisclosureList,
   DisclosureRow,
   DisclosureStack,
@@ -43,7 +44,10 @@ import {
   styles,
   type MenuItem,
 } from "../components/ui";
+import { ChangeKind, DesktopWait, QueuedState, State } from "@crowbar/contracts";
 import { Markdown } from "../features/Markdown";
+import { changeKinds, desktopWaits, stepState } from "../features/stateLabels";
+import { QueuedMessage, TurnStatus } from "../features/TurnStatus";
 import { catalogMarkdown } from "./markdown";
 
 const themeOptions = [
@@ -85,6 +89,15 @@ const effortItems: readonly MenuItem[] = [
 const modeItems: readonly MenuItem[] = [
   { id: "ask-first", title: "Ask first", icon: "hand.raised" },
   { id: "plan", title: "Plan", icon: "list.bullet.rectangle" },
+];
+
+const sampleTurn = { thread: "catalog", turn: "1" };
+
+const queuedSamples: readonly { readonly state: QueuedState; readonly newest: State }[] = [
+  ...QueuedState.options.map((state) => ({ state, newest: "running" as const })),
+  { state: "queued", newest: "interrupted" },
+  { state: "queued", newest: "failed" },
+  { state: "dropped", newest: "stopped" },
 ];
 
 const sampleLog = Array.from(
@@ -632,12 +645,15 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   onChangeText={setSecret}
                 />
               </PromptCard>
-              <PromptCard
-                kind="desktop-wait"
-                eyebrow="Waiting on desktop"
-                title="Window share approval"
-                subtitle="Approve or cancel this request on your CrowbarOS machine."
-              />
+              {DesktopWait.options.map((wait) => (
+                <PromptCard
+                  key={wait}
+                  kind="desktop-wait"
+                  eyebrow="Waiting on desktop"
+                  title={desktopWaits[wait]}
+                  subtitle="Approve or cancel this request on your CrowbarOS machine."
+                />
+              ))}
             </View>
 
             <View style={styles.group}>
@@ -738,6 +754,69 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 onExpandedChange={setMessageOpen}
               />
               <Markdown text={catalogMarkdown} />
+              <Copy kind="note">Copy control: ready, loading and copied</Copy>
+              <View style={styles.row}>
+                {(["below", "beside", "header"] as const).map((place) => (
+                  <View key={place} style={styles.row}>
+                    <CopyControl
+                      label={`Copy, ${place}`}
+                      copied={false}
+                      place={place}
+                      onPress={() => {}}
+                    />
+                    <CopyControl
+                      label={`Loading, ${place}`}
+                      copied={false}
+                      loading
+                      place={place}
+                      onPress={() => {}}
+                    />
+                    <CopyControl label="Copied" copied place={place} onPress={() => {}} />
+                  </View>
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.group}>
+              <Copy kind="label" accessibilityRole="header">
+                What became of a turn
+              </Copy>
+              {State.options.map((state) => (
+                <TurnStatus key={state} turn={{ state, error: null }} />
+              ))}
+              <TurnStatus turn={{ state: "failed", error: "The Model stopped responding." }} />
+              {queuedSamples.map(({ state, newest }) => (
+                <QueuedMessage
+                  key={`${state}:${newest}`}
+                  turn={{ ...sampleTurn, state: newest }}
+                  item={{ id: state, text: "Then check the spelling.", state }}
+                  newest={newest}
+                />
+              ))}
+              <DisclosureStack>
+                {State.options.map((state) => (
+                  <DisclosureRow
+                    key={state}
+                    title="Replayed one week"
+                    alert={stepState(state).label}
+                    status={stepState(state).status}
+                    onPress={() => {}}
+                  />
+                ))}
+              </DisclosureStack>
+              <ListSection title="Changed files">
+                {ChangeKind.options.map((kind) => {
+                  const { icon, label, tone } = changeKinds[kind];
+                  return (
+                    <ListRow
+                      key={kind}
+                      title="src/RouteCard.tsx"
+                      detail={label}
+                      leading={<SFSymbol name={icon} size={12} weight="semibold" tone={tone} />}
+                    />
+                  );
+                })}
+              </ListSection>
             </View>
 
             <View style={styles.group}>

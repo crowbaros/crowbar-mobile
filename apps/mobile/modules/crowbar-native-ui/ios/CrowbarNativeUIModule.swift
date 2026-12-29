@@ -9,9 +9,15 @@ public final class CrowbarNativeUIModule: Module {
       SearchFieldSetup.shared.apply(placeholderColor)
     }.runOnQueue(.main)
 
-    AsyncFunction("copyText") { (text: String) in
+    // The person can copy something else while this waits for the main queue, or right after it.
+    AsyncFunction("copyText") { (text: String, expectedChanges: Int?) -> Int? in
+      if let expectedChanges, expectedChanges != UIPasteboard.general.changeCount { return nil }
       UIPasteboard.general.string = text
+      return UIPasteboard.general.changeCount
     }.runOnQueue(.main)
+
+    // Counts every change by any app, and unlike reading the text it asks nobody for permission.
+    Function("clipboardChanges") { UIPasteboard.general.changeCount }
 
     OnCreate { SharedImageFile.removeAll() }
 
@@ -41,6 +47,12 @@ public final class CrowbarNativeUIModule: Module {
     View(CrowbarShimmerView.self) {
       ViewName("Shimmer")
       Prop("active") { (view: CrowbarShimmerView, value: Bool) in view.active = value }
+    }
+
+    View(CrowbarSelectionMenuView.self) {
+      ViewName("SelectionMenu")
+      Events("onSelect")
+      Prop("title") { (view: CrowbarSelectionMenuView, value: String) in view.title = value }
     }
 
     View(CrowbarEdgeFadeView.self) {

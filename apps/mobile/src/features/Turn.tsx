@@ -1,15 +1,23 @@
+import { Fragment } from "react";
 import { View } from "react-native";
-import type { Turn } from "@crowbar/contracts";
+import type { TextSource, Turn } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
-import { Copy, Notice, StatusPill } from "../components/ui";
+import { Copy, MessageNote, SelectionMenu } from "../components/ui";
 import { Changes } from "./Changes";
-import { partKey, turnParts } from "./content";
+import { partKey, turnParts, turnText } from "./content";
 import { Fold } from "./Fold";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
+import { isLeftOver } from "./stateLabels";
 import { TextDetail } from "./TextDetail";
+import { CopyTextButton, useTextCopy } from "./TurnCopy";
 import { TurnImages } from "./TurnImages";
+import { AnswerCopy, QueuedMessages, statusPill, TurnStatus } from "./TurnStatus";
 import { UserMessage } from "./UserMessage";
+
+function textOf(turn: Turn, source: TextSource) {
+  return { ...turnText(turn, source)!, source };
+}
 
 export function TurnView({
   turn,
@@ -23,28 +31,37 @@ export function TurnView({
   readonly onShortenMessage?: () => void;
 }) {
   const parts = turnParts(turn);
-  const rowKey = `${turn.thread}:${turn.turn}`;
+  const message = textOf(turn, { type: "message" });
+  const answer = textOf(turn, { type: "answer" });
+  const copyAnswer = useTextCopy(turn, answer, "answer");
+  const running = turn.state === "running";
+  // While it is being written there is no whole answer to copy.
+  const canCopy = !running && Boolean(turn.answer);
+  const copyControl = canCopy ? <CopyTextButton copy={copyAnswer} place="below" /> : null;
+  const besidePill = Boolean(statusPill(turn));
+  const passages = parts.filter((part) => typeof part === "string" && part.trim());
+  const lastPassage = parts.lastIndexOf(passages.at(-1) ?? "");
   const hasAgentContent =
     parts.length > 0 ||
-    turn.cut.some((s) => s.type === "answer") ||
+    answer.cut ||
     turn.images.length > 0 ||
     Boolean(turn.changes) ||
-    turn.queued.length > 0 ||
+    turn.queued.some(isLeftOver) ||
     turn.state !== "done" ||
     Boolean(turn.error);
 
   return (
     <View style={{ gap: spacing.md }}>
       <UserMessage
-        text={turn.message}
-        rowKey={rowKey}
+        turn={turn}
+        source={message}
         onExpand={onExpandDisclosure}
         onShorten={onShortenMessage}
       >
-        {turn.cut.some((s) => s.type === "message") && (
+        {message.cut && (
           <TextDetail
             turn={turn}
-            source={{ type: "message" }}
+            source={message.source}
             label="Full message"
             onInspect={onInspect}
           />
@@ -55,49 +72,56 @@ export function TurnView({
           <Copy kind="note" tone="agent">
             Agent
           </Copy>
-          {parts.map((part, i) =>
-            typeof part === "string" ? (
-              <Markdown
-                key={partKey(part, i)}
-                text={part}
-                streaming={turn.state === "running" && i === parts.length - 1}
-                rowKey={`${rowKey}:${i}`}
-                onResize={onExpandDisclosure}
-              />
-            ) : (
+          {parts.map((part, i) => {
+            const key = partKey(part, i);
+            const last = running && i === parts.length - 1;
+            if (typeof part === "string")
+              return (
+                <Fragment key={key}>
+                  <SelectionMenu title={canCopy ? copyAnswer.title : ""} onSelect={copyAnswer.run}>
+                    <Markdown
+                      text={part}
+                      streaming={last}
+                      turn={turn}
+                      rowKey={key}
+                      onResize={onExpandDisclosure}
+                    />
+                  </SelectionMenu>
+                  {i === lastPassage && copyControl && !besidePill ? (
+                    <AnswerCopy>{copyControl}</AnswerCopy>
+                  ) : null}
+                </Fragment>
+              );
+            if (part.type === "steer")
+              return (
+                <View key={key} style={{ gap: spacing.xs }}>
+                  <UserMessage turn={turn} source={part} row={key} onExpand={onExpandDisclosure} />
+                  <MessageNote icon="arrow.turn.down.right">Steered</MessageNote>
+                </View>
+              );
+            return (
               <Fold
-                key={partKey(part, i)}
+                key={key}
                 part={part}
                 turn={turn}
-                live={turn.state === "running" && i === parts.length - 1}
+                live={last}
                 onInspect={onInspect}
                 onExpand={onExpandDisclosure}
               />
-            ),
-          )}
-          {turn.cut.some((s) => s.type === "answer") && (
+            );
+          })}
+          {answer.cut && (
             <TextDetail
               turn={turn}
-              source={{ type: "answer" }}
+              source={answer.source}
               label="Full answer"
               onInspect={onInspect}
             />
           )}
           <TurnImages turn={turn} />
           <Changes turn={turn} onInspect={onInspect} onExpand={onExpandDisclosure} />
-          {turn.queued.map((item) => (
-            <Copy key={item.id} kind="note">
-              {item.state} · {item.text}
-            </Copy>
-          ))}
-          {turn.state !== "done" && (
-            <StatusPill
-              label={turn.state === "running" ? "Working…" : turn.state}
-              tone={turn.state === "running" ? "working" : "neutral"}
-              dot={turn.state === "running" ? "working" : undefined}
-            />
-          )}
-          {turn.error && <Notice text={turn.error} />}
+          <TurnStatus turn={turn}>{copyControl}</TurnStatus>
+          {turn.queued.length > 0 && <QueuedMessages turn={turn} onExpand={onExpandDisclosure} />}
         </View>
       )}
     </View>
