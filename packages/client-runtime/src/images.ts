@@ -64,6 +64,9 @@ export class ImageCache<Image> {
   private entries = new Map<string, Entry<Image>>();
   /** A request can hang long after it was given up, so it is forgotten as soon as it is aborted. */
   private running = new Map<Entry<Image>, AbortController>();
+  /** Decoding can't be cancelled, so it keeps its place until it ends, whether or not it was given up. */
+  private opening = new Set<AbortController>();
+  private scheduled = false;
   private live = false;
   private offline = false;
   private watched = 0;
@@ -176,9 +179,12 @@ export class ImageCache<Image> {
   }
 
   private replace(from: readonly string[], to: "loading" | "offline") {
-    for (const entry of Array.from(this.entries.values())) {
-      if (from.includes(progress(entry.state))) this.publish(entry, outstanding(entry.state, to));
-    }
+    const changed = Array.from(this.entries.values()).filter(({ state }) =>
+      from.includes(progress(state)),
+    );
+    // All of them first, because a listener can change the connection again.
+    for (const entry of changed) entry.state = outstanding(entry.state, to);
+    for (const entry of changed) this.publish(entry, entry.state);
   }
 
   private abandon(entries: readonly Entry<Image>[]) {
@@ -199,14 +205,25 @@ export class ImageCache<Image> {
     return waiting.find(({ group }) => group === newest?.group)?.entry;
   }
 
+  /** Rows come and go many at a time, so what to load is decided once they all have. */
   private pump() {
+    if (this.scheduled) return;
+    this.scheduled = true;
+    queueMicrotask(() => {
+      this.scheduled = false;
+      this.fill();
+    });
+  }
+
+  private fill() {
     while (this.live) {
       const next = this.next();
       if (!next) return;
-      if (this.running.size >= this.limits.requests) {
-        const unneeded = Array.from(this.running.keys()).find((entry) => !needed(entry));
+      const asking = Array.from(this.running).filter(([, request]) => !this.opening.has(request));
+      if (asking.length + this.opening.size >= this.limits.requests) {
+        const unneeded = asking.find(([entry]) => !needed(entry));
         if (!unneeded) return;
-        this.abandon([unneeded]);
+        this.abandon([unneeded[0]]);
       }
       void this.load(next);
     }
@@ -222,14 +239,18 @@ export class ImageCache<Image> {
     try {
       const reply = await this.request({ type: "read_image", thread, image }, signal);
       if (reply.type !== "image") throw new Error("Unexpected reply.");
-      if (!signal.aborted && mimeTypes.has(reply.mime_type))
+      if (!signal.aborted && mimeTypes.has(reply.mime_type)) {
+        this.opening.add(controller);
         opened = await this.store.open(reply.data_base64);
+      }
       problem = "unsupported";
     } catch {
       // Whatever went wrong, the image can be asked for again.
     }
+    this.opening.delete(controller);
     if (signal.aborted) {
       if (opened) this.store.release(opened.image);
+      this.pump();
       return;
     }
     // Listeners can come back in here, so everything is settled before they hear of it.

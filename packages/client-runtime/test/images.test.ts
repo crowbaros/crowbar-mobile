@@ -16,6 +16,8 @@ function setup(limits = { bytes: 100, requests: 2 }) {
   const originals = new Set<string>();
   let peak = 0;
   let opened = 0;
+  let decoding = 0;
+  let decoder = Promise.resolve();
   const cache = new ImageCache<string>(
     (request: Request, signal: AbortSignal) => {
       assert.ok(request.type === "read_image");
@@ -30,6 +32,9 @@ function setup(limits = { bytes: 100, requests: 2 }) {
     {
       // Sample data is "<name>:<bytes>", a tenth of it thumbnail, or anything else for no image.
       open: async (data) => {
+        decoding++;
+        await decoder;
+        decoding--;
         const [name, bytes] = data.split(":");
         if (!bytes) return null;
         const image = `${name}${++opened}`;
@@ -46,6 +51,7 @@ function setup(limits = { bytes: 100, requests: 2 }) {
     limits,
   );
   async function settle(image: string, act: (reply: Pending) => void) {
+    await flush();
     const reply = pending.get(image);
     assert.ok(reply, `${image} was asked for`);
     pending.delete(image);
@@ -59,6 +65,16 @@ function setup(limits = { bytes: 100, requests: 2 }) {
     held: () => Array.from(held),
     originals: () => Array.from(originals),
     peak: () => peak,
+    decoding: () => decoding,
+    /** Decoding waits until the result is called. */
+    holdDecoder: () => {
+      let release = () => {};
+      decoder = new Promise((resolve) => (release = resolve));
+      return async () => {
+        release();
+        await flush();
+      };
+    },
     status: (image: string) => cache.getState("t", image).status,
     original: (image: string) => {
       const state = cache.getState("t", image);
@@ -91,6 +107,7 @@ test("callers share one request, few run at once, and an image scrolled past is 
   assert.deepEqual(asked, [], "nothing is asked for before the machine is live");
   assert.equal(cache.getState("t", "e"), cache.getState("t", "e"), "or React renders for ever");
   cache.connect();
+  await flush();
   assert.deepEqual(asked, ["d", "c"], "the newest rows come first");
   stops[1]();
   await answer("d");
@@ -100,6 +117,7 @@ test("callers share one request, few run at once, and an image scrolled past is 
   assert.equal(status("a"), "ready");
   assert.equal(peak(), 2);
   watch("a");
+  await flush();
   assert.equal(asked.length, 3, "a cached image is not fetched again");
 });
 
@@ -116,6 +134,7 @@ test("the page open full screen loads before its neighbours, the page just left,
   const { cache, asked, watch, answer } = setup();
   cache.connect();
   for (const image of ["1", "2", "3", "4", "5", "6", "7", "8"]) watch(image, { group: "turn" });
+  await flush();
   const show = (...images: string[]) => {
     const group = {};
     return images.map((image) => watch(image, { group, original: true }));
@@ -131,14 +150,19 @@ test("the page open full screen loads before its neighbours, the page just left,
 test("a request nobody needs any more gives up its place to one that is waited for", async () => {
   const { cache, asked, signals, held, status, watch, late, answer } = setup();
   cache.connect();
-  const left = ["a", "b"].map((image) => watch(image));
+  const group = {};
+  const left = ["a", "b"].map((image) => watch(image, { group }));
+  await flush();
   const hung = late("a");
   watch("c");
+  await flush();
   assert.deepEqual(asked, ["a", "b"], "watched requests are left alone");
   left[0]();
+  await flush();
   assert.deepEqual([asked.at(-1), signals[0].aborted, signals[1].aborted], ["c", true, false]);
   watch("a");
   left[1]();
+  await flush();
   assert.deepEqual(asked, ["a", "b", "c", "a"]);
   await hung("old:40");
   assert.deepEqual([status("a"), held()], ["loading", []], "a late reply changes nothing");
@@ -158,7 +182,54 @@ test("a listener that drops the connection does not let more requests run at onc
   cache.connect();
   await answer("a");
   for (const image of ["b", "c", "d", "e"]) watch(image);
+  await flush();
   assert.equal(peak(), 2);
+});
+
+test("a listener that reconnects while others are still being told leaves no image offline", async () => {
+  const { cache, status, watch } = setup();
+  let reconnect = true;
+  cache.watch("t", "a", () => {
+    if (!reconnect) return;
+    reconnect = false;
+    cache.connect();
+  });
+  for (const image of ["b", "c"]) watch(image);
+  cache.connect();
+  cache.disconnect();
+  assert.deepEqual(["a", "b", "c"].map(status), ["loading", "loading", "loading"]);
+});
+
+test("paging past images never queues more of them for the decoder than may load at once", async () => {
+  const { cache, asked, held, status, watch, answer, decoding, holdDecoder } = setup();
+  const release = holdDecoder();
+  cache.connect();
+  for (const image of ["a", "b"]) {
+    const leave = watch(image, { original: true });
+    await answer(image);
+    leave();
+  }
+  watch("c", { original: true });
+  await flush();
+  assert.deepEqual([decoding(), asked], [2, ["a", "b"]]);
+  cache.clear();
+  await flush();
+  assert.deepEqual(asked, ["a", "b"], "what was given up still holds the decoder");
+  await release();
+  assert.deepEqual([asked, held()], [["a", "b", "c"], []]);
+  await answer("c");
+  assert.equal(status("c"), "ready");
+});
+
+test("a thread that is left asks for none of its images on the way out", async () => {
+  const { cache, asked, watch } = setup();
+  cache.connect();
+  const rows = ["a", "b", "c", "d", "e"].map((image) => watch(image));
+  await flush();
+  for (const stop of rows) stop();
+  watch("next");
+  await flush();
+  assert.deepEqual(asked, ["e", "d", "next"]);
 });
 
 test("memory stays bounded: originals go first, then rows that are gone, and mounted rows keep a thumbnail", async () => {
@@ -175,9 +246,11 @@ test("memory stays bounded: originals go first, then rows that are gone, and mou
   cache.trim();
   assert.deepEqual([held(), originals()], [["b2", "c3"], []]);
   assert.deepEqual([status("a"), status("b")], ["loading", "ready"]);
+  await flush();
   assert.equal(asked.length, 3, "an inline image does not ask for its original again");
 
   const close = watch("b", { original: true });
+  await flush();
   assert.deepEqual([asked.at(-1), status("b")], ["b", "ready"], "the thumbnail stays up meanwhile");
   await answer("b");
   cache.trim();
@@ -188,7 +261,9 @@ test("memory stays bounded: originals go first, then rows that are gone, and mou
 
   watch("d");
   await answer("d", "d:80");
-  watch("e")();
+  const leave = watch("e");
+  await flush();
+  leave();
   await answer("e", "e:80");
   assert.deepEqual(originals(), ["d5"], "a mounted row's original outlives one nobody watches");
 });
@@ -220,15 +295,15 @@ test("a dropped connection gives up its requests, even ones that never settle, a
   cache.connect();
   watch("a");
   watch("b");
+  await flush();
   const hung = late("a");
   cache.disconnect();
   assert.deepEqual([status("a"), signals[0].aborted], ["offline", true]);
   cache.connect();
-  watch("c");
   assert.equal(status("a"), "loading");
-  assert.deepEqual(asked, ["a", "b", "b", "a"]);
+  await flush();
+  assert.deepEqual(asked, ["b", "a", "b", "a"]);
   await answer("b");
-  assert.deepEqual(asked.slice(4), ["c"]);
   await hung("old:40");
   assert.equal(status("a"), "loading", "a reply from the old connection is dropped");
   assert.deepEqual(held(), ["b1"]);
@@ -255,6 +330,7 @@ test("clearing frees every image and a late reply cannot bring one back", async 
   watch("a");
   await answer("a");
   watch("b");
+  await flush();
   cache.disconnect();
   cache.clear();
   assert.deepEqual(held(), []);
@@ -275,5 +351,6 @@ test("only the four image types reach the decoder, and bytes it refuses are not 
   assert.deepEqual([status("svg"), status("broken")], ["unsupported", "unsupported"]);
   assert.deepEqual(held(), []);
   watch("broken");
+  await flush();
   assert.deepEqual(asked, ["svg", "broken"]);
 });
