@@ -20,7 +20,7 @@ import {
   thread,
   turn,
 } from "./fixtures";
-import { harnesses } from "./harnesses";
+import { afterMove, harnesses } from "./harnesses";
 import { sampleImages } from "./images";
 import { markdownSample, streamedMarkdown } from "./markdown";
 import { runAnswers, runThreads } from "./runs";
@@ -33,6 +33,7 @@ const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offli
 const choicesDelay = 900;
 const imageDelay = (image: string) => (image === "slow" ? 8000 : 400);
 const ok: Reply = { type: "ok" };
+const working: Reply = { type: "error", message: "This thread is already working on a turn." };
 const wordsPerTick = 3;
 const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] }>> = {
   ...sceneThreads,
@@ -396,14 +397,19 @@ class SampleHost {
         this.update(item, { title: request.title });
         break;
       case "set_effort":
+        if (item.working) return working;
         this.update(item, { effort: request.effort });
         break;
       case "set_mode":
+        if (item.working) return working;
         this.update(item, { mode: request.mode });
         break;
-      case "set_model":
-        this.update(item, { instance: request.instance, model: request.model });
+      case "set_model": {
+        if (item.working) return working;
+        const { instance, model } = request;
+        this.update(item, { instance, model, ...afterMove(item, instance, model) });
         break;
+      }
     }
     return ok;
   }

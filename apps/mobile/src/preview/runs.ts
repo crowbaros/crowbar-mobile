@@ -202,8 +202,7 @@ function privateRetryThread() {
 function fullAccessThread() {
   return {
     thread: thread("full-access", "Tidy the timetable scripts", {
-      ...claude,
-      mode: "full-access",
+      mode: "unrestricted",
       updated: ago({ minutes: 25 }),
     }),
     turns: [

@@ -9,7 +9,11 @@ import {
 import { harnesses } from "./harnesses";
 
 const [harness] = harnesses;
-export const claude = { instance: "claude-code", model: "claude-opus-5-5" };
+export const claude = {
+  instance: "claude-code",
+  model: "claude-opus-5-5",
+  mode: "ask-first",
+};
 
 /** The host's `updated`, in seconds. Half a unit is added, so that no age is about to change. */
 export function ago({ minutes = 0, hours = 0, days = 0 }) {
@@ -28,7 +32,7 @@ export function thread(id: string, title: string, options: Partial<Thread> = {})
     instance: harness.id,
     model: harness.models[0].id,
     effort: "high",
-    mode: "ask-first",
+    mode: "workspace-write",
     archived: false,
     unread: false,
     working: false,
@@ -356,6 +360,7 @@ export function samples() {
         project: "notes",
         updated: ago({ days: 4 }),
         instance: "local",
+        mode: "ask-first",
         model: "local/coder-14b",
         effort: null,
       }),
@@ -363,6 +368,7 @@ export function samples() {
         project: "notes",
         updated: ago({ days: 45 }),
         instance: "opencode",
+        mode: "ask-first",
         model: "sample/orchard-3",
         archived: true,
       }),

@@ -3,7 +3,6 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 import { AuthError, Cache } from "@crowbar/client-runtime";
-import { Snapshot } from "@crowbar/contracts";
 import { directions, draft, history } from "../src/preview/fixtures";
 import { harnesses } from "../src/preview/harnesses";
 import { sampleClient } from "../src/preview/host";
@@ -54,7 +53,16 @@ test("every sample route opens with only its own data, and only preview links se
       continue;
     }
     const { snapshot, registration } = machine.getState();
-    assert.deepEqual(Snapshot.parse(snapshot), snapshot);
+    for (const { id, instance, model, effort, mode } of snapshot.threads) {
+      const offered = harnesses.find((h) => h.id === instance);
+      const efforts = offered?.models.find((m) => m.id === model)?.efforts;
+      assert.ok(efforts, id);
+      assert.ok(effort === null || efforts.some((e) => e.id === effort), id);
+      assert.ok(
+        offered?.modes.some((m) => m.id === mode),
+        id,
+      );
+    }
     assert.equal(registration.origin, "https://desktop.example.org");
     assert.equal(snapshot.threads.length === 0, scene === "empty");
     assert.equal(routes[0].name, "Threads");
