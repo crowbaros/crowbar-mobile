@@ -148,6 +148,27 @@ test("a dropped socket that recovers on its first retry is neither shown nor spo
   assert.deepEqual(spoken, ["Desk, Offline"]);
 });
 
+test("a title that moves between bars keeps its status, and one that goes away falls silent", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { settled, set, spoken, listeners } = connection();
+  let release = settled.subscribe(() => {});
+  t.mock.timers.tick(800);
+  assert.equal(settled.getState(), "offline");
+  release();
+  release = settled.subscribe(() => {});
+  assert.equal(settled.getState(), "offline");
+  t.mock.timers.tick(5000);
+  assert.deepEqual(spoken, ["Desk, Offline"]);
+
+  set("online", "live");
+  set("offline");
+  release();
+  assert.equal(listeners.size, 0);
+  t.mock.timers.tick(5000);
+  assert.equal(settled.getState(), null);
+  assert.deepEqual(spoken, ["Desk, Offline", "Desk, Live"]);
+});
+
 test("offline and its Reconnect outlast automatic retries that hang until the machine answers", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { settled, set, calls, spoken } = connection();

@@ -217,7 +217,9 @@ export class MachineClient {
   }
 
   reconnect() {
-    if (this.active && this.state.transport === "offline") void this.connect();
+    if (!this.active || this.state.transport !== "offline") return;
+    this.attempts = 0;
+    void this.connect();
   }
 
   discard() {

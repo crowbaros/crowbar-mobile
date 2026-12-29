@@ -314,9 +314,34 @@ test("reconnect skips the backoff wait without a second attempt, socket or orpha
   assert.equal(attempts, 2);
   assert.equal(sockets.length, 2);
 
+  auth.renew = async () => {
+    attempts++;
+    throw new Error("asleep");
+  };
+  sockets.at(-1)!.close();
+  for (let failed = 0; failed < 6; failed++) {
+    t.mock.timers.tick(30_000);
+    await flush();
+  }
+  machine.reconnect();
+  await flush();
+  const before = attempts;
+  t.mock.timers.tick(1000);
+  assert.equal(attempts, before + 1);
+  await flush();
+
+  auth.renew = async () => {
+    attempts++;
+    throw new RevokedError();
+  };
+  machine.reconnect();
+  await flush();
+  assert.equal(machine.getState().transport, "revoked");
+  const revoked = attempts;
+  machine.reconnect();
   machine.stop();
   machine.reconnect();
-  assert.equal(attempts, 2);
+  assert.equal(attempts, revoked);
 });
 
 test("a cold open uses SQLite immediately, with no credentials or private answers in its rows", async (t) => {

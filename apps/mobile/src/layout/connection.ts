@@ -81,6 +81,7 @@ export class SettledConnection {
   private announced?: ConnectionKind | null;
   private blip?: ReturnType<typeof setTimeout>;
   private dropped = false;
+  private idle?: ReturnType<typeof setTimeout>;
   private listeners = new Set<() => void>();
   private release?: () => void;
 
@@ -93,6 +94,7 @@ export class SettledConnection {
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
+    clearTimeout(this.idle);
     if (!this.release) {
       this.release = this.source.subscribe(() => this.settle());
       this.settle();
@@ -103,8 +105,11 @@ export class SettledConnection {
       this.release?.();
       this.release = undefined;
       this.clear();
-      this.shown = null;
-      this.announced = undefined;
+      // The title can move between bars, so forget what was shown only once it stays gone.
+      this.idle = setTimeout(() => {
+        this.shown = null;
+        this.announced = undefined;
+      }, BLIP_MS);
     };
   };
 
