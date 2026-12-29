@@ -616,13 +616,15 @@ test("a whole text is every page of it as its record stands, or nothing", async 
   assert.equal(await store.whole(output(), ["done"]), "one two three");
   assert.deepEqual(offsets(), [0, 4, 8]);
 
-  const cutShort = async () => {
+  const refusedTwice = async () => {
     await answer("one ", 4);
     await fail();
+    await fail();
   };
-  assert.equal(await whole("failed", cutShort), undefined);
+  assert.equal(await whole("failed", refusedTwice), undefined, "not the text it had before");
   const rest = async () => {
     await flush();
+    await answer("one ", 4);
     await answer("two");
   };
   assert.equal(await whole("failed", rest), "one two");

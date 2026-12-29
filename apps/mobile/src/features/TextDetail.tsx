@@ -108,7 +108,7 @@ function StepOutput({
           />
         ) : null}
         {prose ? (
-          <Markdown text={shown} turn={turn} rowKey={step.key} />
+          <Markdown text={shown} streaming={live} turn={turn} rowKey={step.key} />
         ) : (
           <View>
             {pieces.map((piece, index) => (
