@@ -510,5 +510,5 @@ test("header actions collapse by the width the detail really has", () => {
   assert.equal(collapsed(956, false, 124), false);
   assert.equal(collapsed(980, false), false);
   assert.equal(collapsed(980, true), true, "a 360pt detail beside the inspector");
-  assert.equal(collapsed(1194, true), false);
+  assert.equal(collapsed(1376, true), true, "any bar beside an inspector column");
 });

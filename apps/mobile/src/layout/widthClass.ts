@@ -31,13 +31,15 @@ export function classifyWidth(width: number): WidthClass {
   return "compact";
 }
 
-/** Whether the detail's bar has too little room for one button per action. */
+/**
+ * Whether the detail's bar has too little room for one button per action. Beside an inspector column
+ * it never has: react-native-screens subtracts both side columns twice when it sizes a bar view.
+ */
 export function collapsesHeaderActions(
   metrics: WorkspaceMetrics,
   inspectorColumnOpen: boolean,
 ): boolean {
-  const width = metrics.detailWidth - (inspectorColumnOpen ? metrics.inspectorWidth : 0);
-  return width < MIN_WIDTH_FOR_HEADER_BUTTONS;
+  return inspectorColumnOpen || metrics.detailWidth < MIN_WIDTH_FOR_HEADER_BUTTONS;
 }
 
 export function deriveWorkspaceMetrics(
