@@ -1,10 +1,20 @@
+import { useEffect } from "react";
 import type { Thread } from "@crowbar/contracts";
 import { ComposerBar } from "../components/ui";
+import { announcePoliteHint } from "../layout/platform";
 import { useAccess, useMachineValue, type useAction, type useLatestTurn } from "../layout/session";
 import { useChoices, useThreadChange } from "./choices";
 import { composerAction, SEND, tapped } from "./composerAction";
 import { replyControls } from "./content";
 import { changeProblem, changeUnderWay, CHOOSE_ACCESS, chipState } from "./modelChoice";
+
+/** Says a message once, when it comes up or changes. */
+function useAnnounced(message: string | undefined) {
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- pass a message that came up on screen to VoiceOver
+  useEffect(() => {
+    if (message) announcePoliteHint(message);
+  }, [message]);
+}
 
 /** Writes to a thread and shows how the Agent works on it. */
 export function ThreadComposer({
@@ -72,9 +82,13 @@ export function ThreadComposer({
   }
 
   const underWay = change?.status === "asked" || change?.status === "agreed" ? change : null;
+  const changing = underWay ? changeUnderWay(names, thread, underWay.choice) : undefined;
   const problem =
-    change?.status === "failed" ? changeProblem(names, thread, change.choice) : undefined;
+    change?.status === "failed" ? changeProblem(names, thread, change.choice) : error || undefined;
   const blocked = thread.mode === CHOOSE_ACCESS;
+  // The sheet shows these too and leaves the saying to this, which stays mounted beneath it.
+  useAnnounced(changing);
+  useAnnounced(problem);
   const saved = unsaved ? "Unsaved draft — free up storage" : "Draft saved on this device";
   return (
     <ComposerBar
@@ -87,15 +101,9 @@ export function ThreadComposer({
       inputLabel={live ? field : unsaved ? "Unsaved draft" : saved}
       placeholder={stopTurn ? "Steer…" : "Reply…"}
       statusHint={
-        !live
-          ? saved
-          : underWay
-            ? changeUnderWay(names, thread, underWay.choice)
-            : blocked
-              ? "Choose access before sending."
-              : undefined
+        !live ? saved : (changing ?? (blocked ? "Choose access before sending." : undefined))
       }
-      error={problem ?? (error || undefined)}
+      error={problem}
       chip={{
         ...chipState(names, thread, gone ? "Not available" : undefined),
         disabled: !live,
