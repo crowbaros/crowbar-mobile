@@ -364,6 +364,10 @@ test("a thought is named by its first words as they read, and names in code keep
       "Read the notes and stop_times.txt",
     "```ts\nconst a = 2 * 3 * 4;\n```": "const a = 2 * 3 * 4;",
     "**Still being writ": "Still being writ",
+    "Look at `__init__.py` first": "Look at __init__.py first",
+    "Pass `*args, **kwargs` on": "Pass *args, **kwargs on",
+    "**Checking `a_b_c` and *this***": "Checking a_b_c and this",
+    "2 ** 3 is eight": "2 ** 3 is eight",
     "---\n> 2. _Then_ snake_case_name": "Then snake_case_name",
   };
   for (const [text, line] of Object.entries(lines)) assert.equal(openingLine(text), line);

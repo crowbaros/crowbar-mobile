@@ -368,12 +368,22 @@ export function telling(preview: string, fromEnd: boolean): string | undefined {
 /** A line of Markdown as it reads, without the marks. */
 function plainLine(line: string) {
   if (/^\s*(?:`{3}|~{3})/.test(line)) return "";
-  return line
+  // Marks inside code are part of a name, so code sits out as a character no text has.
+  const codes: string[] = [];
+  const prose = line.replace(/\0/g, "").replace(/(`+)(.+?)(?<!`)\1(?!`)/g, (_, _mark, code) => {
+    codes.push(code);
+    return "\0";
+  });
+  return prose
     .replace(/^\s*(?:(?:#{1,6}|>|[-*+]|\d+[.)])\s+)+(?:\[[ xX]\]\s+)?/, "")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\*{2,}|~~|`+/g, "")
+    .replace(/`+/g, "")
+    .replace(/(\*{2,3}|~~)(?=\S)(.+?)(?<=\S)\1/g, "$2")
     .replace(/(^|[^\p{L}\p{N}_*])([*_]{1,3})(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_*])/gu, "$1$3")
+    // The end of a bold opening can be cut off.
+    .replace(/^(?:\*{2,3}|~~)(?=\S)/, "")
     .replace(/^[-=*_|:\s]+$/, "")
+    .replaceAll("\0", () => codes.shift() ?? "")
     .trim();
 }
 
