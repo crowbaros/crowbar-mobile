@@ -2,15 +2,17 @@ import { Client, RevokedError, type Cache, type Registration } from "@crowbar/cl
 import {
   type Event,
   type Frame,
+  type QueuedState,
   Reply,
   type Request,
+  type Row,
+  type State,
   type Thread,
   type Turn,
 } from "@crowbar/contracts";
 import {
   directions,
   draft,
-  harness,
   sampleChanges,
   sampleOutputs,
   samples,
@@ -18,17 +20,36 @@ import {
   thread,
   turn,
 } from "./fixtures";
+import { harnesses } from "./harnesses";
 import { sampleImages } from "./images";
 import { markdownSample, streamedMarkdown } from "./markdown";
+import { runAnswers, runThreads } from "./runs";
 import type { Scene } from "./scenes";
 
 const machineId = "a".repeat(32);
 const pageSize = 3;
 const textPageSize = 16_000;
 const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offline: 1500 };
+const choicesDelay = 900;
 const imageDelay = (image: string) => (image === "slow" ? 8000 : 400);
 const ok: Reply = { type: "ok" };
+const wordsPerTick = 3;
+const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] }>> = {
+  ...sceneThreads,
+  ...runThreads,
+};
 const noChanges = { files: 0, incomplete: false, with_others: 0 };
+
+const settled = new Set<QueuedState>(["sent", "dropped", "removed", "uncertain"]);
+
+function settle(row: Row, state: State) {
+  if (row.type === "work" && row.work.state === "running") row.work.state = state;
+  if (row.type !== "subagent" || row.state !== "running") return;
+  row.state = state;
+  for (const item of row.items) {
+    if (item.type === "work" && item.work.state === "running") item.work.state = state;
+  }
+}
 
 export function sampleClient(cache: Cache, scene: Scene) {
   const host = new SampleHost(scene);
@@ -59,13 +80,15 @@ class SampleHost {
   private data = samples();
   private sequence = 0;
   private emit?: (frame: Frame) => void;
-  private stream?: ReturnType<typeof setInterval>;
-  private remaining = directions.match(/\S+\s*/g) ?? [];
+  private streams = new Map<string, ReturnType<typeof setInterval>>();
+  /** The text each running thread has yet to say. A running thread without any stays as it is. */
+  private remaining = new Map<string, string[]>([["stream", directions.match(/\S+\s*/g) ?? []]]);
   private first = true;
   private restarted = false;
   private textReads = new Map<string, number>();
 
   private asleep: boolean;
+  private refusedSecret = false;
   private failedImages = new Set<string>();
 
   constructor(private scene: Scene) {
@@ -74,12 +97,19 @@ class SampleHost {
     if (scene === "markdown") this.data = markdownSample(false);
     if (scene === "markdown-stream") {
       this.data = markdownSample(true);
-      this.remaining = streamedMarkdown.match(/[^]{1,24}/g) ?? [];
+      this.remaining.set("markdown", streamedMarkdown.match(/[^]{1,24}/g) ?? []);
     }
-    if (scene === "images" || scene === "outcomes" || scene === "queued") {
-      const { thread, turns } = sceneThreads[scene]();
-      this.data.threads.push(thread);
-      this.data.turns.push(...turns);
+    const sample = sceneSamples[scene]?.();
+    if (sample) {
+      this.data.threads.push(sample.thread);
+      this.data.turns.push(...sample.turns);
+    }
+    for (const [id, text] of Object.entries(runAnswers)) {
+      const words = text.match(/\s*\S+/g) ?? [];
+      const ticks = Array.from({ length: Math.ceil(words.length / wordsPerTick) }, (_, i) =>
+        words.slice(i * wordsPerTick, (i + 1) * wordsPerTick).join(""),
+      );
+      this.remaining.set(id, ticks);
     }
   }
 
@@ -131,8 +161,7 @@ class SampleHost {
       close: () => {
         clearTimeout(open);
         if (this.emit === receive) {
-          clearInterval(this.stream);
-          this.stream = undefined;
+          for (const id of this.streams.keys()) this.stopStream(id);
           this.emit = undefined;
         }
       },
@@ -174,10 +203,17 @@ class SampleHost {
     this.publish({ type: "turn", turn: next });
   }
 
+  private stopStream(id: string) {
+    clearInterval(this.streams.get(id));
+    this.streams.delete(id);
+  }
+
+  /** Runs on once nothing is waiting for an answer. */
   private streamAnswer(item: Thread, row: Turn) {
-    if (this.stream || row.state !== "running") return;
-    this.stream = setInterval(() => {
-      const text = this.remaining.shift();
+    const remaining = this.remaining.get(item.id);
+    if (!remaining || this.streams.has(item.id) || item.pending.length > 0) return;
+    const timer = setInterval(() => {
+      const text = remaining.shift();
       if (text) {
         row.answer += text;
         this.publish({
@@ -190,14 +226,31 @@ class SampleHost {
         this.finish(item, row, "done");
       }
     }, 340);
+    this.streams.set(item.id, timer);
   }
 
+  /** Settles what the turn left open, as the host does. Queued messages follow a finished turn. */
   private finish(item: Thread, row: Turn, state: "stopped" | "done") {
-    clearInterval(this.stream);
-    this.stream = undefined;
+    this.stopStream(item.id);
+    const waiting = row.queued.filter((queued) => !settled.has(queued.state));
+    for (const queued of waiting) queued.state = state === "done" ? "sent" : "dropped";
+    for (const open of row.rows) settle(open, state);
     row.state = state;
     this.publish({ type: "turn", turn: row });
-    this.update(item, { working: false });
+    this.update(item, { working: false, pending: [] });
+    if (state === "done") for (const { text } of waiting) this.respond(item, text);
+  }
+
+  private respond(item: Thread, message: string) {
+    const count = this.data.turns.filter((t) => t.thread === item.id).length;
+    const row = turn(
+      item.id,
+      count + 1,
+      message,
+      "This reply stays in the preview. Open the sample again to reset the conversation.",
+    );
+    this.data.turns.push(row);
+    this.publish({ type: "turn", turn: row });
   }
 
   private send({ target, text }: Extract<Request, { type: "send" }>): Reply {
@@ -213,8 +266,11 @@ class SampleHost {
         : this.data.threads.find((t) => t.id === target.thread);
     if (!item || item.archived) throw new Error("Unavailable sample thread");
     if (target.type === "new") this.data.threads.push(item);
-    const turns = this.data.turns.filter((t) => t.thread === item.id);
-    const latest = turns.at(-1);
+    this.update(item, {
+      updated: String(Math.floor(Date.now() / 1000)),
+      order: String(this.sequence),
+    });
+    const latest = this.data.turns.filter((t) => t.thread === item.id).at(-1);
     if (latest?.state === "running") {
       latest.rows.push({
         type: "steer",
@@ -223,15 +279,7 @@ class SampleHost {
       });
       this.publish({ type: "turn", turn: latest });
     } else {
-      this.update(item, { updated: String(101 + this.sequence) });
-      const row = turn(
-        item.id,
-        turns.length + 1,
-        text,
-        "This reply stays in the preview. Open the sample again to reset the conversation.",
-      );
-      this.data.turns.push(row);
-      this.publish({ type: "turn", turn: row });
+      this.respond(item, text);
     }
     return { type: "sent", thread: item.id };
   }
@@ -252,6 +300,9 @@ class SampleHost {
   }
 
   async request(_registration: Registration, request: Request): Promise<Reply> {
+    if (request.type === "choices") {
+      await new Promise((resolve) => setTimeout(resolve, choicesDelay));
+    }
     if (request.type === "read_image") {
       await new Promise((resolve) => setTimeout(resolve, imageDelay(request.image)));
     }
@@ -273,7 +324,7 @@ class SampleHost {
       case "projects":
         return { type: "projects", cursor, projects: this.data.projects };
       case "choices":
-        return { type: "choices", cursor, instances: [harness] };
+        return { type: "choices", cursor, instances: [...harnesses] };
       case "threads":
         return {
           type: "threads",
@@ -291,8 +342,7 @@ class SampleHost {
         const { before } = request;
         const page = turns.filter((t) => !before || BigInt(t.turn) < BigInt(before));
         const current = page.at(-1);
-        if (current?.state === "running" && item.id !== "work" && item.id !== "queued")
-          this.streamAnswer(item, current);
+        if (current?.state === "running") this.streamAnswer(item, current);
         return {
           type: "turns",
           cursor,
@@ -312,11 +362,24 @@ class SampleHost {
       case "read_image":
         return { type: "image", cursor, ...this.image(request.image) };
       case "answer":
-      case "answer_secret":
+      case "answer_secret": {
+        if (
+          this.scene === "private-retry" &&
+          request.type === "answer_secret" &&
+          !this.refusedSecret
+        ) {
+          this.refusedSecret = true;
+          throw new Error("Sample answer failure");
+        }
         this.update(item, {
           pending: item.pending.filter((p) => p.id !== request.prompt),
         });
+        const current = turns.at(-1);
+        if (current?.state !== "running") break;
+        if (request.answer === "cancel") this.finish(item, current, "stopped");
+        else this.streamAnswer(item, current);
         break;
+      }
       case "stop": {
         const current = turns.find((t) => t.turn === request.turn && t.state === "running");
         if (current) this.finish(item, current, "stopped");

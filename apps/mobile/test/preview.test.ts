@@ -3,7 +3,9 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 import { AuthError, Cache } from "@crowbar/client-runtime";
-import { directions, draft, harness, history } from "../src/preview/fixtures";
+import { Snapshot } from "@crowbar/contracts";
+import { directions, draft, history } from "../src/preview/fixtures";
+import { harnesses } from "../src/preview/harnesses";
 import { sampleClient } from "../src/preview/host";
 import { previewRoutes, previewSpec, scenes, type Scene } from "../src/preview/scenes";
 
@@ -52,6 +54,7 @@ test("every sample route opens with only its own data, and only preview links se
       continue;
     }
     const { snapshot, registration } = machine.getState();
+    assert.deepEqual(Snapshot.parse(snapshot), snapshot);
     assert.equal(registration.origin, "https://desktop.example.org");
     assert.equal(snapshot.threads.length === 0, scene === "empty");
     assert.equal(routes[0].name, "Threads");
@@ -187,9 +190,9 @@ test("a new sample conversation can be renamed and archived without altering oth
     target: {
       type: "new",
       project: null,
-      instance: harness.id,
-      model: harness.models[0].id,
-      mode: harness.modes[0].id,
+      instance: harnesses[0].id,
+      model: harnesses[0].models[0].id,
+      mode: harnesses[0].modes[0].id,
       effort: null,
     },
     text: "Plan a walk",
