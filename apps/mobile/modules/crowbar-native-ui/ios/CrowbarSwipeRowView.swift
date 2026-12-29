@@ -149,11 +149,19 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
 
   // MARK: Layout
 
+  /// How far the last action's full swipe may sit past the resting buttons.
+  private static let fullSwipeGap: CGFloat = 24
+  private var longestFullSwipe: CGFloat { bounds.width * 0.8 }
   private var buttonWidth: CGFloat {
-    min(116, UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 84))
+    let preferred = min(116, UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 84))
+    // An open row has to rest short of the full swipe, or touching it again would perform one.
+    let room = max(0, longestFullSwipe - Self.fullSwipeGap) / CGFloat(max(1, buttons.count))
+    return min(preferred, room)
   }
   private var actionsWidth: CGFloat { buttonWidth * CGFloat(buttons.count) }
-  private var fullSwipeDistance: CGFloat { max(bounds.width * 0.6, actionsWidth + 24) }
+  private var fullSwipeDistance: CGFloat {
+    max(bounds.width * 0.6, actionsWidth + Self.fullSwipeGap)
+  }
   private var canSwipe: Bool { !disabled && !buttons.isEmpty }
 
   override func didAddSubview(_ subview: UIView) {
@@ -268,7 +276,10 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
   private func close(animated: Bool) {
     armed = false
     // An animated close may already be on its way, and restarting it would snap the row shut.
-    guard revealed != 0 || (!animated && animator != nil) else { return }
+    guard revealed != 0 || (!animated && animator != nil) else {
+      if animator == nil { settled() }
+      return
+    }
     setRevealed(0, animated: animated)
   }
 
@@ -316,6 +327,7 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
         perform(primary.id)
         return
       }
+      armed = false
       let velocity = -pan.velocity(in: self).x
       let projected = revealed + velocity * 0.15
       let open = projected > actionsWidth / 2
