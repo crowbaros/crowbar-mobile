@@ -8,6 +8,7 @@ import {
   createOutputStore,
   isCurrent,
   outputKey,
+  standsFor,
   type OutputItem,
 } from "../src/features/outputStore.ts";
 import { rootSelection, threadExit } from "../src/features/threadOrder.ts";
@@ -547,6 +548,9 @@ test("a text the host cuts once its turn ends stays in full until as much of it 
   void store.ensure(output(), ["done"]);
   await answer("one ", 4);
   assert.deepEqual(shown("done"), ["one two three", null, "outdated", "loading"]);
+  const { copy } = store.get(outputKey(output()));
+  const standsIn = (start: string) => standsFor(copy!, start, false);
+  assert.deepEqual(["one two", "one two three four", "two"].map(standsIn), [true, false, false]);
   await answer("two three four", 18);
   assert.deepEqual(shown("done"), ["one two three four", 18, "current", "idle"]);
   assert.deepEqual(offsets(), [0, 4]);

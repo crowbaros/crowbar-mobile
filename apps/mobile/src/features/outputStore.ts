@@ -61,6 +61,11 @@ export function isCurrent(copy: OutputCopy, version: Version) {
   return sameVersion(copy.version, version);
 }
 
+/** An older copy stands in for the start the record carries only while it goes on from that start. */
+export function standsFor(copy: OutputCopy, start: string, current: boolean) {
+  return current || copy.text.startsWith(start);
+}
+
 /** Hermes stores text as one or two bytes a character. Counting two never undercounts. */
 function bytes({ copy }: OutputState) {
   if (!copy) return 0;
