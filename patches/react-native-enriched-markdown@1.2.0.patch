@@ -64,10 +64,24 @@ index e51807d057d4302889b0598b2e9a3cdc21d2e20c..33c3730aac6fa212a32a039f75d11269
          while(indent > (int) indent_chunk_size) {
              ENRMRKD_TEXT(text_type, indent_chunk_str, indent_chunk_size);
 diff --git a/cpp/parser/MD4CParser.cpp b/cpp/parser/MD4CParser.cpp
-index 55678501d81b6aa23d2e8aec638bbf510123947a..d6cd5dd4edd86a1e263eaa45121a665c4dfee64a 100644
+index 55678501d81b6aa23d2e8aec638bbf510123947a..a2a44c68abb09ebc434d121aa683bb2e380fb3fa 100644
 --- a/cpp/parser/MD4CParser.cpp
 +++ b/cpp/parser/MD4CParser.cpp
-@@ -420,7 +420,9 @@ public:
+@@ -125,7 +125,12 @@ public:
+   void pushNode(std::shared_ptr<MarkdownASTNode> node) {
+     flushText();
+     if (node && !nodeStack.empty()) {
+-      nodeStack.back()->addChild(node);
++      // Crowbar: everything downstream recurses, so a few kilobytes of nested markers would overflow the stack.
++      // Past this depth a node's contents join its parent.
++      if (nodeStack.size() > 100)
++        node = nodeStack.back();
++      else
++        nodeStack.back()->addChild(node);
+       nodeStack.push_back(std::move(node));
+     }
+   }
+@@ -420,7 +425,9 @@ public:
        }
  
        case ENRMRKD_SPAN_IMG: {
@@ -78,7 +92,7 @@ index 55678501d81b6aa23d2e8aec638bbf510123947a..d6cd5dd4edd86a1e263eaa45121a665c
          if (detail) {
            auto *imgDetail = static_cast<ENRMRKD_SPAN_IMG_DETAIL *>(detail);
            std::string url = impl->getAttributeText(&imgDetail->src);
-@@ -479,6 +481,9 @@ public:
+@@ -479,6 +486,9 @@ public:
        return 1;
      auto *impl = static_cast<Impl *>(userdata);
  
@@ -88,7 +102,73 @@ index 55678501d81b6aa23d2e8aec638bbf510123947a..d6cd5dd4edd86a1e263eaa45121a665c
      if (!impl->nodeStack.empty()) {
        impl->popNode();
      }
-@@ -904,7 +909,8 @@ std::shared_ptr<MarkdownASTNode> MD4CParser::parse(const std::string &markdown,
+@@ -879,6 +889,65 @@ void promoteVideosFromListItems(MarkdownASTNode &node) {
+   }
+ }
+ 
++// Crowbar: the hosts lay a list out as text, so code in one could never be a real code block. Each code block moves
++// up to stand between the items around it, and an ordered list carries its numbers on. Whatever follows code in the
++// same item moves up too, since a second item would give it a marker of its own.
++NodeList splitAtCode(const std::shared_ptr<MarkdownASTNode> &node) {
++  const bool isItem = node->type == NodeType::ListItem;
++  const bool isOrdered = node->type == NodeType::OrderedList;
++  if (!isItem && !isOrdered && node->type != NodeType::UnorderedList)
++    return {node};
++
++  NodeList parts;
++  std::shared_ptr<MarkdownASTNode> open;
++  auto start = node->attributes.find("start");
++  long number = start == node->attributes.end() ? 1 : std::atol(start->second.c_str());
++  auto append = [&](std::shared_ptr<MarkdownASTNode> child) {
++    if (!open) {
++      open = std::make_shared<MarkdownASTNode>(node->type);
++      open->attributes = node->attributes;
++      if (isOrdered)
++        open->setAttribute("start", std::to_string(number));
++      parts.push_back(open);
++    }
++    open->addChild(std::move(child));
++  };
++
++  bool movedUp = false;
++  for (auto &child : node->children) {
++    for (auto &part : splitAtCode(child)) {
++      if (isItem ? !movedUp && part->type != NodeType::CodeBlock : part->type == NodeType::ListItem) {
++        append(std::move(part));
++        continue;
++      }
++      if (isItem && !open) {
++        // The hosts draw no marker for an empty item, and this one's number matters.
++        auto blank = std::make_shared<MarkdownASTNode>(NodeType::Text);
++        blank->content = "\u00A0";
++        append(std::move(blank));
++      }
++      movedUp = true;
++      if (!isItem)
++        open = nullptr;
++      if (isBlockNode(*part)) {
++        part->attributes.erase("tight");
++        parts.push_back(std::move(part));
++      }
++    }
++    number++;
++  }
++  return parts.empty() ? NodeList{node} : parts;
++}
++
++void liftCodeFromLists(MarkdownASTNode &root) {
++  NodeList children;
++  for (auto &child : root.children) {
++    for (auto &part : splitAtCode(child))
++      children.push_back(std::move(part));
++  }
++  root.children = std::move(children);
++}
++
+ } // anonymous namespace
+ 
+ MD4CParser::MD4CParser() : impl_(std::make_unique<Impl>()) {}
+@@ -904,7 +973,8 @@ std::shared_ptr<MarkdownASTNode> MD4CParser::parse(const std::string &markdown,
    impl_->reset(estimatedDepth);
    impl_->inputText = markdown.c_str();
  
@@ -98,6 +178,14 @@ index 55678501d81b6aa23d2e8aec638bbf510123947a..d6cd5dd4edd86a1e263eaa45121a665c
    if (isGFM) {
      flags |= ENRMRKD_FLAG_TABLES | ENRMRKD_FLAG_TASKLISTS;
    }
+@@ -961,6 +1031,7 @@ std::shared_ptr<MarkdownASTNode> MD4CParser::parse(const std::string &markdown,
+     promoteDisplayMathFromParagraphs(*impl_->root);
+     wrapListItemInlineRuns(*impl_->root);
+     promoteVideosFromListItems(*impl_->root);
++    liftCodeFromLists(*impl_->root);
+   }
+ 
+   return impl_->root ? impl_->root : std::make_shared<MarkdownASTNode>(NodeType::Document);
 diff --git a/ios/EnrichedMarkdown.mm b/ios/EnrichedMarkdown.mm
 index feaff1d913867d8eb151b3e0e2ef7757a537c5c3..5635ac68ef793495ebad69658f007908199301bb 100644
 --- a/ios/EnrichedMarkdown.mm
@@ -167,10 +255,20 @@ index 7a49023fe493438ee84dd42c10535d1506f6ca4e..2c72b02476961d22828315f6d0103565
  
        xOffset += columnWidth;
 diff --git a/ios/utils/ENRMLinkContextMenus.m b/ios/utils/ENRMLinkContextMenus.m
-index cd9ce734a001eaf68faa2ccbc2c1421c451bf03c..0e4d6700ba8b850461fc2b4e73e1f67e4a77d574 100644
+index cd9ce734a001eaf68faa2ccbc2c1421c451bf03c..79992777372dcae2c5e4b199a172e57bfa87c2f6 100644
 --- a/ios/utils/ENRMLinkContextMenus.m
 +++ b/ios/utils/ENRMLinkContextMenus.m
-@@ -166,8 +166,11 @@ UITextItemMenuConfiguration *ENRMLinkMenuConfigurationForTextItem(UITextView *te
+@@ -93,7 +93,8 @@
+       action.attributes |= UIMenuElementAttributesDestructive;
+     [actions addObject:action];
+   }
+-  return [UIMenu menuWithTitle:title ?: @"" children:actions];
++  // Crowbar: the link's own words can name another site, so the menu shows where it really goes.
++  return [UIMenu menuWithTitle:url children:actions];
+ }
+ #endif
+ @end
+@@ -166,8 +167,11 @@ UITextItemMenuConfiguration *ENRMLinkMenuConfigurationForTextItem(UITextView *te
      return nil;
    NSString *url = linkURLAtRange(textView, textItem.range);
    UIMenu *menu = [menus menuForURL:url title:linkTitleAtIndex(textView.textStorage, textItem.range.location)];
@@ -184,7 +282,7 @@ index cd9ce734a001eaf68faa2ccbc2c1421c451bf03c..0e4d6700ba8b850461fc2b4e73e1f67e
      if (onLinkLongPress)
        onLinkLongPress(url);
 diff --git a/ios/utils/MarkdownASTSerializer.m b/ios/utils/MarkdownASTSerializer.m
-index ffdee1a5e8d3f418fb4df213d08842b78c47fe6b..f0df2069ce69238ff48f1819ebe9c20f160dff85 100644
+index ffdee1a5e8d3f418fb4df213d08842b78c47fe6b..dcfc60bc7889e25556ae621ecd7bae4d4a57915d 100644
 --- a/ios/utils/MarkdownASTSerializer.m
 +++ b/ios/utils/MarkdownASTSerializer.m
 @@ -1,6 +1,7 @@
@@ -222,6 +320,15 @@ index ffdee1a5e8d3f418fb4df213d08842b78c47fe6b..f0df2069ce69238ff48f1819ebe9c20f
  
      case MarkdownNodeTypeLink: {
        if ([node.attributes[@"recognizedLink"] isEqualToString:@"true"]) {
+@@ -94,7 +97,7 @@ static void serializeNode(MarkdownASTNode *node, NSMutableString *buffer)
+       NSString *url = node.attributes[@"url"] ?: @"";
+       [buffer appendString:@"["];
+       serializeChildren(node, buffer);
+-      [buffer appendFormat:@"](%@)", url];
++      [buffer appendFormat:@"](%@)", ENRMMarkdownDestination(url)];
+       break;
+     }
+ 
 @@ -330,7 +333,8 @@ NSString *markdownFromASTNodeChildren(MarkdownASTNode *node)
      return @"";
    NSMutableString *buffer = [NSMutableString string];
@@ -232,16 +339,54 @@ index ffdee1a5e8d3f418fb4df213d08842b78c47fe6b..f0df2069ce69238ff48f1819ebe9c20f
  }
  
  NSString *markdownFromBlockquoteNode(MarkdownASTNode *node)
+diff --git a/ios/utils/MarkdownAccessibilityElementBuilder.m b/ios/utils/MarkdownAccessibilityElementBuilder.m
+index ccdffff183c327915fb028e4647642de8d12afb3..bbf051d57eeaed88d74d434e328b7f08fb286e53 100644
+--- a/ios/utils/MarkdownAccessibilityElementBuilder.m
++++ b/ios/utils/MarkdownAccessibilityElementBuilder.m
+@@ -130,15 +130,21 @@ static const CGFloat kFocusRectPadding = 2.0;
+       if ([attachment isKindOfClass:ENRMLinkPillAttachment.class])
+         label = [(ENRMLinkPillAttachment *)attachment linkAccessibilityLabel];
+     }
+-    [elements addObject:[self createElementForRange:itemRange
+-                                               type:type
+-                                               text:label
+-                                           isLinked:[item[@"isLinked"] boolValue]
+-                                            heading:0
+-                                           listInfo:listInfo
+-                                             labels:labels
+-                                               view:textView
+-                                          container:container]];
++    UIAccessibilityElement *element = [self createElementForRange:itemRange
++                                                             type:type
++                                                             text:label
++                                                         isLinked:[item[@"isLinked"] boolValue]
++                                                          heading:0
++                                                         listInfo:listInfo
++                                                           labels:labels
++                                                             view:textView
++                                                        container:container];
++    // Crowbar: VoiceOver reads where a link goes when its words do not already say so.
++    NSString *url = item[@"url"];
++    if (url.length > 0 && ![url isEqualToString:label])
++      element.accessibilityValue =
++          element.accessibilityValue ? [NSString stringWithFormat:@"%@, %@", url, element.accessibilityValue] : url;
++    [elements addObject:element];
+     segmentStart = NSMaxRange(itemRange);
+   }
+ 
 diff --git a/ios/utils/MarkdownExtractor.h b/ios/utils/MarkdownExtractor.h
-index 4c97df85b6ebd39a9c4ec7ed884c2186db44e4cf..7f1e8f7cc3b99c54770553e782c05e84fc20a817 100644
+index 4c97df85b6ebd39a9c4ec7ed884c2186db44e4cf..5e2e315b3224d3c49ea18411e8c52b31c737d1da 100644
 --- a/ios/utils/MarkdownExtractor.h
 +++ b/ios/utils/MarkdownExtractor.h
-@@ -10,6 +10,12 @@ extern "C" {
+@@ -10,6 +10,15 @@ extern "C" {
  /// Extracts markdown from an attributed string (best-effort reconstruction).
  NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attributedText, NSRange range);
  
 +/// Crowbar: literal text as Markdown source, with a backslash before every character that would become markup.
 +NSString *ENRMEscapeMarkdown(NSString *text, BOOL atLineStart);
++
++/// Crowbar: a link's address as Markdown source, in angle brackets when it would otherwise end early.
++NSString *ENRMMarkdownDestination(NSString *url);
 +
 +/// Crowbar: a code span whose backticks are longer than any run inside it.
 +NSString *ENRMMarkdownCodeSpan(NSString *code);
@@ -250,10 +395,10 @@ index 4c97df85b6ebd39a9c4ec7ed884c2186db44e4cf..7f1e8f7cc3b99c54770553e782c05e84
  }
  #endif
 diff --git a/ios/utils/MarkdownExtractor.m b/ios/utils/MarkdownExtractor.m
-index 90c84501b4d7ab30e7e370cfb17867b60a417350..1049f7504a5d7878b14f6705d2ffb3c3ea0ebe1b 100644
+index 90c84501b4d7ab30e7e370cfb17867b60a417350..b2fb281ce6aeb3da880b1f97121878c75ba8e156 100644
 --- a/ios/utils/MarkdownExtractor.m
 +++ b/ios/utils/MarkdownExtractor.m
-@@ -83,6 +83,112 @@ static void extractFontTraits(NSDictionary *attrs, BOOL *isBold, BOOL *isItalic,
+@@ -83,6 +83,124 @@ static void extractFontTraits(NSDictionary *attrs, BOOL *isBold, BOOL *isItalic,
    }
  }
  
@@ -286,9 +431,11 @@ index 90c84501b4d7ab30e7e370cfb17867b60a417350..1049f7504a5d7878b14f6705d2ffb3c3
 +
 +    switch (c) {
 +      case '\\':
-+        escape = next == 0 || (next < 128 && ispunct(next));
++        escape = next == 0 || next == '\n' || next == 0x2028 || (next < 128 && ispunct(next));
 +        break;
 +      case '`':
++      case '[':
++      case ']':
 +        escape = YES;
 +        break;
 +      case '*':
@@ -299,13 +446,9 @@ index 90c84501b4d7ab30e7e370cfb17867b60a417350..1049f7504a5d7878b14f6705d2ffb3c3
 +        escape = !(isBlankOrBreak(previous) && isBlankOrBreak(next)) &&
 +                 !(isWordCharacter(previous) && isWordCharacter(next));
 +        break;
-+      case '[':
 +      case '>':
 +      case '=':
 +        escape = first;
-+        break;
-+      case ']':
-+        escape = next == '(';
 +        break;
 +      case '<':
 +        escape = next == '/' || next == '!' || next == '?' || (next < 128 && isalpha(next));
@@ -350,6 +493,17 @@ index 90c84501b4d7ab30e7e370cfb17867b60a417350..1049f7504a5d7878b14f6705d2ffb3c3
 +  return result;
 +}
 +
++NSString *ENRMMarkdownDestination(NSString *url)
++{
++  if ([url rangeOfString:@"[\\s()<>\\\\]|&#?\\w+;" options:NSRegularExpressionSearch].location == NSNotFound)
++    return url;
++  NSString *escaped = [url stringByReplacingOccurrencesOfString:@"[<>\\\\]|&(?=#?\\w+;)"
++                                                     withString:@"\\\\$0"
++                                                        options:NSRegularExpressionSearch
++                                                          range:NSMakeRange(0, url.length)];
++  return [NSString stringWithFormat:@"<%@>", escaped];
++}
++
 +NSString *ENRMMarkdownCodeSpan(NSString *code)
 +{
 +  NSUInteger longest = 0;
@@ -359,14 +513,17 @@ index 90c84501b4d7ab30e7e370cfb17867b60a417350..1049f7504a5d7878b14f6705d2ffb3c3
 +    longest = MAX(longest, run);
 +  }
 +  NSString *ticks = [@"" stringByPaddingToLength:longest + 1 withString:@"`" startingAtIndex:0];
-+  NSString *space = [code hasPrefix:@"`"] || [code hasSuffix:@"`"] ? @" " : @"";
++  // The reader takes one space off each end when both have one and something else is between them.
++  const BOOL losesSpaces = [code hasPrefix:@" "] && [code hasSuffix:@" "] &&
++                           [code stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length > 0;
++  NSString *space = [code hasPrefix:@"`"] || [code hasSuffix:@"`"] || losesSpaces ? @" " : @"";
 +  return [NSString stringWithFormat:@"%@%@%@%@%@", ticks, space, code, space, ticks];
 +}
 +
  static NSString *applyInlineFormatting(NSString *text, BOOL isBold, BOOL isItalic, BOOL isMonospace,
                                         BOOL isStrikethrough, BOOL isUnderline, BOOL isSuperscript, BOOL isSubscript,
                                         BOOL isHighlight, NSString *linkURL)
-@@ -91,7 +197,7 @@ static NSString *applyInlineFormatting(NSString *text, BOOL isBold, BOOL isItali
+@@ -91,7 +209,7 @@ static NSString *applyInlineFormatting(NSString *text, BOOL isBold, BOOL isItali
  
    // Innermost first
    if (isMonospace && !linkURL) {
@@ -375,7 +532,16 @@ index 90c84501b4d7ab30e7e370cfb17867b60a417350..1049f7504a5d7878b14f6705d2ffb3c3
    }
    if (isStrikethrough) {
      result = [NSMutableString stringWithFormat:@"~~%@~~", result];
-@@ -240,8 +346,20 @@ NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attr
+@@ -112,7 +230,7 @@ static NSString *applyInlineFormatting(NSString *text, BOOL isBold, BOOL isItali
+     result = [NSMutableString stringWithFormat:@"**%@**", result];
+   }
+   if (linkURL) {
+-    result = [NSMutableString stringWithFormat:@"[%@](%@)", result, linkURL];
++    result = [NSMutableString stringWithFormat:@"[%@](%@)", result, ENRMMarkdownDestination(linkURL)];
+   }
+   if (isHighlight) {
+     result = [NSMutableString stringWithFormat:@"==%@==", result];
+@@ -240,8 +358,20 @@ NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attr
                              currentHeadingType = markdownType;
                              headingContent = [NSMutableString string];
                            }
@@ -398,7 +564,7 @@ index 90c84501b4d7ab30e7e370cfb17867b60a417350..1049f7504a5d7878b14f6705d2ffb3c3
                            return;
                          } else if (currentHeadingType) {
                            flushHeading();
-@@ -318,10 +436,23 @@ NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attr
+@@ -318,10 +448,23 @@ NSString *_Nullable extractMarkdownFromAttributedString(NSAttributedString *attr
  
                          BOOL isHighlight = [attrs[HighlightAttributeName] boolValue];
                          NSString *linkURL = recognizedLink ? nil : attrs[NSLinkAttributeName];
@@ -447,10 +613,10 @@ index eed3c4a290e77035d9622fe7b50024d0545bd836..ac7509460c0a9b0378220ed4b9f142b6
  
  #pragma mark - Content Extraction
 diff --git a/ios/views/EnrichedMarkdownInternalText.m b/ios/views/EnrichedMarkdownInternalText.m
-index 3ff997148c77d5cbdf885b7536f444947547de1c..17f437d8bd02813c9ec36a37f97fa11388e61850 100644
+index 3ff997148c77d5cbdf885b7536f444947547de1c..1c00f8fe27bed3c16226026a2f39a3d5422df9b2 100644
 --- a/ios/views/EnrichedMarkdownInternalText.m
 +++ b/ios/views/EnrichedMarkdownInternalText.m
-@@ -82,6 +82,32 @@
+@@ -82,6 +82,35 @@
    _spoilerManager.spoilerOverlay = spoilerOverlay;
  }
  
@@ -464,6 +630,9 @@ index 3ff997148c77d5cbdf885b7536f444947547de1c..17f437d8bd02813c9ec36a37f97fa113
 +    return NO;
 +  NSTextStorage *storage = _textView.textStorage;
 +  NSUInteger shared = [storage.string commonPrefixWithString:text.string options:NSLiteralSearch].length;
++  // Two characters can share only the first half of a surrogate pair.
++  if (shared > 0 && CFStringIsSurrogateHighCharacter([text.string characterAtIndex:shared - 1]))
++    shared--;
 +  if (NSMaxRange(selected) > shared)
 +    return NO;
 +
@@ -483,7 +652,7 @@ index 3ff997148c77d5cbdf885b7536f444947547de1c..17f437d8bd02813c9ec36a37f97fa113
  - (void)applyAttributedText:(NSMutableAttributedString *)text context:(RenderContext *)context
  {
    NSLayoutManager *layoutManager = _textView.layoutManager;
-@@ -94,7 +120,10 @@
+@@ -94,7 +123,10 @@
    _accessibilityElements = nil;
    _accessibilityNeedsRebuild = YES;
  

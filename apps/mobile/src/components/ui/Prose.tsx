@@ -4,6 +4,7 @@ import {
   EnrichedMarkdownText,
   type LinkPressEvent,
   type MarkdownCodeBlock,
+  type MarkdownLinkOccurrence,
   type MarkdownStyle,
   type LinkContextMenuItem,
 } from "react-native-enriched-markdown";
@@ -128,12 +129,14 @@ export function Prose({
   streaming = false,
   linkMenu,
   onLinkPress,
+  onLinksChange,
   renderCode,
 }: {
   readonly markdown: string;
   readonly streaming?: boolean;
   readonly linkMenu?: Record<string, LinkContextMenuItem[]>;
   readonly onLinkPress: (event: LinkPressEvent) => void;
+  readonly onLinksChange?: (links: readonly MarkdownLinkOccurrence[]) => void;
   readonly renderCode: (block: MarkdownCodeBlock) => ReactElement;
 }) {
   const theme = useTheme();
@@ -147,6 +150,7 @@ export function Prose({
       streamingAnimation={streaming}
       renderers={{ code: renderCode }}
       onLinkPress={onLinkPress}
+      onLinksChange={onLinksChange}
       linkContextMenuItems={linkMenu}
       // A long-press preview would fetch the page without a tap.
       enableLinkPreview={false}

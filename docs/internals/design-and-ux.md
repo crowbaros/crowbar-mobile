@@ -38,8 +38,8 @@ Crowbar mobile supports **System, Light, and Dark** appearances. (Warm Paper is 
 
 - The Agent's prose is full width with no box. What the person wrote sits in a quiet bubble on the trailing side.
 - **Prose and code have separate selections.** One native selection runs through neighboring paragraphs, headings and lists. It ends at a code block, table, quote or note box, because the renderer draws each of those in its own view. A code block has its own selection, because it scrolls sideways and has a Copy button for the whole block.
-- Code inside a list item is lifted to the top level (`features/listCode.ts`), since the renderer can only draw plain text inside a list. The numbering carries on after it.
-- Anything a reader opened in a transcript row lives outside the row (`features/openRows.ts`), because rows unmount when they scroll away.
+- Code inside a list item is moved out to the top level, since the renderer can only draw plain text inside a list. The numbering carries on after it. The patched parser does this on its finished tree: do not rewrite Markdown source in JS, because every rule such a rewrite gets wrong corrupts code.
+- Keep what a reader opened in a transcript row outside the row, because rows unmount when they scroll away. `features/openRows.ts` does this for messages and code blocks.
 
 ## Banned "button soup" anti-patterns
 

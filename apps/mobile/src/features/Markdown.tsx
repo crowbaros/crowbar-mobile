@@ -1,10 +1,10 @@
+import { useRef } from "react";
 import { Alert, Linking } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import type { MarkdownCodeBlock } from "react-native-enriched-markdown";
+import type { MarkdownCodeBlock, MarkdownLinkOccurrence } from "react-native-enriched-markdown";
 import { FencedCode, Prose } from "../components/ui";
 import { useTheme } from "../design/tokens";
-import { mayOpenLink } from "./links";
-import { liftListCode } from "./listCode";
+import { mayOpenLink, posesAsAnotherSite } from "./links";
 import { useRowOpen } from "./openRows";
 
 function CodeInAnswer({
@@ -46,12 +46,14 @@ export function Markdown({
   readonly onResize?: () => void;
 }) {
   const { mode } = useTheme();
+  const links = useRef<readonly MarkdownLinkOccurrence[]>([]);
 
-  function explain(url: string) {
+  function show(title: string, message: string, url: string, onOpen?: () => void) {
     Alert.alert(
-      "Link not opened",
-      `Crowbar only opens web and email links. This one points to:\n\n${url}`,
+      title,
+      `${message}\n\n${url}`,
       [
+        ...(onOpen ? [{ text: "Open link", onPress: onOpen }] : []),
         { text: "Copy address", onPress: () => void Clipboard.setStringAsync(url) },
         { text: "Close", style: "cancel" },
       ],
@@ -60,15 +62,31 @@ export function Markdown({
   }
 
   function open({ url }: { readonly url: string }) {
-    if (mayOpenLink(url)) Linking.openURL(url).catch(() => explain(url));
-    else explain(url);
+    const refuse = () =>
+      show("Link not opened", "Crowbar only opens web and email links. This one points to:", url);
+    if (mayOpenLink(url)) Linking.openURL(url).catch(refuse);
+    else refuse();
+  }
+
+  function press({ url }: { readonly url: string }) {
+    const poses = links.current.some(
+      (link) => link.url === url && posesAsAnotherSite(link.label, url),
+    );
+    if (poses && mayOpenLink(url))
+      show("Check this link", "Its text names another address. It opens:", url, () =>
+        open({ url }),
+      );
+    else open({ url });
   }
 
   return (
     <Prose
-      markdown={liftListCode(text)}
+      markdown={text}
       streaming={streaming}
-      onLinkPress={open}
+      onLinkPress={press}
+      onLinksChange={(next) => {
+        links.current = next;
+      }}
       linkMenu={{
         ".": [
           { text: "Open link", icon: "arrow.up.right", onPress: open },

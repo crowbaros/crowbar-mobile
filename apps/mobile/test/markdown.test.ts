@@ -1,8 +1,40 @@
-import test from "node:test";
+import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createHighlighter } from "../src/components/ui/highlight.ts";
-import { mayOpenLink } from "../src/features/links.ts";
-import { liftListCode } from "../src/features/listCode.ts";
+import { mayOpenLink, posesAsAnotherSite } from "../src/features/links.ts";
+
+// The parser is the library's C++ with our patch, so the tests run that and not a copy of its rules.
+const built = mkdtempSync(join(tmpdir(), "crowbar-markdown-"));
+before(() => {
+  const cpp = join(import.meta.dirname, "../node_modules/react-native-enriched-markdown/cpp");
+  const c = ["enrmrkd.c", "enrmrkd-entity.c"].map((file) => join(cpp, "enrmrkd", file));
+  execFileSync("cc", ["-w", "-c", ...c], { cwd: built });
+  execFileSync(
+    "c++",
+    [
+      "-std=c++17",
+      `-I${join(cpp, "parser")}`,
+      `-I${join(cpp, "enrmrkd")}`,
+      join(cpp, "parser/MD4CParser.cpp"),
+      join(import.meta.dirname, "outline.cpp"),
+      "enrmrkd.o",
+      "enrmrkd-entity.o",
+      "-o",
+      "outline",
+    ],
+    { cwd: built },
+  );
+});
+after(() => rmSync(built, { recursive: true }));
+
+function outline(...lines: string[]) {
+  const input = lines.join("\n");
+  return execFileSync(join(built, "outline"), { input, encoding: "utf8" }).trimEnd().split("\n");
+}
 
 test("only web and email addresses may leave the app", () => {
   for (const url of [
@@ -39,74 +71,69 @@ test("only web and email addresses may leave the app", () => {
     assert.equal(mayOpenLink(url), false, JSON.stringify(url));
 });
 
-test("code in a list moves to the top level exactly as written, and the list carries on", () => {
-  assert.equal(
-    liftListCode(
-      [
-        "1. Install",
-        "   ```sh",
-        "   if true; then",
-        "     pnpm install",
-        "   fi",
-        "   ```",
-        "   Then wait.",
-        "   - nested",
-        "",
-        "1. ```ts",
-        "   const a = `1. b`;",
-        "   ```",
-        "1. Done",
-      ].join("\n"),
+test("a link whose words name another site is caught, and one that names its own is not", () => {
+  for (const [label, url] of [
+    ["https://bank.example", "https://evil.example"],
+    ["www.bank.example/login", "https://evil.example/www.bank.example/login"],
+    ["Sign in at bank.com.", "https://evil.example/bank.com"],
+    ["https://bank.example", "https://bank.example.evil.example"],
+    ["https://bank.example@evil.example", "https://evil.example"],
+    ["https://ba\u200bnk.example", "https://ba\u200bnk.example"],
+    ["help@bank.com", "mailto:help@evil.example"],
+  ])
+    assert.equal(posesAsAnotherSite(label, url), true, label);
+  for (const [label, url] of [
+    ["the timetable", "https://example.org/timetable"],
+    ["README.md", "https://github.com/crowbaros/crowbar-mobile"],
+    ["Node.js 24.1", "https://nodejs.org"],
+    ["example.org", "https://www.example.org/a"],
+    ["https://Example.org:8080/a?next=bank.com", "https://example.org:8080/a?next=bank.com"],
+    ["(https://example.org).", "https://example.org"],
+    ["station@example.org", "mailto:station@example.org"],
+  ])
+    assert.equal(posesAsAnotherSite(label, url), false, label);
+});
+
+test("code in a list becomes a block of its own and the numbers carry on", () => {
+  assert.deepEqual(
+    outline(
+      "1. a",
+      "1. b",
+      "   ```sh",
+      "   x",
+      "   ```",
+      "   then",
+      "1. ```",
+      "   y",
+      "   ```",
+      "1. c",
     ),
-    [
-      "1. Install",
-      "",
-      "```sh",
-      "if true; then",
-      "  pnpm install",
-      "fi",
-      "```",
-      "",
-      "Then wait.",
-      "- nested",
-      "",
-      "2.",
-      "",
-      "```ts",
-      "const a = `1. b`;",
-      "```",
-      "",
-      "3. Done",
-    ].join("\n"),
+    ["1. a", "2. b", "code: x\\n", "then", "3. \u00a0", "code: y\\n", "4. c"],
   );
 });
 
-test("code in a list keeps its own tabs and loses only the list's indentation", () => {
-  assert.equal(
-    liftListCode("- a\n\n  ```make\n  all:\n  \tgo build\n  ```\n"),
-    "- a\n\n\n```make\nall:\n\tgo build\n```\n\n",
-  );
-  assert.equal(
-    liftListCode("1. a\n\t```make\n\tall:\n\t\tgo\tbuild\n\t```"),
-    "1. a\n\n```make\nall:\n\tgo\tbuild\n```\n",
-  );
+test("only a fence at the block's own depth closes it, and an open one ends with its list item", () => {
+  assert.deepEqual(outline("- a", "  ```md", "      ```", "  text", "  ```", "- b"), [
+    "- a",
+    "code:     ```\\ntext\\n",
+    "- b",
+  ]);
+  assert.deepEqual(outline("```md", "1. a", "    ```sh", "    x", "    ```", "```", "After."), [
+    "code: 1. a\\n    ```sh\\n    x\\n    ```\\n",
+    "After.",
+  ]);
+  assert.deepEqual(outline("- ```js", "  code", "", "After."), [
+    "- \u00a0",
+    "code: code\\n\\n",
+    "After.",
+  ]);
 });
 
-test("lists without code, and list-like lines inside top-level code, are left alone", () => {
-  const text =
-    "3. First\n   - detail\n     1) nested\n1. final\n\n```md\n- item\n  ```sh\n  x\n```\n\n> - quote\n>   ```\n>   y\n>   ```";
-  assert.equal(liftListCode(text), text);
-});
-
-test("lifting code never rearranges the lines a streaming answer has already completed", () => {
-  const text =
-    "- a\n    - b\n        ```py\n        x = 1\n\n          y\n        ```\n        after\n    - c\n\n      more\n- d\n  ~~~\n  z\n  ~~~\n";
-  const whole = liftListCode(text);
-  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) {
-    const lines = liftListCode(text.slice(0, at)).trimEnd();
-    assert.ok(whole.startsWith(lines), JSON.stringify(lines));
-  }
-  assert.ok(whole.includes("\n```py\nx = 1\n\n  y\n```\n"));
+test("code keeps its tabs, in a list and beside one", () => {
+  assert.deepEqual(
+    outline("-\ta", "\t```make", "\tall:", "\t\tgo\tbuild", "\t```", "", "```", "\tx", "```"),
+    ["- a", "code: all:\\n\\tgo\\tbuild\\n", "code: \\tx\\n"],
+  );
 });
 
 test("highlighting a code block as it streams matches highlighting it whole and keeps every character", () => {
