@@ -13,8 +13,8 @@ type ConnectionCopy = {
 };
 
 const BLIP_MS = 800;
-// The first automatic retry starts within a second of a drop, so let it begin before saying Offline.
-const FIRST_RETRY_MS = 400;
+// The first automatic retry starts within a second of a drop, so give it time to finish.
+const DROP_MS = 1300;
 
 const copy: Record<ConnectionKind, ConnectionCopy> = {
   live: { tone: "live", spoken: "Live", detail: "Connected." },
@@ -125,18 +125,13 @@ export class SettledConnection {
       // A drop gets its own grace, even when a slow sync has used some up.
       this.clear();
       this.dropped = true;
-      this.wait(BLIP_MS);
+      this.wait(this.shown === null ? BLIP_MS : DROP_MS);
     } else if (passing(kind) || kind === "offline") this.wait(BLIP_MS);
     else this.show();
   }
 
   private wait(delay: number) {
-    this.blip ??= setTimeout(() => {
-      this.blip = undefined;
-      const retryDue = this.shown !== null && connectionKind(this.source) === "offline";
-      if (delay === BLIP_MS && retryDue) this.wait(FIRST_RETRY_MS);
-      else this.show();
-    }, delay);
+    this.blip ??= setTimeout(() => this.show(), delay);
   }
 
   private clear() {

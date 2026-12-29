@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import type { ChangedFile } from "@crowbar/contracts";
 import {
   createChangesLoader,
@@ -66,14 +66,6 @@ function connection(scopes = ["lever:read", "lever:operate"]) {
   return { settled, set, calls, spoken, listeners };
 }
 
-// A single tick starts nested timers from its end, so step through the first grace period.
-function stepper(t: TestContext) {
-  return (ms: number) => {
-    t.mock.timers.tick(800);
-    t.mock.timers.tick(ms - 800);
-  };
-}
-
 test("connection blips stay hidden for 800 ms while problems show at once", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { settled, set, spoken, listeners } = connection();
@@ -116,12 +108,11 @@ test("connection blips stay hidden for 800 ms while problems show at once", (t) 
 test("a dropped socket that recovers on its first retry is neither shown nor spoken", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { settled, set, spoken } = connection();
-  const elapse = stepper(t);
   const seen: unknown[] = [];
   settled.subscribe(() => seen.push(settled.getState()));
   set("online", "live");
   set("offline");
-  elapse(1000);
+  t.mock.timers.tick(1000);
   set("connecting");
   t.mock.timers.tick(100);
   set("online", "syncing");
@@ -140,9 +131,17 @@ test("a dropped socket that recovers on its first retry is neither shown nor spo
   assert.deepEqual(seen, ["live"]);
 
   set("offline");
-  elapse(1000);
+  t.mock.timers.tick(700);
   set("connecting");
-  t.mock.timers.tick(200);
+  t.mock.timers.tick(300);
+  set("online", "syncing");
+  set("online", "live");
+  assert.deepEqual(seen, ["live"]);
+
+  set("offline");
+  t.mock.timers.tick(1000);
+  set("connecting");
+  t.mock.timers.tick(300);
   assert.equal(settled.getState(), "connecting");
   set("offline");
   assert.equal(settled.getState(), "offline");
@@ -198,7 +197,7 @@ test("recovering picks the action for the problem, shows progress at once and sp
     ["unsupported", "retry"],
   ] as const) {
     set(problem);
-    stepper(t)(1200);
+    t.mock.timers.tick(1300);
     spoken.length = 0;
     settled.recover();
     assert.equal(calls.at(-1), call);
