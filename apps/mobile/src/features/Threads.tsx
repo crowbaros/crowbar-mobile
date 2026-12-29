@@ -343,7 +343,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           onStop={showComposer && stopTurn ? stopCurrentTurn : undefined}
           onLatest={readingBack ? () => transcript.current?.goToEnd() : undefined}
         />
-        {showComposer && thread && (
+        {showComposer && thread ? (
           <ThreadComposer
             thread={thread}
             latest={latest}
@@ -352,6 +352,9 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
             onStop={stopTurn ? stopCurrentTurn : undefined}
             followSend={() => transcript.current?.followSend()}
           />
+        ) : (
+          // The capsule needs a dock below it, as VoiceOver finds nothing in one without a height.
+          <View style={{ height: 1 }} />
         )}
       </ComposerDock>
     </KeyboardPage>

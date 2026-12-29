@@ -12,7 +12,7 @@ import {
 } from "react";
 import { View } from "react-native";
 import * as Haptics from "expo-haptics";
-import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
+import { LegendList, useSyncLayout, type LegendListRef } from "@legendapp/list/react-native";
 import type { Thread } from "@crowbar/contracts";
 import { Button, Copy, Notice, PromptCard, UnderDock } from "../components/ui";
 import {
@@ -78,6 +78,12 @@ function TurnRow({
   readonly onShortenMessage: (turn: string) => void;
 }) {
   const turn = useTurn(thread, id);
+  const measure = useSyncLayout();
+  const state = turn?.state;
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- have the list measure a turn that starts or ends right away, so that it lands together with the change to the dock
+  useLayoutEffect(measure, [measure, state]);
+
   if (!turn) return null;
   return (
     <View style={{ paddingTop: TURN_GAP }}>
