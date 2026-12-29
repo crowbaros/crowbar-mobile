@@ -1,8 +1,10 @@
 /** Two letters that stand for a name: its capitals or words' initials, or else how it starts. */
 export function monogram(name: string) {
   const words = name.trim().split(/[\s_-]+/);
-  const starts = words.map((word) => word.charAt(0)).join("");
-  const capitals = name.replace(/[^A-Z]/g, "");
-  const letters = words.length > 1 ? starts : capitals.length > 1 ? capitals : words[0]!;
-  return letters.charAt(0).toUpperCase() + letters.charAt(1);
+  // By code point, because half an emoji is not a letter.
+  const starts = words.flatMap((word) => [...word].slice(0, 1));
+  const capitals = name.match(/[A-Z]/g) ?? [];
+  const [first = "", second = ""] =
+    words.length > 1 ? starts : capitals.length > 1 ? capitals : [...words[0]!];
+  return first.toUpperCase() + second;
 }

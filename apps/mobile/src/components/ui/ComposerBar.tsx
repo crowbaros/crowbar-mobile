@@ -11,14 +11,12 @@ import { requireNativeView } from "expo";
 import { spacing, typography, useTheme } from "../../design/tokens";
 import { ComposerAction, type ComposerActionState } from "./ComposerAction";
 import { ComposerChip, type ComposerChipState } from "./ComposerChip";
-import { ACTION_SIZE, composerForm, type ComposerForm } from "./composerForm";
+import { ACTION_SIZE, alwaysStacked, composerForm, type ComposerForm } from "./composerForm";
 import { ComposerInput } from "./ComposerInput";
 import { GlassSurface } from "./Glass";
 import { hasNativeUI } from "./NativeControls";
 import { Notice } from "./primitives";
 
-/** Longer drafts never fit beside the chip, so there is no need to lay all of one out. */
-const MEASURED_LENGTH = 200;
 /** The line height of `ComposerInput`, and the space it leaves above and below its text. */
 const TEXT_LINE = 20;
 const TEXT_PADDING = 24;
@@ -28,7 +26,8 @@ const CAPSULE_PADDING = spacing.xs;
 const CAPSULE_RADIUS = ACTION_SIZE / 2 + CAPSULE_PADDING;
 
 type NativeCapsuleProps = ViewProps & {
-  arrangement: string;
+  form: string;
+  crossedWidth: number;
   crossedPart: number;
   outlineColor: string;
   outlineRadius: number;
@@ -38,15 +37,17 @@ const NativeCapsule = hasNativeUI
   ? requireNativeView<NativeCapsuleProps>("CrowbarNativeUI", "ComposerCapsule")
   : null;
 
-/** Glides its direct children to their new places when it grows or shrinks or `arrangement` changes. */
+/** Glides its direct children to their new places when it changes size or form or the chip does. */
 function Capsule({
-  arrangement,
+  form,
+  chipWidth,
   focused,
   onWidth,
   children,
 }: {
   /** Empty until everything it depends on is measured, because what moves before that must not show. */
-  readonly arrangement: string;
+  readonly form: ComposerForm | "";
+  readonly chipWidth: number;
   readonly focused: boolean;
   readonly onWidth: (width: number) => void;
   readonly children: ReactNode;
@@ -59,7 +60,8 @@ function Capsule({
   if (!NativeCapsule) return <View {...layout}>{children}</View>;
   return (
     <NativeCapsule
-      arrangement={arrangement}
+      form={form}
+      crossedWidth={chipWidth}
       crossedPart={CHIP_PART}
       outlineColor={focused ? theme.focus : theme.border.subtle}
       outlineRadius={CAPSULE_RADIUS}
@@ -106,32 +108,33 @@ export function ComposerBar({
   const [chipSize, setChipSize] = useState({ width: 0, height: ACTION_SIZE });
   const [placeholderWidth, setPlaceholderWidth] = useState(0);
   const [draftWidth, setDraftWidth] = useState<number | null>(null);
-  const [form, setForm] = useState<ComposerForm>(
-    value.length > 24 || value.includes("\n") ? "stacked" : "row",
-  );
+  const [form, setForm] = useState<ComposerForm>(value.length > 24 ? "stacked" : "row");
 
-  // The next draft must not be judged by the width of the one that was sent.
-  if (!value && draftWidth !== null) setDraftWidth(null);
+  const stacks = alwaysStacked(value);
+  const ruled = value !== "" && !stacks;
+  // The next draft must not be judged by the width of the last one that was laid out.
+  if (!ruled && draftWidth !== null) setDraftWidth(null);
   // Without a draft the placeholder's width is already known, so a send that clears many lines
   // changes the height and the form in one commit.
   const text = value ? draftWidth : placeholderWidth;
-  const measured = row > 0 && chipSize.width > 0 && placeholderWidth > 0 && text !== null;
-  const wanted = measured
-    ? composerForm(form, {
-        row,
-        chip: chipSize.width,
-        text,
-        padding: 2 * spacing.sm,
-        breaks: value.includes("\n"),
-        fontScale,
-      })
-    : form;
+  const placed = row > 0 && chipSize.width > 0;
+  const fitted =
+    placed && placeholderWidth > 0 && text !== null
+      ? composerForm(form, {
+          row,
+          chip: chipSize.width,
+          text,
+          padding: 2 * spacing.sm,
+          fontScale,
+        })
+      : null;
+  const wanted = stacks ? "stacked" : (fitted ?? form);
   if (wanted !== form) setForm(wanted);
-  const [settled, setSettled] = useState(measured);
-  if (measured && !settled) setSettled(true);
+  const [settled, setSettled] = useState(false);
+  if (!settled && placed && (stacks || fitted)) setSettled(true);
 
-  const line = Math.ceil(TEXT_LINE * fontScale) + TEXT_PADDING;
-  const toolbar = Math.max(ACTION_SIZE, chipSize.height, line);
+  const line = Math.max(ACTION_SIZE, Math.ceil(TEXT_LINE * fontScale) + TEXT_PADDING);
+  const toolbar = Math.max(chipSize.height, line);
   return (
     <View style={composerStyles.wrapper}>
       {error ? <Notice text={error} tone="error" /> : null}
@@ -142,17 +145,18 @@ export function ComposerBar({
         >
           {placeholder}
         </Text>
-        {value ? (
+        {ruled ? (
           <Text
             style={composerStyles.measure}
             onLayout={({ nativeEvent }) => setDraftWidth(nativeEvent.layout.width)}
           >
-            {value.slice(0, MEASURED_LENGTH)}
+            {value}
           </Text>
         ) : null}
       </View>
       <Capsule
-        arrangement={settled ? `${wanted}:${chipSize.width}` : ""}
+        form={settled ? wanted : ""}
+        chipWidth={chipSize.width}
         focused={focused}
         onWidth={(width) => setRow(width - 2 * CAPSULE_PADDING)}
       >
@@ -173,7 +177,13 @@ export function ComposerBar({
           </View>
         </View>
         {statusHint ? (
-          <Text style={[composerStyles.statusHint, { color: theme.text.muted }]}>{statusHint}</Text>
+          <Text
+            // The input may already be named by it, and VoiceOver should say it once.
+            accessible={statusHint !== inputLabel}
+            style={[composerStyles.statusHint, { color: theme.text.muted }]}
+          >
+            {statusHint}
+          </Text>
         ) : null}
         {/* The text stays the same view, so focus, selection and dictation go on. In the row it
               always has one line, whatever height the input still reports for the last text. Never
@@ -182,7 +192,7 @@ export function ComposerBar({
         <View
           collapsable={false}
           style={
-            form === "row"
+            wanted === "row"
               ? {
                   height: line,
                   overflow: "hidden",

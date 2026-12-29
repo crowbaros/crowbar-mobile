@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { composerForm, type ComposerForm } from "../src/components/ui/composerForm";
+import { alwaysStacked, composerForm, type ComposerForm } from "../src/components/ui/composerForm";
+import { monogram } from "../src/components/ui/monogram";
 import { composerAction, tapped } from "../src/features/composerAction";
 
-const capsule = { row: 350, chip: 130, padding: 16, breaks: false, fontScale: 1 };
+const capsule = { row: 350, chip: 130, padding: 16, fontScale: 1 };
 
 test("the composer changes form once as a draft grows and once as it shrinks", () => {
   function changes(widths: number[], from: ComposerForm) {
@@ -25,14 +26,32 @@ test("the composer changes form once as a draft grows and once as it shrinks", (
   assert.ok(grown! - shrunk! > 10, "typing at the edge does not swing between the forms");
 });
 
-test("a line break, large text or a long model name gives the text the full width", () => {
+test("large text or a long model name gives the text the full width", () => {
   const at = (change: Partial<typeof capsule>) =>
     composerForm("row", { ...capsule, text: 50, ...change });
   assert.equal(at({}), "row");
-  assert.equal(at({ breaks: true }), "stacked");
   assert.equal(at({ fontScale: 2 }), "stacked");
   assert.equal(at({ chip: 230 }), "stacked");
   assert.equal(at({ row: 220 }), "stacked");
+  // Letters grow with the text size, and so does the room the next one needs.
+  const large = { row: 600, text: 600 - 130 - 44 - 16 - 20 };
+  assert.equal(at(large), "row");
+  assert.equal(at({ ...large, fontScale: 2 }), "stacked");
+});
+
+test("a draft with any line break UIKit knows, or a long one, never waits to be measured", () => {
+  for (const code of [0x0a, 0x0c, 0x0d, 0x85, 0x2028, 0x2029]) {
+    assert.equal(alwaysStacked(`a${String.fromCharCode(code)}b`), true, code.toString(16));
+  }
+  assert.equal(alwaysStacked("a\tb"), false);
+  assert.equal(alwaysStacked("i".repeat(400)), true);
+});
+
+test("a monogram never cuts an emoji in half", () => {
+  assert.equal(monogram("\u{1F999} local"), "\u{1F999}l");
+  assert.equal(monogram("\u{1F999}"), "\u{1F999}");
+  assert.equal(monogram("OpenCode"), "OC");
+  assert.equal(monogram("codex"), "Co");
 });
 
 const settled = { stopTurn: undefined, live: true, busy: false, changing: false, blocked: false };

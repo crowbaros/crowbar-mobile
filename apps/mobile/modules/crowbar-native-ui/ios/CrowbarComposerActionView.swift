@@ -16,7 +16,14 @@ final class CrowbarComposerActionView: ExpoView {
   var symbolColor: UIColor = .label
   var disabled = false
   var loading = false
-  var menuItems: [[String: Any]] = []
+  /// Expo sets this only when the items differ, so typing or streaming leaves an open menu alone.
+  var menuItems: [[String: Any]] = [] {
+    didSet {
+      button.menu = crowbarMenu(title: "", items: menuItems) { [weak self] id in
+        self?.onMenuSelect(["id": id])
+      }
+    }
+  }
   var appearance = "light"
 
   private static let discSize: CGFloat = 34
@@ -87,9 +94,6 @@ final class CrowbarComposerActionView: ExpoView {
     button.isEnabled = !disabled && !loading
     if !button.isEnabled { cancelled() }
     button.accessibilityLabel = label
-    button.menu = crowbarMenu(title: "", items: menuItems) { [weak self] id in
-      self?.onMenuSelect(["id": id])
-    }
   }
 
   private var justReplaced: Bool {

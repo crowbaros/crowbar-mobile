@@ -8,6 +8,15 @@ const NARROWEST_SLOT = 88;
 const BEFORE_WRAP = 16;
 /** Going back takes this much more room, so typing at the edge does not swing between the forms. */
 const TO_RETURN = 40;
+/** Longer drafts never fit beside the chip, so there is no need to lay one out to know. */
+const LONGEST_ROW = 200;
+/** Everything UIKit starts a new line at. */
+const LINE_BREAK = /[\n\f\r\u0085\u2028\u2029]/;
+
+/** Whether a draft needs the full width however wide the row is, which is known before it is laid out. */
+export function alwaysStacked(draft: string): boolean {
+  return draft.length > LONGEST_ROW || LINE_BREAK.test(draft);
+}
 
 /**
  * `text` is as wide as the draft, or the placeholder without one, would be on a single line. It and
@@ -20,19 +29,17 @@ export function composerForm(
     chip,
     text,
     padding,
-    breaks,
     fontScale,
   }: {
     readonly row: number;
     readonly chip: number;
     readonly text: number;
     readonly padding: number;
-    /** The draft has a line break of its own. */
-    readonly breaks: boolean;
     readonly fontScale: number;
   },
 ): ComposerForm {
   const slot = row - chip - ACTION_SIZE - padding;
-  if (breaks || slot < NARROWEST_SLOT * Math.max(1, fontScale)) return "stacked";
-  return text + (current === "row" ? BEFORE_WRAP : TO_RETURN) > slot ? "stacked" : "row";
+  const scale = Math.max(1, fontScale);
+  if (slot < NARROWEST_SLOT * scale) return "stacked";
+  return text + (current === "row" ? BEFORE_WRAP : TO_RETURN) * scale > slot ? "stacked" : "row";
 }

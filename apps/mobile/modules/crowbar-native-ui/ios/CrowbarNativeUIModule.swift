@@ -181,8 +181,9 @@ public final class CrowbarNativeUIModule: Module {
 
     View(CrowbarComposerCapsuleView.self) {
       ViewName("ComposerCapsule")
-      Prop("arrangement") { (view: CrowbarComposerCapsuleView, value: String) in
-        view.arrangement = value
+      Prop("form") { (view: CrowbarComposerCapsuleView, value: String) in view.form = value }
+      Prop("crossedWidth") { (view: CrowbarComposerCapsuleView, value: Double) in
+        view.crossedWidth = CGFloat(value)
       }
       Prop("crossedPart") { (view: CrowbarComposerCapsuleView, value: Int) in
         view.crossedPart = value

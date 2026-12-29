@@ -8,10 +8,18 @@ final class CrowbarComposerCapsuleView: ExpoView {
   /// The part that stays put while the text passes it. It steps back until the text is past.
   var crossedPart = 0
   /// Names how the parts are laid out, or is empty until React has measured what that depends on.
-  var arrangement = "" {
+  var form = "" {
     didSet {
-      guard arrangement != oldValue else { return }
-      if oldValue.isEmpty { arriving = true } else { rearranged = true }
+      guard form != oldValue else { return }
+      if oldValue.isEmpty { arriving = true } else { crossing = true }
+      setNeedsLayout()
+    }
+  }
+  /// The width of `crossedPart`, which the text beside it makes room for.
+  var crossedWidth: CGFloat = 0 {
+    didSet {
+      guard crossedWidth != oldValue else { return }
+      shifted = true
       setNeedsLayout()
     }
   }
@@ -24,7 +32,8 @@ final class CrowbarComposerCapsuleView: ExpoView {
   private static let duration: TimeInterval = 0.26
 
   private var arriving = false
-  private var rearranged = false
+  private var crossing = false
+  private var shifted = false
   private var laidOut = CGSize.zero
   /// Drawn here because the border of a React Native view does not follow its frame as that moves.
   private let outline = UIView()
@@ -43,10 +52,11 @@ final class CrowbarComposerCapsuleView: ExpoView {
     let before = laidOut
     laidOut = bounds.size
     let resized = before.height != bounds.height
-    let crossing = rearranged && resized
-    let moving = !arrangement.isEmpty && !arriving && (rearranged || resized)
+    let moving = !form.isEmpty && !arriving && (crossing || shifted || resized)
+    let passing = crossing
     arriving = false
-    rearranged = false
+    crossing = false
+    shifted = false
     // A new width is a rotation or another window size, which UIKit already animates.
     guard moving, before.width == bounds.width, window != nil,
       !UIAccessibility.isReduceMotionEnabled
@@ -73,7 +83,7 @@ final class CrowbarComposerCapsuleView: ExpoView {
         part.layoutIfNeeded()
       }
     }
-    if crossing, subviews.indices.contains(crossedPart) { stepBack(subviews[crossedPart]) }
+    if passing, subviews.indices.contains(crossedPart) { stepBack(subviews[crossedPart]) }
   }
 
   private func stepBack(_ part: UIView) {
