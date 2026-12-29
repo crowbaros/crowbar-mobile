@@ -16,6 +16,7 @@ import {
   isCurrent,
   NOTHING,
   outputKey,
+  standsFor,
   type OutputItem,
   type OutputRevision,
 } from "./outputStore";
@@ -145,12 +146,9 @@ export function useTurnText({ thread, turn }: TurnRef, source: TextSource, recor
     const whole = { failed: false, loading: false, outdated: false, more: false, full: false };
     return { ...output, ...whole, text };
   }
-  return {
-    ...output,
-    text: copy?.text ?? text,
-    more: !copy || copy.next !== null,
-    full: Boolean(copy?.full),
-  };
+  if (!copy || !standsFor(copy, text, !output.outdated))
+    return { ...output, outdated: false, text, more: true, full: false };
+  return { ...output, text: copy.text, more: copy.next !== null, full: copy.full };
 }
 
 /** Reads a text to its end. Gives undefined when that did not work, never a part of it. */
