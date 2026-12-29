@@ -11,6 +11,8 @@ export type Gallery = {
 };
 
 type View = {
+  /** Every opening is its own native presentation, even one that starts as the last one ends. */
+  readonly id: number;
   readonly gallery: Gallery;
   readonly states: readonly ImageState<string>[];
   readonly open: boolean;
@@ -25,6 +27,8 @@ export function createImageViewer() {
   let cache: Images | null = null;
   let view: View | null = null;
   let current = 0;
+  let openings = 0;
+  let waiting = 0;
   let watches = new Map<string, () => void>();
   let afterDismiss: (() => void)[] = [];
   const listeners = new Set<() => void>();
@@ -60,6 +64,7 @@ export function createImageViewer() {
   }
 
   function close() {
+    waiting = 0;
     if (view?.open) publish({ ...view, open: false });
   }
 
@@ -72,13 +77,18 @@ export function createImageViewer() {
     },
     getView: () => view,
     isPresented: () => view !== null,
-    open(images: Images, gallery: Gallery) {
-      if (view) return;
-      cache = images;
-      current = gallery.index;
-      const states = gallery.images.map((image) => images.getState(gallery.thread, image));
-      publish({ gallery, states, open: true });
-      watchNearby();
+    /** Returns what opens the gallery once nothing else is presented, unless `close` came first. */
+    opening(images: Images, gallery: Gallery) {
+      const id = ++openings;
+      waiting = id;
+      return () => {
+        if (view || waiting !== id) return;
+        cache = images;
+        current = gallery.index;
+        const states = gallery.images.map((image) => images.getState(gallery.thread, image));
+        publish({ id, gallery, states, open: true });
+        watchNearby();
+      };
     },
     showPage(index: number) {
       current = index;

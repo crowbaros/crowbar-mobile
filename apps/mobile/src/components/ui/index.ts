@@ -3,7 +3,7 @@ export { Button, IconButton } from "./Button";
 export { ComposerBar } from "./ComposerBar";
 export { ConnectionIndicator } from "./ConnectionIndicator";
 export { DisclosureRow } from "./DisclosureRow";
-export { ImageThumbnail, type ImageStatus } from "./ImageThumbnail";
+export { ImageThumbnail } from "./ImageThumbnail";
 export { ImageViewer } from "./ImageViewer";
 export { GroupedItemFrame, ListChoiceRow, ListRow, ListSection, SectionHeader } from "./List";
 export {

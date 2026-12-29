@@ -39,8 +39,8 @@ final class CrowbarImageViewerView: ExpoView {
 
   func sync() {
     if let viewer {
-      viewer.update(pages)
-      if !open { viewer.close() }
+      // While it closes, the page keeps its image even when JS has dropped it.
+      if open { viewer.update(pages) } else { viewer.close() }
     } else if open, !finished, window != nil {
       present()
     } else if !open, !finished {
@@ -58,15 +58,7 @@ final class CrowbarImageViewerView: ExpoView {
   private func present() {
     guard !pages.isEmpty, var presenter = window?.rootViewController else { return finish() }
     while let next = presenter.presentedViewController, !next.isBeingDismissed { presenter = next }
-    // UIKit drops a presentation that starts during another one.
-    if let transition = presenter.presentedViewController?.transitionCoordinator
-      ?? presenter.transitionCoordinator
-    {
-      transition.animate(alongsideTransition: nil) { [weak self] _ in
-        DispatchQueue.main.async { self?.sync() }
-      }
-      return
-    }
+    if presenter.waitsForTransition(then: { [weak self] in self?.sync() }) { return }
     let viewer = CrowbarImageViewerController(pages: pages, index: startIndex)
     viewer.onPageChange = { [weak self] index in self?.onPageChange(["index": index]) }
     viewer.onRetry = { [weak self] index in self?.onRetry(["index": index]) }

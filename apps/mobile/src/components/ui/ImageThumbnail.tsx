@@ -10,7 +10,7 @@ import { requireNativeView } from "expo";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { hasNativeUI, SFSymbol } from "./NativeControls";
 
-export type ImageStatus = "loading" | "ready" | "offline" | "failed" | "unsupported";
+type ImageStatus = "loading" | "ready" | "offline" | "failed" | "unsupported";
 
 const NativeThumbnail = hasNativeUI
   ? requireNativeView<

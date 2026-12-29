@@ -574,13 +574,13 @@ test("the image viewer loads only nearby pages and holds other presentations unt
   };
   const viewer = createImageViewer();
   const gallery = { thread: "t", images: ["a", "b", "c", "d"], sources: [], index: 0 };
-  viewer.open(images, gallery);
+  viewer.opening(images, gallery)();
   assert.deepEqual(watched(), ["a", "b"]);
   viewer.showPage(2);
   assert.deepEqual(watched(), ["b", "c", "d"]);
-  states.set("c", { status: "ready", image: "handle" });
+  states.set("c", { status: "ready", image: "handle", original: "ready" });
   refresh();
-  assert.deepEqual(viewer.getView()?.states[2], { status: "ready", image: "handle" });
+  assert.equal(viewer.getView()?.states[2], states.get("c"));
 
   const log: string[] = [];
   viewer.closeAndRun(() => log.push("pair"));
@@ -592,6 +592,22 @@ test("the image viewer loads only nearby pages and holds other presentations unt
   assert.deepEqual(watched(), []);
   viewer.closeAndRun(() => log.push("settings"));
   assert.deepEqual(log, ["pair", "settings"]);
+
+  const inspector = createInspectorStore<string>();
+  const openAfterSheet = () => {
+    inspector.setHost("sheet");
+    inspector.publish({ owner: "p", title: "", content: "", onClose: () => {} });
+    inspector.sheetWillAppear();
+    inspector.closeAndRun(viewer.opening(images, gallery), { beside: true });
+    assert.equal(viewer.getView(), null, "UIKit is still dismissing the sheet");
+  };
+  openAfterSheet();
+  viewer.close();
+  inspector.sheetDismissed();
+  assert.equal(viewer.getView(), null, "its thread was left in the meantime");
+  openAfterSheet();
+  inspector.sheetDismissed();
+  assert.equal(viewer.getView()?.open, true);
 });
 
 test("inspector sheet reopens only after its outstanding dismissal, so one event settles it", () => {

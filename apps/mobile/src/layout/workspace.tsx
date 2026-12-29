@@ -1,7 +1,6 @@
 import {
   createContext,
   useContext,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -249,8 +248,8 @@ export function WorkspaceShell({
     inspectorStore.setHost(inspectorHost);
   }, [inspectorStore, inspectorHost]);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- take the native image viewer down when the thread it shows is left, however that happens
-  useEffect(() => imageViewer.close, [imageViewer, scopeId]);
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- take the native image viewer down, or cancel its opening, when the thread it shows is left, before UIKit can report that the way is free
+  useLayoutEffect(() => imageViewer.close, [imageViewer, machine, scopeId]);
 
   const [inspectorHide, setInspectorHide] = useState<{ readonly width: number } | null>(null);
   const handledHideRef = useRef(inspectorHide);
@@ -356,9 +355,7 @@ export function WorkspaceShell({
     if (!machine) return;
     Keyboard.dismiss();
     setSidebarState(null);
-    inspectorStore.closeAndRun(() => imageViewer.open(imagesOf(machine), gallery), {
-      beside: true,
-    });
+    inspectorStore.closeAndRun(imageViewer.opening(imagesOf(machine), gallery), { beside: true });
   }
 
   function onSidebarVisibleChange(visible: boolean) {

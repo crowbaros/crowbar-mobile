@@ -24,6 +24,15 @@ final class CrowbarImageViewerNavigation: UINavigationController {
   override var childForStatusBarStyle: UIViewController? { topViewController }
   override var childForHomeIndicatorAutoHidden: UIViewController? { topViewController }
 
+  /// UIKit can lose the completion of a dismissal, but not this.
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    DispatchQueue.main.async {
+      guard self.presentingViewController == nil else { return }
+      (self.viewControllers.first as? CrowbarImageViewerController)?.closeAtOnce()
+    }
+  }
+
   override func accessibilityPerformEscape() -> Bool {
     (topViewController as? CrowbarImageViewerController)?.close()
     return true
@@ -59,6 +68,7 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
   private weak var covered: UIView?
   /// The thumbnail the current page came from, hidden while its image is up here.
   private weak var hiddenThumbnail: UIView?
+  private let notice = NoticeView()
   private var sharedFile: SharedImageFile?
   private lazy var shareItem = UIBarButtonItem(
     systemItem: .action, primaryAction: UIAction { [weak self] _ in self?.share() })
@@ -106,6 +116,20 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
     dismissPan.delegate = self
     dismissPan.maximumNumberOfTouches = 1
     view.addGestureRecognizer(dismissPan)
+
+    notice.alpha = 0
+    notice.onRetry = { [weak self] in
+      guard let self else { return }
+      self.onRetry(self.current)
+    }
+    notice.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(notice)
+    let safeArea = view.safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      notice.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
+      notice.leadingAnchor.constraint(greaterThanOrEqualTo: safeArea.leadingAnchor, constant: 16),
+      notice.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -16),
+    ])
     pager.panGestureRecognizer.require(toFail: dismissPan)
 
     for index in models.indices {
@@ -136,25 +160,29 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
 
   func update(_ next: [ImageViewerPage]) {
     guard next.count == models.count else { return }
+    let previous = models[current].message
     models = next
     refresh()
+    if let message = next[current].message, message != previous {
+      UIAccessibility.post(notification: .announcement, argument: message)
+    }
   }
 
+  /// Only the current page and those beside it hold an image. The next one comes into sight long
+  /// after it became a neighbour, so paging back never shows it empty.
   private func refresh() {
-    for (page, model) in zip(pages, models) { page.update(model, pageable: pages.count > 1) }
-    pageShown()
-  }
-
-  private func pageShown() {
     counter.text = "\(current + 1) of \(pages.count)"
     for (index, page) in pages.enumerated() {
       page.accessibilityElementsHidden = index != current
       page.isAccessibilityElement = index == current
-      if abs(index - current) > 1 { page.soften() }
+      if abs(index - current) > 1 { page.unload() }
     }
     for index in [current, current + 1, current - 1] where pages.indices.contains(index) {
+      pages[index].update(models[index], pageable: pages.count > 1)
       pages[index].sharpen()
     }
+    let hasImage = pages[current].stored != nil
+    notice.show(hasImage ? models[current].message : nil, retry: models[current].retry)
     if !transitioning { hideThumbnail(pages[current].stored == nil ? nil : thumbnail(current)) }
     shareItem.isEnabled =
       pages.indices.contains(current) && pages[current].stored?.original != nil
@@ -202,29 +230,30 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
     let index = Int((pager.contentOffset.x / pager.bounds.width).rounded())
     guard index != current, pages.indices.contains(index) else { return }
     current = index
-    pageShown()
+    refresh()
     onPageChange(index)
   }
 
-  private func step(by offset: Int) {
+  /// Returns whether there was a page to go to.
+  @discardableResult
+  private func step(by offset: Int) -> Bool {
     let index = current + offset
-    guard !transitioning, pages.indices.contains(index) else { return }
+    guard !transitioning, pages.indices.contains(index) else { return false }
     pager.setContentOffset(
       CGPoint(x: CGFloat(index) * pager.bounds.width, y: 0),
       animated: !UIAccessibility.isReduceMotionEnabled && !UIAccessibility.isVoiceOverRunning)
     if UIAccessibility.isVoiceOverRunning {
       UIAccessibility.post(notification: .screenChanged, argument: pages[index])
     }
+    return true
   }
 
   override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
     switch direction {
-    case .left: step(by: 1)
-    case .right: step(by: -1)
+    case .left: return step(by: 1)
+    case .right: return step(by: -1)
     default: return false
     }
-    UIAccessibility.post(notification: .pageScrolled, argument: counter.text)
-    return true
   }
 
   // MARK: Opening and closing
@@ -250,6 +279,7 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
   }
 
   func animateIn() {
+    guard !closeRequested else { return closeAtOnce() }
     view.layoutIfNeeded()
     covered = navigationController?.presentingViewController?.view
     covered?.accessibilityElementsHidden = true
@@ -338,20 +368,30 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
     animator.startAnimation()
   }
 
-  /// Ends without animation, also when the view that opened this has gone.
+  /// Ends without animation, also when the view that opened this has gone. Safe to call again.
   func closeAtOnce() {
     transitioning = true
     let source = models.indices.contains(current) ? thumbnail(current) : nil
     hideThumbnail(nil)
     covered?.accessibilityElementsHidden = false
+    covered = nil
+    guard let navigation = navigationController, let presenter = navigation.presentingViewController
+    else { return reportClosed() }
+    // The share sheet can still be on its way in or out.
+    if navigation.waitsForTransition(then: { self.closeAtOnce() }) { return }
     sharedFile = nil
-    let closed = onClosed
-    onClosed = {}
-    guard let presenter = navigationController?.presentingViewController else { return closed() }
+    guard !navigation.isBeingDismissed else { return }
     presenter.dismiss(animated: false) {
       UIAccessibility.post(notification: .screenChanged, argument: source?.superview)
-      closed()
+      self.reportClosed()
     }
+  }
+
+  /// Only the first report counts.
+  private func reportClosed() {
+    let closed = onClosed
+    onClosed = {}
+    closed()
   }
 
   // MARK: Gestures
@@ -435,6 +475,7 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
     UIView.animate(withDuration: 0.22, delay: 0, options: .beginFromCurrentState) {
       navigation.navigationBar.alpha = visible ? 1 : 0
       self.shadeView.alpha = visible ? 1 : 0
+      self.notice.alpha = visible ? 1 : 0
       self.setNeedsStatusBarAppearanceUpdate()
     } completion: { _ in
       if !self.barVisible { navigation.setNavigationBarHidden(true, animated: false) }
@@ -478,7 +519,9 @@ final class CrowbarImageViewerController: UIViewController, UIScrollViewDelegate
   override var canBecomeFirstResponder: Bool { true }
 
   override var keyCommands: [UIKeyCommand]? {
-    [
+    // The share popover leaves the viewer in sight, but the keys are not for it then.
+    guard presentedViewController == nil else { return nil }
+    return [
       UIKeyCommand(
         input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleEscapeKey)),
       UIKeyCommand(
@@ -521,6 +564,78 @@ private final class CounterView: UIVisualEffectView {
   }
 
   required init?(coder: NSCoder) { nil }
+}
+
+/// Says below a blurry image why it is not sharp.
+private final class NoticeView: UIVisualEffectView {
+  var onRetry: () -> Void = {}
+
+  private let label = UILabel()
+  private let button = UIButton(configuration: .plain())
+  private let row = UIStackView()
+
+  init() {
+    let glass = UIGlassEffect(style: .regular)
+    glass.isInteractive = true
+    super.init(effect: glass)
+    isHidden = true
+    cornerConfiguration = .capsule(maximumRadius: 24)
+    label.font = .preferredFont(forTextStyle: .subheadline)
+    label.adjustsFontForContentSizeCategory = true
+    label.textColor = .label
+    label.numberOfLines = 0
+    // The page already says it.
+    label.isAccessibilityElement = false
+    button.configuration?.baseForegroundColor = .label
+    button.configuration?.contentInsets = .init(top: 0, leading: 8, bottom: 0, trailing: 8)
+    button.configuration?.titleTextAttributesTransformer = .init { attributes in
+      var attributes = attributes
+      attributes.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(
+        for: .systemFont(ofSize: 15, weight: .semibold))
+      return attributes
+    }
+    button.setContentCompressionResistancePriority(.required, for: .horizontal)
+    button.setContentHuggingPriority(.required, for: .horizontal)
+    button.addAction(UIAction { [weak self] _ in self?.onRetry() }, for: .touchUpInside)
+    row.addArrangedSubview(label)
+    row.addArrangedSubview(button)
+    row.alignment = .center
+    row.spacing = 4
+    row.isLayoutMarginsRelativeArrangement = true
+    row.directionalLayoutMargins = .init(top: 2, leading: 16, bottom: 2, trailing: 8)
+    row.translatesAutoresizingMaskIntoConstraints = false
+    contentView.addSubview(row)
+    NSLayoutConstraint.activate([
+      row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+      row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      row.topAnchor.constraint(equalTo: contentView.topAnchor),
+      row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+      button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+      row.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+    ])
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  func show(_ message: String?, retry: String?) {
+    isHidden = message == nil
+    row.axis =
+      traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? .vertical : .horizontal
+    label.text = message
+    button.isHidden = retry == nil
+    button.configuration?.title = retry
+  }
+}
+
+extension UIViewController {
+  /// UIKit can lose a presentation or dismissal that starts during another one. Returns whether there
+  /// is one, and calls back after it.
+  func waitsForTransition(then run: @escaping () -> Void) -> Bool {
+    let transition = presentedViewController?.transitionCoordinator ?? transitionCoordinator
+    return transition?.animate(alongsideTransition: nil) { _ in
+      DispatchQueue.main.async(execute: run)
+    } ?? false
+  }
 }
 
 /// What travels between a thumbnail and the open page. It clips, because a thumbnail may show only

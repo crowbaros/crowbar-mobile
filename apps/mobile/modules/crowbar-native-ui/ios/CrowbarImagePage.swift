@@ -65,17 +65,11 @@ final class CrowbarImagePage: UIView, UIScrollViewDelegate {
 
   func update(_ next: ImageViewerPage, pageable: Bool) {
     model = next
-    if let id = next.image, let image = CrowbarImageStore.shared[id], image !== stored {
-      stopDecoding()
-      // The same image again, now with its original, must not undo a zoom.
-      let isNew = stored?.size != image.size
-      stored = image
-      if isNew {
-        isFull = false
-        imageView.backgroundColor = image.hasAlpha ? .transparencyGrid : nil
-        imageView.image = image.thumbnail
-        laidOutSize = .zero
-      }
+    if let id = next.image {
+      // JS can let go of an image just before it names the one that replaces it.
+      if let image = CrowbarImageStore.shared[id], image !== stored { show(image) }
+    } else if stored != nil {
+      unload()
     }
     let waiting = stored == nil && next.message == nil
     message.isHidden = stored != nil || next.message == nil
@@ -85,13 +79,35 @@ final class CrowbarImagePage: UIView, UIScrollViewDelegate {
     showSpinner(waiting)
 
     accessibilityLabel = next.label
-    accessibilityValue = stored != nil ? nil : next.message ?? "Loading"
+    accessibilityValue = next.message ?? (waiting ? "Loading" : nil)
     accessibilityHint = message.isHidden ? nil : next.retry
     accessibilityTraits = .image
     if pageable { accessibilityTraits.insert(.adjustable) }
     if stored != nil { accessibilityTraits.insert(.supportsZoom) }
     if !message.isHidden, next.retry != nil { accessibilityTraits.insert(.button) }
     setNeedsLayout()
+  }
+
+  private func show(_ image: StoredImage) {
+    stopDecoding()
+    // The same image again, now with its original, must not undo a zoom.
+    let isNew = stored?.size != image.size
+    stored = image
+    isFull = false
+    guard isNew else { return }
+    imageView.backgroundColor = image.hasAlpha ? .transparencyGrid : nil
+    imageView.image = image.thumbnail
+    laidOutSize = .zero
+  }
+
+  /// JS decides what stays in memory, so a page that is not about to be seen must not keep its image.
+  func unload() {
+    stopDecoding()
+    showSpinner(false)
+    stored = nil
+    isFull = false
+    imageView.image = nil
+    imageView.backgroundColor = nil
   }
 
   /// Quick loads never flash a spinner.
@@ -110,29 +126,32 @@ final class CrowbarImagePage: UIView, UIScrollViewDelegate {
 
   // MARK: Decoding
 
-  /// Only pages at or beside the current one hold a full-size bitmap. Without the original, the page
-  /// shows the thumbnail until JS has asked for the image again.
+  /// Without the original, the page shows the thumbnail until JS has asked for the image again.
   func sharpen() {
     guard let stored, stored.original != nil, !isFull, decoding == nil else { return }
     let animated = !UIAccessibility.isReduceMotionEnabled
     decodes += 1
     let decode = decodes
+    weak var running: DispatchWorkItem?
     let work = DispatchWorkItem { [weak self] in
-      let image = autoreleasepool { stored.decoded(animated: animated) }
+      let image = autoreleasepool {
+        stored.decoded(animated: animated) { running?.isCancelled ?? true }
+      }
       DispatchQueue.main.async {
         guard let self, self.decoding != nil, self.decodes == decode else { return }
         self.decoding = nil
+        guard let image else { return }
         self.isFull = true
-        if let image { self.imageView.image = image }
+        self.imageView.image = image
       }
     }
+    running = work
     decoding = work
     CrowbarImageStore.shared.queue.async(execute: work)
   }
 
   func soften() {
     stopDecoding()
-    guard isFull else { return }
     isFull = false
     imageView.image = stored?.thumbnail
   }
@@ -153,6 +172,7 @@ final class CrowbarImagePage: UIView, UIScrollViewDelegate {
   override func layoutSubviews() {
     super.layoutSubviews()
     scroll.frame = bounds
+    guard bounds.width > 0, bounds.height > 0 else { return }
     spinner.center = CGPoint(x: bounds.midX, y: bounds.midY)
     let width = min(bounds.width - 48, 320)
     let height = message.systemLayoutSizeFitting(

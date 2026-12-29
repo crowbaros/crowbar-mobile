@@ -7,7 +7,7 @@ type ImageViewerPage = {
   readonly source: string;
   readonly label: string;
   readonly image?: string;
-  /** Shown in place of the image. Without one, a page with no image shows progress. */
+  /** Shown in place of the image, or below it. With neither, the page shows progress. */
   readonly message?: string;
   readonly retry?: string;
 };

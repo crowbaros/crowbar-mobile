@@ -40,8 +40,8 @@ final class StoredImage {
     else { return nil }
 
     let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
-    let size =
-      orientation >= 5 ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+    let isSideways = (5...8).contains(orientation)
+    let size = CGSize(width: isSideways ? height : width, height: isSideways ? width : height)
     let preview = min(Self.previewFrame.width / size.width, Self.previewFrame.height / size.height)
     let strip = max(Self.stripFrame.width / size.width, Self.stripFrame.height / size.height)
     guard Self.isWhole(data, type),
@@ -63,19 +63,21 @@ final class StoredImage {
   func dropOriginal() { lock.withLock { data = nil } }
 
   /// The image at full-screen quality, animated when its frames fit in memory.
-  func decoded(animated: Bool) -> UIImage? {
+  func decoded(animated: Bool, isCancelled: () -> Bool) -> UIImage? {
     guard let source = original.flatMap(Self.source) else { return nil }
-    if animated, let animation = animation(source) { return animation }
+    if animated, let animation = animation(source, isCancelled) { return animation }
+    if isCancelled() { return nil }
     return Self.render(source, size: size, scale: 1, maxPixels: 12_000_000).map(UIImage.init)
   }
 
-  private func animation(_ source: CGImageSource) -> UIImage? {
+  private func animation(_ source: CGImageSource, _ isCancelled: () -> Bool) -> UIImage? {
     guard frameCount > 1, frameCount <= 600 else { return nil }
     let budget: CGFloat = 12_000_000 / CGFloat(frameCount)
     guard size.width * size.height <= budget * 6 else { return nil }
     var frames: [(image: UIImage, delay: Double)] = []
     for index in 0..<frameCount {
-      guard let frame = Self.render(source, index: index, size: size, scale: 1, maxPixels: budget)
+      guard !isCancelled(),
+        let frame = Self.render(source, index: index, size: size, scale: 1, maxPixels: budget)
       else { return nil }
       frames.append((UIImage(cgImage: frame), Self.delay(source, index)))
     }
@@ -188,6 +190,10 @@ final class CrowbarImageStore {
   }
 
   func clear() {
-    lock.withLock { images.removeAll() }
+    let dropped = lock.withLock {
+      defer { images.removeAll() }
+      return Array(images.values)
+    }
+    for image in dropped { image.dropOriginal() }
   }
 }

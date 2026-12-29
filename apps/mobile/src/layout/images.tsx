@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
-import { ImageCache, type MachineClient } from "@crowbar/client-runtime";
-import { ImageViewer, type ImageStatus } from "../components/ui";
+import { ImageCache, type ImageState, type MachineClient } from "@crowbar/client-runtime";
+import { ImageViewer } from "../components/ui";
 import { imageStore } from "../native/images";
 import type { createImageViewer } from "./imageViewer";
 import { useSession } from "./session";
@@ -26,14 +26,17 @@ export function useTurnImage(thread: string, turn: string, image: string) {
   return { state, retry: () => images.retry(thread, image) };
 }
 
-function imageMessage(status: ImageStatus): string | undefined {
-  switch (status) {
+/** What the viewer says in place of an image, or below one that only has its thumbnail. */
+function imageProblem(state: ImageState<string>) {
+  const ready = state.status === "ready";
+  const image = ready ? "the full image" : "this image";
+  switch (ready ? state.original : state.status) {
     case "offline":
-      return "Connect to load this image.";
+      return { message: `Connect to load ${image}.` };
     case "failed":
-      return "Could not load this image.";
+      return { message: `Could not load ${image}.`, retry: "Try again" };
     case "unsupported":
-      return "This image can’t be displayed.";
+      return { message: "This image can’t be displayed." };
   }
 }
 
@@ -66,7 +69,6 @@ export function MachineImages({
     return () => {
       stop();
       memory.remove();
-      viewer.close();
       images.disconnect();
       images.clear();
     };
@@ -83,17 +85,17 @@ export function ImageViewerHost({
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- unmounting removes the native viewer without an event, so settle what waits for it
   useLayoutEffect(() => viewer.dismissed, [viewer]);
   if (!view) return null;
-  const { gallery, states, open } = view;
+  const { id, gallery, states, open } = view;
   return (
     <ImageViewer
+      key={id}
       open={open}
       startIndex={gallery.index}
       pages={states.map((state, index) => ({
         source: gallery.sources[index],
         label: states.length > 1 ? `Image ${index + 1} of ${states.length}` : "Image",
         image: state.status === "ready" ? state.image : undefined,
-        message: imageMessage(state.status),
-        retry: state.status === "failed" ? "Try again" : undefined,
+        ...imageProblem(state),
       }))}
       onPageChange={viewer.showPage}
       onRetry={viewer.retry}
