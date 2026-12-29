@@ -59,13 +59,13 @@ private final class SearchFieldTap: UITapGestureRecognizer, UIGestureRecognizerD
   private weak var field: UISearchTextField?
 
   static func attach(to field: UISearchTextField) {
-    guard let area = area(around: field) else { return }
-    let installed = (area.gestureRecognizers ?? []).contains {
+    guard let area = area(around: field), let receiver = receiver(of: area) else { return }
+    let installed = (receiver.gestureRecognizers ?? []).contains {
       ($0 as? SearchFieldTap)?.field === field
     }
     guard !installed else { return }
     let tap = SearchFieldTap(field: field)
-    area.addGestureRecognizer(tap)
+    receiver.addGestureRecognizer(tap)
     field.accessibilityFrameBlock = { [weak field, weak tap] in
       guard let field else { return .zero }
       return tap?.reachableFrame()
@@ -93,16 +93,27 @@ private final class SearchFieldTap: UITapGestureRecognizer, UIGestureRecognizerD
     return nil
   }
 
+  /// UIKit's bottom toolbar takes touches beside the field in its full-screen host, not the capsule.
+  private static func receiver(of area: UIView) -> UIView? {
+    guard let window = area.window else { return nil }
+    let edge = area.convert(CGPoint(x: area.bounds.midX, y: area.bounds.minY + 1), to: window)
+    guard let hit = window.hitTest(edge, with: nil) else { return nil }
+    if hit.isDescendant(of: area) { return area }
+    return area.isDescendant(of: hit) && !(hit is UIWindow) ? hit : nil
+  }
+
   @objc private func focusField() {
     guard let field, field.isEnabled, !field.isFirstResponder else { return }
     field.becomeFirstResponder()
   }
 
-  /// Whether a touch on `target` focuses the field, through UIKit or through this recognizer.
-  private func focuses(_ target: UIView) -> Bool {
-    guard let field, let area = view else { return false }
+  /// Whether a touch on `target` at `point` focuses the field, through UIKit or this recognizer.
+  private func focuses(_ target: UIView, at point: CGPoint, in space: UIView) -> Bool {
+    guard let field, let receiver = view, let area = Self.area(around: field) else { return false }
     if target.isDescendant(of: field) { return true }
-    guard target.isDescendant(of: area) else { return false }
+    guard area.bounds.contains(area.convert(point, from: space)) else { return false }
+    if target === receiver { return true }
+    guard target.isDescendant(of: area), area.isDescendant(of: receiver) else { return false }
     var ancestor: UIView? = target
     while let current = ancestor, current !== area {
       if current is UIControl && !field.isDescendant(of: current) { return false }
@@ -112,19 +123,25 @@ private final class SearchFieldTap: UITapGestureRecognizer, UIGestureRecognizerD
   }
 
   private func reachableFrame() -> CGRect? {
-    guard isEnabled, let field, field.isEnabled, let area = view, let window = field.window,
-      field.isDescendant(of: area)
+    guard isEnabled, let field, field.isEnabled, let area = Self.area(around: field),
+      let window = field.window
     else { return nil }
     let own = field.convert(field.bounds, to: window)
     let outer = area.convert(area.bounds, to: window)
     let frame = CGRect(x: own.minX, y: outer.minY, width: own.width, height: outer.height)
     guard frame.height >= Self.minimumHeight, frame.contains(own) else { return nil }
+    // The capsule's round ends take no touches at its corners, like any capsule button.
     let inside = frame.insetBy(dx: 1, dy: 1)
-    for x in [inside.minX, inside.midX, inside.maxX] {
-      for y in [inside.minY, inside.maxY] {
-        guard let hit = window.hitTest(CGPoint(x: x, y: y), with: nil), focuses(hit) else {
-          return nil
-        }
+    let flat = frame.insetBy(dx: min(frame.height, frame.width) / 2, dy: 1)
+    let edges = [
+      CGPoint(x: inside.minX, y: inside.midY), CGPoint(x: inside.maxX, y: inside.midY),
+      CGPoint(x: flat.minX, y: flat.minY), CGPoint(x: flat.midX, y: flat.minY),
+      CGPoint(x: flat.maxX, y: flat.minY), CGPoint(x: flat.minX, y: flat.maxY),
+      CGPoint(x: flat.midX, y: flat.maxY), CGPoint(x: flat.maxX, y: flat.maxY),
+    ]
+    for point in edges {
+      guard let hit = window.hitTest(point, with: nil), focuses(hit, at: point, in: window) else {
+        return nil
       }
     }
     return UIAccessibility.convertToScreenCoordinates(frame, in: window)
@@ -133,7 +150,8 @@ private final class SearchFieldTap: UITapGestureRecognizer, UIGestureRecognizerD
   func gestureRecognizer(
     _ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch
   ) -> Bool {
-    touch.view.map(focuses) ?? false
+    guard let target = touch.view else { return false }
+    return focuses(target, at: touch.location(in: target), in: target)
   }
 
   func gestureRecognizer(

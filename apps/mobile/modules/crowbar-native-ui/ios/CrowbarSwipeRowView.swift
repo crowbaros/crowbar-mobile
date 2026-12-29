@@ -443,11 +443,27 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
     configuration: UIContextMenuConfiguration,
     highlightPreviewForItemWithIdentifier identifier: any NSCopying
   ) -> UITargetedPreview? {
-    guard window != nil else { return nil }
+    menuPreview()
+  }
+
+  func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    configuration: UIContextMenuConfiguration,
+    dismissalPreviewForItemWithIdentifier identifier: any NSCopying
+  ) -> UITargetedPreview? {
+    menuPreview()
+  }
+
+  /// UIKit adds its lifted copy to the target's container, by default the row's superview. React
+  /// removes that view's children by index and crashes on one it did not add, so the window hosts it.
+  private func menuPreview() -> UITargetedPreview? {
+    guard let window, let superview else { return nil }
     let parameters = UIPreviewParameters()
     parameters.backgroundColor = previewColor
     parameters.visiblePath = UIBezierPath(roundedRect: bounds, cornerRadius: 14)
-    return UITargetedPreview(view: self, parameters: parameters)
+    let target = UIPreviewTarget(
+      container: window, center: superview.convert(center, to: window))
+    return UITargetedPreview(view: self, parameters: parameters, target: target)
   }
 
   func contextMenuInteraction(
