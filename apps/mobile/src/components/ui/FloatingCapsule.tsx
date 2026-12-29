@@ -141,7 +141,10 @@ function Piece({
   const duration = useReduceMotion() ? 0 : GLASS_MS;
   const [fade] = useState(() => new Animated.Value(0));
   const [shift] = useState(() => new Animated.Value(from));
-  const gone = useEffectEvent(onGone);
+  const faded = useEffectEvent(() => {
+    // It can be back by the time that the end of the last fade is heard.
+    if (!present) onGone();
+  });
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- run the native fade and hear when it ends
   useEffect(() => {
@@ -151,7 +154,7 @@ function Piece({
       useNativeDriver: true,
     });
     run.start(({ finished }) => {
-      if (finished && !present) gone();
+      if (finished) faded();
     });
     return () => run.stop();
   }, [present, duration, fade]);
