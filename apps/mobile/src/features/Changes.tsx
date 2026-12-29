@@ -99,7 +99,7 @@ export function Changes({
   const { title, partial, shared } = changesLabel(turn.changes);
 
   function inspect() {
-    onInspect({ kind: "changes", title, record: turn });
+    onInspect({ kind: "changes", turn });
   }
 
   return (

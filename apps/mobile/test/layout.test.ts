@@ -407,7 +407,12 @@ test("wide layouts fill the detail pane in the order the list shows", () => {
 function outputHarness(limits?: Parameters<typeof createOutputStore>[1]) {
   const asked: Request[] = [];
   const waiting: ReturnType<typeof deferred<Reply>>[] = [];
-  let state = { sync: "live", liveGeneration: 1, cursor: { epoch: "one", sequence: "1" } };
+  let state = {
+    sync: "live",
+    transport: "online",
+    liveGeneration: 1,
+    cursor: { epoch: "one", sequence: "1" },
+  };
   const machine = {
     getState: () => state,
     request(request: Request) {
@@ -524,9 +529,41 @@ test("a host restart checks the last page, and keeps the pages before it if that
   change({ cursor: { epoch: "three", sequence: "0" } });
   void store.ensure(output(), ["done"]);
   await answer("other");
-  await answer("one other");
+  await answer("one other", 9);
+  void store.more(output());
+  await answer("");
   assert.deepEqual(shown("done"), ["one other", null, "current", "idle"]);
-  assert.deepEqual(offsets(), [0, 4, 4, 4, 0]);
+
+  change({ cursor: { epoch: "four", sequence: "0" } });
+  void store.ensure(output(), ["done"]);
+  await answer("new", 3);
+  assert.deepEqual(shown("done"), ["new", 3, "current", "idle"], "an empty page proves nothing");
+  assert.deepEqual(offsets(), [0, 4, 4, 4, 0, 9, 0]);
+});
+
+test("a text the host cuts once its turn ends stays in full until as much of it is read", async () => {
+  const { store, offsets, shown, answer, change } = outputHarness();
+  store.keep(output(), ["running"], "one two three");
+  void store.ensure(output(), ["done"]);
+  await answer("one ", 4);
+  assert.deepEqual(shown("done"), ["one two three", null, "outdated", "loading"]);
+  await answer("two three four", 18);
+  assert.deepEqual(shown("done"), ["one two three four", 18, "current", "idle"]);
+  assert.deepEqual(offsets(), [0, 4]);
+
+  store.keep(output(), ["running"], "one two three four five");
+  void store.ensure(output(), ["failed"]);
+  store.keep(output(), ["running"], "one two three four five six");
+  await answer("one ", 4);
+  assert.deepEqual(offsets(), [0, 4, 0], "a read nobody needs any more goes no further");
+  void store.ensure(output(), ["stopped"]);
+  await answer("stopped early", 13);
+  assert.deepEqual(shown("stopped"), ["stopped early", 13, "current", "idle"]);
+
+  store.clear();
+  change({ transport: "revoked" });
+  store.keep(output(), ["running"], "still in the record");
+  assert.equal(shown("running")[0], undefined);
 });
 
 test("a read cut off by the connection resumes by itself, while a refused one waits for a retry", async () => {
