@@ -110,6 +110,33 @@ export function history() {
   return exchanges.map(([message, answer], i) => turn("thread", i + 1, message, answer));
 }
 
+const walks = [
+  [
+    "Which streets around the station have step-free pavements?",
+    "**Market Street** and **Station Road** are step-free the whole way. Mill Lane has raised kerbs at two crossings, so I left it out of the shorter route.\n\nThe square has a flat path along its north side.",
+  ],
+  [
+    "How long is each walk?",
+    "- Market Street: 14 minutes\n- Riverside path: 11 minutes\n- Station Road: 17 minutes\n\nThese times assume an easy pace. Add three or four minutes with a heavy bag.",
+  ],
+  [
+    "Is there somewhere to rest on the way?",
+    "There are benches outside the library and another pair by the fountain. Both are on the Market Street side of the square.\n\nThe riverside path has one bench, about halfway along.",
+  ],
+  [
+    "What happens to the riverside path when it rains?",
+    "The gravel near the footbridge holds water and gets soft. The stairs have a handrail on one side only.\n\nAfter heavy rain the lower path can close, and the signs send you back up to the bridge.",
+  ],
+  [
+    "Which entrance has the lift?",
+    "The east entrance. The main entrance faces the river and only has stairs and an escalator.",
+  ],
+  [
+    "Add the walking time to the route card.",
+    "The card now shows the walk beside the platform. It uses the slower time when a trip has luggage.\n\nI checked it with a short walk, a long walk and a station without any walking data.",
+  ],
+];
+
 const importFiles = ["calendar", "routes", "stops", "transfers", "platforms", "holidays", "fares"];
 
 /** The files each thread's changed turn lists, by thread. */
@@ -327,9 +354,10 @@ export function samples() {
     ].map((item, index) => ({ ...item, updated: String(100 - index) })),
     turns: [
       ...turns,
+      ...walks.map(([message, answer], i) => turn("stream", i + 1, message, answer)),
       turn(
         "stream",
-        1,
+        walks.length + 1,
         "Which walk to the station is easier with a suitcase?",
         "I compared the riverside path with Market Street. ",
         { state: "running" },
@@ -377,6 +405,8 @@ export const directions = [
   "Take **Market Street**. It adds about three minutes, but the pavement is smooth and the station entrance has a ramp.",
   "The riverside path is shorter. The last block includes two flights of stairs and a stretch of loose gravel near the footbridge.",
   "From the square, follow the blue signs to the east entrance. The lift is just inside, opposite the ticket machines.",
+  "If you have a few minutes, stop at the fountain. The benches there are level with the pavement, and you can see the station clock from both of them.",
+  "Allow **17 minutes** with a suitcase. That leaves time for the crossing by the library, which can take a full minute to change.",
 ].join("\n\n");
 
 /** Turns that did not finish, with every state a step, subagent or left-over message can have. */

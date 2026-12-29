@@ -13,6 +13,7 @@ export function UserMessage({
   source,
   row = "message",
   onExpand,
+  onShorten,
   children,
 }: {
   readonly turn: TurnRef;
@@ -20,6 +21,7 @@ export function UserMessage({
   /** Names this message within the turn. */
   readonly row?: string;
   readonly onExpand?: () => void;
+  readonly onShorten?: () => void;
   readonly children?: ReactNode;
 }) {
   const { text } = source;
@@ -31,7 +33,8 @@ export function UserMessage({
         text={text}
         expanded={isLong(text) ? open : undefined}
         onExpandedChange={(next) => {
-          onExpand?.();
+          if (next) onExpand?.();
+          else onShorten?.();
           setOpen(next);
         }}
         action={text ? <CopyTextButton copy={copy} place="beside" /> : null}

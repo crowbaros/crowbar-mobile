@@ -1,12 +1,11 @@
-import type { Snapshot } from "@crowbar/contracts";
 import type { ThreadExit } from "../router/state";
-import { grouped } from "./content";
+import { grouped, type ThreadIndex } from "./content";
 
-function listOrder(snapshot: Snapshot): string[] {
+function listOrder(snapshot: ThreadIndex): string[] {
   return grouped(snapshot, false).flatMap((section) => section.data.map((thread) => thread.id));
 }
 
-function neighbors(snapshot: Snapshot, id: string): string[] {
+function neighbors(snapshot: ThreadIndex, id: string): string[] {
   // The host may already have archived the thread, so place it where the list last showed it.
   const threads = snapshot.threads.map((t) => (t.id === id ? { ...t, archived: false } : t));
   const order = listOrder({ ...snapshot, threads });
@@ -17,7 +16,7 @@ function neighbors(snapshot: Snapshot, id: string): string[] {
 export type ExitReason = "archive" | "restore" | "unread";
 
 export function threadExit(
-  snapshot: Snapshot,
+  snapshot: ThreadIndex,
   id: string,
   reason: ExitReason,
   wide: boolean,
@@ -28,7 +27,7 @@ export function threadExit(
   return { next: [...neighbors(snapshot, id), ...(archiving ? [] : [id])], archiving };
 }
 
-export function rootSelection(snapshot: Snapshot, archiving: readonly string[] = []) {
+export function rootSelection(snapshot: ThreadIndex, archiving: readonly string[] = []) {
   const order = listOrder(snapshot);
   const pending = archiving.filter((id) => order.includes(id));
   return {

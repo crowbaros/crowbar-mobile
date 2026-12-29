@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Instance } from "@crowbar/contracts";
-import { useMachine } from "../layout/session";
+import { useAccess, useMachineValue } from "../layout/session";
 
 type ChoiceResult = {
   readonly key: string;
@@ -9,9 +9,12 @@ type ChoiceResult = {
 };
 
 export function useChoices(project: string | null, thread: string | null) {
-  const { machine, live, operate, liveGeneration, cursor, registration } = useMachine();
+  const { machine, live, operate } = useAccess();
+  const liveGeneration = useMachineValue((state) => state.liveGeneration);
+  const epoch = useMachineValue((state) => state.cursor?.epoch);
+  const machineId = useMachineValue((state) => state.registration.id);
   const [attempt, setAttempt] = useState(0);
-  const requestKey = `${registration.id}:${liveGeneration ?? 0}:${cursor?.epoch ?? ""}:${project ?? ""}:${thread ?? ""}:${attempt}`;
+  const requestKey = `${machineId}:${liveGeneration}:${epoch ?? ""}:${project ?? ""}:${thread ?? ""}:${attempt}`;
   const [result, setResult] = useState<ChoiceResult | null>(null);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- fetch available Lever harnesses and models from host

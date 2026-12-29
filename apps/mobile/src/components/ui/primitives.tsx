@@ -1,7 +1,5 @@
 import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import {
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -246,34 +244,6 @@ export function Page({
           }}
         />
       )}
-    </View>
-  );
-}
-
-export function KeyboardPage({
-  headerOffset,
-  children,
-}: {
-  headerOffset: number;
-  children: ReactNode;
-}) {
-  const insets = useSafeAreaInsets();
-  return (
-    <View
-      style={{
-        flex: 1,
-        paddingBottom: insets.bottom,
-        paddingLeft: insets.left,
-        paddingRight: insets.right,
-      }}
-    >
-      <KeyboardAvoidingView
-        keyboardVerticalOffset={headerOffset}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={[styles.page, { paddingVertical: spacing.sm, flex: 1, gap: spacing.sm }]}
-      >
-        {children}
-      </KeyboardAvoidingView>
     </View>
   );
 }

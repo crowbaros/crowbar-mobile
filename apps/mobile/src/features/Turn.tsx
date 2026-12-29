@@ -23,10 +23,12 @@ export function TurnView({
   turn,
   onInspect,
   onExpandDisclosure,
+  onShortenMessage,
 }: {
   readonly turn: Turn;
   readonly onInspect: (payload: InspectorPayload) => void;
   readonly onExpandDisclosure?: () => void;
+  readonly onShortenMessage?: () => void;
 }) {
   const parts = turnParts(turn);
   const message = textOf(turn, { type: "message" });
@@ -50,7 +52,12 @@ export function TurnView({
 
   return (
     <View style={{ gap: spacing.md }}>
-      <UserMessage turn={turn} source={message} onExpand={onExpandDisclosure}>
+      <UserMessage
+        turn={turn}
+        source={message}
+        onExpand={onExpandDisclosure}
+        onShorten={onShortenMessage}
+      >
         {message.cut && (
           <TextDetail
             turn={turn}

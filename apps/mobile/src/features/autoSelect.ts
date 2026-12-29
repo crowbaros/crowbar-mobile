@@ -1,24 +1,25 @@
 import { useEffect } from "react";
 import { useIsFocused } from "@react-navigation/native";
-import { useMachine, useSession } from "../layout/session";
+import { useHost, useMachineValue, useSession } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import { autoSelectThread, closeAutoThread } from "../router/navigation";
 import type { Screen } from "../router/routes";
 import { rootSelection, threadExit, type ExitReason } from "./threadOrder";
 
 export function useThreadExit() {
-  const { machine } = useMachine();
+  const { machine } = useHost();
   const { showsSidebarNow } = useWorkspaceLayout();
   return (id: string, reason: ExitReason) =>
     threadExit(machine.getState().snapshot, id, reason, showsSidebarNow());
 }
 
 export function useAutoSelect({ navigation, route }: Screen<"Threads">) {
-  const { snapshot } = useMachine();
+  const threads = useMachineValue((state) => state.snapshot.threads);
+  const projects = useMachineValue((state) => state.snapshot.projects);
   const { incoming } = useSession();
   const { metrics } = useWorkspaceLayout();
   const focused = useIsFocused();
-  const { open, pending, settled } = rootSelection(snapshot, route.params?.archiving);
+  const { open, pending, settled } = rootSelection({ threads, projects }, route.params?.archiving);
   const wide = metrics.showSidebar;
   const target = wide && focused && !incoming ? open : null;
 

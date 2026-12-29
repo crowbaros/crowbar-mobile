@@ -30,12 +30,13 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
   - `threads-filter` & `threads-swipe-archive`: switching between Current and Archived threads, searching them from the native search bar, and swiping to Archive (with Undo) and Restore rows.
   - `composer-keyboard` & `draft-persistence`: focusing the seeded draft above the software keyboard, and preserving drafts across thread navigation.
   - `stream-stop` & `stream-steer`: stopping a live streaming turn and steering an active turn in place from the docked composer.
+  - `stream-read-back`: reading back while a turn streams, holding the reading position until it finishes, and returning via `Latest turn`.
+  - `stream-earlier-turns`: paging back to the first turn while a turn streams, holding the reading position until it finishes.
   - `prompts-permission`, `prompts-question`, & `prompts-private`: answering permission, structured question, and masked dummy private prompts and confirming they clear without leaking values.
-  - `thread-paging-and-disclosure`, `work-burst-and-paged-output` & `thread-composer-menu`: opening a work row's loaded text in the Inspector without a second request, folding a long burst with its failure visible, retrying a page of long output, paging `Earlier turns` without losing scroll position, returning via `Latest turn`, and changing Effort from the inline native `UIMenu`.
+  - `thread-paging-and-disclosure`, `work-burst-and-paged-output` & `thread-composer-menu`: opening a work row's loaded text in the Inspector without a second request, folding a long burst with its failure visible, retrying a page of long output, paging `Earlier turns` twice with the visible turn held within 1pt, returning via `Latest turn`, and changing Effort from the inline native `UIMenu`.
   - `copy-whole-text`: copying a message and an answer the host cut, and being asked before only a part is copied.
   - `offline-and-reconnecting`: browsing offline state, choosing `Reconnect` from the navigation bar status, and waiting for `reconnecting` to return to `Live`.
   - `catalog-themes`: toggling `Light` and `Dark` in the Component Catalog.
-- Remaining planned scenario: reading back during an active multi-turn stream to assert incoming deltas do not pull scroll position away from earlier turns.
 - Uses bounded accessibility-state waitsâ€”never fixed sleeps.
 
 ## Keep bar

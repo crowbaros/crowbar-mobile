@@ -2,6 +2,7 @@ import { Children, Fragment, isValidElement, useContext, useState, type ReactNod
 import {
   Pressable,
   StyleSheet,
+  Switch,
   Text,
   useWindowDimensions,
   View,
@@ -328,6 +329,51 @@ export function ListChoiceRow({
         ) : undefined
       }
     />
+  );
+}
+
+export function ListSwitchRow({
+  title,
+  subtitle,
+  value,
+  disabled = false,
+  onChange,
+}: {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly value: boolean;
+  readonly disabled?: boolean;
+  readonly onChange: (value: boolean) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={title}
+      accessibilityHint={subtitle}
+      accessibilityState={{ checked: value, disabled }}
+      disabled={disabled}
+      onPress={() => onChange(!value)}
+      style={listStyles.rowContainer}
+    >
+      <View style={[listStyles.rowContent, disabled && listStyles.disabled]}>
+        <View style={listStyles.textColumn}>
+          <Text style={[listStyles.rowTitle, { color: theme.text.primary }]}>{title}</Text>
+          {subtitle ? (
+            <Text style={[listStyles.rowSubtitle, { color: theme.text.muted }]}>{subtitle}</Text>
+          ) : null}
+        </View>
+        {/* The row speaks for the switch, which alone is too small a target. */}
+        <View accessibilityElementsHidden>
+          <Switch
+            value={value}
+            disabled={disabled}
+            trackColor={{ true: theme.accent }}
+            onValueChange={onChange}
+          />
+        </View>
+      </View>
+    </Pressable>
   );
 }
 

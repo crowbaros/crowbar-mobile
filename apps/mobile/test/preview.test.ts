@@ -73,7 +73,11 @@ test("every sample route opens with only its own data, and only preview links se
 test("streaming preserves earlier snapshots and each observed answer is a prefix, including across a reconnect", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const { machine } = setup(t, "stream");
-  const current = () => machine.getState().snapshot.turns.find((row) => row.thread === "stream")!;
+  const current = () =>
+    machine
+      .getState()
+      .snapshot.turns.filter((row) => row.thread === "stream")
+      .at(-1)!;
   machine.start();
   await tick(t);
   await machine.history("stream");
@@ -97,7 +101,7 @@ test("streaming preserves earlier snapshots and each observed answer is a prefix
   machine.start();
   await tick(t);
   await machine.history("stream");
-  for (let i = 0; i < 100 && current().state === "running"; i++) {
+  for (let i = 0; i < 200 && current().state === "running"; i++) {
     await tick(t, 340);
     check();
   }
@@ -147,14 +151,15 @@ test("steering preserves the running turn and stopping prevents further deltas",
   await tick(t);
   await machine.history("stream");
   await tick(t, 1040);
-  const [before] = turns();
+  const before = turns().at(-1)!;
+  const count = turns().length;
   await machine.request({
     type: "send",
     target: { type: "thread", thread: "stream" },
     text: "Include the incline",
   });
-  assert.equal(turns().length, 1);
-  const [steered] = turns();
+  assert.equal(turns().length, count);
+  const steered = turns().at(-1)!;
   assert.equal(steered.state, "running");
   assert.deepEqual(steered.rows, [
     {
@@ -165,7 +170,7 @@ test("steering preserves the running turn and stopping prevents further deltas",
   ]);
   await machine.request({ type: "stop", thread: "stream", turn: before.turn });
   await tick(t, 30000);
-  assert.deepEqual(turns(), [{ ...steered, state: "stopped" }]);
+  assert.deepEqual(turns().at(-1), { ...steered, state: "stopped" });
   assert.equal(
     machine.getState().snapshot.threads.find((row) => row.id === "stream")?.working,
     false,
