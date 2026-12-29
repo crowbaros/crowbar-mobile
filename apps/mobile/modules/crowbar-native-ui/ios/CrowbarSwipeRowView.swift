@@ -153,7 +153,7 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
     min(116, UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 84))
   }
   private var actionsWidth: CGFloat { buttonWidth * CGFloat(buttons.count) }
-  private var fullSwipeDistance: CGFloat { max(bounds.width * 0.6, actionsWidth + 44) }
+  private var fullSwipeDistance: CGFloat { max(bounds.width * 0.6, actionsWidth + 24) }
   private var canSwipe: Bool { !disabled && !buttons.isEmpty }
 
   override func didAddSubview(_ subview: UIView) {
@@ -165,6 +165,8 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
   override func willRemoveSubview(_ subview: UIView) {
     super.willRemoveSubview(subview)
     guard subview !== actionsView else { return }
+    // Stopping an animator writes its in-flight values, so it has to stop before the reset.
+    close(animated: false)
     subview.layer.removeAllAnimations()
     subview.transform = .identity
   }
@@ -308,7 +310,9 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
         options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]
       ) { self.applyRevealed() }
     case .ended:
-      if armed, let primary = actions.last {
+      // A quick flick can lift before its last movement was reported as a change.
+      let distance = panStart - pan.translation(in: self).x
+      if distance >= fullSwipeDistance, let primary = actions.last {
         perform(primary.id)
         return
       }
