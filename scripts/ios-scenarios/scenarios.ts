@@ -220,9 +220,8 @@ function pageEarlierTurns(
 /** The prompt's button is in the dock: whole, and above the composer. */
 function assertDocked(snapshot: Snapshot, button: RegExp, context: string): void {
   const { rect } = findNode(snapshot, button, (n) => n.kind === "button");
-  const composer = snapshot.nodes.find(
-    (n) => isEditableNode(n) && /The request keeps waiting/.test(`${n.label} ${n.value}`),
-  );
+  // Its placeholder, which is an element of its own.
+  const composer = snapshot.nodes.find((n) => /The request keeps waiting/.test(n.label ?? ""));
   if (!rect || !composer?.rect) {
     throw new Error(`Expected ${button} and the composer to have a rect (${context})`);
   }
