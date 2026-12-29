@@ -97,6 +97,7 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
   private var animator: UIViewPropertyAnimator?
   private var revealed: CGFloat = 0
   private var panStart: CGFloat = 0
+  private var touchDownX: CGFloat = 0
   private var armed = false
   private var menuVisible = false
 
@@ -151,6 +152,8 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
 
   /// How far the last action's full swipe may sit past the resting buttons.
   private static let fullSwipeGap: CGFloat = 24
+  /// How far a finger normally moves before a pan is recognized. The row doesn't follow that part.
+  private static let ordinarySlop: CGFloat = 10
   private var longestFullSwipe: CGFloat { bounds.width * 0.8 }
   private var buttonWidth: CGFloat {
     let preferred = min(116, UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 84))
@@ -308,7 +311,9 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
         animator = nil
         revealed = -(onScreen?.tx ?? -revealed)
       }
-      panStart = revealed
+      // A flick can cover 40pt before it is recognized, and the pan's translation leaves that out.
+      let unreported = touchDownX - pan.location(in: self).x + pan.translation(in: self).x
+      panStart = revealed + max(0, unreported - Self.ordinarySlop)
       actionsView.isHidden = false
       haptics.prepare()
     case .changed:
@@ -392,6 +397,7 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
   func gestureRecognizer(
     _ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch
   ) -> Bool {
+    if recognizer === pan { touchDownX = touch.location(in: self).x }
     guard recognizer === dismissTap else { return true }
     guard let open = Self.openRow, open.revealed > 0 else { return false }
     return touch.view.map { !$0.isDescendant(of: actionsView) } ?? true
