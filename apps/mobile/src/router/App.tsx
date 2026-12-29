@@ -21,6 +21,7 @@ import {
   type AppearancePreference,
 } from "../design/tokens";
 import { SessionContext } from "../layout/session";
+import { PaneInsets } from "../layout/split";
 import { WorkspaceShell, useWorkspaceLayout } from "../layout/workspace";
 import { Pair, Settings } from "../features/Pair";
 import { ThreadListContent, Threads, Thread } from "../features/Threads";
@@ -268,6 +269,7 @@ export function Workspace({
                     <Stack.Screen
                       name="Settings"
                       component={Settings}
+                      layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
                       options={sheetRoute({ title: "Settings" })}
                     />
                   </Stack.Group>
@@ -275,6 +277,7 @@ export function Workspace({
                 <Stack.Screen
                   name="Pair"
                   component={Pair}
+                  layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
                   options={modalRoute({
                     title: "Pair a machine",
                     dismissible: Boolean(machine),

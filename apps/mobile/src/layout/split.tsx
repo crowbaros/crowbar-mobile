@@ -31,7 +31,7 @@ const NativeSplitContainer =
     : null;
 
 /** Gives a natively placed subtree insets measured where it is, not where it is declared. */
-function PaneInsets({ children }: { readonly children: ReactNode }) {
+export function PaneInsets({ children }: { readonly children: ReactNode }) {
   const frame = useSafeAreaFrame();
   const insets = useSafeAreaInsets();
   return <SafeAreaProvider initialMetrics={{ frame, insets }}>{children}</SafeAreaProvider>;
@@ -79,6 +79,7 @@ export function PaneStack({
           titleFontWeight: typography.bold.fontWeight,
           titleColor: theme.text.primary,
           color: theme.accent,
+          experimental_userInterfaceStyle: theme.mode === "Dark" ? "dark" : "light",
         }}
       >
         <PaneInsets>{children}</PaneInsets>
