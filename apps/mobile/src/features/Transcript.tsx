@@ -146,6 +146,7 @@ export function Transcript({
   const [readingBack, setReadingBack] = useState(false);
   const held = useRef<Hold | null>(null);
   const width = useRef(0);
+  const content = useRef(0);
   const [room, setRoom] = useState(0);
 
   /** From the list, because a mounted row keeps the callbacks it was first given. */
@@ -274,10 +275,13 @@ export function Transcript({
     history.load();
   }
 
-  /** Rewrapped turns can leave a short thread scrolled past its top, which the list never notices. */
-  function seatShortThread() {
+  /**
+   * The list never notices that it is scrolled past its top. Rewrapped turns can leave a short thread
+   * there, and a reader far back when the turns around them are gone after a reconnect.
+   */
+  function seatAtTop(shrunk: boolean) {
     const state = measure();
-    if (state?.isFollowingEnd && state.fits)
+    if (state && (state.isFollowingEnd ? state.fits : shrunk && state.scroll < 0))
       list.current?.getNativeScrollRef()?.scrollTo({ y: 0, animated: false });
   }
 
@@ -385,7 +389,11 @@ export function Transcript({
             showPosition();
           }}
           onScroll={showPosition}
-          onContentSizeChange={() => requestAnimationFrame(seatShortThread)}
+          onContentSizeChange={(_width, height) => {
+            const shrunk = height < content.current;
+            content.current = height;
+            requestAnimationFrame(() => seatAtTop(shrunk));
+          }}
           onScrollBeginDrag={() => {
             scrolls.current += 1;
             keyboard.onScrollBeginDrag();
