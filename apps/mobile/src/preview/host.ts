@@ -56,7 +56,17 @@ function settle(row: Row, state: State) {
   }
 }
 
-function accepts(prompt: Prompt, { answer, responses }: Extract<Request, { type: "answer" }>) {
+type Answer = Extract<Request, { type: "answer" | "answer_secret" }>;
+
+function accepts(prompt: Prompt, request: Answer) {
+  if (request.type === "answer_secret") {
+    if (prompt.type !== "secret") return false;
+    const { answer } = request;
+    return (
+      answer.type === "decline" || prompt.fields.every((f) => f.optional || answer.values[f.name])
+    );
+  }
+  const { answer, responses } = request;
   if (prompt.type === "permission") return prompt.answers.some((offered) => offered.id === answer);
   if (prompt.type === "secret") return false;
   const asked = prompt.questions.map((q) => q.id).sort();
@@ -382,8 +392,7 @@ class SampleHost {
       case "answer_secret": {
         const prompt = item.pending.find((p) => p.id === request.prompt);
         if (!prompt) return refused("This request is unavailable.");
-        if (request.type === "answer" && !accepts(prompt, request))
-          return refused("This request does not offer that answer.");
+        if (!accepts(prompt, request)) return refused("This request does not offer that answer.");
         if (item.id === "private-retry" && prompt.type === "secret" && !this.refusedSecret) {
           this.refusedSecret = true;
           throw new Error("Sample answer failure");
