@@ -275,6 +275,11 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
 
   private func close(animated: Bool) {
     armed = false
+    if pan.state == .began || pan.state == .changed {
+      // A drag that carried on would reopen a row that is no longer tracked as open.
+      pan.isEnabled = false
+      pan.isEnabled = true
+    }
     // An animated close may already be on its way, and restarting it would snap the row shut.
     guard revealed != 0 || (!animated && animator != nil) else {
       if animator == nil { settled() }
