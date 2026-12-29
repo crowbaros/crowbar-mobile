@@ -82,7 +82,10 @@ export class ImageCache<Image> {
     thread: string,
     image: string,
     listener: Listener,
-    { group = {}, original = false }: { readonly group?: unknown; readonly original?: boolean } = {},
+    {
+      group = {},
+      original = false,
+    }: { readonly group?: unknown; readonly original?: boolean } = {},
   ): () => void {
     const key = keyOf(thread, image);
     const entry = this.entries.get(key) ?? this.entry(thread, image);
