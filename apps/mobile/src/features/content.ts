@@ -21,10 +21,6 @@ export function decodeOptionId(encoded: string): string | null {
   return encoded.startsWith("id:") ? encoded.slice(3) : null;
 }
 
-export function namedOption({ id, name }: { readonly id: string; readonly name: string }) {
-  return { id, title: name || id };
-}
-
 function searchable(text: string) {
   return text
     .normalize("NFD")

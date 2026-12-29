@@ -6,6 +6,7 @@ export type DockFocus = "composer" | "prompt" | null;
 export const DOCK_GAP = spacing.sm;
 export const CHIP_HEIGHT = 44;
 export const CARD_HEADER = 44;
+const STATUS_HEIGHT = 44;
 /** Around a card's buttons, above and below. */
 const FOOTER_PADDING = spacing.md + spacing.lg;
 
@@ -26,6 +27,13 @@ export function leastCard(fontScale: number) {
   return CARD_HEADER + leastText(fontScale) + FOOTER_PADDING + button;
 }
 
+/**
+ * What the thread is doing gives way to a long draft where a keyboard leaves little room. It would
+ * reach into the bar at the top, and the composer's own button can stop the turn too.
+ */
+export const hasStatusRoom = (room: number, composer: number) =>
+  composer + DOCK_GAP + STATUS_HEIGHT <= room;
+
 /** Up to this height the dock may take all the room there is, as it must above a keyboard. */
 const ALWAYS = 420;
 const SHARE = 0.7;
@@ -43,7 +51,7 @@ export function arrangeDock({
   collapsed,
 }: {
   readonly room: number;
-  /** The height of the rest of the dock, or 0 when there is none. */
+  /** The height of all that is below the card, or 0 when there is none. */
   readonly composer: number;
   readonly fontScale: number;
   readonly focus: DockFocus;

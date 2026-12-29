@@ -69,6 +69,23 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         rect: { x: 280, y: 740, width: 90, height: 44 },
       },
       {
+        index: 9,
+        parentIndex: 0,
+        ref: "e9",
+        kind: "other",
+        label: "Working",
+        rect: { x: 16, y: 690, width: 100, height: 44 },
+      },
+      {
+        index: 10,
+        parentIndex: 0,
+        ref: "e10",
+        kind: "button",
+        label: "Stop turn",
+        hittable: true,
+        rect: { x: 116, y: 690, width: 80, height: 44 },
+      },
+      {
         index: 5,
         parentIndex: 0,
         ref: "e5",
@@ -194,7 +211,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         parentIndex: 0,
         ref: "e18",
         kind: "button",
-        label: "Effort, High",
+        label: "Model and access, Codex, GPT-6.3, High, Workspace write",
         hittable: true,
         rect: { x: 16, y: 540, width: 120, height: 44 },
       },
@@ -245,6 +262,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "thread-paging-and-disclosure",
     "work-burst-and-paged-output",
     "thread-composer-menu",
+    "thread-access-change",
     "copy-whole-text",
     "threads-swipe-archive",
   ]) {
@@ -267,7 +285,7 @@ test("stream-stop fails if Stop disappears naturally without a stopped state", (
       if (calls === 1) return base;
       return {
         ...base,
-        nodes: base.nodes.filter((n) => n.label !== "Stop"),
+        nodes: base.nodes.filter((n) => !/^(Stop|Stop turn|Working)$/.test(n.label ?? "")),
       };
     },
     press() {},
@@ -839,6 +857,6 @@ test("thread-paging-and-disclosure rejects a repeated read, an anchor jump and n
           olderTurnStillShowing,
         ]),
       ),
-    /paging-latest-pill-cleared/,
+    /paging-latest-cleared/,
   );
 });

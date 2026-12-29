@@ -20,6 +20,7 @@ Each `show` opens a fresh sample. Tap Reply to raise the keyboard. Settings chan
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `threads`, `empty`                              | Project groups, unread status, Current and Archived, an empty list                                  |
 | `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                                    |
+| `model`                                         | The sheet for harness, model, effort and mode, over its thread                                      |
 | `stream`                                        | Streaming text, steering, stopping and completion                                                   |
 | `markdown`, `markdown-stream`                   | Every Markdown element, code in several languages, refused links, and the same text while streaming |
 | `images`                                        | Turn images of many shapes, slow, failing and damaged ones, the full-screen viewer                  |

@@ -3,9 +3,9 @@ import test from "node:test";
 import {
   firstMessageChoices,
   newThreadChoices,
-  pickHarness,
-  pickModel,
+  newThreadTarget,
 } from "../src/features/firstMessage";
+import { chipState, choiceSelection, newThreadUse } from "../src/features/modelChoice";
 
 const harness = {
   id: "h",
@@ -62,20 +62,56 @@ test("restored choices the host no longer offers wait for a new choice instead o
   assert.equal(newThreadChoices(projects, [], saved).harnessGone, false);
 });
 
-test("tapping the shown default keeps it and its dependent choices when the host's order changes", () => {
+test("a choice for a new thread keeps what was shown, and drops what belonged to another model", () => {
   const b = { ...harness, id: "b", models: [{ id: "m2", name: "Second", efforts: [] }] };
   const none = { project: null, harness: null, model: null, effort: null, mode: null };
   const chosen = { ...none, effort: "high", mode: "full" };
-  const shown = newThreadChoices([], [harness, b], chosen);
+  const { instance, model } = newThreadChoices([], [harness, b], chosen);
+  const inUse = {
+    instance: instance!.id,
+    model: model!.id,
+    effort: "high",
+    mode: "full",
+  };
 
-  const kept = { ...chosen, ...pickHarness("h", shown.instance?.id) };
-  assert.deepEqual(kept, { ...chosen, harness: "h" });
+  const kept = { ...chosen, ...choiceSelection(inUse, { type: "mode", mode: "plan" }) };
+  assert.deepEqual(kept, { ...chosen, harness: "h", model: "m", mode: "plan" });
   assert.equal(newThreadChoices([], [b, harness], kept).instance?.id, "h");
-  assert.deepEqual(
-    { ...chosen, ...pickModel("h", "m", shown.model?.id) },
-    { ...chosen, harness: "h", model: "m" },
-  );
+  const reordered = { ...harness, models: [...b.models, ...harness.models] };
+  assert.equal(newThreadChoices([], [reordered], kept).model?.id, "m");
 
-  assert.deepEqual({ ...kept, ...pickHarness("b", "h") }, { ...none, harness: "b" });
-  assert.equal(pickModel("h", "other", "m").effort, null);
+  const pick = (instance: string, model: string) => ({
+    ...chosen,
+    ...choiceSelection(inUse, { type: "model", instance, model }),
+  });
+  assert.deepEqual(pick("h", "m"), { ...chosen, harness: "h", model: "m" });
+  assert.deepEqual(pick("h", "other"), { ...chosen, harness: "h", model: "other", effort: null });
+  assert.deepEqual(pick("b", "m2"), { ...none, harness: "b", model: "m2" });
+});
+
+test("choosing access first does not trade a saved model or harness that is gone for another", () => {
+  const second = { id: "m2", name: "Second", efforts: [] };
+  const saved = { project: null, harness: "h", model: "gone", effort: null, mode: null };
+  const offered = [{ ...harness, models: [second] }];
+  const mode = { type: "mode", mode: "full" } as const;
+  const next = { ...saved, ...choiceSelection(newThreadUse([], offered, saved), mode) };
+  assert.deepEqual(next, { ...saved, mode: "full" });
+  assert.equal(newThreadTarget(newThreadChoices([], offered, next)), null);
+  assert.equal(newThreadUse([], offered, { ...saved, harness: "gone" }).instance, "gone");
+});
+
+test("full access and a missing choice of access are pointed out, whatever the harness calls them", () => {
+  const warning = (mode: string) => {
+    const inUse = { instance: "h", model: "m", effort: null, mode };
+    return chipState([], inUse).warning;
+  };
+  assert.equal(warning("full-access"), "Full access");
+  assert.equal(warning("unrestricted"), "Full access");
+  assert.ok(warning("unrestricted+on-request"));
+  assert.equal(warning("choose-access"), "Choose access");
+  const inUse = { instance: "gone", model: "m", effort: null, mode: "full-access" };
+  assert.equal(chipState([], inUse, "Not available").warning, "Full access · Not available");
+  for (const mode of ["ask-first", "plan", "read-only", "workspace-write+network"]) {
+    assert.equal(warning(mode), undefined);
+  }
 });

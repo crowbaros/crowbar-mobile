@@ -16,6 +16,7 @@ import {
   AuthError,
   Cache,
   Client,
+  RefusedError,
   RevokedError,
   backoff,
   readSelection,
@@ -457,6 +458,33 @@ test("returning to the app also replaces a socket whose refresh joined an unansw
   assert.equal(sockets.length, 2);
 });
 
+test("after connecting anew only what the host has by then makes the machine live", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { machine, start, sockets, watermark } = setup(t);
+  const socket = await start();
+  socket.receive(initial());
+  // Two copies are on their way, both asked for before the host changed anything.
+  machine.resume();
+  void machine.refresh();
+  const late = socket.onmessage!;
+  watermark(cursor(1));
+  machine.reopen();
+  assert.equal(machine.getState().sync, "cached");
+  for (let copy = 0; copy < 2; copy++) late({ data: JSON.stringify(initial()) });
+  assert.equal(machine.getState().sync, "cached");
+  await flush();
+  assert.deepEqual([socket.closed, sockets.length], [true, 2]);
+  sockets[1].onopen?.();
+  await flush();
+  assert.equal(machine.getState().sync, "syncing");
+  sockets[1].receive(delta(1, " more"));
+  assert.equal(machine.getState().sync, "live");
+  machine.stop();
+  machine.reopen();
+  await flush();
+  assert.equal(sockets.length, 2);
+});
+
 test("a run start is known only for a turn seen starting live, and lasts until that turn ends", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 5000 });
   const { machine, start } = setup(t);
@@ -881,9 +909,14 @@ test("a thread keeps its saved turns through a new snapshot until its newest pag
 
   restart("c", 6);
   assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(
+    machine.getState().snapshot.turns.map(({ turn }) => turn),
+    ["6"],
+    "what the host has not confirmed since is only for the transcript",
+  );
   assert.equal(machine.threadTurns(thread.id), machine.threadTurns(thread.id));
   auth.request = async () => ({ type: "error", message: "Busy" });
-  await assert.rejects(machine.history(thread.id));
+  await assert.rejects(machine.history(thread.id), RefusedError);
   assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6]);
 
   const summary = { files: 3, incomplete: false, with_others: 0 };

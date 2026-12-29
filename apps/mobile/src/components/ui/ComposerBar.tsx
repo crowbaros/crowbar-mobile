@@ -1,10 +1,85 @@
 import { useState, type ReactNode } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { radius, spacing, typography, useTheme } from "../../design/tokens";
-import { IconButton } from "./Button";
+import {
+  Keyboard,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+  type ViewProps,
+} from "react-native";
+import { requireNativeView } from "expo";
+import { spacing, typography, useTheme } from "../../design/tokens";
+import { ComposerAction, type ComposerActionState } from "./ComposerAction";
+import { ComposerChip, type ComposerChipState } from "./ComposerChip";
 import { ComposerInput } from "./ComposerInput";
+import { useDockRoom } from "./ComposerDock";
+import {
+  ACTION_SIZE,
+  alwaysStacked,
+  composerForm,
+  formInRoom,
+  type ComposerForm,
+} from "./composerForm";
 import { GlassSurface } from "./Glass";
+import { hasNativeUI } from "./NativeControls";
 import { Notice } from "./primitives";
+
+/** The line height of `ComposerInput`, and the space it leaves above and below its text. */
+const TEXT_LINE = 20;
+const TEXT_PADDING = 24;
+const HINT_LINE = 16;
+/** Where the chip is among the capsule's children. */
+const CHIP_PART = 1;
+const CAPSULE_PADDING = spacing.xs;
+const CAPSULE_RADIUS = ACTION_SIZE / 2 + CAPSULE_PADDING;
+
+type NativeCapsuleProps = ViewProps & {
+  form: string;
+  crossedWidth: number;
+  crossedPart: number;
+  outlineColor: string;
+  outlineRadius: number;
+};
+
+const NativeCapsule = hasNativeUI
+  ? requireNativeView<NativeCapsuleProps>("CrowbarNativeUI", "ComposerCapsule")
+  : null;
+
+/** Glides its direct children to their new places when it changes size or form or the chip does. */
+function Capsule({
+  form,
+  chipWidth,
+  focused,
+  onWidth,
+  children,
+}: {
+  /** Empty until everything it depends on is measured, because what moves before that must not show. */
+  readonly form: ComposerForm | "compact" | "";
+  readonly chipWidth: number;
+  readonly focused: boolean;
+  readonly onWidth: (width: number) => void;
+  readonly children: ReactNode;
+}) {
+  const theme = useTheme();
+  const layout = {
+    style: composerStyles.capsule,
+    onLayout: ({ nativeEvent }: LayoutChangeEvent) => onWidth(nativeEvent.layout.width),
+  };
+  if (!NativeCapsule) return <View {...layout}>{children}</View>;
+  return (
+    <NativeCapsule
+      form={form}
+      crossedWidth={chipWidth}
+      crossedPart={CHIP_PART}
+      outlineColor={focused ? theme.focus : theme.border.subtle}
+      outlineRadius={CAPSULE_RADIUS}
+      {...layout}
+    >
+      {children}
+    </NativeCapsule>
+  );
+}
 
 export function ComposerBar({
   value,
@@ -14,100 +89,168 @@ export function ComposerBar({
   inputLabel,
   statusHint,
   editable = true,
-  toolbar,
-  actionLabel,
-  actionDisabled = false,
-  actionLoading = false,
+  chip,
+  action,
   onAction,
-  stopLabel,
-  stopDisabled = false,
-  stopLoading = false,
-  onStop,
+  onSubmit,
   error,
 }: {
   readonly value: string;
   readonly onChangeText: (text: string) => void;
   readonly onFocus?: () => void;
-  readonly placeholder?: string;
+  readonly placeholder: string;
   readonly inputLabel: string;
   readonly statusHint?: string;
   readonly editable?: boolean;
-  readonly toolbar?: ReactNode;
-  readonly actionLabel: string;
-  readonly actionDisabled?: boolean;
-  readonly actionLoading?: boolean;
-  /** Checks for itself whether it can act, because a hardware keyboard sends without the button. */
-  readonly onAction: () => void;
-  readonly stopLabel?: string;
-  readonly stopDisabled?: boolean;
-  readonly stopLoading?: boolean;
-  readonly onStop?: () => void;
+  readonly chip: ComposerChipState;
+  readonly action: ComposerActionState;
+  /** Gets the `id` of the action or menu item that was chosen. */
+  readonly onAction: (id: string) => void;
+  /** A hardware keyboard sends. The draft may be newer than the one this was rendered with. */
+  readonly onSubmit: () => void;
   readonly error?: string;
 }) {
   const theme = useTheme();
+  const { fontScale } = useWindowDimensions();
+  const room = useDockRoom() - 2 * CAPSULE_PADDING;
   const [focused, setFocused] = useState(false);
+  const [row, setRow] = useState(0);
+  const [chipSize, setChipSize] = useState({ width: 0, height: ACTION_SIZE });
+  const [placeholderWidth, setPlaceholderWidth] = useState(0);
+  const [draftWidth, setDraftWidth] = useState<number | null>(null);
+  const [form, setForm] = useState<ComposerForm>(value.length > 24 ? "stacked" : "row");
 
+  const stacks = alwaysStacked(value);
+  const ruled = value !== "" && !stacks;
+  // The next draft must not be judged by the width of the last one that was laid out.
+  if (!ruled && draftWidth !== null) setDraftWidth(null);
+  // Without a draft the placeholder's width is already known, so a send that clears many lines
+  // changes the height and the form in one commit.
+  const text = value ? draftWidth : placeholderWidth;
+  const placed = row > 0 && chipSize.width > 0;
+  const fitted =
+    placed && placeholderWidth > 0 && text !== null
+      ? composerForm(form, {
+          row,
+          chip: chipSize.width,
+          text,
+          padding: 2 * spacing.sm,
+          fontScale,
+        })
+      : null;
+  const wanted = stacks ? "stacked" : (fitted ?? form);
+  if (wanted !== form) setForm(wanted);
+  const [settled, setSettled] = useState(false);
+  if (!settled && placed && (stacks || fitted)) setSettled(true);
+
+  const line = Math.max(ACTION_SIZE, Math.ceil(TEXT_LINE * fontScale) + TEXT_PADDING);
+  const toolbar = Math.max(chipSize.height, line);
+  const hintHeight = statusHint ? Math.ceil(HINT_LINE * fontScale) + spacing.xs : 0;
+  const { shown, hinted } = formInRoom(wanted, { room, line, toolbar, hint: hintHeight });
+  const hint = hinted ? hintHeight : 0;
+  const compact = shown === "compact";
   return (
     <View style={composerStyles.wrapper}>
       {error ? <Notice text={error} tone="error" /> : null}
-      {statusHint ? (
-        <Text style={[composerStyles.statusHint, { color: theme.text.muted }]}>{statusHint}</Text>
-      ) : null}
-      <GlassSurface style={composerStyles.surface}>
-        {/* Its own view, because restyling the surface as focus changes would cut short the
-            animation that moves it with the keyboard. */}
-        <View
-          pointerEvents="none"
-          style={[
-            composerStyles.outline,
-            { borderColor: focused ? theme.focus : theme.border.subtle },
-          ]}
-        />
-        <ComposerInput
-          label={inputLabel}
-          placeholder={placeholder ?? inputLabel}
-          editable={editable}
-          value={value}
-          onChangeText={onChangeText}
-          onFocus={() => {
-            setFocused(true);
-            onFocus?.();
-          }}
-          onBlur={() => setFocused(false)}
-          onSubmit={onAction}
-        />
-        <View style={composerStyles.toolbarRow}>
-          <ScrollView
-            horizontal
-            keyboardShouldPersistTaps="always"
-            showsHorizontalScrollIndicator={false}
-            style={composerStyles.scroller}
-            contentContainerStyle={composerStyles.scrollerContent}
+      <View accessibilityElementsHidden pointerEvents="none" style={composerStyles.ruler}>
+        <Text
+          style={composerStyles.measure}
+          onLayout={({ nativeEvent }) => setPlaceholderWidth(nativeEvent.layout.width)}
+        >
+          {placeholder}
+        </Text>
+        {ruled ? (
+          <Text
+            style={composerStyles.measure}
+            onLayout={({ nativeEvent }) => setDraftWidth(nativeEvent.layout.width)}
           >
-            {toolbar}
-          </ScrollView>
-          <View style={composerStyles.trailingActions}>
-            {onStop ? (
-              <IconButton
-                icon="stop.fill"
-                variant="danger"
-                accessibilityLabel={stopLabel ?? "Stop"}
-                disabled={stopDisabled}
-                loading={stopLoading}
-                onPress={onStop}
-              />
-            ) : null}
-            <IconButton
-              icon="arrow.up"
-              variant="primary"
-              accessibilityLabel={actionLabel}
-              disabled={actionDisabled}
-              loading={actionLoading}
-              onPress={onAction}
+            {value}
+          </Text>
+        ) : null}
+      </View>
+      <Capsule
+        form={settled ? shown : ""}
+        chipWidth={chipSize.width}
+        focused={focused}
+        onWidth={(width) => setRow(width - 2 * CAPSULE_PADDING)}
+      >
+        <GlassSurface style={composerStyles.surface} />
+        {/* The chip and the button keep their place at the bottom in both forms. */}
+        <View
+          pointerEvents="box-none"
+          collapsable={false}
+          style={[composerStyles.leading, { minHeight: toolbar }]}
+        >
+          {/* Laid out even where it does not show, because its size decides whether it can. */}
+          <View
+            pointerEvents={compact ? "none" : "auto"}
+            accessibilityElementsHidden={compact}
+            style={[composerStyles.chip, compact && { opacity: 0 }]}
+            onLayout={({ nativeEvent: { layout } }) =>
+              setChipSize({ width: layout.width, height: layout.height })
+            }
+          >
+            <ComposerChip
+              {...chip}
+              onPress={() => {
+                // It would stay up over the sheet, which has nothing to type in at first.
+                Keyboard.dismiss();
+                chip.onPress();
+              }}
             />
           </View>
         </View>
-      </GlassSurface>
+        {statusHint && hinted ? (
+          <Text
+            // The input may already be named by it, and VoiceOver should say it once.
+            accessible={!inputLabel.includes(statusHint)}
+            style={[composerStyles.statusHint, { color: theme.text.primary }]}
+          >
+            {statusHint}
+          </Text>
+        ) : null}
+        {/* The text stays the same view, so focus, selection and dictation go on. In the row it
+              always has one line, whatever height the input still reports for the last text. Never
+              collapsable, because React Native drops a view that draws nothing, and the input would
+              lose focus as it moved to another parent. */}
+        <View
+          collapsable={false}
+          style={
+            shown === "row"
+              ? {
+                  height: line,
+                  overflow: "hidden",
+                  marginVertical: (toolbar - line) / 2,
+                  marginLeft: chipSize.width,
+                  marginRight: ACTION_SIZE,
+                }
+              : compact
+                ? { marginRight: ACTION_SIZE }
+                : { marginBottom: toolbar }
+          }
+        >
+          <ComposerInput
+            label={inputLabel}
+            placeholder={placeholder}
+            editable={editable}
+            maxHeight={shown === "stacked" ? room - toolbar - hint : room}
+            value={value}
+            onChangeText={onChangeText}
+            onFocus={() => {
+              setFocused(true);
+              onFocus?.();
+            }}
+            onBlur={() => setFocused(false)}
+            onSubmit={onSubmit}
+          />
+        </View>
+        <View
+          collapsable={false}
+          style={[composerStyles.trailing, { height: compact ? line : toolbar }]}
+        >
+          <ComposerAction state={action} onAction={onAction} />
+        </View>
+      </Capsule>
     </View>
   );
 }
@@ -119,40 +262,43 @@ const composerStyles = StyleSheet.create({
   statusHint: {
     ...typography.body,
     fontSize: 12,
-    lineHeight: 16,
+    lineHeight: HINT_LINE,
     paddingHorizontal: spacing.sm,
+    paddingTop: spacing.xs,
   },
+  ruler: {
+    position: "absolute",
+    width: 10_000,
+    height: 0,
+    overflow: "hidden",
+    opacity: 0,
+    alignItems: "flex-start",
+  },
+  /** The same type as `ComposerInput`. */
+  measure: {
+    ...typography.body,
+    fontSize: 16,
+    lineHeight: TEXT_LINE,
+  },
+  capsule: { padding: CAPSULE_PADDING },
   surface: {
-    borderRadius: radius.xl,
-    borderCurve: "continuous",
-    paddingVertical: spacing.xs + 1,
-    paddingHorizontal: spacing.sm + 1,
-  },
-  outline: {
     ...StyleSheet.absoluteFill,
-    borderRadius: radius.xl,
+    borderRadius: CAPSULE_RADIUS,
     borderCurve: "continuous",
-    borderWidth: 1,
   },
-  toolbarRow: {
+  leading: {
+    position: "absolute",
+    left: CAPSULE_PADDING,
+    right: CAPSULE_PADDING + ACTION_SIZE,
+    bottom: CAPSULE_PADDING,
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.xs,
   },
-  scroller: {
-    flex: 1,
-    minWidth: 0,
-  },
-  scrollerContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs + 2,
-    paddingRight: spacing.xs,
-  },
-  trailingActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-    flexShrink: 0,
+  chip: { maxWidth: "100%" },
+  trailing: {
+    position: "absolute",
+    right: CAPSULE_PADDING,
+    bottom: CAPSULE_PADDING,
+    justifyContent: "center",
   },
 });

@@ -37,14 +37,15 @@ export function stepState(state: StepState) {
 
 type TurnLabel = {
   readonly label: string;
-  readonly tone: "working" | "neutral" | "warn" | "error";
+  readonly tone: "neutral" | "warn" | "error";
   readonly icon?: string;
   /** Said when the host gives no reason. A state without one needs none. */
   readonly reason?: string;
 };
 
 const turnStates: Record<State, TurnLabel | null> = {
-  running: { label: "Working…", tone: "working" },
+  // The capsule above the composer says it.
+  running: null,
   // The answer says it.
   done: null,
   stopped: { label: "Stopped", tone: "neutral", icon: "stop.circle" },
@@ -95,6 +96,20 @@ const queuedStates: Record<QueuedState, QueuedLabel | null> = {
 /** Whether the message still belongs with its turn. */
 export function isLeftOver({ state }: Queued) {
   return queuedStates[state] !== null;
+}
+
+/**
+ * Messages in `thread` that go out later, one at a time and each as its own turn. One stays with the
+ * turn it was left with, which can be over by now. The Agent already has the others, or never will.
+ * Give it the live snapshot's turns: a saved turn can still hold a message that has gone out since.
+ */
+export function waitingCount(thread: string, turns: readonly Pick<Turn, "thread" | "queued">[]) {
+  let count = 0;
+  for (const turn of turns) {
+    if (turn.thread !== thread) continue;
+    count += turn.queued.filter(({ state }) => state === "queued").length;
+  }
+  return count;
 }
 
 /**
