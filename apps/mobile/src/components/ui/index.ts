@@ -2,6 +2,7 @@ export { ActionToast } from "./ActionToast";
 export { Button, IconButton } from "./Button";
 export type { PendingCopy } from "./clipboard";
 export { ComposerBar } from "./ComposerBar";
+export { ComposerDock } from "./ComposerDock";
 export { ConnectionIndicator } from "./ConnectionIndicator";
 export { CopyControl, useCopy } from "./CopyButton";
 export { DisclosureList, DisclosureRow, DisclosureStack } from "./DisclosureRow";

@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { IconButton } from "./Button";
+import { ComposerInput } from "./ComposerInput";
+import { GlassSurface } from "./Glass";
 import { Notice } from "./primitives";
 
 export function ComposerBar({
@@ -43,7 +45,6 @@ export function ComposerBar({
 }) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
-  const surfaceBg = theme.bg.card;
 
   return (
     <View style={composerStyles.wrapper}>
@@ -51,7 +52,7 @@ export function ComposerBar({
       {statusHint ? (
         <Text style={[composerStyles.statusHint, { color: theme.text.muted }]}>{statusHint}</Text>
       ) : null}
-      <View collapsable={false} style={[composerStyles.surface, { backgroundColor: surfaceBg }]}>
+      <GlassSurface style={composerStyles.surface}>
         {/* Its own view, because restyling the surface as focus changes would cut short the
             animation that moves it with the keyboard. */}
         <View
@@ -61,12 +62,9 @@ export function ComposerBar({
             { borderColor: focused ? theme.focus : theme.border.subtle },
           ]}
         />
-        <TextInput
-          accessibilityLabel={inputLabel}
+        <ComposerInput
+          label={inputLabel}
           placeholder={placeholder ?? inputLabel}
-          placeholderTextColor={theme.text.muted}
-          selectionColor={theme.accent}
-          multiline
           editable={editable}
           value={value}
           onChangeText={onChangeText}
@@ -75,8 +73,6 @@ export function ComposerBar({
             onFocus?.();
           }}
           onBlur={() => setFocused(false)}
-          textAlignVertical="top"
-          style={[composerStyles.input, { color: theme.text.primary }]}
         />
         <View style={composerStyles.toolbarRow}>
           <ScrollView
@@ -109,7 +105,7 @@ export function ComposerBar({
             />
           </View>
         </View>
-      </View>
+      </GlassSurface>
     </View>
   );
 }
@@ -135,16 +131,6 @@ const composerStyles = StyleSheet.create({
     borderRadius: radius.xl,
     borderCurve: "continuous",
     borderWidth: 1,
-  },
-  input: {
-    ...typography.body,
-    fontSize: 16,
-    lineHeight: 22,
-    minHeight: 44,
-    maxHeight: 128,
-    paddingHorizontal: spacing.sm,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.xs,
   },
   toolbarRow: {
     flexDirection: "row",
