@@ -31,7 +31,8 @@ const machineId = "a".repeat(32);
 const pageSize = 3;
 const textPageSize = 16_000;
 const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offline: 1500 };
-const choicesDelay = 900;
+/** Below the time that `ios:audit` waits for a screen to settle. */
+const choicesDelay = 300;
 const imageDelay = (image: string) => (image === "slow" ? 8000 : 400);
 const ok: Reply = { type: "ok" };
 const refused = (message: string): Reply => ({ type: "error", message });

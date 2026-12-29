@@ -145,7 +145,7 @@ test("drafts, paging, sends and prompt responses use the real client and reset w
     type: "answer",
     thread: "permission",
     prompt: "tests",
-    answer: "yes",
+    answer: "once",
     responses: {},
   });
   assert.deepEqual(state().snapshot.threads.find((t) => t.id === "permission")?.pending, []);

@@ -310,7 +310,7 @@ export function samples() {
             title: "Run the timetable tests?",
             detail: "pnpm test timetable",
             answers: [
-              { id: "yes", label: "Allow once" },
+              { id: "once", label: "Allow once" },
               { id: "no", label: "Decline" },
             ],
           },
