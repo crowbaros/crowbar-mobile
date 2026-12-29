@@ -17,6 +17,7 @@ export type SnapshotNode = {
   readonly identifier?: string;
   readonly rect?: Rect;
   readonly hittable?: boolean;
+  readonly enabled?: boolean;
   readonly editable?: boolean;
   readonly selected?: boolean;
   readonly keyboardOwned?: boolean;

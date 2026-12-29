@@ -35,7 +35,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         label: "✓ Current",
         selected: true,
         hittable: true,
-        rect: { x: 16, y: 120, width: 110, height: 44 },
+        rect: { x: 16, y: 100, width: 110, height: 44 },
       },
       {
         index: 2,
@@ -45,7 +45,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         label: "Archived",
         selected: false,
         hittable: true,
-        rect: { x: 140, y: 120, width: 110, height: 44 },
+        rect: { x: 140, y: 100, width: 110, height: 44 },
       },
       {
         index: 3,
@@ -53,9 +53,10 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         ref: "e3",
         kind: "text-field",
         label: "Reply",
+        value: "Keep the station names on one line.",
         editable: true,
         hittable: true,
-        rect: { x: 16, y: 700, width: 250, height: 44 },
+        rect: { x: 16, y: 740, width: 250, height: 44 },
       },
       {
         index: 4,
@@ -64,7 +65,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         kind: "button",
         label: "Send",
         hittable: true,
-        rect: { x: 280, y: 700, width: 90, height: 44 },
+        rect: { x: 280, y: 740, width: 90, height: 44 },
       },
       {
         index: 5,
@@ -73,7 +74,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         kind: "button",
         label: "Stop",
         hittable: true,
-        rect: { x: 16, y: 200, width: 90, height: 44 },
+        rect: { x: 16, y: 150, width: 90, height: 44 },
       },
       {
         index: 6,
@@ -82,7 +83,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         kind: "button",
         label: "Allow once",
         hittable: true,
-        rect: { x: 16, y: 260, width: 120, height: 44 },
+        rect: { x: 120, y: 150, width: 120, height: 44 },
       },
       {
         index: 7,
@@ -91,7 +92,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         kind: "button",
         label: "Compact map",
         hittable: true,
-        rect: { x: 16, y: 320, width: 150, height: 44 },
+        rect: { x: 16, y: 200, width: 150, height: 44 },
       },
       {
         index: 8,
@@ -100,7 +101,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         kind: "button",
         label: "Submit answer",
         hittable: true,
-        rect: { x: 16, y: 380, width: 150, height: 44 },
+        rect: { x: 180, y: 200, width: 150, height: 44 },
       },
       {
         index: 9,
@@ -110,7 +111,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         label: "✓ Light",
         selected: true,
         hittable: true,
-        rect: { x: 16, y: 440, width: 90, height: 44 },
+        rect: { x: 16, y: 250, width: 90, height: 44 },
       },
       {
         index: 10,
@@ -120,7 +121,90 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         label: "Dark",
         selected: false,
         hittable: true,
-        rect: { x: 120, y: 440, width: 90, height: 44 },
+        rect: { x: 120, y: 250, width: 90, height: 44 },
+      },
+      {
+        index: 11,
+        parentIndex: 0,
+        ref: "e11",
+        kind: "text-view",
+        label: "Steer this turn",
+        editable: true,
+        hittable: true,
+        rect: { x: 16, y: 300, width: 240, height: 44 },
+      },
+      {
+        index: 12,
+        parentIndex: 0,
+        ref: "e12",
+        kind: "button",
+        label: "Steer",
+        hittable: true,
+        rect: { x: 270, y: 300, width: 90, height: 44 },
+      },
+      {
+        index: 13,
+        parentIndex: 0,
+        ref: "e13",
+        kind: "button",
+        label: "Back",
+        hittable: true,
+        rect: { x: 16, y: 50, width: 60, height: 44 },
+      },
+      {
+        index: 14,
+        parentIndex: 0,
+        ref: "e14",
+        kind: "static-text",
+        label: "Private request",
+        rect: { x: 16, y: 355, width: 200, height: 24 },
+      },
+      {
+        index: 15,
+        parentIndex: 0,
+        ref: "e15",
+        kind: "text-field",
+        label: "Sample value",
+        editable: true,
+        hittable: true,
+        rect: { x: 16, y: 390, width: 320, height: 44 },
+      },
+      {
+        index: 16,
+        parentIndex: 0,
+        ref: "e16",
+        kind: "button",
+        label: "Send privately",
+        enabled: false,
+        hittable: true,
+        rect: { x: 16, y: 440, width: 150, height: 44 },
+      },
+      {
+        index: 17,
+        parentIndex: 0,
+        ref: "e17",
+        kind: "button",
+        label: "Checked the route card",
+        hittable: true,
+        rect: { x: 16, y: 490, width: 320, height: 44 },
+      },
+      {
+        index: 18,
+        parentIndex: 0,
+        ref: "e18",
+        kind: "button",
+        label: "Effort, High",
+        hittable: true,
+        rect: { x: 16, y: 540, width: 120, height: 44 },
+      },
+      {
+        index: 19,
+        parentIndex: 0,
+        ref: "e19",
+        kind: "button",
+        label: "Compare two walking routes, Working, GPT-6.3",
+        hittable: true,
+        rect: { x: 16, y: 600, width: 358, height: 64 },
       },
     ],
   };
@@ -134,6 +218,9 @@ test("every interactive scenario fails against an inert driver that ignores taps
     },
     snapshot: () => inertSnapshot(active.scene, active.theme, true),
     press() {},
+    fill() {},
+    scroll() {},
+    swipe() {},
     waitForText() {},
     waitForAbsent() {},
   };
@@ -145,6 +232,12 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "prompts-permission",
     "prompts-question",
     "catalog-themes",
+    "stream-steer",
+    "draft-persistence",
+    "prompts-private",
+    "thread-paging-and-disclosure",
+    "thread-composer-menu",
+    "threads-swipe-archive",
   ]) {
     const scenario = scenarios.find((s) => s.id === id);
     assert.ok(scenario, `expected scenario ${id}`);
@@ -169,6 +262,9 @@ test("stream-stop fails if Stop disappears naturally without a stopped state", (
       };
     },
     press() {},
+    fill() {},
+    scroll() {},
+    swipe() {},
     waitForText() {},
     waitForAbsent() {},
   };
@@ -184,6 +280,9 @@ test("scenarios refuse to press anything when preview scene marker is missing", 
     press() {
       pressed++;
     },
+    fill() {},
+    scroll() {},
+    swipe() {},
     waitForText() {},
     waitForAbsent() {},
   };
@@ -204,6 +303,9 @@ test("scenarios refuse follow-up presses when preview marker disappears mid-flow
     press() {
       pressed++;
     },
+    fill() {},
+    scroll() {},
+    swipe() {},
     waitForText() {},
     waitForAbsent() {},
   };
@@ -290,6 +392,9 @@ test("offline-and-reconnecting checks the editable draft field value", () => {
         };
       },
       press() {},
+      fill() {},
+      scroll() {},
+      swipe() {},
       waitForText() {},
       waitForAbsent() {},
     };

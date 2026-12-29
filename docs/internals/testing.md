@@ -27,13 +27,13 @@ Verify behavior at the lowest deterministic layer that catches real regressions�
 ### Tier 3 — Deterministic scripted simulator scenarios (`pnpm ios:scenarios`, local / SSH Mac / agents)
 
 - Drives multi-step user journeys on the real iOS Simulator against the deterministic scripted desktop host (no live LLM calls, no network flakiness) and asserts concrete post-action state transitions:
-  - `threads-filter`: switching between Current and Archived threads.
-  - `composer-keyboard`: focusing the seeded draft, raising the software keyboard, and verifying the input and `Send` stay reachable above it.
-  - `stream-stop`: stopping a live streaming turn and confirming `Stop` clears and `stopped` appears.
-  - `prompts-permission` & `prompts-question`: answering permission and structured question prompts and confirming they clear.
+  - `threads-filter` & `threads-swipe-archive`: switching between Current and Archived threads and swiping to Archive and Restore rows.
+  - `composer-keyboard` & `draft-persistence`: focusing the seeded draft above the software keyboard, and preserving drafts across thread navigation.
+  - `stream-stop` & `stream-steer`: stopping a live streaming turn and steering an active turn in place from the docked composer.
+  - `prompts-permission`, `prompts-question`, & `prompts-private`: answering permission, structured question, and masked dummy private prompts and confirming they clear without leaking values.
+  - `thread-paging-and-disclosure` & `thread-composer-menu`: expanding work disclosures, paging `Earlier turns` without losing scroll position, returning via `Latest turn`, and changing Effort from the inline native `UIMenu`.
   - `offline-and-reconnecting`: browsing offline state and waiting for `reconnecting` to transition back to `Live`.
   - `catalog-themes`: toggling `Light` and `Dark` in the Component Catalog.
-- Planned for Phase 2 as the new Lever UI lands: live steering assertions, scroll-position preservation while streaming, cross-navigation draft restoration, and private-prompt submission.
 - Uses bounded accessibility-state waits—never fixed sleeps.
 
 ## Keep bar

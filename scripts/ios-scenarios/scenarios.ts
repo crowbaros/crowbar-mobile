@@ -18,6 +18,9 @@ export type ScenarioDriver = {
   ) => void;
   readonly snapshot: () => Snapshot;
   readonly press: (ref: string) => void;
+  readonly fill: (ref: string, text: string) => void;
+  readonly scroll: (direction: "up" | "down" | "top" | "bottom", amount?: number) => void;
+  readonly swipe: (x1: number, y1: number, x2: number, y2: number) => void;
   readonly waitForText: (pattern: string, timeoutMs?: number) => void;
   readonly waitForAbsent: (selector: string, timeoutMs?: number) => void;
 };
@@ -156,6 +159,22 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
     },
     press(ref) {
       run(["press", ref.startsWith("@") ? ref : `@${ref}`, "--settle"]);
+    },
+    fill(ref, text) {
+      run(["fill", ref.startsWith("@") ? ref : `@${ref}`, text, "--settle"]);
+    },
+    scroll(direction, amount) {
+      run(["scroll", direction, ...(amount !== undefined ? [String(amount)] : []), "--settle"]);
+    },
+    swipe(x1, y1, x2, y2) {
+      run([
+        "swipe",
+        String(Math.round(x1)),
+        String(Math.round(y1)),
+        String(Math.round(x2)),
+        String(Math.round(y2)),
+        "--settle",
+      ]);
     },
     waitForText(pattern, timeoutMs = 10_000) {
       run(["wait", "text", pattern, String(timeoutMs)], timeoutMs + 5000);
@@ -332,6 +351,194 @@ export const scenarios: readonly Scenario[] = [
       const toggled = snapshotInPreview(driver, "catalog", "light");
       assertCleanLayout(toggled, "catalog-toggled-dark");
       assertSelected(toggled, /^(?:✓\s*)?Dark$/, "catalog-toggled-dark");
+    },
+  },
+  {
+    id: "stream-steer",
+    summary: "Steer a live streaming turn from the docked composer and confirm the steer appears",
+    run(driver) {
+      const streaming = openAndVerifyPreview(driver, "stream", "light", "Stop");
+      assertCleanLayout(streaming, "stream-steer-initial");
+      const steerInput = findRef(streaming, /Steer this turn/i, isEditableNode);
+      driver.fill(steerInput, "Include the incline");
+
+      const filled = snapshotInPreview(driver, "stream", "light");
+      driver.press(findRef(filled, /^Steer$/));
+      driver.waitForText("Include the incline", 10_000);
+
+      const steered = snapshotInPreview(driver, "stream", "light");
+      assertTextPresent(steered, /^Steered$/i, "stream-steer-label");
+      assertTextPresent(steered, /Include the incline/, "stream-steer-text");
+    },
+  },
+  {
+    id: "draft-persistence",
+    summary:
+      "Navigate from a drafted thread back to Threads, verify Draft badge, and restore draft",
+    run(driver) {
+      const initial = openAndVerifyPreview(driver, "composer", "light", "Send");
+      assertCleanLayout(initial, "draft-initial");
+      assertEditableValue(
+        initial,
+        /Reply/i,
+        /Keep the station names on one line/i,
+        "draft-initial-value",
+      );
+
+      driver.press(findRef(initial, /^Back$/));
+      driver.waitForText("Wayfinder", 10_000);
+      const listSnap = snapshotInPreview(driver, "composer", "light");
+      assertCleanLayout(listSnap, "draft-list");
+      assertTextPresent(
+        listSnap,
+        /Next departure on the route card.*Draft/i,
+        "draft-row-indicator",
+      );
+
+      driver.press(findRef(listSnap, /Next departure on the route card/));
+      driver.waitForText("Central Station", 10_000);
+      const reopened = snapshotInPreview(driver, "composer", "light");
+      assertCleanLayout(reopened, "draft-reopened");
+      assertEditableValue(
+        reopened,
+        /Reply/i,
+        /Keep the station names on one line/i,
+        "draft-restored-value",
+      );
+    },
+  },
+  {
+    id: "prompts-private",
+    summary: "Submit a dummy value in a private prompt and confirm it clears without leaking text",
+    run(driver) {
+      const initial = openAndVerifyPreview(driver, "private", "dark", "Send privately");
+      assertCleanLayout(initial, "private-initial");
+      assertTextPresent(initial, /Private request/i, "private-initial-card");
+      const disabledSend = findNode(initial, /^Send privately$/);
+      if (disabledSend.enabled === true) {
+        throw new Error("Expected Send privately to start disabled before entry");
+      }
+
+      const secretField = findRef(initial, /Sample value/i, isEditableNode);
+      driver.fill(secretField, "sample-dummy-token");
+
+      const ready = snapshotInPreview(driver, "private", "dark");
+      driver.press(findRef(ready, /^Send privately$/));
+      driver.waitForAbsent('label="Send privately"', 10_000);
+
+      const resolved = snapshotInPreview(driver, "private", "dark");
+      assertCleanLayout(resolved, "private-resolved");
+      assertTextAbsent(resolved, /^Send privately$/, "private-resolved-cleared");
+      assertTextAbsent(resolved, /sample-dummy-token/, "private-resolved-no-leak");
+      assertTextPresent(resolved, /Reply/i, "private-resolved-thread");
+    },
+  },
+  {
+    id: "thread-paging-and-disclosure",
+    summary:
+      "Expand a work disclosure row, page Earlier turns without jumping, and return to Latest",
+    run(driver) {
+      const initial = openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
+      assertCleanLayout(initial, "paging-initial");
+
+      driver.press(findRef(initial, /Checked the route card/));
+      driver.waitForText("Inspect", 10_000);
+      const expanded = snapshotInPreview(driver, "thread", "light");
+      assertCleanLayout(expanded, "paging-disclosure-expanded");
+      assertTextPresent(expanded, /^Inspect$/, "paging-disclosure-inspect");
+
+      driver.press(findRef(expanded, /Checked the route card/));
+      driver.scroll("top");
+      driver.waitForText("Earlier turns", 10_000);
+      const atTop = snapshotInPreview(driver, "thread", "light");
+      assertTextPresent(atTop, /^Earlier turns$/, "paging-earlier-visible");
+      assertTextPresent(atTop, /useful offline/i, "paging-anchor-before");
+
+      driver.press(findRef(atTop, /^Earlier turns$/));
+      driver.waitForText("Latest turn", 10_000);
+      const afterPage = snapshotInPreview(driver, "thread", "light");
+      assertTextPresent(afterPage, /useful offline/i, "paging-anchor-preserved");
+      assertTextPresent(afterPage, /^Latest turn$/, "paging-latest-pill-visible");
+
+      driver.scroll("top");
+      driver.waitForText("How do we handle delays?", 10_000);
+      const scrolledOlder = snapshotInPreview(driver, "thread", "light");
+      assertTextPresent(scrolledOlder, /How do we handle delays\?/i, "paging-older-turn-visible");
+
+      driver.press(findRef(scrolledOlder, /^Latest turn$/));
+      driver.waitForText("Central Station", 10_000);
+      const backAtBottom = snapshotInPreview(driver, "thread", "light");
+      assertTextPresent(backAtBottom, /Central Station/i, "paging-returned-latest");
+    },
+  },
+  {
+    id: "thread-composer-menu",
+    summary: "Change thread Effort in place from the docked inline native UIMenu pill",
+    run(driver) {
+      const initial = openAndVerifyPreview(driver, "thread", "dark", "Effort, High");
+      assertCleanLayout(initial, "composer-menu-initial");
+
+      driver.press(findRef(initial, /^Effort, High$/));
+      driver.waitForText("Medium", 10_000);
+      const menuOpen = snapshotInPreview(driver, "thread", "dark");
+      driver.press(findRef(menuOpen, /^Medium$/));
+      driver.waitForText("Effort, Medium", 10_000);
+
+      const updated = snapshotInPreview(driver, "thread", "dark");
+      assertCleanLayout(updated, "composer-menu-updated");
+      assertTextPresent(updated, /^Effort, Medium$/, "composer-menu-effort-updated");
+    },
+  },
+  {
+    id: "threads-swipe-archive",
+    summary: "Swipe a thread to Archive, verify it in Archived, and swipe to Restore it back",
+    run(driver) {
+      const initial = openAndVerifyPreview(
+        driver,
+        "threads",
+        "light",
+        "Compare two walking routes",
+      );
+      assertCleanLayout(initial, "swipe-initial");
+      const row = findNode(initial, /Compare two walking routes/);
+      if (!row.rect || !row.label) throw new Error("Expected Compare two walking routes row rect");
+      const midY = row.rect.y + row.rect.height / 2;
+      driver.swipe(row.rect.x + row.rect.width - 28, midY, row.rect.x + 48, midY);
+      driver.waitForText("Archive", 10_000);
+
+      const revealed = snapshotInPreview(driver, "threads", "light");
+      driver.press(findRef(revealed, /^Archive$/));
+      driver.waitForAbsent(`label="${row.label.replace(/"/g, '\\"')}"`, 10_000);
+
+      const afterArchive = snapshotInPreview(driver, "threads", "light");
+      assertTextAbsent(afterArchive, /Compare two walking routes/, "swipe-removed-from-current");
+      driver.press(findRef(afterArchive, /Archived/));
+      driver.waitForText("Compare two walking routes", 10_000);
+
+      const inArchived = snapshotInPreview(driver, "threads", "light");
+      assertCleanLayout(inArchived, "swipe-in-archived");
+      const archivedRow = findNode(inArchived, /Compare two walking routes/);
+      if (!archivedRow.rect || !archivedRow.label) throw new Error("Expected archived row rect");
+      const archivedMidY = archivedRow.rect.y + archivedRow.rect.height / 2;
+      driver.swipe(
+        archivedRow.rect.x + archivedRow.rect.width - 28,
+        archivedMidY,
+        archivedRow.rect.x + 48,
+        archivedMidY,
+      );
+      driver.waitForText("Restore", 10_000);
+
+      const restoreRevealed = snapshotInPreview(driver, "threads", "light");
+      driver.press(findRef(restoreRevealed, /^Restore$/));
+      driver.waitForAbsent(`label="${archivedRow.label.replace(/"/g, '\\"')}"`, 10_000);
+
+      const afterRestore = snapshotInPreview(driver, "threads", "light");
+      assertTextAbsent(afterRestore, /Compare two walking routes/, "swipe-removed-from-archived");
+      driver.press(findRef(afterRestore, /Current/));
+      driver.waitForText("Compare two walking routes", 10_000);
+      const backInCurrent = snapshotInPreview(driver, "threads", "light");
+      assertCleanLayout(backInCurrent, "swipe-restored");
+      assertTextPresent(backInCurrent, /Compare two walking routes/, "swipe-restored-present");
     },
   },
 ];
