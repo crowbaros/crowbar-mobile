@@ -1,6 +1,6 @@
 type NativeClipboard = {
-  /** Writes unless the clipboard has changed since `expectedChanges`. Says whether it did. */
-  readonly copyText?: (text: string, expectedChanges: number | null) => Promise<boolean>;
+  /** Writes unless the clipboard has changed since `expectedChanges`. Gives the count after it, or null. */
+  readonly copyText?: (text: string, expectedChanges: number | null) => Promise<number | null>;
   readonly clipboardChanges?: () => number;
 };
 
@@ -46,9 +46,10 @@ export function createClipboard(native: NativeClipboard | null) {
       hold(null);
       if (!native?.copyText) return "failed";
       try {
-        if (!(await native.copyText(text, after?.changes ?? null))) return "outdated";
+        const changes = await native.copyText(text, after?.changes ?? null);
+        if (changes === null) return "outdated";
         // Begun while this was on its way, so this change is not a newer copy to give way to.
-        if (pending) pending.changes = native.clipboardChanges?.();
+        if (pending) pending.changes = changes;
         return "copied";
       } catch {
         return "failed";

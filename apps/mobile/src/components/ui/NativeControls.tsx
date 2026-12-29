@@ -72,7 +72,7 @@ const nativeUI =
   Platform.OS === "ios"
     ? requireOptionalNativeModule<{
         prepareSearchField?: (placeholderColor: string) => Promise<void>;
-        copyText?: (text: string, expectedChanges: number | null) => Promise<boolean>;
+        copyText?: (text: string, expectedChanges: number | null) => Promise<number | null>;
         clipboardChanges?: () => number;
       }>("CrowbarNativeUI")
     : null;
