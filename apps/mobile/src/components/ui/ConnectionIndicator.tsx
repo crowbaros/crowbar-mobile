@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Animated, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { fonts, spacing, useTheme } from "../../design/tokens";
+import { spacing, typography, useTheme } from "../../design/tokens";
 import { MenuTrigger, SFSymbol, type MenuItem } from "./NativeControls";
 import { StatusDot } from "./StatusBadge";
 
@@ -101,9 +101,9 @@ export function ConnectionIndicator({
 const indicatorStyles = StyleSheet.create({
   host: { flexShrink: 1 },
   content: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.xs },
-  title: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 20 },
+  title: { ...typography.bold, fontSize: 16, lineHeight: 20 },
   detail: { flexDirection: "row", alignItems: "center", gap: spacing.xs, maxWidth: "100%" },
-  machine: { fontFamily: fonts.body, fontSize: 12, lineHeight: 16, flexShrink: 1 },
+  machine: { ...typography.body, fontSize: 12, lineHeight: 16, flexShrink: 1 },
   status: { flexShrink: 0 },
-  statusText: { fontFamily: fonts.label, fontSize: 12, lineHeight: 16 },
+  statusText: { ...typography.label, fontSize: 12, lineHeight: 16 },
 });
