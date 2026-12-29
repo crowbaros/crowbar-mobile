@@ -21,7 +21,7 @@ import {
   thread,
   turn,
 } from "./fixtures";
-import { afterMove, harnesses } from "./harnesses";
+import { afterMove, chooseAccess, harnesses } from "./harnesses";
 import { sampleImages } from "./images";
 import { markdownSample, streamedMarkdown } from "./markdown";
 import { runAnswers, runThreads } from "./runs";
@@ -36,6 +36,7 @@ const choicesDelay = 300;
 const imageDelay = (image: string) => (image === "slow" ? 8000 : 400);
 const ok: Reply = { type: "ok" };
 const refused = (message: string): Reply => ({ type: "error", message });
+const chooseFirst = "Choose access in the drawer or pass --mode before continuing this thread.";
 const working = refused("This thread is already working on a turn.");
 const wordsPerTick = 3;
 const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] }>> = {
@@ -283,6 +284,7 @@ class SampleHost {
           })
         : this.data.threads.find((t) => t.id === target.thread);
     if (!item || item.archived) throw new Error("Unavailable sample thread");
+    if (item.mode === chooseAccess) return refused(chooseFirst);
     if (target.type === "new") this.data.threads.push(item);
     const latest = this.data.turns.filter((t) => t.thread === item.id).at(-1);
     if (latest?.state === "running") {

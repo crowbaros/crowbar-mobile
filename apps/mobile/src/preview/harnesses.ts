@@ -78,18 +78,21 @@ export const harnesses: readonly Instance[] = [
   },
 ];
 
+/** Lever refuses messages to a thread in this mode. Codex counts access its own way, so a move to or from it ends here. */
+export const chooseAccess = "choose-access";
+
 /** The mode and effort that Lever leaves a thread with after it moves to another model. */
-export function afterMove(
-  { mode, effort }: Pick<Thread, "mode" | "effort">,
-  instance: string,
-  model: string,
-) {
+export function afterMove(from: Thread, instance: string, model: string) {
   const target = harnesses.find((h) => h.id === instance);
-  const offers = (id: string | null) => target?.modes.some((m) => m.id === id);
   const efforts = target?.models.find((m) => m.id === model)?.efforts;
-  const fallback = offers("ask-first") ? "ask-first" : "choose-access";
   return {
-    mode: offers(mode) ? mode : fallback,
-    effort: efforts?.some((e) => e.id === effort) ? effort : null,
+    mode: modeAfterMove(from, target),
+    effort: efforts?.some((e) => e.id === from.effort) ? from.effort : null,
   };
+}
+
+function modeAfterMove({ instance, mode }: Thread, target: Instance | undefined) {
+  if (target?.id === instance) return mode;
+  if ([instance, target?.id].includes("codex")) return chooseAccess;
+  return target?.modes.some((m) => m.id === mode) ? mode : "ask-first";
 }
