@@ -355,8 +355,8 @@ export function Settings({ navigation }: Screen<"Settings">) {
 
       <ListSection title="Haptics">
         <ListSwitchRow
-          title="Haptics while streaming"
-          subtitle="Light taps as a reply you are following arrives."
+          title="Streaming replies"
+          subtitle="Feel light taps as a reply arrives."
           value={streamHaptics}
           onChange={setStreamHaptics}
         />
