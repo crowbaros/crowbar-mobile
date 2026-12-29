@@ -351,12 +351,12 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
           </Copy>
           <Copy kind="note">
             {operate
-              ? "Start a thread to ask the Agent."
+              ? "Ask the Agent to work on your machine."
               : "Threads started on your machine will appear here."}
           </Copy>
           {operate && transport !== "revoked" && (
             <Button
-              title={drafts.has("new") ? "Continue new thread" : "New thread"}
+              title={drafts.has("new") ? "Continue draft" : "Start a thread"}
               variant="primary"
               onPress={() => openNewThread(navigation)}
             />
