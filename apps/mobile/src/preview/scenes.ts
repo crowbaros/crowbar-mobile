@@ -5,6 +5,8 @@ export const scenes = [
   "threads",
   "thread",
   "stream",
+  "markdown",
+  "markdown-stream",
   "images",
   "permission",
   "question",
@@ -52,6 +54,9 @@ export function previewRoutes(scene: Scene): Route[] {
     case "offline":
     case "read-only":
       return [list, thread("thread")];
+    case "markdown":
+    case "markdown-stream":
+      return [list, thread("markdown")];
     case "thread":
     case "stream":
     case "images":

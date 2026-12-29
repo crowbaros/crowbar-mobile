@@ -9,6 +9,7 @@ import {
 } from "@crowbar/contracts";
 import { directions, draft, harness, imageThread, samples, thread, turn } from "./fixtures";
 import { sampleImages } from "./images";
+import { markdownSample, streamedMarkdown } from "./markdown";
 import type { Scene } from "./scenes";
 
 const machineId = "a".repeat(32);
@@ -56,6 +57,11 @@ class SampleHost {
   constructor(private scene: Scene) {
     this.asleep = scene === "offline";
     if (scene === "empty") this.data = { projects: [], threads: [], turns: [] };
+    if (scene === "markdown") this.data = markdownSample(false);
+    if (scene === "markdown-stream") {
+      this.data = markdownSample(true);
+      this.remaining = streamedMarkdown.match(/[^]{1,24}/g) ?? [];
+    }
     if (scene === "images") {
       const { thread, turns } = imageThread();
       this.data.threads.push(thread);

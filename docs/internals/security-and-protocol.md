@@ -19,6 +19,20 @@ Private credential prompts have strict invariants enforced in code review and li
 - Values must clear immediately on submit, decline, and component unmount.
 - Desktop-only approvals (`root_ask`, `window_share`) are never answerable from the phone; UI renders passive status only.
 
+## Agent text is untrusted
+
+An answer comes from a model that may have read hostile text, so rendering it must not contact anyone or act on its own.
+
+- **Images are never loaded.** An image URL can carry private data to its host. The parser turns every image into a link, so no image node exists for native code to fetch.
+- **Links open only on a tap, and only `http`, `https`, and `mailto`** (`features/links.ts`). Every other scheme is refused and shown to the reader, including Crowbar's own. There are no link previews, which would fetch the page on a long press.
+- **A link's words can lie, so its real address is shown.** It heads the long-press menu, and VoiceOver reads it except in a table, which the library gives it only as whole rows. A tap asks first when the words give a web address on another host.
+- **Hostile text must not hang or crash the app.** The parser caps nesting, because everything after it recurses and each quote or list moves its text further off a phone's screen. The highlighter (`components/ui/highlight.ts`) has a fixed amount of work per block and shows the rest plain.
+- **Raw HTML is shown as text.**
+
+These rest on `patches/react-native-enriched-markdown@1.2.0.patch`, because upstream loads images, drops HTML blocks, lets UIKit open links itself, previews a link's page on a long press and titles its menu with the link's words, and has no nesting limit. The same patch moves code out of lists and keeps copied text true to its source: tabs in code, hard breaks and escaped characters, and a selection that lasts while an answer streams. pnpm refuses to install if the version moves without the patch. When upgrading, carry the patch over and repeat the checks in the `markdown` preview scene.
+
+**Never allow that package's install script.** It downloads tree-sitter grammars from npm by version with no hash to check them against, and they would be compiled into the app. Highlighting uses `@codemirror/legacy-modes` instead, pinned by the lockfile like any other dependency.
+
 ## Preview build isolation
 
 - The scripted simulator preview (`apps/mobile/src/preview/`) is gated on `APP_VARIANT !== "production"` and `EXPO_PUBLIC_CROWBAR_PREVIEW === "1"`.

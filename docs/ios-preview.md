@@ -16,15 +16,16 @@ pnpm ios:preview show stream dark
 
 Each `show` opens a fresh sample. Tap Reply to raise the keyboard. Settings changes the app theme independently of the simulator’s appearance. The preview defaults to Light. Ctrl+C in the first terminal closes Metro and its tunnel.
 
-| Scene                                           | What to check                                                                                      |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `threads`, `empty`                              | Project groups, unread status, Current and Archived, an empty list                                 |
-| `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                                   |
-| `stream`                                        | Streaming text, steering, stopping and completion                                                  |
-| `images`                                        | Turn images of many shapes, slow, failing and damaged ones, the full-screen viewer                 |
-| `permission`, `question`, `private`, `desktop`  | Decisions, custom answers, masked dummy input and desktop-only requests                            |
-| `offline`, `reconnecting`, `error`, `read-only` | Cached turns, navigation bar status, Reconnect, Retry and restricted controls                      |
-| `settings`, `new`, `pair`, `catalog`            | Appearance, starting a local conversation, unpaired screen and the design-system Component Catalog |
+| Scene                                           | What to check                                                                                       |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `threads`, `empty`                              | Project groups, unread status, Current and Archived, an empty list                                  |
+| `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                                    |
+| `stream`                                        | Streaming text, steering, stopping and completion                                                   |
+| `markdown`, `markdown-stream`                   | Every Markdown element, code in several languages, refused links, and the same text while streaming |
+| `images`                                        | Turn images of many shapes, slow, failing and damaged ones, the full-screen viewer                  |
+| `permission`, `question`, `private`, `desktop`  | Decisions, custom answers, masked dummy input and desktop-only requests                             |
+| `offline`, `reconnecting`, `error`, `read-only` | Cached turns, navigation bar status, Reconnect, Retry and restricted controls                       |
+| `settings`, `new`, `pair`, `catalog`            | Appearance, starting a local conversation, unpaired screen and the design-system Component Catalog  |
 
 ## Automated layout audit and scripted scenarios
 

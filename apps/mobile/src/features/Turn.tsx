@@ -17,6 +17,7 @@ import type { InspectorPayload } from "./Inspector";
 import { interleave, partKey, readOutput, subagentItems } from "./content";
 import { Markdown } from "./Markdown";
 import { TurnImages } from "./TurnImages";
+import { UserMessage } from "./UserMessage";
 
 function firstPreviewLine(preview?: string): string | undefined {
   if (!preview) return undefined;
@@ -240,7 +241,11 @@ function Fold({
               <Copy kind="note" tone="agent">
                 {item.role}
               </Copy>
-              <Markdown text={item.text} />
+              <Markdown
+                text={item.text}
+                rowKey={`${turn.thread}:${turn.turn}:${row.id}:${index}`}
+                onResize={onExpand}
+              />
               {turn.cut.some(
                 (s) => s.type === "subagent_message" && s.subagent === row.id && s.index === index,
               ) && (
@@ -373,6 +378,7 @@ export function TurnView({
   readonly onExpandDisclosure?: () => void;
 }) {
   const parts = interleave(turn);
+  const rowKey = `${turn.thread}:${turn.turn}`;
   const hasAgentContent =
     parts.length > 0 ||
     turn.cut.some((s) => s.type === "answer") ||
@@ -384,8 +390,7 @@ export function TurnView({
 
   return (
     <View style={{ gap: spacing.md }}>
-      <Surface>
-        <Copy selectable>{turn.message}</Copy>
+      <UserMessage text={turn.message} rowKey={rowKey} onExpand={onExpandDisclosure}>
         {turn.cut.some((s) => s.type === "message") && (
           <TextDetail
             turn={turn}
@@ -395,7 +400,7 @@ export function TurnView({
             onExpand={onExpandDisclosure}
           />
         )}
-      </Surface>
+      </UserMessage>
       {hasAgentContent && (
         <View style={{ gap: spacing.sm + 2 }}>
           <Copy kind="note" tone="agent">
@@ -403,7 +408,13 @@ export function TurnView({
           </Copy>
           {parts.map((part, i) =>
             typeof part === "string" ? (
-              <Markdown key={partKey(part, i)} text={part} />
+              <Markdown
+                key={partKey(part, i)}
+                text={part}
+                streaming={turn.state === "running" && i === parts.length - 1}
+                rowKey={`${rowKey}:${i}`}
+                onResize={onExpandDisclosure}
+              />
             ) : (
               <Fold
                 key={partKey(part, i)}

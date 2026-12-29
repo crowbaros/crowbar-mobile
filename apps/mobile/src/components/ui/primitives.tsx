@@ -93,33 +93,6 @@ export function Copy({
   return <Text {...props} style={[styles[kind], { color }, style]} />;
 }
 
-export function InlineText({
-  bold,
-  italic,
-  code,
-  children,
-}: {
-  bold?: boolean;
-  italic?: boolean;
-  code?: boolean;
-  children: ReactNode;
-}) {
-  const theme = useTheme();
-  if (code) {
-    return <Text style={[styles.code, { color: theme.focus }]}>{children}</Text>;
-  }
-  return (
-    <Text
-      style={{
-        fontWeight: bold ? typography.bold.fontWeight : undefined,
-        fontStyle: italic ? "italic" : "normal",
-      }}
-    >
-      {children}
-    </Text>
-  );
-}
-
 export function CodeBlock({ children, inset = false }: { children: string; inset?: boolean }) {
   const theme = useTheme();
   const backgroundColor = inset && theme.mode === "Dark" ? theme.bg.canvas : theme.bg.surface;
