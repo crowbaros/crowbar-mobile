@@ -80,6 +80,8 @@ test("a link whose words name another site is caught, and one that names its own
     ["https://bank.example@evil.example", "https://evil.example"],
     ["https://ba\u200bnk.example", "https://ba\u200bnk.example"],
     ["help@bank.com", "mailto:help@evil.example"],
+    ["bank.com.au", "https://evil.example"],
+    ["https://example.org", "mailto:evil@example.org"],
   ])
     assert.equal(posesAsAnotherSite(label, url), true, label);
   for (const [label, url] of [
