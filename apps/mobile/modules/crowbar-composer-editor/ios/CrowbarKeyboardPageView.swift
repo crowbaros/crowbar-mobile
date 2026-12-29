@@ -321,10 +321,14 @@ final class CrowbarUnderDockView: ExpoView {
       let stays = rest == .end && (followsEnd ? atEnd : moved && wasLast == true)
       let target = stays ? last : min(max(before, -top), last)
       if scrollView.contentOffset.y != target { scrollView.contentOffset.y = target }
-      // At the end the turns rest on the dock, even if one arrives as the dock changes.
+      // At the end the turns rest on the dock, even if one arrives as the dock changes. As a turn ends
+      // the last one can grow by just what the dock lost, and then nothing has to move. That can
+      // take two passes, so what counts is what was last on screen.
       let range = min(0, dockGrowth)...max(0, dockGrowth)
       let shown = min(max(target - before, range.lowerBound), range.upperBound)
-      glide(scrollView, by: stays ? dockGrowth : shown)
+      let drawn = scrollView.layer.presentation()?.bounds.origin.y ?? before
+      let settled = abs(target - drawn) < 1
+      glide(scrollView, by: !stays ? shown : settled ? 0 : dockGrowth)
     }
     fitted = now
     offset = scrollView.contentOffset.y
