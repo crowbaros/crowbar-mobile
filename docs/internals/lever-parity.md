@@ -1,8 +1,17 @@
 # Desktop Lever parity
 
-Crowbar mobile should feel like working with Lever from the computer—calm, direct, and low-friction—adapted naturally to touch and iOS universal layouts while staying truthful to the pinned `v1` remote protocol.
+Crowbar mobile should feel like working with Lever from the computer—calm, direct, and low-friction—adapted naturally to touch and iOS universal layouts. The goal is full desktop parity, not the subset that `v1` happens to carry.
 
-## Target interaction model (v1)
+## Two waves
+
+- **Wave 1 (`v1`)** brings the native look and feel and everything the pinned `v1` protocol already supports. Nothing in it waits on the host. Tracked in [#12](https://github.com/crowbaros/crowbar-mobile/issues/12), [#13](https://github.com/crowbaros/crowbar-mobile/issues/13), and [#14](https://github.com/crowbaros/crowbar-mobile/issues/14).
+- **Wave 2 (parity)** closes the gaps listed below, one capability at a time, as host support lands through [crowbaros#2107](https://github.com/crowbaros/crowbaros/issues/2107). Tracked in [#15](https://github.com/crowbaros/crowbar-mobile/issues/15), [#16](https://github.com/crowbaros/crowbar-mobile/issues/16), and [#17](https://github.com/crowbaros/crowbar-mobile/issues/17).
+
+A Wave 2 capability ships only with its contract: pin the host fixtures, extend `packages/contracts`, then build the UI. Hosts update separately from the app, so the UI must stay honest against a host that lacks it.
+
+## Target interaction model (Wave 1)
+
+This describes where Wave 1 ends up, not what is built today.
 
 ### Thread list / Sidebar
 
@@ -17,7 +26,7 @@ Crowbar mobile should feel like working with Lever from the computer—calm, dir
 - Full-bleed calm transcript: subtle quiet surface for user turns, borderless prose for Agent responses, clear Markdown rendering (headings, code blocks, lists, inline code).
 - Compact **disclosure rows** for work items, reasoning, subagent groups, and changed-file summaries. Tapping expands compact inline details or opens an inspector sheet (or trailing column on Expanded widths) for long paged output (`read_text`) and changed file lists (`turn_changes`).
 - Inline thumbnails for generated/attached turn images (`read_image`) opening a zoomable full-screen viewer.
-- **Docked inline composer** anchored above the keyboard (like desktop Lever and T3 Code):
+- **Docked inline composer** anchored above the keyboard (like desktop Lever and T3 Code), as a native Liquid Glass capsule that morphs between its resting and editing forms without losing the draft, selection, or focus:
   - Auto-growing multiline input with iOS dictation support and preserved per-thread drafts across navigation, rotation, and reconnects.
   - Compact inline **native `UIMenu` pills/chips** directly on the composer toolbar for **Harness / Model / Effort / Mode** (calling `set_model`, `set_effort`, `set_mode` in place—eliminating the need to leave the thread).
   - Clear single primary icon action on the trailing edge: **Send** when idle, **Steer** when a turn is running and the composer has text, plus a crisp **Stop** control while running.
@@ -40,7 +49,7 @@ Crowbar mobile should feel like working with Lever from the computer—calm, dir
 
 ## Known v1 protocol gaps (tracked for `crowbaros`)
 
-The pinned `v1` protocol (`packages/contracts/src/lever.ts`) does **not** yet expose the following desktop Lever capabilities. Do not fabricate fake controls, disabled placeholders, or local workarounds for them in mobile until `crowbaros` adds protocol support:
+These gaps are what Wave 2 waits on, not a ceiling on the app. The pinned `v1` protocol (`packages/contracts/src/lever.ts`) does **not** yet expose the following desktop Lever capabilities. Do not fabricate fake controls, disabled placeholders, or local workarounds for them in mobile until `crowbaros` adds protocol support:
 
 1. **Composer attachments:** Uploading images or files from the phone into a new message or steer.
 2. **Queued-message editing/cancellation:** Editing or cancelling an individual queued follow-up turn.

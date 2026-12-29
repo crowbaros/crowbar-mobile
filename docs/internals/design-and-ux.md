@@ -2,17 +2,29 @@
 
 **Creative North Star:** CrowbarOS's _"Quiet surface. Sharp mind."_ delivered with first-class native iOS ergonomics.
 
+Crowbar targets **iOS 26 and later**. The platform supplies the chrome (Liquid Glass) and the type (San Francisco); CrowbarOS supplies the accents, the calm, and the copy. This is the direction for all new work. Screens built before it move over in their own issues, so check the code for what exists today.
+
 ## Appearance and tokens
 
 Crowbar mobile supports **System, Light, and Dark** appearances. (Warm Paper is intentionally excluded from mobile so every surface stays crisp across iOS Light and Dark.)
 
-- Define all colors in `apps/mobile/src/design/tokens.ts` by semantic role—never raw hex/rgb literals in screens (`crowbar/no-raw-colors`):
-  - Surfaces: `bg.canvas`, `bg.surface`, `bg.elevated`
-  - Ink: `text.primary`, `text.muted`, `text.onAccent`
-  - Structure & focus: `border.subtle`, `border.strong`, `focus`
-  - Signal: `accent`, `agent`, `status.live`, `status.warn`, `status.danger`
-- **Flexible typography and quiet surfaces:** Start from CrowbarOS Nullkeel neutrals and typography, but keep font families (`fonts.body`, `fonts.label`, `fonts.bold`, `fonts.mono`) and surface contrast tokens swappable so CrowbarOS's expanding font catalog and iOS legibility needs slot in without rewriting feature screens.
+- Define all colors in `apps/mobile/src/design/tokens.ts` by semantic role—never raw hex/rgb literals in screens (`crowbar/no-raw-colors`). Pick a token for its role, not because its value happens to match.
+- **Accents are CrowbarOS's and carry meaning.** Ice/Teal (`accent`: `#49D7E8` dark, `#086A78` light) marks the primary action, selection, and live state. Orchid (`agent`: `#E781D2` dark, `#981E87` light) marks the Agent and nothing else. Neither is decoration.
 - Dark mode is designed on its own (deep blue-black canvas, lifted surfaces, quiet borders, slightly tempered accents), never an inverted light palette.
+
+## Glass and content surfaces
+
+- **Glass is for chrome that floats over content:** navigation bars, the sidebar, toolbars, the composer, and floating capsules. **Content stays opaque:** transcripts, list rows, cards, and code use the `bg` roles so long reading never depends on what scrolls behind.
+- Prefer the glass UIKit gives standard bars, sidebars, and sheets. Do not paint an opaque or tinted background over them. For custom chrome use a native glass effect, never a JS blur or a translucent view posing as glass.
+- The `glass` tokens are tints and edges for that native effect, not a material by themselves. Never stack glass on glass.
+- Text and icons that carry meaning on glass use `text.primary` (or `text.onAccent` on `glass.prominent`). `text.muted` falls below 4.5:1 when bright content passes behind it.
+- Custom glass must fall back to `glass.solid` when Reduce Transparency is on. System chrome handles this itself.
+
+## Typography
+
+- Use the system faces: **SF Pro** for interface and prose, **SF Mono** (`ui-monospace`) for code, commands, and paths. Do not bundle fonts; system type needs no loading gate and brings optical sizing and script coverage with it.
+- System faces share one family name, so weight must be set explicitly. Spread a whole `typography` role (`...typography.label`) rather than setting `fontFamily` alone.
+- Text scales with Dynamic Type. Never turn off font scaling to protect a layout; let the row wrap, stack, or grow.
 
 ## Hierarchy and craft
 
@@ -37,4 +49,4 @@ The original prototype built every screen out of one generic `<Action>` button. 
 - All reusable UI primitives live in `apps/mobile/src/components/ui/`.
 - Feature screens in `apps/mobile/src/features/` compose those primitives and **never** import raw `Pressable`, `Text`, or `TextInput` from `react-native` (`crowbar/no-raw-ui-primitives`) or override primitive surface/border/radius styles ad-hoc (`crowbar/no-primitive-restyle`).
 - Add a thin native Expo module under `apps/mobile/modules/` when React Native cannot match native iOS feel (native `UIMenu`, segmented control, image viewer, composer editor).
-- Every primitive state (default, pressed, selected, disabled, loading, error) must be visible in the `catalog` preview scene and pass `pnpm ios:audit` in both Light and Dark.
+- Every semantic token and primitive state (default, pressed, selected, disabled, loading, error) must be visible in the `catalog` preview scene and pass `pnpm ios:audit` in both Light and Dark.

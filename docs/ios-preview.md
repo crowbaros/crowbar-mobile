@@ -1,6 +1,6 @@
 # Preview Crowbar on an iPhone simulator
 
-The development client runs on a Mac. Metro runs in the worktree you edit, which can be on Linux. The preview uses the app’s own screens, fonts, navigation, client and SQLite cache. A scripted desktop supplies the responses. No pairing, model calls or live data are needed.
+The development client runs on a Mac. Metro runs in the worktree you edit, which can be on Linux. The preview uses the app’s own screens, navigation, client and SQLite cache. A scripted desktop supplies the responses. No pairing, model calls or live data are needed.
 
 ## Start a preview
 
@@ -56,7 +56,7 @@ To compare two sizes, run `pnpm ios:preview open --device "Larger iPhone"` with 
 
 ## Set up a new machine
 
-1. Install Node 24 or newer and the pnpm version pinned in the root package on both machines. On the Mac, install Xcode, an iOS simulator runtime and CocoaPods. Select Xcode under **Settings → Locations → Command Line Tools**. Verify that `xcrun simctl list devices available`, `node --version`, `pnpm --version` and `pod --version` work from the shell the preview will use.
+1. Install Node 24 or newer and the pnpm version pinned in the root package on both machines. On the Mac, install Xcode 26 or later, an iOS 26 or later simulator runtime and CocoaPods. Select Xcode under **Settings → Locations → Command Line Tools**. Verify that `xcrun simctl list devices available`, `node --version`, `pnpm --version` and `pod --version` work from the shell the preview will use.
 2. Choose a dedicated simulator in Xcode. Keep the host and device choices local. With a remote Mac, verify noninteractive SSH and set `git config --local crowbar.iosHost <ssh-alias>`. Omit the host when developing directly on the Mac. Set `git config --local crowbar.iosDevice "<simulator name>"`. The environment variables `CROWBAR_IOS_HOST` and `CROWBAR_IOS_DEVICE` override these defaults.
 3. Run `pnpm ios:simulator`. To install on multiple simulators from a single build, pass their names as separate quoted arguments. This sends the current build inputs to a disposable directory on the Mac over SSH, runs Expo prebuild and CocoaPods, and builds a Debug simulator app. Use it only with trusted worktrees. CocoaPods needs Xcode user script sandboxing disabled for this build. The command leaves the Mac’s checkout, signing settings and global Xcode preferences alone.
 4. Run `pnpm ios:preview`. The server binds to loopback. For a remote Mac the command creates an SSH reverse forward on the same loopback port and checks it before printing the link. The default port is 8081. Rebuild after changing native modules, native dependencies or Expo config plugins.

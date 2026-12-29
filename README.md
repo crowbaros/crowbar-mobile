@@ -49,8 +49,9 @@ pnpm exec tsx packages/client-runtime/test/service.ts /path/to/crowbar-remote
 
 ## Install on an iPhone
 
-Use a Mac with Xcode, CocoaPods and a trusted iPhone with Developer Mode
-enabled. Add your Apple Account in Xcode under **Settings → Accounts**.
+Use a Mac with Xcode 26 or later, CocoaPods and a trusted iPhone on iOS 26
+or later with Developer Mode enabled. Add your Apple Account in Xcode
+under **Settings → Accounts**.
 Select your paid team under **Signing & Capabilities** or set
 `APPLE_TEAM_ID` locally. To use a free Apple ID, set `PERSONAL_TEAM=1`
 and select your Personal Team or set `PERSONAL_TEAM_ID`. Set `BUNDLE_ID`
@@ -125,5 +126,4 @@ the [two acceptance checks](docs/verification.md) separately. Verify
 device signing and live network behavior on a physical iPhone.
 
 The app icon comes from the [CrowbarOS brand kit](https://github.com/crowbaros/crowbaros/tree/993242fe405ef1bc26e562c77cf6a2be14bf1d2c/docs/branding/crowbaros-brand-kit).
-The kit retains its artwork terms. Manrope and IBM Plex Mono retain their
-OFL licenses. The copied v1 fixtures retain the [host license](packages/contracts/fixtures/LICENSE).
+The kit retains its artwork terms. The copied v1 fixtures retain the [host license](packages/contracts/fixtures/LICENSE).
