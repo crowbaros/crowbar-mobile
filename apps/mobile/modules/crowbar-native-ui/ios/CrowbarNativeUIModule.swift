@@ -5,8 +5,8 @@ public final class CrowbarNativeUIModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CrowbarNativeUI")
 
-    AsyncFunction("colorSearchPlaceholder") { (color: UIColor) in
-      SearchPlaceholderTint.shared.apply(color)
+    AsyncFunction("prepareSearchField") { (placeholderColor: UIColor) in
+      SearchFieldSetup.shared.apply(placeholderColor)
     }.runOnQueue(.main)
 
     View(CrowbarSymbolView.self) {

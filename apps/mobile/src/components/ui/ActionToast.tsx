@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Animated, StyleSheet, Text } from "react-native";
-import { fonts, radius, spacing, useTheme } from "../../design/tokens";
+import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { Button } from "./Button";
 
 /** A short-lived message with one action. The owner removes it, and keys each message to fade in. */
@@ -66,7 +66,7 @@ const toastStyles = StyleSheet.create({
   },
   message: {
     flex: 1,
-    fontFamily: fonts.label,
+    ...typography.label,
     fontSize: 14,
     lineHeight: 20,
   },

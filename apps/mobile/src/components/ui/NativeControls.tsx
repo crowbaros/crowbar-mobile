@@ -68,16 +68,16 @@ type NativeMenuButtonProps = ViewProps & {
 
 const nativeUI =
   Platform.OS === "ios"
-    ? requireOptionalNativeModule<{ colorSearchPlaceholder?: (color: string) => Promise<void> }>(
-        "CrowbarNativeUI",
-      )
+    ? requireOptionalNativeModule<{
+        prepareSearchField?: (placeholderColor: string) => Promise<void>;
+      }>("CrowbarNativeUI")
     : null;
 
 export const hasNativeUI = nativeUI != null;
 
-/** Recolors the placeholder of every native search bar on screen. */
-export function colorSearchPlaceholder(color: string) {
-  void nativeUI?.colorSearchPlaceholder?.(color);
+/** Gives every installed native search field a readable placeholder and a full-height target. */
+export function prepareSearchField(placeholderColor: string) {
+  void nativeUI?.prepareSearchField?.(placeholderColor);
 }
 
 const NativeSymbol = hasNativeUI

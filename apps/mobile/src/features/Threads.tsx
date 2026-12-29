@@ -17,7 +17,7 @@ import {
   type MenuItem,
 } from "../components/ui";
 import { promptForText } from "../layout/platform";
-import { ConnectionTitle, useAction, useMachine } from "../layout/session";
+import { ConnectionTitle, StorageNotice, useAction, useMachine } from "../layout/session";
 import { Inspector, useWorkspaceLayout } from "../layout/workspace";
 import { leaveThread, openNewThread, openSettings, selectThread } from "../router/navigation";
 import { headerActions, sidebarToggle, type HeaderAction } from "../router/headerItems";

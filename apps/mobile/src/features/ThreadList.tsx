@@ -1,9 +1,14 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, AppState, Keyboard, SectionList, View } from "react-native";
 import { HeaderHeightContext } from "@react-navigation/elements";
+import { useIsFocused } from "@react-navigation/native";
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
-import type { SearchBarCommands } from "react-native-screens";
+import {
+  ScreenStackHeaderSearchBarView,
+  SearchBar,
+  type SearchBarCommands,
+} from "react-native-screens";
 import type { MachineClient } from "@crowbar/client-runtime";
 import type { Thread } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
@@ -11,7 +16,6 @@ import {
   ActionToast,
   Copy,
   GroupedItemFrame,
-  IconButton,
   ListRow,
   Notice,
   SectionHeader,
@@ -19,13 +23,13 @@ import {
   StatusDot,
   StatusPill,
   SwipeableRow,
-  colorSearchPlaceholder,
+  prepareSearchField,
   styles,
   type MenuItem,
   type SwipeAction,
 } from "../components/ui";
 import { announcePoliteHint, promptForText } from "../layout/platform";
-import { Status, useAction, useMachine } from "../layout/session";
+import { StorageNotice, useAction, useMachine } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import {
   followArchive,
@@ -44,6 +48,13 @@ const THREAD_FILTER_OPTIONS = [
   { value: "current" as const, label: "Current" },
   { value: "archived" as const, label: "Archived" },
 ];
+
+const SEARCH_FIELD = {
+  placeholder: "Search threads",
+  autoCapitalize: "none",
+  hideWhenScrolling: false,
+  obscureBackground: false,
+} as const;
 
 const STATUS_STYLE = {
   "Needs you": { tone: "warn", label: "Needs you" },
@@ -95,12 +106,9 @@ function useArchiveUndo(machine: MachineClient) {
   return { undo, latest: () => latest.current, change };
 }
 
-/** Puts thread search in a native navigation bar. Every bar shares the workspace's one query. */
-export function useThreadSearchBar(
-  navigation: { readonly setOptions: (options: Partial<NativeStackNavigationOptions>) => void },
-  shown: boolean,
-) {
+function useSearchField(shown: boolean, visible: boolean) {
   const { threadQuery, setThreadQuery } = useWorkspaceLayout();
+  const { registration } = useMachine();
   const theme = useTheme();
   const bar = useRef<SearchBarCommands>(null);
   const latestQuery = useRef(threadQuery);
@@ -110,29 +118,60 @@ export function useThreadSearchBar(
     latestQuery.current = threadQuery;
   }, [threadQuery]);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- install the native search bar and hand it a query typed in another placement
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- hand the native bar a query typed in the other placement, or clear it for another machine
+  useEffect(() => {
+    if (!shown) return;
+    const frame = requestAnimationFrame(() => bar.current?.setText(latestQuery.current));
+    return () => cancelAnimationFrame(frame);
+  }, [shown, registration.id]);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- UIKit installs the bar only once its screen or column is on show, so prepare it each time that happens
+  useEffect(() => {
+    if (shown && visible) prepareSearchField(theme.text.muted);
+  }, [shown, visible, theme]);
+
+  return { bar, theme, setThreadQuery };
+}
+
+/** Puts thread search in a screen's native bar. Every bar shares the workspace's one query. */
+export function useThreadSearchBar(
+  navigation: { readonly setOptions: (options: Partial<NativeStackNavigationOptions>) => void },
+  shown: boolean,
+) {
+  const { bar, theme, setThreadQuery } = useSearchField(shown, useIsFocused());
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- install the native search bar
   useLayoutEffect(() => {
     navigation.setOptions({
       headerSearchBarOptions: shown
         ? {
+            ...SEARCH_FIELD,
             ref: bar,
-            placeholder: "Search threads",
-            autoCapitalize: "none",
-            hideWhenScrolling: false,
-            obscureBackground: false,
             tintColor: theme.accent,
             textColor: theme.text.primary,
             onChangeText: ({ nativeEvent }) => setThreadQuery(nativeEvent.text),
           }
         : undefined,
     });
-    if (!shown) return;
-    const frame = requestAnimationFrame(() => {
-      colorSearchPlaceholder(theme.text.muted);
-      if (latestQuery.current) bar.current?.setText(latestQuery.current);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [navigation, shown, setThreadQuery, theme]);
+  }, [navigation, shown, bar, setThreadQuery, theme]);
+}
+
+/** The same search for the sidebar's own native bar. */
+export function SidebarSearch() {
+  const { sidebarOpen } = useWorkspaceLayout();
+  const { bar, theme, setThreadQuery } = useSearchField(true, sidebarOpen);
+  return (
+    <ScreenStackHeaderSearchBarView>
+      <SearchBar
+        {...SEARCH_FIELD}
+        ref={bar}
+        placement="stacked"
+        tintColor={theme.accent}
+        textColor={theme.text.primary}
+        onChangeText={({ nativeEvent }) => setThreadQuery(nativeEvent.text)}
+      />
+    </ScreenStackHeaderSearchBarView>
+  );
 }
 
 /** Clears the native search toolbar, which only the enclosing SafeAreaProvider can measure. */
@@ -144,15 +183,12 @@ function AboveToolbar({ children }: { readonly children: ReactNode }) {
 export function ThreadListContent({
   onSelectThread,
   onLeaveThread,
-  onNewThread,
-  onSettings,
   selectedThreadId,
   inSidebar = false,
 }: {
   readonly onSelectThread: (id: string) => void;
-  readonly onLeaveThread?: (id: string) => void;
-  readonly onNewThread: () => void;
-  readonly onSettings?: () => void;
+  /** Call before the request, and the function it returns once the thread should be left. */
+  readonly onLeaveThread?: (id: string, reason: "archive" | "unread") => () => void;
   readonly selectedThreadId?: string | null;
   readonly inSidebar?: boolean;
 }) {
@@ -232,7 +268,6 @@ export function ThreadListContent({
   }, [archived, query, getThreadListOffset]);
 
   const canOperate = live && operate && transport !== "revoked";
-  const canStartNew = operate && transport !== "revoked";
 
   async function refresh() {
     setRefreshing(true);
@@ -244,7 +279,7 @@ export function ThreadListContent({
   }
 
   function markUnread(thread: Thread) {
-    if (selectedThreadId === thread.id) onLeaveThread?.(thread.id);
+    onLeaveThread?.(thread.id, "unread")();
     void run(async () => {
       await machine.request({ type: "mark_unread", thread: thread.id });
     });
@@ -268,6 +303,7 @@ export function ThreadListContent({
   function toggleArchived(thread: Thread) {
     const next = !thread.archived;
     const title = threadTitle(thread);
+    const leave = next ? onLeaveThread?.(thread.id, "archive") : undefined;
     Keyboard.dismiss();
     void run(async () => {
       changeUndo(requestArchive(machine.getState(), { thread: thread.id, title, archived: next }));
@@ -277,7 +313,7 @@ export function ThreadListContent({
         changeUndo(null);
         throw reason;
       }
-      if (next && selectedThreadId === thread.id) onLeaveThread?.(thread.id);
+      leave?.();
       const deadline = await undoDeadline();
       const offered = changeUndo(offerUndo(latestUndo(), deadline));
       announcePoliteHint(
@@ -349,37 +385,7 @@ export function ThreadListContent({
       <SafeAreaProvider
         style={[styles.page, { gap: 12, flex: 1, paddingTop: 12, paddingBottom: 0 }]}
       >
-        {inSidebar && (
-          <View style={[styles.row, { justifyContent: "space-between", flexWrap: "nowrap" }]}>
-            <Copy
-              kind="title"
-              accessibilityRole="header"
-              numberOfLines={1}
-              style={{ flexShrink: 1 }}
-            >
-              Threads
-            </Copy>
-            <View style={[styles.row, { gap: 0, flexWrap: "nowrap", flexShrink: 0 }]}>
-              {canStartNew && (
-                <IconButton
-                  icon="square.and.pencil"
-                  accessibilityLabel={drafts.has("new") ? "Continue new thread" : "New thread"}
-                  variant="plain"
-                  onPress={onNewThread}
-                />
-              )}
-              {onSettings && (
-                <IconButton
-                  icon="gearshape"
-                  accessibilityLabel="Settings"
-                  variant="plain"
-                  onPress={onSettings}
-                />
-              )}
-            </View>
-          </View>
-        )}
-        <Status />
+        <StorageNotice />
         <SegmentedControl
           options={THREAD_FILTER_OPTIONS}
           value={archived ? "archived" : "current"}

@@ -408,7 +408,7 @@ const listStyles = StyleSheet.create({
     lineHeight: 22,
   },
   rowTitleStrong: {
-    fontFamily: fonts.bold,
+    ...typography.bold,
   },
   rowSubtitle: {
     ...typography.body,

@@ -5,7 +5,7 @@ export { ConnectionIndicator } from "./ConnectionIndicator";
 export { DisclosureRow } from "./DisclosureRow";
 export { GroupedItemFrame, ListChoiceRow, ListRow, ListSection, SectionHeader } from "./List";
 export {
-  colorSearchPlaceholder,
+  prepareSearchField,
   HeaderMenuButton,
   MenuPill,
   SegmentedControl,

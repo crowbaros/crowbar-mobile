@@ -31,7 +31,7 @@ import { ConnectionTitle, SessionContext, useMachine } from "../layout/session";
 import { PaneInsets } from "../layout/split";
 import { WorkspaceShell, useWorkspaceLayout } from "../layout/workspace";
 import { Pair, Settings } from "../features/Pair";
-import { ThreadListContent } from "../features/ThreadList";
+import { SidebarSearch, ThreadListContent } from "../features/ThreadList";
 import { Threads, Thread } from "../features/Threads";
 import { useThreadExit } from "../features/autoSelect";
 import { New } from "../features/NewThread";
@@ -306,6 +306,7 @@ export function Workspace({
                     onSettings={() => openSettingsFromRoot(navigation)}
                   />
                 ),
+                search: <SidebarSearch />,
               }
             }
           >
