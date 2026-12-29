@@ -15,7 +15,8 @@ import { announcePoliteHint } from "../layout/platform";
 import { Status, useAction, useMachine } from "../layout/session";
 import { replaceWithThread } from "../router/navigation";
 import type { Screen } from "../router/routes";
-import { DEFAULT_EFFORT_ID, NO_PROJECT_ID, namedOption, useChoices } from "./choices";
+import { useChoices } from "./choices";
+import { decodeOptionId, encodeOptionId, namedOption, NULL_MENU_ID } from "./content";
 import { firstMessageChoices } from "./firstMessage";
 
 export function New({ navigation }: Screen<"New">) {
@@ -86,9 +87,10 @@ export function New({ navigation }: Screen<"New">) {
   }
 
   const projectItems: MenuItem[] = [
-    { id: NO_PROJECT_ID, title: "No project", selected: project === null },
+    { id: NULL_MENU_ID, title: "No project", selected: project === null },
     ...snapshot.projects.map((p) => ({
-      ...namedOption(p),
+      id: encodeOptionId(p.id),
+      title: p.name || p.id,
       selected: p.id === project,
     })),
   ];
@@ -106,9 +108,9 @@ export function New({ navigation }: Screen<"New">) {
 
   const effortItems: MenuItem[] = model
     ? [
-        { id: DEFAULT_EFFORT_ID, title: "Default", selected: level === null },
+        { id: NULL_MENU_ID, title: "Default", selected: level === null },
         ...model.efforts.map((e) => ({
-          id: e.id,
+          id: encodeOptionId(e.id),
           title: e.label,
           selected: e.id === level,
         })),
@@ -218,7 +220,7 @@ export function New({ navigation }: Screen<"New">) {
               disabled={busy}
               items={projectItems}
               onSelect={(selected) => {
-                setProject(selected === NO_PROJECT_ID ? null : selected);
+                setProject(decodeOptionId(selected));
                 setHarness(null);
                 setModel(null);
                 setEffort(null);
@@ -231,7 +233,7 @@ export function New({ navigation }: Screen<"New">) {
                 menuTitle="Effort"
                 disabled={busy || !live}
                 items={effortItems}
-                onSelect={(selected) => setEffort(selected === DEFAULT_EFFORT_ID ? null : selected)}
+                onSelect={(selected) => setEffort(decodeOptionId(selected))}
               />
             ) : null}
           </>

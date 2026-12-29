@@ -17,12 +17,14 @@ export function promptForText({
   message,
   defaultValue,
   confirmLabel,
+  appearance,
   onConfirm,
 }: {
   readonly title: string;
   readonly message?: string;
   readonly defaultValue?: string;
   readonly confirmLabel: string;
+  readonly appearance?: "Light" | "Dark";
   readonly onConfirm: (value: string) => void;
 }): void {
   Alert.prompt(
@@ -40,5 +42,7 @@ export function promptForText({
     ],
     "plain-text",
     defaultValue,
+    undefined,
+    appearance ? { userInterfaceStyle: appearance === "Dark" ? "dark" : "light" } : undefined,
   );
 }

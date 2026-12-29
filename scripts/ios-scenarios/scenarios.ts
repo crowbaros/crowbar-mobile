@@ -304,7 +304,7 @@ export const scenarios: readonly Scenario[] = [
       assertTextPresent(offline, /Machine offline/i, "offline");
       assertTextPresent(
         offline,
-        /Check the route card|useful offline|Central Station|next departure/i,
+        /Check the route card|useful offline|Central Station/i,
         "offline-saved-turn",
       );
       assertEditableValue(

@@ -46,6 +46,7 @@ function PrivateAnswer({
 }) {
   const { machine } = useMachine();
   const { busy, error, run } = useAction();
+  const [pendingAction, setPendingAction] = useState<"provide" | "decline" | null>(null);
   const values = useRef(new Map<string, string>());
   const [ready, setReady] = useState(prompt.fields.every((field) => field.optional));
   const [generation, reset] = useState(0);
@@ -58,17 +59,23 @@ function PrivateAnswer({
 
   function submit(provide: boolean) {
     void run(async () => {
+      setPendingAction(provide ? "provide" : "decline");
       const entries = Object.fromEntries(values.current);
       values.current.clear();
       reset((n) => n + 1);
       setReady(prompt.fields.every((field) => field.optional));
+      const answer = provide
+        ? ({ type: "provide", values: entries } as const)
+        : ({ type: "decline" } as const);
       await machine.request({
         type: "answer_secret",
         prompt: prompt.id,
         thread,
-        answer: provide ? { type: "provide", values: entries } : { type: "decline" },
+        answer,
       });
-    }, "Could not confirm the private answer. Check the request on your machine.");
+    }, "Could not confirm the private answer. Check the request on your machine.").then(() =>
+      setPendingAction(null),
+    );
   }
 
   return (
@@ -85,6 +92,7 @@ function PrivateAnswer({
             variant="secondary"
             size="compact"
             disabled={!enabled || busy}
+            loading={busy && pendingAction === "decline"}
             onPress={() => submit(false)}
           />
           <Button
@@ -92,7 +100,7 @@ function PrivateAnswer({
             variant="primary"
             size="compact"
             disabled={!enabled || !ready || busy}
-            loading={busy}
+            loading={busy && pendingAction === "provide"}
             onPress={() => submit(true)}
           />
         </>
@@ -128,11 +136,13 @@ function Answer({
 }: Props & { readonly prompt: Exclude<Prompt, { type: "secret" }> }) {
   const { machine } = useMachine();
   const { busy, error, run } = useAction();
+  const [pendingChoice, setPendingChoice] = useState<string | null>(null);
   const [selected, setSelected] = useState(new Map<string, string[]>());
   const [custom, setCustom] = useState(new Map<string, string>());
 
   function answer(answerId: string, responses: Record<string, string> = {}) {
     void run(async () => {
+      setPendingChoice(answerId);
       await machine.request({
         type: "answer",
         thread,
@@ -140,7 +150,9 @@ function Answer({
         answer: answerId,
         responses,
       });
-    }, "Could not confirm your answer. Check whether the request is still waiting.");
+    }, "Could not confirm your answer. Check whether the request is still waiting.").then(() =>
+      setPendingChoice(null),
+    );
   }
 
   if (prompt.type === "permission") {
@@ -158,7 +170,7 @@ function Answer({
             variant={index === 0 ? "primary" : "secondary"}
             size="compact"
             disabled={busy || !enabled}
-            loading={busy}
+            loading={busy && pendingChoice === choice.id}
             onPress={() => answer(choice.id)}
           />
         ))}

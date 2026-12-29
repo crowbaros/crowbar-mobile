@@ -2,13 +2,6 @@ import { useEffect, useState } from "react";
 import type { Instance } from "@crowbar/contracts";
 import { useMachine } from "../layout/session";
 
-export const DEFAULT_EFFORT_ID = "__default__";
-export const NO_PROJECT_ID = "__none__";
-
-export function namedOption({ id, name }: { readonly id: string; readonly name: string }) {
-  return { id, title: name || id };
-}
-
 type ChoiceResult = {
   readonly key: string;
   readonly instances: readonly Instance[];

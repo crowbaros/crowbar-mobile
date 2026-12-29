@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Image, Modal, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useIsFocused } from "@react-navigation/native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import type { ChangedFile, Row, TextSource, Turn } from "@crowbar/contracts";
 import { spacing, useTheme } from "../design/tokens";
 import {
@@ -29,11 +30,19 @@ function firstPreviewLine(preview?: string): string | undefined {
   return line || undefined;
 }
 
-function workStatus(state: string): "running" | "done" | "error" | "neutral" {
+function workStatus(state: string): "running" | "done" | "warn" | "error" | "neutral" {
   if (state === "running") return "running";
   if (state === "done") return "done";
+  if (state === "stopped" || state === "interrupted") return "warn";
   if (state === "error" || state === "failed") return "error";
   return "neutral";
+}
+
+function workSummary(state: string, preview?: string): string | undefined {
+  const stateLabel = state !== "done" && state !== "running" ? state : undefined;
+  const line = firstPreviewLine(preview);
+  const combined = [stateLabel, line].filter(Boolean).join(" · ");
+  return combined || undefined;
 }
 
 function TextDetail({
@@ -41,13 +50,17 @@ function TextDetail({
   source,
   label,
   status = "neutral",
+  summary,
   preview,
+  onExpand,
 }: {
   readonly turn: Turn;
   readonly source: TextSource;
   readonly label: string;
   readonly status?: "neutral" | "done" | "running" | "warn" | "error";
+  readonly summary?: string;
   readonly preview?: string;
+  readonly onExpand?: () => void;
 }) {
   const { machine, live } = useMachine();
   const { openInspector } = useWorkspaceLayout();
@@ -60,9 +73,16 @@ function TextDetail({
   const generationRef = useRef(0);
   const { text: full, next_offset: offset } = output;
 
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- invalidate in-flight output requests when component unmounts or turn identity changes
+  useEffect(() => {
+    return () => {
+      generationRef.current += 1;
+    };
+  }, [turn.thread, turn.turn]);
+
   function load() {
-    const gen = ++generationRef.current;
     void run(async () => {
+      const gen = ++generationRef.current;
       const next = await readOutput(output, async (nextOffset) => {
         const reply = await machine.request({
           type: "read_text",
@@ -80,7 +100,7 @@ function TextDetail({
     }, "Could not read this output. Try again when connected.");
   }
 
-  const collapsedSummary = !open ? firstPreviewLine(preview) : undefined;
+  const collapsedSummary = !open ? (summary ?? firstPreviewLine(preview)) : undefined;
   const displayText = full || preview;
 
   return (
@@ -90,7 +110,10 @@ function TextDetail({
       status={status}
       expanded={open}
       onPress={() => {
-        if (!open && live && !busy && offset === 0) load();
+        if (!open) {
+          onExpand?.();
+          if (live && !busy && offset === 0) load();
+        }
         setOpen(!open);
       }}
     >
@@ -134,7 +157,15 @@ function TextDetail({
   );
 }
 
-function Fold({ row, turn }: { readonly row: Row; readonly turn: Turn }) {
+function Fold({
+  row,
+  turn,
+  onExpand,
+}: {
+  readonly row: Row;
+  readonly turn: Turn;
+  readonly onExpand?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   if (row.type === "steer") {
     return (
@@ -153,7 +184,9 @@ function Fold({ row, turn }: { readonly row: Row; readonly turn: Turn }) {
         source={{ type: "work", id: row.work.id }}
         label={row.work.title}
         status={workStatus(row.work.state)}
+        summary={workSummary(row.work.state, row.work.preview)}
         preview={row.work.preview}
+        onExpand={onExpand}
       />
     );
   }
@@ -164,6 +197,7 @@ function Fold({ row, turn }: { readonly row: Row; readonly turn: Turn }) {
         source={{ type: "thought", id: row.id }}
         label="Reasoning"
         preview={row.preview}
+        onExpand={onExpand}
       />
     );
   }
@@ -173,7 +207,10 @@ function Fold({ row, turn }: { readonly row: Row; readonly turn: Turn }) {
       summary={!open ? row.state : undefined}
       status={workStatus(row.state)}
       expanded={open}
-      onPress={() => setOpen(!open)}
+      onPress={() => {
+        if (!open) onExpand?.();
+        setOpen(!open);
+      }}
     >
       <View style={{ gap: spacing.md }}>
         {subagentItems(row.items).map(({ type, item, key, index }) => {
@@ -184,7 +221,9 @@ function Fold({ row, turn }: { readonly row: Row; readonly turn: Turn }) {
                 turn={turn}
                 label={item.work.title}
                 status={workStatus(item.work.state)}
+                summary={workSummary(item.work.state, item.work.preview)}
                 preview={item.work.preview}
+                onExpand={onExpand}
                 source={{
                   type: "subagent_work",
                   subagent: row.id,
@@ -205,6 +244,7 @@ function Fold({ row, turn }: { readonly row: Row; readonly turn: Turn }) {
                 <TextDetail
                   turn={turn}
                   label="Full message"
+                  onExpand={onExpand}
                   source={{
                     type: "subagent_message",
                     subagent: row.id,
@@ -220,7 +260,7 @@ function Fold({ row, turn }: { readonly row: Row; readonly turn: Turn }) {
   );
 }
 
-function Changes({ turn }: { readonly turn: Turn }) {
+function Changes({ turn, onExpand }: { readonly turn: Turn; readonly onExpand?: () => void }) {
   const { machine, live } = useMachine();
   const { openInspector } = useWorkspaceLayout();
   const { busy, error, run } = useAction();
@@ -251,6 +291,7 @@ function Changes({ turn }: { readonly turn: Turn }) {
       setOpen(false);
       return;
     }
+    onExpand?.();
     setOpen(true);
     if (!files && live && !busy) load();
   }
@@ -321,14 +362,20 @@ function Picture({
   readonly number: number;
 }) {
   const { machine, live } = useMachine();
-  const { closeInspectorAndRun } = useWorkspaceLayout();
+  const { inspector, closeInspectorAndRun } = useWorkspaceLayout();
+  const focused = useIsFocused();
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const { busy, error, run } = useAction();
   const [uri, setUri] = useState("");
   const [open, setOpen] = useState(false);
   const [invalid, setInvalid] = useState(false);
+  const canAutoOpenRef = useRef(false);
   const title = "Image " + number;
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- track live focus and inspector state so deferred image loads never present over another screen or sheet
+  useEffect(() => {
+    canAutoOpenRef.current = focused && !inspector;
+  }, [focused, inspector]);
 
   function openViewer() {
     closeInspectorAndRun(() => setOpen(true));
@@ -345,7 +392,7 @@ function Picture({
         throw new Error();
       }
       setUri("data:" + reply.mime_type + ";base64," + reply.data_base64);
-      openViewer();
+      if (canAutoOpenRef.current) setOpen(true);
     }, "Could not load this image. Try again when connected.");
   }
 
@@ -377,16 +424,7 @@ function Picture({
         />
       </ImageTrigger>
       <Modal visible={open} presentationStyle="fullScreen" onRequestClose={() => setOpen(false)}>
-        <View
-          style={{
-            backgroundColor: theme.bg.canvas,
-            flex: 1,
-            paddingTop: insets.top,
-            paddingBottom: insets.bottom,
-            paddingLeft: insets.left,
-            paddingRight: insets.right,
-          }}
-        >
+        <SafeAreaView style={{ backgroundColor: theme.bg.canvas, flex: 1 }}>
           <View
             style={[
               styles.row,
@@ -421,13 +459,19 @@ function Picture({
               style={{ flex: 1, minHeight: 240 }}
             />
           </ScrollView>
-        </View>
+        </SafeAreaView>
       </Modal>
     </>
   );
 }
 
-export function TurnView({ turn }: { readonly turn: Turn }) {
+export function TurnView({
+  turn,
+  onExpandDisclosure,
+}: {
+  readonly turn: Turn;
+  readonly onExpandDisclosure?: () => void;
+}) {
   const parts = interleave(turn);
   const hasAgentContent =
     parts.length > 0 ||
@@ -443,7 +487,12 @@ export function TurnView({ turn }: { readonly turn: Turn }) {
       <Surface>
         <Copy selectable>{turn.message}</Copy>
         {turn.cut.some((s) => s.type === "message") && (
-          <TextDetail turn={turn} source={{ type: "message" }} label="Full message" />
+          <TextDetail
+            turn={turn}
+            source={{ type: "message" }}
+            label="Full message"
+            onExpand={onExpandDisclosure}
+          />
         )}
       </Surface>
       {hasAgentContent && (
@@ -455,11 +504,16 @@ export function TurnView({ turn }: { readonly turn: Turn }) {
             typeof part === "string" ? (
               <Markdown key={partKey(part, i)} text={part} />
             ) : (
-              <Fold key={partKey(part, i)} row={part} turn={turn} />
+              <Fold key={partKey(part, i)} row={part} turn={turn} onExpand={onExpandDisclosure} />
             ),
           )}
           {turn.cut.some((s) => s.type === "answer") && (
-            <TextDetail turn={turn} source={{ type: "answer" }} label="Full answer" />
+            <TextDetail
+              turn={turn}
+              source={{ type: "answer" }}
+              label="Full answer"
+              onExpand={onExpandDisclosure}
+            />
           )}
           {turn.images.length > 0 && (
             <View style={styles.row}>
@@ -468,7 +522,7 @@ export function TurnView({ turn }: { readonly turn: Turn }) {
               ))}
             </View>
           )}
-          <Changes turn={turn} />
+          <Changes turn={turn} onExpand={onExpandDisclosure} />
           {turn.queued.map((item) => (
             <Copy key={item.id} kind="note">
               {item.state} · {item.text}

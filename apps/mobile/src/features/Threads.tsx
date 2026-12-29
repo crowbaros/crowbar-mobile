@@ -4,6 +4,7 @@ import { useHeaderHeight } from "@react-navigation/elements";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Request, Turn } from "@crowbar/contracts";
+import { useTheme } from "../design/tokens";
 import {
   Button,
   ComposerBar,
@@ -28,14 +29,18 @@ import {
 import { promptForText } from "../layout/platform";
 import { Status, useAction, useMachine } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
-import { openNewThread, openSettings, selectThread } from "../router/navigation";
+import { leaveThreadIfTop, openNewThread, openSettings, selectThread } from "../router/navigation";
 import type { Screen } from "../router/routes";
-import { DEFAULT_EFFORT_ID, namedOption, useChoices } from "./choices";
+import { useChoices } from "./choices";
 import {
   activity,
+  decodeOptionId,
+  encodeOptionId,
   grouped,
   historyPager,
   type HistoryPage,
+  namedOption,
+  NULL_MENU_ID,
   relativeActivity,
   replyControls,
   seenForOpenThread,
@@ -410,21 +415,26 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     transport,
   } = useMachine();
   const { metrics, toggleSidebar, closeInspectorAndRun } = useWorkspaceLayout();
+  const theme = useTheme();
   const thread = snapshot.threads.find((t) => t.id === id);
   const turns = snapshot.turns.filter((t) => t.thread === id);
   const { field, action, stopTurn } = replyControls(live ? turns.at(-1) : undefined);
   const {
     instances,
+    loading: choicesLoading,
     failed: choicesFailed,
     retry: retryChoices,
   } = useChoices(thread?.project ?? null, id);
   const key = "thread:" + id;
   const text = drafts.get(key) ?? "";
   const { run, busy, error } = useAction();
+  const [pendingAction, setPendingAction] = useState<"send" | "stop" | null>(null);
   const list = useRef<FlatList<Turn>>(null);
   const [readingBack, setReadingBack] = useState(false);
   const follow = useRef(true);
-  const userScrollingRef = useRef(false);
+  const draggingRef = useRef(false);
+  const momentumRef = useRef(false);
+  const scrollMetricsRef = useRef({ offset: 0, content: 0, viewport: 0 });
   const suppressSeenRef = useRef(false);
   const focused = useIsFocused();
   const header = useHeaderHeight();
@@ -437,10 +447,9 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const [shouldMarkSeen] = useState(seenForOpenThread);
   const pagerRef = useRef<ReturnType<typeof historyPager> | null>(null);
 
-  function updateThread(request: Request, leave = false) {
+  function updateThread(request: Request) {
     void run(async () => {
       await machine.request(request);
-      if (leave) navigation.popToTop();
     });
   }
 
@@ -481,6 +490,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
             title: "Rename thread",
             defaultValue: threadTitle,
             confirmLabel: "Rename",
+            appearance: theme.mode,
             onConfirm: (nextTitle) => {
               if (nextTitle !== threadTitle) {
                 void run(async () => {
@@ -493,11 +503,11 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         return;
       }
       if (actionId === "mark_unread") {
-        suppressSeenRef.current = true;
         void run(async () => {
+          suppressSeenRef.current = true;
           try {
             await machine.request({ type: "mark_unread", thread: id });
-            navigation.popToTop();
+            leaveThreadIfTop(navigation, id);
           } catch (reason) {
             suppressSeenRef.current = false;
             throw reason;
@@ -508,7 +518,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       if (actionId === "archive") {
         void run(async () => {
           await machine.request({ type: "archive", thread: id, archived: !threadArchived });
-          navigation.popToTop();
+          leaveThreadIfTop(navigation, id);
         });
       }
     }
@@ -546,6 +556,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     hasThread,
     threadTitle,
     threadArchived,
+    theme.mode,
     operate,
     menuDisabled,
     metrics.showSidebar,
@@ -592,6 +603,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
 
   function send() {
     void run(async () => {
+      setPendingAction("send");
       const reply = await machine.request({
         type: "send",
         target: { type: "thread", thread: id },
@@ -601,26 +613,29 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         throw new Error();
       }
       if (machine.getState().drafts.get(key) === text) machine.draft(key, "");
-      userScrollingRef.current = false;
+      draggingRef.current = false;
+      momentumRef.current = false;
       follow.current = true;
       setReadingBack(false);
       list.current?.scrollToEnd({ animated: true });
-    });
+    }).then(() => setPendingAction(null));
   }
 
   function stopCurrentTurn() {
     if (!stopTurn) return;
     void run(async () => {
+      setPendingAction("stop");
       await machine.request({
         type: "stop",
         thread: id,
         turn: stopTurn,
       });
-    });
+    }).then(() => setPendingAction(null));
   }
 
   const showComposer = Boolean(thread && operate && !thread.archived && transport !== "revoked");
   const currentInstance = instances.find((i) => i.id === thread?.instance);
+  const pickerInstance = currentInstance ?? instances[0];
   const currentModel = currentInstance?.models.find((m) => m.id === thread?.model);
 
   const harnessItems: MenuItem[] = instances.map((i) => ({
@@ -629,25 +644,26 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     disabled: !i.models.some((m) => m.id.trim()),
   }));
 
-  const modelItems: MenuItem[] = (currentInstance?.models ?? [])
+  const modelItems: MenuItem[] = (pickerInstance?.models ?? [])
     .filter((m) => m.id.trim())
     .map((m) => ({
       ...namedOption(m),
-      selected: m.id === thread?.model,
+      selected: Boolean(currentInstance) && m.id === thread?.model,
     }));
 
   const effortItems: MenuItem[] = currentModel
     ? [
-        { id: DEFAULT_EFFORT_ID, title: "Default", selected: !thread?.effort },
+        { id: NULL_MENU_ID, title: "Default", selected: !thread?.effort },
         ...currentModel.efforts.map((e) => ({
-          id: e.id,
+          id: encodeOptionId(e.id),
           title: e.label,
           selected: e.id === thread?.effort,
         })),
       ]
     : [];
   const activeEffortLabel =
-    currentModel?.efforts.find((e) => e.id === thread?.effort)?.label ?? "Default";
+    currentModel?.efforts.find((e) => e.id === thread?.effort)?.label ??
+    (thread?.effort || "Default");
 
   const modeItems: MenuItem[] = (currentInstance?.modes ?? [])
     .filter((m) => m.id.trim())
@@ -657,9 +673,29 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       selected: m.id === thread?.mode,
     }));
   const activeModeLabel =
-    currentInstance?.modes.find((m) => m.id === thread?.mode)?.label ?? thread?.mode ?? "";
+    currentInstance?.modes.find((m) => m.id === thread?.mode)?.label ??
+    (thread?.mode || "Choose access");
 
   const composerDisabled = !live || busy;
+  const missingHarness =
+    !choicesLoading && Boolean(thread?.instance) && !currentInstance && instances.length > 0;
+  const showHarnessPill = instances.length > 1 || (instances.length > 0 && !currentInstance);
+
+  function syncFollowFromOffset(offsetY: number, contentHeight: number, viewportHeight: number) {
+    scrollMetricsRef.current = {
+      offset: offsetY,
+      content: contentHeight,
+      viewport: viewportHeight,
+    };
+    const atBottom = offsetY + viewportHeight >= contentHeight - 64;
+    if (draggingRef.current || momentumRef.current) {
+      follow.current = atBottom;
+      setReadingBack(!atBottom);
+    } else if (atBottom && readingBack) {
+      follow.current = true;
+      setReadingBack(false);
+    }
+  }
 
   return (
     <KeyboardPage headerOffset={header}>
@@ -672,48 +708,50 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           keyExtractor={(turn) => turn.turn}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingVertical: 12, gap: 24 }}
-          onLayout={() => {
-            if (follow.current) list.current?.scrollToEnd({ animated: false });
+          onLayout={(event) => {
+            scrollMetricsRef.current.viewport = event.nativeEvent.layout.height;
+            if (follow.current && !draggingRef.current && !momentumRef.current) {
+              list.current?.scrollToEnd({ animated: false });
+            }
           }}
-          onContentSizeChange={() => {
-            if (follow.current) list.current?.scrollToEnd({ animated: false });
+          onContentSizeChange={(_w, contentHeight) => {
+            scrollMetricsRef.current.content = contentHeight;
+            if (follow.current && !draggingRef.current && !momentumRef.current) {
+              list.current?.scrollToEnd({ animated: false });
+            } else if (
+              !follow.current &&
+              !readingBack &&
+              scrollMetricsRef.current.viewport > 0 &&
+              scrollMetricsRef.current.offset + scrollMetricsRef.current.viewport <
+                contentHeight - 64
+            ) {
+              setReadingBack(true);
+            }
           }}
           onScrollBeginDrag={() => {
-            userScrollingRef.current = true;
+            draggingRef.current = true;
+            follow.current = false;
           }}
           onScroll={(event) => {
             const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-            const atBottom = contentOffset.y + layoutMeasurement.height >= contentSize.height - 64;
-            if (userScrollingRef.current) {
-              follow.current = atBottom;
-              setReadingBack(!atBottom);
-            } else if (atBottom && readingBack) {
-              follow.current = true;
-              setReadingBack(false);
-            }
+            syncFollowFromOffset(contentOffset.y, contentSize.height, layoutMeasurement.height);
           }}
           onScrollEndDrag={(event) => {
-            const { contentOffset, contentSize, layoutMeasurement, velocity } = event.nativeEvent;
-            const atBottom = contentOffset.y + layoutMeasurement.height >= contentSize.height - 64;
-            if (userScrollingRef.current) {
-              follow.current = atBottom;
-              setReadingBack(!atBottom);
-              if (Math.abs(velocity?.y ?? 0) < 0.05) {
-                userScrollingRef.current = false;
-              }
-            }
+            const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+            syncFollowFromOffset(contentOffset.y, contentSize.height, layoutMeasurement.height);
+            draggingRef.current = false;
+          }}
+          onMomentumScrollBegin={() => {
+            momentumRef.current = true;
           }}
           onMomentumScrollEnd={(event) => {
             const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-            const atBottom = contentOffset.y + layoutMeasurement.height >= contentSize.height - 64;
-            if (userScrollingRef.current) {
-              follow.current = atBottom;
-              setReadingBack(!atBottom);
-              userScrollingRef.current = false;
-            }
+            syncFollowFromOffset(contentOffset.y, contentSize.height, layoutMeasurement.height);
+            momentumRef.current = false;
           }}
           onScrollToTop={() => {
-            userScrollingRef.current = false;
+            draggingRef.current = false;
+            momentumRef.current = false;
             follow.current = false;
             setReadingBack(true);
           }}
@@ -728,14 +766,21 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   size="compact"
                   loading={loading}
                   onPress={() => {
-                    follow.current = false;
+                    if (page.before) follow.current = false;
                     void pagerRef.current?.load(page.before);
                   }}
                 />
               )}
             </View>
           }
-          renderItem={({ item }) => <TurnView turn={item} />}
+          renderItem={({ item }) => (
+            <TurnView
+              turn={item}
+              onExpandDisclosure={() => {
+                follow.current = false;
+              }}
+            />
+          )}
           ListEmptyComponent={
             !loading && !loadError ? (
               <Copy kind="note">{live ? "No turns yet." : "No saved turns."}</Copy>
@@ -781,7 +826,8 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
               variant="secondary"
               size="compact"
               onPress={() => {
-                userScrollingRef.current = false;
+                draggingRef.current = false;
+                momentumRef.current = false;
                 follow.current = true;
                 setReadingBack(false);
                 list.current?.scrollToEnd({ animated: true });
@@ -813,22 +859,28 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
               : undefined
           }
           error={error || undefined}
-          actionLabel={busy ? "Working…" : action}
+          actionLabel={busy && pendingAction === "send" ? "Working…" : action}
           actionDisabled={!text.trim() || !live || busy}
-          actionLoading={busy}
+          actionLoading={busy && pendingAction === "send"}
           onAction={send}
           stopLabel="Stop"
           stopDisabled={!live || busy}
           onStop={stopTurn ? stopCurrentTurn : undefined}
           toolbar={
             <>
-              {instances.length > 1 && currentInstance ? (
+              {showHarnessPill ? (
                 <MenuPill
-                  label={currentInstance.name || currentInstance.id}
+                  label={
+                    currentInstance
+                      ? currentInstance.name || currentInstance.id
+                      : thread.instance || "Choose harness"
+                  }
                   menuTitle="Harness"
+                  tone={currentInstance ? "default" : "warn"}
                   disabled={composerDisabled}
                   items={harnessItems}
                   onSelect={(nextInstanceId) => {
+                    if (nextInstanceId === currentInstance?.id) return;
                     const nextInstance = instances.find((i) => i.id === nextInstanceId);
                     const nextModel = nextInstance?.models.find((m) => m.id.trim());
                     if (nextInstance && nextModel) {
@@ -842,21 +894,23 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   }}
                 />
               ) : null}
-              {modelItems.length > 0 && currentInstance ? (
+              {modelItems.length > 0 && pickerInstance ? (
                 <MenuPill
-                  label={currentModel?.name || thread.model || "Model"}
+                  label={currentModel?.name || thread.model || "Choose model"}
                   icon="sparkles"
                   menuTitle="Model"
+                  tone={currentInstance ? "default" : "warn"}
                   disabled={composerDisabled}
                   items={modelItems}
-                  onSelect={(modelId) =>
+                  onSelect={(modelId) => {
+                    if (currentInstance && modelId === thread.model) return;
                     updateThread({
                       type: "set_model",
                       thread: id,
-                      instance: currentInstance.id,
+                      instance: pickerInstance.id,
                       model: modelId,
-                    })
-                  }
+                    });
+                  }}
                 />
               ) : thread.model ? (
                 <MenuPill
@@ -874,28 +928,31 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
                   menuTitle="Effort"
                   disabled={composerDisabled}
                   items={effortItems}
-                  onSelect={(selected) =>
+                  onSelect={(selected) => {
+                    const nextEffort = decodeOptionId(selected);
+                    if (nextEffort === (thread.effort ?? null)) return;
                     updateThread({
                       type: "set_effort",
                       thread: id,
-                      effort: selected === DEFAULT_EFFORT_ID ? null : selected,
-                    })
-                  }
+                      effort: nextEffort,
+                    });
+                  }}
                 />
               ) : null}
               {modeItems.length > 0 ? (
                 <MenuPill
                   label={activeModeLabel}
                   menuTitle="Mode"
-                  tone="accent"
+                  tone={thread.mode ? "accent" : "warn"}
                   disabled={composerDisabled}
                   items={modeItems}
-                  onSelect={(modeId) =>
-                    updateThread({ type: "set_mode", thread: id, mode: modeId })
-                  }
+                  onSelect={(modeId) => {
+                    if (modeId === thread.mode) return;
+                    updateThread({ type: "set_mode", thread: id, mode: modeId });
+                  }}
                 />
               ) : null}
-              {choicesFailed && live ? (
+              {(choicesFailed || missingHarness) && live ? (
                 <Button
                   title="Retry models"
                   variant="ghost"

@@ -9,6 +9,20 @@ import {
   type Turn,
 } from "@crowbar/contracts";
 
+export const NULL_MENU_ID = "none";
+
+export function encodeOptionId(id: string): string {
+  return `id:${id}`;
+}
+
+export function decodeOptionId(encoded: string): string | null {
+  return encoded.startsWith("id:") ? encoded.slice(3) : null;
+}
+
+export function namedOption({ id, name }: { readonly id: string; readonly name: string }) {
+  return { id, title: name || id };
+}
+
 export function grouped({ threads, projects }: Snapshot, archived: boolean) {
   const titles = new Map(projects.map((p) => [p.id, p.name]));
   const groups = new Map<string | null, Thread[]>();

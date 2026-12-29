@@ -270,7 +270,7 @@ export function Workspace({
                     <Stack.Screen
                       name="New"
                       component={New}
-                      options={sheetRoute({ title: "New thread" })}
+                      options={modalRoute({ title: "New thread", fullScreen: true })}
                     />
                     <Stack.Screen
                       name="Settings"
