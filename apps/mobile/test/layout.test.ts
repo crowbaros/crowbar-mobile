@@ -13,6 +13,8 @@ import {
 import { rootSelection, threadExit } from "../src/features/threadOrder.ts";
 import { createColumnChange } from "../src/layout/columnChange.ts";
 import { connectionCopy, SettledConnection } from "../src/layout/connection.ts";
+import type { ImageState } from "@crowbar/client-runtime";
+import { createImageViewer } from "../src/layout/imageViewer.ts";
 import { createInspectorStore } from "../src/layout/inspectorStore.ts";
 import {
   classifyWidth,
@@ -665,6 +667,64 @@ test("inspector store holds other presentations until UIKit has dismissed the sh
   open("c");
   store.closeAndRun(run("beside column"));
   assert.deepEqual(log.slice(-2), ["close c", "beside column"]);
+
+  open("d");
+  store.closeAndRun(run("images"), { beside: true });
+  assert.equal(log.at(-1), "images");
+  assert.equal(store.isOpen(), true, "a full-screen viewer leaves the column as it was");
+});
+
+test("the image viewer loads only nearby pages and holds other presentations until it has gone", () => {
+  const watches = new Set<{ readonly image: string }>();
+  const watched = () => Array.from(watches, ({ image }) => image).sort();
+  const states = new Map<string, ImageState<string>>();
+  let refresh = () => {};
+  const images = {
+    getState: (_: string, image: string) => states.get(image) ?? ({ status: "loading" } as const),
+    watch: (_: string, image: string, listener: () => void) => {
+      const watch = { image };
+      watches.add(watch);
+      refresh = listener;
+      return () => void watches.delete(watch);
+    },
+    retry: () => {},
+  };
+  const viewer = createImageViewer();
+  const gallery = { thread: "t", images: ["a", "b", "c", "d"], sources: [], index: 0 };
+  viewer.opening(images, gallery)();
+  assert.deepEqual(watched(), ["a", "b"]);
+  viewer.showPage(2);
+  assert.deepEqual(watched(), ["b", "c", "d"]);
+  states.set("c", { status: "ready", image: "handle", original: "ready" });
+  refresh();
+  assert.equal(viewer.getView()?.states[2], states.get("c"));
+
+  const log: string[] = [];
+  viewer.closeAndRun(() => log.push("pair"));
+  assert.equal(viewer.getView()?.open, false);
+  assert.equal(log.length, 0, "UIKit is still dismissing the viewer");
+  viewer.dismissed();
+  viewer.dismissed();
+  assert.deepEqual(log, ["pair"]);
+  assert.deepEqual(watched(), []);
+  viewer.closeAndRun(() => log.push("settings"));
+  assert.deepEqual(log, ["pair", "settings"]);
+
+  const inspector = createInspectorStore<string>();
+  const openAfterSheet = () => {
+    inspector.setHost("sheet");
+    inspector.publish({ owner: "p", title: "", content: "", onClose: () => {} });
+    inspector.sheetWillAppear();
+    inspector.closeAndRun(viewer.opening(images, gallery), { beside: true });
+    assert.equal(viewer.getView(), null, "UIKit is still dismissing the sheet");
+  };
+  openAfterSheet();
+  viewer.close();
+  inspector.sheetDismissed();
+  assert.equal(viewer.getView(), null, "its thread was left in the meantime");
+  openAfterSheet();
+  inspector.sheetDismissed();
+  assert.equal(viewer.getView()?.open, true);
 });
 
 test("inspector sheet reopens only after its outstanding dismissal, so one event settles it", () => {

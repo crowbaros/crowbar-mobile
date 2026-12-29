@@ -21,6 +21,7 @@ Each `show` opens a fresh sample. Tap Reply to raise the keyboard. Settings chan
 | `threads`, `empty`                              | Project groups, unread status, Current and Archived, an empty list                                 |
 | `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                                   |
 | `stream`                                        | Streaming text, steering, stopping and completion                                                  |
+| `images`                                        | Turn images of many shapes, slow, failing and damaged ones, the full-screen viewer                 |
 | `permission`, `question`, `private`, `desktop`  | Decisions, custom answers, masked dummy input and desktop-only requests                            |
 | `offline`, `reconnecting`, `error`, `read-only` | Cached turns, navigation bar status, Reconnect, Retry and restricted controls                      |
 | `settings`, `new`, `pair`, `catalog`            | Appearance, starting a local conversation, unpaired screen and the design-system Component Catalog |
