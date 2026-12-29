@@ -395,11 +395,11 @@ export const scenarios: readonly Scenario[] = [
       assertCleanLayout(steered, "stream-steered");
       assertNonEditableTextPresent(steered, /^Steered$/i, "stream-steer-label");
       assertNonEditableTextPresent(steered, /Include the incline/, "stream-steer-text");
-      const composerAfter = steered.nodes.find(
-        (n) => isEditableNode(n) && /Steer this turn|Reply/i.test(n.label ?? ""),
+      const composerValue = normalizeText(
+        editableFieldValue(steered, /Steer this turn|Reply/i, "stream-steer-composer"),
       );
-      if (composerAfter && /Include the incline/.test(composerAfter.value ?? "")) {
-        throw new Error("Expected composer input to clear after steering");
+      if (composerValue !== "" && !/^(?:Steer this turn|Reply)$/i.test(composerValue)) {
+        throw new Error(`Expected composer input to clear after steering, got "${composerValue}"`);
       }
     },
   },

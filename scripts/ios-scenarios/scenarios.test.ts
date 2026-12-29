@@ -504,6 +504,57 @@ test("stream-steer fails if steered text stays only in the editable composer", (
     () => steer.run(scriptedDriver([initial, initial, stuckInComposer])),
     /non-editable transcript node/i,
   );
+  const missingComposer = makeSnapshot("stream", "light", [
+    {
+      index: 1,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Steered",
+      rect: { x: 16, y: 200, width: 100, height: 24 },
+    },
+    {
+      index: 2,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Include the incline",
+      rect: { x: 16, y: 230, width: 240, height: 24 },
+    },
+  ]);
+  assert.throws(
+    () => steer.run(scriptedDriver([initial, initial, missingComposer])),
+    /stream-steer-composer/,
+  );
+  const partialLeftover = makeSnapshot("stream", "light", [
+    {
+      index: 1,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Steered",
+      rect: { x: 16, y: 200, width: 100, height: 24 },
+    },
+    {
+      index: 2,
+      parentIndex: 0,
+      kind: "static-text",
+      label: "Include the incline",
+      rect: { x: 16, y: 230, width: 240, height: 24 },
+    },
+    {
+      index: 3,
+      parentIndex: 0,
+      ref: "e1",
+      kind: "text-view",
+      label: "Steer this turn",
+      value: "Include the",
+      editable: true,
+      hittable: true,
+      rect: { x: 16, y: 700, width: 240, height: 44 },
+    },
+  ]);
+  assert.throws(
+    () => steer.run(scriptedDriver([initial, initial, partialLeftover])),
+    /composer input to clear/i,
+  );
 });
 
 test("prompts-private fails open on missing enabled state, unmasked input, or surviving card", () => {
