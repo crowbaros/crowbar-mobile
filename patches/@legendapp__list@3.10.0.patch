@@ -1,29 +1,29 @@
 diff --git a/react-native.js b/react-native.js
-index b910e9c1e65634f84caaa3c40babe36728bd00e0..b52413cf5d1ebd65a410a0cbf728d75e0dcc9890 100644
+index b910e9c1e65634f84caaa3c40babe36728bd00e0..71e23cb4c732d90864a5b901768b9d638574b215 100644
 --- a/react-native.js
 +++ b/react-native.js
 @@ -7061,7 +7061,10 @@ function setHeaderSize(ctx, size) {
        } else {
          const shift = diff + getAlignItemsAtEndPadding(ctx) - previousPadding;
-         const adjustment = shift < 0 ? getAdjustAfterShrinkClamp(ctx, shift) : Math.min(shift, Math.max(0, getScrollRangeEnd(ctx) - state.scroll));
-+        const previousScroll = state.scroll;
-         requestAdjust(ctx, adjustment, "item-size");
 +        // Crowbar patch: a held anchor measures from the scroll offset, so it moves with this correction.
++        const previousScroll = state.scroll;
+         const adjustment = shift < 0 ? getAdjustAfterShrinkClamp(ctx, shift) : Math.min(shift, Math.max(0, getScrollRangeEnd(ctx) - state.scroll));
+         requestAdjust(ctx, adjustment, "item-size");
 +        if (state.visibleContentAnchor) state.visibleContentAnchor.offset += state.scroll - previousScroll;
        }
      }
    }
 diff --git a/react-native.mjs b/react-native.mjs
-index e08638d5b594400ad803438a2a964a72308af96a..fff9d461914f85a87c3cace4e1a86afd894079bc 100644
+index e08638d5b594400ad803438a2a964a72308af96a..343336097fa822fcd5c9c5bf2b18af3f61b27a8e 100644
 --- a/react-native.mjs
 +++ b/react-native.mjs
 @@ -7040,7 +7040,10 @@ function setHeaderSize(ctx, size) {
        } else {
          const shift = diff + getAlignItemsAtEndPadding(ctx) - previousPadding;
-         const adjustment = shift < 0 ? getAdjustAfterShrinkClamp(ctx, shift) : Math.min(shift, Math.max(0, getScrollRangeEnd(ctx) - state.scroll));
-+        const previousScroll = state.scroll;
-         requestAdjust(ctx, adjustment, "item-size");
 +        // Crowbar patch: a held anchor measures from the scroll offset, so it moves with this correction.
++        const previousScroll = state.scroll;
+         const adjustment = shift < 0 ? getAdjustAfterShrinkClamp(ctx, shift) : Math.min(shift, Math.max(0, getScrollRangeEnd(ctx) - state.scroll));
+         requestAdjust(ctx, adjustment, "item-size");
 +        if (state.visibleContentAnchor) state.visibleContentAnchor.offset += state.scroll - previousScroll;
        }
      }
