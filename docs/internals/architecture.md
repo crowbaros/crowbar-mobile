@@ -25,13 +25,13 @@ apps/mobile/src/
 
 - **`packages/contracts`** imports only `zod` and sibling contract files. No runtime I/O, no timers, no React.
 - **`packages/client-runtime`** takes narrow ports (`Cache`, `Auth`, HTTP/WebSocket upgrade headers) and never imports `react`, `react-native`, `expo-*`, or Node-only APIs in `src/`. Another host or test harness must be able to drive it directly.
-- **`apps/mobile/src/features/`** never imports from `native/`, `preview/`, `expo-sqlite`, `expo-secure-store`, or `apps/mobile/modules/`. All host communication flows through `useMachine()` / `useSession()` in `layout/session.tsx`.
+- **`apps/mobile/src/features/`** never imports from `native/`, `preview/`, `expo-sqlite`, `expo-secure-store`, or `apps/mobile/modules/`. All host communication flows through `useHost()` / `useSession()` in `layout/session.tsx`.
 - **`apps/mobile/src/preview/`** is reachable only from `apps/mobile/index.ts` under `APP_VARIANT !== "production"` and `EXPO_PUBLIC_CROWBAR_PREVIEW === "1"`. Production bundles must exclude it completely (`scripts/check-ios-bundle.ts` and `crowbar/no-preview-in-production`).
 
 ## State and React Compiler
 
 - Runtime state lives in `MachineClient` and enters React through `useSyncExternalStore` in `layout/session.tsx`. Derive view data during render rather than copying it into component state.
-- `useMachine()` re-renders its caller on every streamed token. Anything on screen during a stream selects what it needs instead: `useMachineValue` for one value, `useTurn` for a transcript row, `useHost` or `useAccess` for the connection. This relies on the runtime keeping the identity of every record an event did not change.
+- The machine state changes with every streamed token, so no component subscribes to all of it. Each selects what it needs: `useMachineValue` for one value, `useTurn` for a transcript row, `useHost` or `useAccess` for the connection. This relies on the runtime keeping the identity of every record an event did not change.
 - Expo enables the React Compiler via `experiments.reactCompiler: true` in `apps/mobile/app.config.ts`. Release builds bail out silently unless checked, so `apps/mobile/test/reactCompilerCoverage.test.ts` compiles every file in `apps/mobile/src/` with Metro's release Babel pipeline and fails on any compile error or skip.
 - Do not write manual `useMemo`, `useCallback`, or `React.memo` (`crowbar/no-manual-memo`), and do not add `"use no memo"` directives to hide a bailout—fix the underlying code.
 - Effects (`useEffect`, `useLayoutEffect`) exist only to synchronize with external systems (AppState, Linking, navigation headers, native module lifecycles, preview DB teardown). Every effect must carry a reasoned suppression (`crowbar/no-unreasoned-state-sync` + `crowbar/require-suppression-reason`).

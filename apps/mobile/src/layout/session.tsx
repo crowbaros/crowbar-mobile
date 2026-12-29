@@ -30,15 +30,7 @@ export function useSession() {
   return context;
 }
 
-export function useMachine() {
-  const machine = useSession().machine!;
-  const state = useSyncExternalStore(machine.subscribe, machine.getState);
-  const live = state.sync === "live" && state.transport === "online";
-  const operate = state.registration.scopes.includes("lever:operate");
-  return { machine, ...state, live, operate };
-}
-
-/** For transcript rows: unlike `useMachine`, does not re-render on every streamed token. */
+/** The connection, without a re-render for every streamed token. */
 export function useHost() {
   const machine = useSession().machine!;
   const live = useSyncExternalStore(machine.subscribe, () => {

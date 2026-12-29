@@ -11,7 +11,7 @@ import {
   Page,
   styles,
 } from "../components/ui";
-import { useMachine } from "../layout/session";
+import { useHost } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import {
   createChangesLoader,
@@ -58,7 +58,7 @@ function TextInspector({
   readonly payload: Extract<InspectorPayload, { kind: "text" }>;
   readonly cacheKey: string;
 }) {
-  const { machine, live } = useMachine();
+  const { machine, live } = useHost();
   const {
     getInspectorCache,
     setInspectorCache,
@@ -168,7 +168,7 @@ function ChangesInspector({
   readonly payload: Extract<InspectorPayload, { kind: "changes" }>;
   readonly cacheKey: string;
 }) {
-  const { machine, live } = useMachine();
+  const { machine, live } = useHost();
   const {
     getInspectorCache,
     setInspectorCache,
