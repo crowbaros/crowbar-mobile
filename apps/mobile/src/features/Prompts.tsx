@@ -1,24 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import type { Prompt } from "@crowbar/contracts";
-import { Action, Copy, Field, Notice, styles } from "../components/ui";
+import {
+  Button,
+  Copy,
+  Field,
+  ListChoiceRow,
+  ListSection,
+  PromptCard,
+  styles,
+} from "../components/ui";
 import { useAction, useMachine } from "../layout/session";
 import { choose, questionResponses } from "./content";
 import type { promptAccess } from "./promptAccess";
 
-type Props = { prompt: Prompt; thread: string; enabled: boolean };
+type Props = { readonly prompt: Prompt; readonly thread: string; readonly enabled: boolean };
 
 export function PromptView({
   prompt,
   thread,
   access,
-}: Omit<Props, "enabled"> & { access: ReturnType<typeof promptAccess> }) {
+}: Omit<Props, "enabled"> & { readonly access: ReturnType<typeof promptAccess> }) {
   const enabled = access === "enabled";
   if (prompt.type === "secret") {
     return access !== "denied" ? (
       <PrivateAnswer prompt={prompt} thread={thread} enabled={enabled} />
     ) : (
-      <Copy>Private request · Answer on an authorized device.</Copy>
+      <PromptCard
+        kind="secret"
+        eyebrow="Private request"
+        title="Answer on an authorized device"
+        subtitle="This device does not have permission to send private values."
+      />
     );
   }
   return <Answer prompt={prompt} thread={thread} enabled={enabled} />;
@@ -29,7 +42,7 @@ function PrivateAnswer({
   thread,
   enabled,
 }: Props & {
-  prompt: Extract<Prompt, { type: "secret" }>;
+  readonly prompt: Extract<Prompt, { type: "secret" }>;
 }) {
   const { machine } = useMachine();
   const { busy, error, run } = useAction();
@@ -57,11 +70,34 @@ function PrivateAnswer({
       });
     }, "Could not confirm the private answer. Check the request on your machine.");
   }
+
   return (
-    <View style={styles.group}>
-      <Copy kind="label">Private request</Copy>
-      <Copy>{prompt.reason}</Copy>
-      <Copy kind="note">Never enter your CrowbarOS login or administrator password.</Copy>
+    <PromptCard
+      kind="secret"
+      eyebrow="Private request"
+      title={prompt.reason}
+      subtitle="Never enter your CrowbarOS login or administrator password."
+      error={error || undefined}
+      actions={
+        <>
+          <Button
+            title="Decline"
+            variant="secondary"
+            size="compact"
+            disabled={!enabled || busy}
+            onPress={() => submit(false)}
+          />
+          <Button
+            title="Send privately"
+            variant="primary"
+            size="compact"
+            disabled={!enabled || !ready || busy}
+            loading={busy}
+            onPress={() => submit(true)}
+          />
+        </>
+      }
+    >
       {prompt.fields.map((field) => (
         <Field
           key={field.name + ":" + generation}
@@ -81,16 +117,7 @@ function PrivateAnswer({
           }}
         />
       ))}
-      <View style={styles.row}>
-        <Action
-          title="Send privately"
-          disabled={!enabled || !ready || busy}
-          onPress={() => submit(true)}
-        />
-        <Action title="Decline" disabled={!enabled || busy} onPress={() => submit(false)} />
-      </View>
-      <Notice text={error} />
-    </View>
+    </PromptCard>
   );
 }
 
@@ -98,11 +125,12 @@ function Answer({
   prompt,
   thread,
   enabled,
-}: Props & { prompt: Exclude<Prompt, { type: "secret" }> }) {
+}: Props & { readonly prompt: Exclude<Prompt, { type: "secret" }> }) {
   const { machine } = useMachine();
   const { busy, error, run } = useAction();
   const [selected, setSelected] = useState(new Map<string, string[]>());
   const [custom, setCustom] = useState(new Map<string, string>());
+
   function answer(answerId: string, responses: Record<string, string> = {}) {
     void run(async () => {
       await machine.request({
@@ -114,53 +142,75 @@ function Answer({
       });
     }, "Could not confirm your answer. Check whether the request is still waiting.");
   }
+
   if (prompt.type === "permission") {
     return (
-      <View style={styles.group}>
-        <Copy kind="label">{prompt.title}</Copy>
-        {prompt.detail && (
-          <Copy kind="code" selectable>
-            {prompt.detail}
-          </Copy>
-        )}
-        <View style={styles.row}>
-          {prompt.answers.map((choice) => (
-            <Action
-              key={choice.id}
-              title={choice.label}
-              disabled={busy || !enabled}
-              onPress={() => answer(choice.id)}
-            />
-          ))}
-        </View>
-        <Notice text={error} />
-      </View>
+      <PromptCard
+        kind="permission"
+        eyebrow="Permission request"
+        title={prompt.title}
+        detail={prompt.detail || undefined}
+        error={error || undefined}
+        actions={prompt.answers.map((choice, index) => (
+          <Button
+            key={choice.id}
+            title={choice.label}
+            variant={index === 0 ? "primary" : "secondary"}
+            size="compact"
+            disabled={busy || !enabled}
+            loading={busy}
+            onPress={() => answer(choice.id)}
+          />
+        ))}
+      />
     );
   }
+
   const responses = questionResponses(prompt.questions, selected, custom);
+  const singleQuestion = prompt.questions.length === 1;
   return (
-    <View style={styles.group}>
+    <PromptCard
+      kind="question"
+      eyebrow="Question"
+      title={singleQuestion ? prompt.questions[0].prompt : "Questions"}
+      error={error || undefined}
+      actions={
+        <Button
+          title="Submit answer"
+          variant="primary"
+          size="compact"
+          disabled={!enabled || busy || !Object.values(responses).every(Boolean)}
+          loading={busy}
+          onPress={() => answer("reply", responses)}
+        />
+      }
+    >
       {prompt.questions.map((q) => (
         <View key={q.id} style={styles.group}>
-          <Copy kind="label">{q.prompt}</Copy>
+          {!singleQuestion && <Copy kind="label">{q.prompt}</Copy>}
           {q.multi_select && <Copy kind="note">Choose all that apply.</Copy>}
-          {q.options.map((option) => (
-            <Action
-              key={option.id}
-              title={option.label}
-              disabled={busy || !enabled}
-              selected={selected.get(q.id)?.includes(option.label) ?? false}
-              onPress={() => {
-                setCustom(new Map(custom).set(q.id, ""));
-                setSelected(
-                  new Map(selected).set(
-                    q.id,
-                    choose(selected.get(q.id) ?? [], option.label, q.multi_select),
-                  ),
-                );
-              }}
-            />
-          ))}
+          {q.options.length > 0 && (
+            <ListSection>
+              {q.options.map((option) => (
+                <ListChoiceRow
+                  key={option.id}
+                  title={option.label}
+                  multiSelect={q.multi_select}
+                  disabled={busy || !enabled}
+                  selected={selected.get(q.id)?.includes(option.label) ?? false}
+                  onPress={() => {
+                    setCustom(new Map(custom).set(q.id, ""));
+                    setSelected(
+                      new Map(selected).set(
+                        q.id,
+                        choose(selected.get(q.id) ?? [], option.label, q.multi_select),
+                      ),
+                    );
+                  }}
+                />
+              ))}
+            </ListSection>
+          )}
           <Field
             label={q.options.length ? "Or write an answer" : "Answer"}
             value={custom.get(q.id) ?? ""}
@@ -172,12 +222,6 @@ function Answer({
           />
         </View>
       ))}
-      <Action
-        title="Submit answer"
-        disabled={!enabled || busy || !Object.values(responses).every(Boolean)}
-        onPress={() => answer("reply", responses)}
-      />
-      <Notice text={error} />
-    </View>
+    </PromptCard>
   );
 }

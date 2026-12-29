@@ -6,7 +6,7 @@ type RouteEntry = {
 
 type RouteState = { readonly routes?: readonly RouteEntry[] } | undefined;
 
-const MODAL_ROUTES = new Set(["New", "Options", "Settings", "Pair"]);
+const MODAL_ROUTES = new Set(["New", "Settings", "Pair"]);
 
 export function activeThreadFromState(state: RouteState): string | null {
   const routes = state?.routes;

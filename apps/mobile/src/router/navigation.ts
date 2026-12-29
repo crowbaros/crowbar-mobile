@@ -73,13 +73,6 @@ export function openNewThreadFromRoot(navigation: RootNav): void {
   if (navigation.isReady()) navigation.navigate("New");
 }
 
-export function openThreadOptions<Name extends keyof Routes>(
-  navigation: StackNav<Name>,
-  id: string,
-): void {
-  navigation.navigate("Options", { id });
-}
-
 export function openSettings<Name extends keyof Routes>(navigation: StackNav<Name>): void {
   navigation.navigate("Settings");
 }

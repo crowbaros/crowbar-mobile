@@ -6,6 +6,5 @@ export type Routes = {
   Settings: undefined;
   Pair: undefined;
   New: undefined;
-  Options: { id: string };
 };
 export type Screen<Name extends keyof Routes> = NativeStackScreenProps<Routes, Name>;

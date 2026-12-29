@@ -271,7 +271,9 @@ export const scenarios: readonly Scenario[] = [
           n.hittable === true &&
           n.kind === "button" &&
           n.label &&
-          !/^(Options|Submit answer|Send|Back)$/i.test(n.label),
+          !/^(Options|Thread actions|Submit answer|Send|Back|Earlier turns|Latest turn|Model,.*|Effort,.*|Mode,.*|Harness,.*)$/i.test(
+            n.label,
+          ),
       );
       if (!choice?.ref || !choice.label) {
         throw new Error("Could not find a selectable question option");
@@ -300,7 +302,11 @@ export const scenarios: readonly Scenario[] = [
       const offline = openAndVerifyPreview(driver, "offline", "light", "Machine offline");
       assertCleanLayout(offline, "offline");
       assertTextPresent(offline, /Machine offline/i, "offline");
-      assertTextPresent(offline, /Check the route card|useful offline/i, "offline-saved-turn");
+      assertTextPresent(
+        offline,
+        /Check the route card|useful offline|Central Station|next departure/i,
+        "offline-saved-turn",
+      );
       assertEditableValue(
         offline,
         /Draft saved on this device/i,

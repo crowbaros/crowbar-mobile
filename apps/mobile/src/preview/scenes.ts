@@ -17,7 +17,6 @@ export const scenes = [
   "empty",
   "new",
   "settings",
-  "options",
   "pair",
   "catalog",
 ] as const;
@@ -48,8 +47,6 @@ export function previewRoutes(scene: Scene): Route[] {
       return [list, { name: "Settings" }];
     case "new":
       return [list, { name: "New" }];
-    case "options":
-      return [list, thread("thread"), { name: "Options", params: { id: "thread" } }];
     case "composer":
     case "offline":
     case "read-only":

@@ -26,7 +26,7 @@ import { WorkspaceShell, useWorkspaceLayout } from "../layout/workspace";
 import { InspectorView } from "../features/Inspector";
 import { Pair, Settings } from "../features/Pair";
 import { ThreadListContent, Threads, Thread } from "../features/Threads";
-import { New, Options } from "../features/Options";
+import { New } from "../features/NewThread";
 import {
   leaveThreadFromRoot,
   openNewThreadFromRoot,
@@ -271,11 +271,6 @@ export function Workspace({
                       name="New"
                       component={New}
                       options={sheetRoute({ title: "New thread" })}
-                    />
-                    <Stack.Screen
-                      name="Options"
-                      component={Options}
-                      options={sheetRoute({ title: "Thread settings" })}
                     />
                     <Stack.Screen
                       name="Settings"
