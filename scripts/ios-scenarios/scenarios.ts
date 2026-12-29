@@ -171,6 +171,34 @@ function swipeRowLeft(
   driver.swipe(startX, midY, distance === "reveal" ? startX - 120 : row.rect.x + 16, midY);
 }
 
+function topOf(snapshot: Snapshot, pattern: RegExp, context: string): number {
+  const { rect } = findNode(snapshot, pattern, (n) => n.rect !== undefined);
+  if (!rect) throw new Error(`Expected a rect for ${pattern} (${context})`);
+  return rect.y;
+}
+
+const READING_TOLERANCE = 1;
+
+/** The reading position holds: this turn has not moved since `before`. */
+function assertHeld(before: number, snapshot: Snapshot, pattern: RegExp, context: string): void {
+  const after = topOf(snapshot, pattern, context);
+  if (Math.abs(after - before) > READING_TOLERANCE) {
+    throw new Error(`Expected ${pattern} to stay at y=${before}, moved to y=${after} (${context})`);
+  }
+}
+
+/** Loads one page of Earlier turns from the top of the list, and checks `anchor` stays put. */
+function pageEarlierTurns(driver: ScenarioDriver, anchor: RegExp, context: string): void {
+  driver.scroll("top");
+  driver.waitForSelector('label="Earlier turns"', 10_000);
+  const atTop = snapshotInPreview(driver, "thread", "light");
+  const before = topOf(atTop, anchor, context);
+  driver.press(findRef(atTop, /^Earlier turns$/));
+  driver.waitForAbsent('label="Earlier turns"', 10_000);
+  driver.waitForText("Latest turn", 10_000);
+  assertHeld(before, snapshotInPreview(driver, "thread", "light"), anchor, context);
+}
+
 function rowSelector(row: SnapshotNode): string {
   return `label="${(row.label ?? "").replace(/"/g, '\\"')}"`;
 }
@@ -462,6 +490,34 @@ export const scenarios: readonly Scenario[] = [
     },
   },
   {
+    id: "stream-read-back",
+    summary: "Read back while a turn streams, without being moved, then return to the latest text",
+    run(driver) {
+      const reading = /Add the walking time to the route card/;
+      const streaming = openAndVerifyPreview(driver, "stream", "dark", "riverside path is shorter");
+      assertTextAbsent(streaming, /^Latest turn$/, "read-back-following");
+      const { viewport } = streaming;
+      const midX = viewport.width / 2;
+      driver.swipe(midX, viewport.height * 0.4, midX, viewport.height * 0.55);
+      driver.waitForText("Latest turn", 10_000);
+      const paused = snapshotInPreview(driver, "stream", "dark");
+      assertCleanLayout(paused, "read-back-paused");
+      assertTextPresent(paused, /^Stop$/, "read-back-still-streaming");
+      const before = topOf(paused, reading, "read-back-paused");
+
+      assertHeld(before, snapshotInPreview(driver, "stream", "dark"), reading, "read-back-deltas");
+      driver.waitForAbsent('label="Stop"', 60_000);
+      const finished = snapshotInPreview(driver, "stream", "dark");
+      assertHeld(before, finished, reading, "read-back-finished");
+      assertTextAbsent(finished, /17 minutes/, "read-back-finished");
+
+      driver.press(findRef(finished, /^Latest turn$/));
+      driver.waitForAbsent('label="Latest turn"', 10_000);
+      driver.waitForText("17 minutes", 10_000);
+      assertCleanLayout(snapshotInPreview(driver, "stream", "dark"), "read-back-returned");
+    },
+  },
+  {
     id: "draft-persistence",
     summary:
       "Navigate from a drafted thread back to Threads, verify Draft badge, and restore draft",
@@ -542,7 +598,7 @@ export const scenarios: readonly Scenario[] = [
   {
     id: "thread-paging-and-disclosure",
     summary:
-      "Expand a work disclosure row, page Earlier turns without jumping, and return to Latest",
+      "Expand a work disclosure row, page Earlier turns twice without moving, and return to Latest",
     run(driver) {
       const initial = openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
       assertCleanLayout(initial, "paging-initial");
@@ -558,32 +614,15 @@ export const scenarios: readonly Scenario[] = [
       const collapsed = snapshotInPreview(driver, "thread", "light");
       assertTextAbsent(collapsed, /^Inspect$/, "paging-disclosure-collapsed");
 
-      driver.scroll("top");
-      driver.waitForSelector('label="Earlier turns"', 10_000);
-      const atTop = snapshotInPreview(driver, "thread", "light");
-      assertTextPresent(atTop, /^Earlier turns$/, "paging-earlier-visible");
-      const anchorBefore = findNode(atTop, /useful offline/i);
-      if (!anchorBefore.rect) throw new Error("Expected anchor turn rect before paging");
-
-      driver.press(findRef(atTop, /^Earlier turns$/));
-      driver.waitForAbsent('label="Earlier turns"', 10_000);
-      driver.waitForText("Latest turn", 10_000);
-      const afterPage = snapshotInPreview(driver, "thread", "light");
-      const anchorAfter = findNode(afterPage, /useful offline/i);
-      if (!anchorAfter.rect) throw new Error("Expected anchor turn rect after paging");
-      if (Math.abs(anchorAfter.rect.y - anchorBefore.rect.y) > 48) {
-        throw new Error(
-          `Expected paged anchor to stay near y=${Math.round(anchorBefore.rect.y)}, moved to y=${Math.round(anchorAfter.rect.y)}`,
-        );
-      }
-      assertTextPresent(afterPage, /^Latest turn$/, "paging-latest-pill-visible");
+      pageEarlierTurns(driver, /useful offline/i, "paging-first-page");
+      pageEarlierTurns(driver, /example for a transfer/i, "paging-second-page");
 
       driver.scroll("top");
-      driver.waitForText("How do we handle delays?", 10_000);
-      const scrolledOlder = snapshotInPreview(driver, "thread", "light");
-      assertTextPresent(scrolledOlder, /How do we handle delays\?/i, "paging-older-turn-visible");
+      driver.waitForText("What should riders see first?", 10_000);
+      const oldest = snapshotInPreview(driver, "thread", "light");
+      assertTextAbsent(oldest, /^Earlier turns$/, "paging-no-more");
 
-      driver.press(findRef(scrolledOlder, /^Latest turn$/));
+      driver.press(findRef(oldest, /^Latest turn$/));
       driver.waitForAbsent('label="Latest turn"', 10_000);
       driver.waitForText("Central Station at 8:16", 10_000);
       const backAtBottom = snapshotInPreview(driver, "thread", "light");

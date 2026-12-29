@@ -740,7 +740,7 @@ test("thread-paging-and-disclosure rejects anchor jump and no-op Latest turn", (
       parentIndex: 0,
       kind: "static-text",
       label: "Can we keep this useful offline?",
-      rect: { x: 16, y: 520, width: 320, height: 40 },
+      rect: { x: 16, y: 182, width: 320, height: 40 },
     },
     {
       index: 2,
@@ -754,7 +754,7 @@ test("thread-paging-and-disclosure rejects anchor jump and no-op Latest turn", (
   ]);
   assert.throws(
     () => paging.run(scriptedDriver([initial, expanded, initial, atTop, jumpedAnchor])),
-    /stay near y=180/i,
+    /stay at y=180.*paging-first-page/,
   );
 
   const stableAnchor = makeSnapshot("thread", "light", [
@@ -763,7 +763,7 @@ test("thread-paging-and-disclosure rejects anchor jump and no-op Latest turn", (
       parentIndex: 0,
       kind: "static-text",
       label: "Can we keep this useful offline?",
-      rect: { x: 16, y: 188, width: 320, height: 40 },
+      rect: { x: 16, y: 180.5, width: 320, height: 40 },
     },
     {
       index: 2,
@@ -775,12 +775,21 @@ test("thread-paging-and-disclosure rejects anchor jump and no-op Latest turn", (
       rect: { x: 120, y: 660, width: 150, height: 44 },
     },
   ]);
+  const secondAnchor = {
+    index: 3,
+    parentIndex: 0,
+    kind: "static-text",
+    label: "Show me an example for a transfer.",
+    rect: { x: 16, y: 180, width: 320, height: 40 },
+  };
+  const atTopAgain = makeSnapshot("thread", "light", [atTop.nodes.at(-2)!, secondAnchor]);
+  const stableAgain = makeSnapshot("thread", "light", [stableAnchor.nodes.at(-1)!, secondAnchor]);
   const olderTurnStillShowing = makeSnapshot("thread", "light", [
     {
       index: 1,
       parentIndex: 0,
       kind: "static-text",
-      label: "How do we handle delays?",
+      label: "What should riders see first?",
       rect: { x: 16, y: 160, width: 320, height: 40 },
     },
     {
@@ -809,6 +818,8 @@ test("thread-paging-and-disclosure rejects anchor jump and no-op Latest turn", (
           initial,
           atTop,
           stableAnchor,
+          atTopAgain,
+          stableAgain,
           olderTurnStillShowing,
           olderTurnStillShowing,
         ]),

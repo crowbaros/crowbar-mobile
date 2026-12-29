@@ -47,6 +47,7 @@ class SampleHost {
   private stream?: ReturnType<typeof setInterval>;
   private remaining = directions.match(/\S+\s*/g) ?? [];
   private first = true;
+  private restarted = false;
 
   private asleep: boolean;
 
@@ -132,11 +133,16 @@ class SampleHost {
 
   /** Starts a turn while the list is live, which is the only way the client learns a start time. */
   private startRun() {
-    const running = this.data.turns.find((row) => row.thread === "stream");
-    if (this.scene !== "threads" || running?.state !== "running" || running.turn !== "1") return;
+    const running = this.data.turns.find(
+      (row) => row.thread === "stream" && row.state === "running",
+    );
+    if (this.scene !== "threads" || !running || this.restarted) return;
+    this.restarted = true;
     running.state = "done";
     this.publish({ type: "turn", turn: running });
-    const next = turn("stream", 2, "Compare both walks in the rain.", "", { state: "running" });
+    const next = turn("stream", Number(running.turn) + 1, "Compare both walks in the rain.", "", {
+      state: "running",
+    });
     this.data.turns.push(next);
     this.publish({ type: "turn", turn: next });
   }
