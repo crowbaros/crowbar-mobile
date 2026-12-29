@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { composerForm, type ComposerForm } from "../src/components/ui/composerForm";
-import { composerAction, tapped } from "../src/features/composerAction";
+import { composerAction, takesMessage, tapped } from "../src/features/composerAction";
 
 const capsule = { row: 350, chip: 130, padding: 16, breaks: false, fontScale: 1 };
 
@@ -53,11 +53,17 @@ test("the button is Send, Steer or Stop, and never two of them", () => {
 test("a tap that arrives as the turn ends or changes never does another button's work", () => {
   const stop = composerAction({ ...idle, stopTurn: "7" }).id;
   const steer = composerAction({ ...idle, stopTurn: "7", draft: "Hi" }).id;
-  assert.equal(tapped(stop, { draft: "", stopTurn: "7" }), "stop");
-  for (const draft of ["", "Hi"]) {
-    assert.equal(tapped(stop, { draft, stopTurn: undefined }), null);
-    assert.equal(tapped(stop, { draft, stopTurn: "8" }), null);
-  }
-  assert.equal(tapped(steer, { draft: "Hi", stopTurn: undefined }), "send");
-  assert.equal(tapped(steer, { draft: "", stopTurn: "7" }), null);
+  assert.equal(tapped(stop, "7"), "stop");
+  assert.equal(tapped(stop, undefined), null);
+  assert.equal(tapped(stop, "8"), null);
+  assert.equal(tapped(steer, undefined), "send");
+});
+
+test("a message waits for a connection, for the last action, and for access unless it steers", () => {
+  const { live, busy, stopTurn } = idle;
+  assert.equal(takesMessage({ live, busy, stopTurn }), true);
+  assert.equal(takesMessage({ live: false, busy, stopTurn }), false);
+  assert.equal(takesMessage({ live, busy: true, stopTurn }), false);
+  assert.equal(takesMessage({ live, busy, stopTurn, blocked: true }), false);
+  assert.equal(takesMessage({ live, busy, stopTurn: "7", blocked: true }), true);
 });

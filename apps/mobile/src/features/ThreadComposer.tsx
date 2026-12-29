@@ -2,7 +2,7 @@ import type { Thread } from "@crowbar/contracts";
 import { ComposerBar } from "../components/ui";
 import { useAccess, useMachineValue, type useAction, type useLatestTurn } from "../layout/session";
 import { useChoices } from "./choices";
-import { composerAction, tapped } from "./composerAction";
+import { composerAction, takesMessage, tapped } from "./composerAction";
 import { replyControls } from "./content";
 import { CHOOSE_ACCESS, chipState } from "./modelChoice";
 
@@ -39,6 +39,9 @@ export function ThreadComposer({
   const gone = !loading && instances.length > 0 && Boolean(thread.instance) && !current;
 
   function send() {
+    // An edit reaches the store at once, but this screen only with its next render.
+    const text = machine.getState().drafts.get(key) ?? "";
+    if (!text.trim()) return;
     onEngage();
     const follow = followSend();
     void run(
@@ -60,6 +63,7 @@ export function ThreadComposer({
   }
 
   const blocked = thread.mode === CHOOSE_ACCESS;
+  const moment = { stopTurn, live, busy, blocked };
   const saved = unsaved ? "Unsaved draft — free up storage" : "Draft saved on this device";
   return (
     <ComposerBar
@@ -81,14 +85,14 @@ export function ThreadComposer({
           onChoose();
         },
       }}
-      action={composerAction({ draft: text, stopTurn, live, pending, busy, blocked })}
+      action={composerAction({ ...moment, draft: text, pending })}
       onAction={(tap) => {
-        const meant = tapped(tap, { draft: text, stopTurn });
+        const meant = tapped(tap, stopTurn);
         if (meant === "send") send();
         else if (meant === "stop") onStop?.();
       }}
       onSubmit={() => {
-        if (live && !busy && !blocked && text.trim()) send();
+        if (takesMessage(moment)) send();
       }}
     />
   );
