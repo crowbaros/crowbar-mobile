@@ -20,8 +20,8 @@ import { Notice } from "./primitives";
 /** Longer drafts never fit beside the chip, so there is no need to lay all of one out. */
 const MEASURED_LENGTH = 200;
 /** The line height of `ComposerInput`, and the space it leaves above and below its text. */
-const TEXT_LINE = 22;
-const TEXT_PADDING = 22;
+const TEXT_LINE = 20;
+const TEXT_PADDING = 24;
 /** Where the chip is among the capsule's children. */
 const CHIP_PART = 1;
 const CAPSULE_PADDING = spacing.xs;
