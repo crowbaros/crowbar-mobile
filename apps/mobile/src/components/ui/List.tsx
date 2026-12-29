@@ -128,6 +128,10 @@ export function GroupedItemFrame({
   );
 }
 
+// Just under the hold that makes UIKit show a context menu.
+const MENU_HOLD_MS = 350;
+function ignoreLongPress() {}
+
 export function ListRow({
   title,
   subtitle,
@@ -144,6 +148,7 @@ export function ListRow({
   emphasis = "default",
   disabled = false,
   onPress,
+  holdOpensMenu = false,
   accessibilityLabel,
   accessibilityHint,
   accessibilityActions,
@@ -164,6 +169,8 @@ export function ListRow({
   readonly emphasis?: "default" | "strong" | "quiet";
   readonly disabled?: boolean;
   readonly onPress?: () => void;
+  /** A native menu owns the long press, so letting go after one is not a tap. */
+  readonly holdOpensMenu?: boolean;
   readonly accessibilityLabel?: string;
   readonly accessibilityHint?: string;
   readonly accessibilityActions?: ReadonlyArray<AccessibilityActionInfo>;
@@ -270,6 +277,8 @@ export function ListRow({
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onPress={onPress}
+      onLongPress={holdOpensMenu ? ignoreLongPress : undefined}
+      delayLongPress={MENU_HOLD_MS}
       style={({ pressed }) => [
         listStyles.rowContainer,
         {

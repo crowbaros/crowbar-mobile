@@ -476,6 +476,7 @@ export function ThreadListContent({
                     selectionStyle={inSidebar ? "highlight" : "checkmark"}
                     chevron={!inSidebar}
                     onPress={() => onSelectThread(item.id)}
+                    holdOpensMenu={canOperate && !busy}
                   />
                 </SwipeableRow>
               </GroupedItemFrame>
