@@ -394,8 +394,9 @@ export function Transcript({
             showPosition();
           }}
           onLayout={({ nativeEvent: { layout } }) => {
-            // Every turn wraps anew at another width, so there is no place left to hold.
-            if (layout.width !== width.current) dropRoom();
+            // Every turn wraps anew at another width, so there is no place left to hold. The first
+            // layout has none yet, and the list is about to scroll to the end.
+            if (width.current && layout.width !== width.current) dropRoom();
             width.current = layout.width;
             showPosition();
           }}

@@ -886,16 +886,25 @@ test("a thread keeps its saved turns through a new snapshot until its newest pag
   await assert.rejects(machine.history(thread.id));
   assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6]);
 
-  assert.equal(await page([done(4, "new"), done(5, "new"), done(6)], true), "1");
+  const summary = { files: 3, incomplete: false, with_others: 0 };
+  socket.receive({
+    type: "event",
+    cursor: cursor(1, "c".repeat(32)),
+    event: { type: "turn_changes", thread: thread.id, turn: "2", summary },
+  });
+  assert.equal(await page([done(4, "new"), done(5, "new"), done(6)], true), undefined);
   assert.deepEqual(shown(), [1, 2, 3, 4, 5, 6]);
   assert.equal(machine.threadTurns(thread.id).byId.get("4")!.answer, "new");
+  assert.deepEqual(machine.threadTurns(thread.id).byId.get("2")!.changes, summary);
 
   restart("d", 10);
   assert.equal(await page([done(9), done(10)], true), "9");
   assert.deepEqual(shown(), [9, 10]);
+  restart("f", 11);
+  assert.equal(await page([done(11)], true), "9");
 
   restart("e", 10);
-  assert.equal(await page([done(10)], false), undefined);
+  assert.equal(await page([done(10)], false), undefined, "the host has nothing older");
   assert.deepEqual(shown(), [10]);
 });
 

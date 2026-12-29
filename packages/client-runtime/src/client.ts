@@ -622,6 +622,9 @@ export class MachineClient {
         event.type === "turn_changes" &&
         !snapshot.turns.some((row) => row.thread === thread && row.turn === turn)
       ) {
+        this.offline = this.offline.map((row) =>
+          row.thread === thread && row.turn === turn ? { ...row, changes: event.summary } : row,
+        );
         if (this.reads.size)
           this.summaries.set(key, {
             sequence: cursor.sequence,
@@ -735,7 +738,8 @@ export class MachineClient {
     if (!reply.more) return undefined;
     if (!boundary || (before && BigInt(boundary) >= BigInt(before)))
       throw new Error("Invalid history page.");
-    return kept.at(-1)?.turn ?? boundary;
+    const oldest = kept.at(-1)?.turn ?? boundary;
+    return kept.length && oldest === "1" ? undefined : oldest;
   }
 
   /** The saved turns that lead up to `boundary` without a gap, newest first. */
