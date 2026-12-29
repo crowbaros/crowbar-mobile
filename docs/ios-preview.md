@@ -24,7 +24,11 @@ Each `show` opens a fresh sample. Tap Reply to raise the keyboard. Settings chan
 | `markdown`, `markdown-stream`                   | Every Markdown element, code in several languages, refused links, and the same text while streaming |
 | `images`                                        | Turn images of many shapes, slow, failing and damaged ones, the full-screen viewer                  |
 | `outcomes`, `queued`                            | Turns that stopped, failed or were interrupted, queued messages, and copying text the host cut      |
+| `busy`                                          | A long answer to read back in, with thoughts, a subagent, a steer, cut text and queued messages     |
+| `full-access`                                   | A thread that runs commands without asking                                                          |
 | `permission`, `question`, `private`, `desktop`  | Decisions, custom answers, masked dummy input and desktop-only requests                             |
+| `prompts`, `questions`, `approval`              | Several requests at once, a long set of questions, and a long command in the middle of a turn       |
+| `private-retry`                                 | A private answer that fails once                                                                    |
 | `offline`, `reconnecting`, `error`, `read-only` | Cached turns, navigation bar status, Reconnect, Retry and restricted controls                       |
 | `settings`, `new`, `pair`, `catalog`            | Appearance, starting a local conversation, unpaired screen and the design-system Component Catalog  |
 
