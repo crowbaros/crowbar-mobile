@@ -32,13 +32,23 @@ const PILL_DISTANCE = 64;
 const PADDING = 12;
 const TURN_GAP = 24;
 
-/** Space above a held short thread. The list's own end alignment would let growing rows use it up. */
-interface Room {
-  readonly turn: string;
-  readonly height: number;
+/**
+ * The list's first row: the space above a held short thread. The list's own end alignment would let
+ * growing rows use it up. Older turns load below it, so it only ever has to give their height back.
+ */
+const ROOM = "room";
+const RoomContext = createContext(0);
+
+function Room() {
+  return <View style={{ height: useContext(RoomContext) }} />;
 }
 
-const RoomContext = createContext<Room | null>(null);
+/** The room when it was made, above `first`, in a list this tall. */
+interface Hold {
+  readonly room: number;
+  readonly first: string;
+  readonly viewport: number;
+}
 
 export interface TranscriptHandle {
   /** Call the result once the message is sent. It goes to the end unless the reader has scrolled. */
@@ -57,11 +67,9 @@ function TurnRow({
   readonly onExpandDisclosure: () => void;
 }) {
   const turn = useTurn(thread, id);
-  const held = useContext(RoomContext);
   if (!turn) return null;
-  const room = held?.turn === id ? held.height : 0;
   return (
-    <View style={{ paddingTop: TURN_GAP + room }}>
+    <View style={{ paddingTop: TURN_GAP }}>
       <TurnView turn={turn} onInspect={onInspect} onExpandDisclosure={onExpandDisclosure} />
     </View>
   );
@@ -124,78 +132,90 @@ export function Transcript({
   const keyboard = useKeyboardDrag();
   const chrome = useRef(0);
   const [readingBack, setReadingBack] = useState(false);
-  const heldRoom = useRef<Room | null>(null);
-  /** The room as it was before Earlier turns, and whether the turn below it is still held. */
-  const filling = useRef<(Room & { readonly anchored: boolean }) | null>(null);
-  const [room, setRoom] = useState<Room | null>(null);
+  const held = useRef<Hold | null>(null);
+  const width = useRef(0);
+  const [room, setRoom] = useState(0);
 
-  /** Moves the room into a row. The list hears of it now, so both land in one commit. */
-  function changeRoom(next: Room | null) {
-    const sizes = list.current?.getState().sizes;
-    const previous = heldRoom.current;
-    if (next && !sizes?.has(next.turn)) return;
-    heldRoom.current = next;
-    setRoom(next);
-    for (const turn of new Set([previous?.turn, next?.turn])) {
-      const height = turn && sizes?.get(turn);
-      if (!height) continue;
-      const before = previous?.turn === turn ? previous.height : 0;
-      const after = next?.turn === turn ? next.height : 0;
-      list.current?.setItemSize(turn, { width: 0, height: height + after - before });
-    }
+  /** From the list, because a mounted row keeps the callbacks it was first given. */
+  function measure() {
+    const state = list.current?.getState();
+    if (!state || state.data.length === 0) return;
+    return {
+      ...state,
+      ids: state.data as readonly string[],
+      room: state.sizes.get(ROOM) ?? 0,
+      // Sums of fractional heights, so equal is never quite equal.
+      fits: state.contentLength <= state.scrollLength + 1,
+    };
+  }
+
+  /** Keeps the first visible turn where it is, whatever grows around it, until the next scroll. */
+  function anchorTurn() {
+    const visible = list.current?.anchorVisibleContent({ hold: false })?.key;
+    const key = visible === ROOM ? measure()?.ids[1] : visible;
+    list.current?.anchorVisibleContent({ key });
+  }
+
+  function resizeRoom(height: number) {
+    const state = measure();
+    if (!state || height === state.room) return;
+    // Space that is already above the screen goes without a trace. The rest moves the turns.
+    const visible = !state.isFollowingEnd && Math.abs(height - state.room) > state.scroll;
+    if (visible) list.current?.anchorVisibleContent({ key: ROOM });
+    // The list hears of it now, so both land in one commit.
+    list.current?.setItemSize(ROOM, { width: 0, height });
+    setRoom(height);
+    if (visible) anchorTurn();
   }
 
   function dropRoom() {
-    filling.current = null;
-    changeRoom(null);
+    held.current = null;
+    resizeRoom(0);
   }
 
-  /** Lets the turns loaded above a held short thread take the place of its room. */
-  function fillRoom() {
-    const state = list.current?.getState();
-    const full = filling.current;
-    if (!state || !full) return;
-    const ids = state.data as readonly string[];
-    let index = ids.indexOf(full.turn);
-    // Unheld, the list keeps the top of the first visible row in place, and the room is inside it.
-    if (!full.anchored && state.start === index) return;
-    let height = full.height;
-    // Only measured rows count. More of them are drawn as the room gives way.
-    while (index > 0 && height > 0 && state.sizes.has(ids[index - 1])) {
-      index -= 1;
-      height -= state.sizes.get(ids[index]) ?? 0;
-    }
-    if (height <= 0) changeRoom(null);
-    else changeRoom({ turn: index === 0 ? ids[0] : full.turn, height });
-    if (height <= 0 || (index === 0 && ids[0] !== full.turn)) filling.current = null;
-  }
-
-  function releaseAnchor() {
-    if (filling.current) filling.current = { ...filling.current, anchored: false };
+  /** Gives back what older turns and a shorter list have taken from the room. */
+  function fitRoom() {
+    const state = measure();
+    if (!state || !held.current) return;
+    const { first, viewport } = held.current;
+    const above = state.ids.indexOf(first);
+    if (state.isFollowingEnd || above < 0) return dropRoom();
+    const lost = Math.max(0, viewport - state.scrollLength);
+    held.current = { first, room: held.current.room - lost, viewport: state.scrollLength };
+    const older = state.ids
+      .slice(1, above)
+      .reduce((sum, turn) => sum + (state.sizes.get(turn) ?? 0), 0);
+    const height = held.current.room - older;
+    if (height > 0) resizeRoom(height);
+    else dropRoom();
   }
 
   function showPosition() {
     const state = list.current?.getState();
     if (!state) return;
-    const below = state.contentLength - state.scroll - state.scrollLength;
+    const below = state.contentLength - Math.max(0, state.scroll) - state.scrollLength;
     setReadingBack(!state.isFollowingEnd && below > PILL_DISTANCE);
     // The list calls this in the middle of its own update.
-    if (state.isFollowingEnd && heldRoom.current) queueMicrotask(dropRoom);
-    else if (filling.current) queueMicrotask(fillRoom);
+    if (held.current) queueMicrotask(fitRoom);
   }
 
-  /** Keeps the first visible turn where it is, whatever grows around it, until the next scroll. */
   function hold() {
-    const state = list.current?.getState();
+    const state = measure();
     if (!state) return;
-    // From the list, because a mounted row keeps the callback it was first given.
-    const ids = state.data as readonly string[];
-    const turns = ids.reduce((sum, turn) => sum + (state.sizes.get(turn) ?? 0), 0);
-    const height = state.scrollLength - turns - chrome.current - 2 * PADDING;
-    releaseAnchor();
     list.current?.cancelScroll();
-    if (height > 0 && !heldRoom.current) changeRoom({ turn: ids[0], height });
-    list.current?.anchorVisibleContent();
+    // A list that fits has drawn and measured every row, which a long one has not.
+    const spare = state.fits
+      ? state.ids.reduce(
+          (left, row) => left - (state.sizes.get(row) ?? 0),
+          state.scrollLength - chrome.current - 2 * PADDING,
+        )
+      : 0;
+    const height = state.room + Math.max(0, spare);
+    held.current = height
+      ? { room: height, first: state.ids[1], viewport: state.scrollLength }
+      : null;
+    resizeRoom(height);
+    anchorTurn();
   }
 
   function goToEnd() {
@@ -204,27 +224,16 @@ export function Transcript({
   }
 
   function loadEarlier() {
-    const state = list.current?.getState();
     // A thread that fits rests on the composer, so its end is what stays put.
-    if (state && state.contentLength <= state.scrollLength) {
-      goToEnd();
-    } else {
-      hold();
-      const held = heldRoom.current;
-      const next = held && state?.data[state.data.indexOf(held.turn) + 1];
-      if (next) {
-        // The turn below the room, because the row that holds the room is about to lose it.
-        list.current?.anchorVisibleContent({ key: next });
-        filling.current = { ...held, anchored: true };
-      }
-    }
+    if (measure()?.fits) goToEnd();
+    else hold();
     history.load();
   }
 
   /** Rewrapped turns can leave a short thread scrolled past its top, which the list never notices. */
   function seatShortThread() {
-    const state = list.current?.getState();
-    if (state?.isFollowingEnd && state.contentLength <= state.scrollLength)
+    const state = measure();
+    if (state?.isFollowingEnd && state.fits)
       list.current?.getNativeScrollRef()?.scrollTo({ y: 0, animated: false });
   }
 
@@ -263,11 +272,18 @@ export function Transcript({
         <LegendList
           ref={list}
           style={{ flex: 1 }}
-          data={turnIds}
-          keyExtractor={(turn) => turn}
-          renderItem={({ item }) => (
-            <TurnRow thread={id} turn={item} onInspect={onInspect} onExpandDisclosure={hold} />
-          )}
+          data={turnIds.length > 0 ? [ROOM, ...turnIds] : []}
+          keyExtractor={(item) => item}
+          getItemType={(item) => (item === ROOM ? ROOM : "turn")}
+          renderItem={({ item }) =>
+            item === ROOM ? (
+              <Room />
+            ) : (
+              <TurnRow thread={id} turn={item} onInspect={onInspect} onExpandDisclosure={hold} />
+            )
+          }
+          // A list doesn't lay itself out again for a row it has not drawn.
+          alwaysRender={{ top: 1 }}
           estimatedItemSize={240}
           drawDistance={500}
           recycleItems={false}
@@ -276,24 +292,35 @@ export function Transcript({
           maintainScrollAtEnd
           // Anything above zero pulls a short drag up straight back to the end.
           maintainScrollAtEndThreshold={0}
-          maintainVisibleContentPosition={{ data: true, size: true, anchor: "start" }}
+          maintainVisibleContentPosition={{
+            data: true,
+            size: true,
+            // Below a room, older turns appear on screen above the turn being read.
+            anchor: room > 0 ? "end" : "start",
+            shouldRestorePosition: (item) => item !== ROOM,
+          }}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingVertical: PADDING }}
           onMetricsChange={({ headerSize, footerSize }) => {
             chrome.current = headerSize + footerSize;
+            showPosition();
+          }}
+          onLayout={({ nativeEvent: { layout } }) => {
+            // Every turn wraps anew at another width, so there is no place left to hold.
+            if (layout.width !== width.current) dropRoom();
+            width.current = layout.width;
+            showPosition();
           }}
           onScroll={showPosition}
           onContentSizeChange={() => requestAnimationFrame(seatShortThread)}
           onScrollBeginDrag={() => {
             scrolls.current += 1;
-            releaseAnchor();
             keyboard.onScrollBeginDrag();
           }}
           onScrollEndDrag={keyboard.onScrollEndDrag}
           onScrollToTop={() => {
             scrolls.current += 1;
-            releaseAnchor();
           }}
           ListHeaderComponent={
             <View style={{ gap: 8, alignItems: "center" }}>
