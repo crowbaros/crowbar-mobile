@@ -54,9 +54,19 @@ function desk(change: Partial<Thread> = {}) {
           lose: () => reject(new Error("The connection changed.")),
         });
       }),
-    async refresh() {
-      refreshes++;
-      if (state.sync === "live") update({ sync: "syncing" });
+    /** Joins one that is under way, as the real one does. */
+    refresh() {
+      if (state.sync === "live") {
+        refreshes++;
+        update({ sync: "syncing" });
+      }
+      return new Promise((resolve) => {
+        const stop = machine.subscribe(() => {
+          if (state.sync !== "live" && state.transport === "online") return;
+          stop();
+          resolve();
+        });
+      });
     },
   };
   function update(next: Partial<MachineState>) {
@@ -204,6 +214,28 @@ test("behind a stalled socket no message goes out until a fresh thread shows the
         assert.equal(sends(changes), true, name);
       }
     }
+  }
+});
+
+test("a copy that was asked for before the host answered does not settle a change", async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const outcome of ["answer", "lose"] as const) {
+    const host = desk({ mode: "read-only" });
+    const changes = createThreadChanges(host.machine);
+    void changes.choose("t", mode("unrestricted"));
+    void host.machine.refresh();
+    host.asked[0]![outcome]();
+    await flush();
+    t.mock.timers.tick(5000);
+    assert.equal(host.refreshes(), 1, outcome);
+
+    host.fresh({ mode: "read-only" });
+    await flush();
+    assert.equal(host.refreshes(), 2, outcome + ", and asks again");
+    assert.equal(sends(changes), false, outcome);
+    host.fresh({ mode: "unrestricted" });
+    assert.equal(changes.get("t"), undefined, outcome);
+    assert.equal(sends(changes), true, outcome);
   }
 });
 

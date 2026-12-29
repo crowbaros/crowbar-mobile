@@ -11,6 +11,8 @@ export type ThreadChange =
       /** `agreed` is the host's answer. While `checking` nobody knows whether the change was made. */
       readonly step: "asked" | "agreed" | "checking";
       readonly choice: Choice;
+      /** The copy that is on its way was asked for earlier, so it may be older than the change. */
+      readonly outdated?: true;
     }
   | { readonly status: "failed"; readonly choice: Choice }
   | { readonly status: "sending" };
@@ -55,7 +57,8 @@ export function createThreadChanges(
       const thread = find(id);
       if (transport === "revoked" || !thread || thread.archived) set(id, null);
       else if (change.status === "sending") continue;
-      else if (change.status === "changing" && change.step === "asked") continue;
+      else if (change.status === "changing" && (change.step === "asked" || change.outdated))
+        continue;
       else if (change.status === "failed" || change.step === "agreed") {
         if (inUseAlready(thread, change.choice)) set(id, null);
       } else if (sync === "live") {
@@ -66,11 +69,18 @@ export function createThreadChanges(
   }
   machine.subscribe(settle);
 
-  /** From here on the machine is not live until its copy is fresh, so `settle` waits for that. */
+  /** Once it has asked, the machine is not live until its copy is fresh, so `settle` waits for that. */
   function check(id: string, choice: Choice) {
-    void machine.refresh();
-    set(id, { status: "changing", step: "checking", choice });
-    settle();
+    const outdated: ThreadChange = { status: "changing", step: "checking", choice, outdated: true };
+    set(id, outdated);
+    const ask = () => {
+      if (changes.get(id) !== outdated) return;
+      void machine.refresh();
+      set(id, { status: "changing", step: "checking", choice });
+      settle();
+    };
+    if (machine.getState().sync === "live") ask();
+    else void machine.refresh().then(ask);
   }
 
   return {

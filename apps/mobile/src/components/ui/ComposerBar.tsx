@@ -145,8 +145,9 @@ export function ComposerBar({
 
   const line = Math.max(ACTION_SIZE, Math.ceil(TEXT_LINE * fontScale) + TEXT_PADDING);
   const toolbar = Math.max(chipSize.height, line);
-  const hint = statusHint ? Math.ceil(HINT_LINE * fontScale) + spacing.xs : 0;
-  const shown = formInRoom(wanted, { room, line, toolbar, hint });
+  const hintHeight = statusHint ? Math.ceil(HINT_LINE * fontScale) + spacing.xs : 0;
+  const { shown, hinted } = formInRoom(wanted, { room, line, toolbar, hint: hintHeight });
+  const hint = hinted ? hintHeight : 0;
   const compact = shown === "compact";
   return (
     <View style={composerStyles.wrapper}>
@@ -199,7 +200,7 @@ export function ComposerBar({
             />
           </View>
         </View>
-        {statusHint && !compact ? (
+        {statusHint && hinted ? (
           <Text
             // The input may already be named by it, and VoiceOver should say it once.
             accessible={!inputLabel.includes(statusHint)}
