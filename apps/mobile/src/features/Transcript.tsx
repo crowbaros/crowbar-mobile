@@ -24,6 +24,12 @@ import { TurnView } from "./Turn";
 const AWAY_DISTANCE = 64;
 const PADDING = 12;
 const TURN_GAP = 24;
+/**
+ * Less than any screen leaves a thread. A phone that is turned back has a few points for it until the
+ * sidebar is gone. Turns wrapped to that lose the reader's place, and below 10 the list takes its
+ * width from its rows for good.
+ */
+const MIN_WIDTH = 280;
 
 /**
  * The list's first row: "Earlier turns", below the space that keeps a held short thread in place. The
@@ -372,7 +378,7 @@ export function Transcript({
       >
         <LegendList
           ref={list}
-          style={{ flex: 1 }}
+          style={{ flex: 1, minWidth: MIN_WIDTH }}
           data={turnIds.length > 0 ? [TOP, ...turnIds] : []}
           keyExtractor={(item) => item}
           getItemType={(item) => (item === TOP ? TOP : "turn")}

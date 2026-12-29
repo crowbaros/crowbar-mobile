@@ -1,0 +1,49 @@
+diff --git a/ios/legacy/RNSSearchBar.mm b/ios/legacy/RNSSearchBar.mm
+index 2345734e9142c5f2ace02ba4f1e6463e53783e29..e157ebbb98d6ad635a7c1444a99e7ca1e0e5a8f1 100644
+--- a/ios/legacy/RNSSearchBar.mm
++++ b/ios/legacy/RNSSearchBar.mm
+@@ -14,6 +14,34 @@
+ 
+ namespace react = facebook::react;
+ 
++// UIKit's search field never removes the observer it adds for its own NSTextStorage. NSNotificationCenter
++// remembers the storage by address, so once it is freed, a storage made for something else at that address
++// sets the observer off, and posting then waits for the main thread. React Native measures text off the main
++// thread under a lock the main thread can want too, so the app would freeze. A storage that is never freed
++// never gives its address away. UITextField doesn't expose it, but it announces itself when its text changes.
++#if !TARGET_OS_TV
++static void RNSKeepTextStorageAlive(UITextField *field)
++{
++  static NSMutableArray<NSTextStorage *> *kept;
++  if (kept == nil) {
++    kept = [NSMutableArray new];
++  }
++  id token = [NSNotificationCenter.defaultCenter addObserverForName:NSTextStorageDidProcessEditingNotification
++                                                             object:nil
++                                                              queue:nil
++                                                         usingBlock:^(NSNotification *note) {
++                                                           if (NSThread.isMainThread &&
++                                                               [note.object isKindOfClass:NSTextStorage.class] &&
++                                                               [kept indexOfObjectIdenticalTo:note.object] == NSNotFound) {
++                                                             [kept addObject:note.object];
++                                                           }
++                                                         }];
++  field.text = @" ";
++  field.text = nil;
++  [NSNotificationCenter.defaultCenter removeObserver:token];
++}
++#endif
++
+ @implementation RNSSearchBar {
+   UISearchController *_controller;
+   UIColor *_textColor;
+@@ -45,6 +73,9 @@ namespace react = facebook::react;
+   _controller = [[UISearchController alloc] initWithSearchResultsController:[UIViewController new]];
+ #endif
+ 
++#if !TARGET_OS_TV
++  RNSKeepTextStorageAlive(_controller.searchBar.searchTextField);
++#endif
+   _controller.searchBar.delegate = self;
+ 
+   _isObscureBackgroundSet = NO;

@@ -22,6 +22,7 @@ export type ScenarioDriver = {
   readonly scroll: (direction: "up" | "down" | "top" | "bottom", amount?: number) => void;
   readonly scrollTo: (selector: string) => void;
   readonly swipe: (x1: number, y1: number, x2: number, y2: number) => void;
+  readonly rotate: (to: "portrait" | "landscape-left" | "landscape-right") => void;
   readonly waitForText: (pattern: string, timeoutMs?: number) => void;
   readonly waitForSelector: (selector: string, timeoutMs?: number) => void;
   readonly waitForAbsent: (selector: string, timeoutMs?: number) => void;
@@ -293,6 +294,10 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
         String(Math.round(y2)),
         "--settle",
       ]);
+    },
+    rotate(to) {
+      run(["orientation", to]);
+      run(["wait", "stable", "400", "10000"]);
     },
     waitForText(pattern, timeoutMs = 10_000) {
       run(["wait", "text", pattern, String(timeoutMs)], timeoutMs + 5000);
@@ -691,6 +696,29 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForAbsent('label="Latest turn"', 10_000);
       driver.waitForText("17 minutes", 10_000);
       assertCleanLayout(snapshotInPreview(driver, "stream", "dark"), "read-back-returned");
+    },
+  },
+  {
+    id: "thread-rotate",
+    summary: "Turn the device on each side and back, and keep the reader's place",
+    run(driver) {
+      const reading = /^Check the route card at larger text sizes/;
+      openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
+      driver.scroll("up", 0.35);
+      const before = topOf(snapshotInPreview(driver, "thread", "light"), reading, "rotate-before");
+      try {
+        for (const side of ["landscape-left", "landscape-right"] as const) {
+          driver.rotate(side);
+          const { viewport } = snapshotInPreview(driver, "thread", "light");
+          if (viewport.width < viewport.height) throw new Error(`Expected ${side}`);
+          driver.rotate("portrait");
+          const back = snapshotInPreview(driver, "thread", "light");
+          assertCleanLayout(back, `rotate-back-from-${side}`);
+          assertHeld(before, back, reading, `rotate-back-from-${side}`);
+        }
+      } finally {
+        driver.rotate("portrait");
+      }
     },
   },
   {
