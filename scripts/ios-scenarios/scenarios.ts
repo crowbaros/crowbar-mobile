@@ -39,7 +39,9 @@ function findNode(
   predicate?: (n: SnapshotNode) => boolean,
 ): SnapshotNode {
   const node = snapshot.nodes.find(
-    (item) => pattern.test(item.label ?? "") && (predicate ? predicate(item) : true),
+    (item) =>
+      (pattern.test(item.label ?? "") || pattern.test(item.value ?? "")) &&
+      (predicate ? predicate(item) : true),
   );
   if (!node) {
     throw new Error(`Could not find element matching ${pattern}`);

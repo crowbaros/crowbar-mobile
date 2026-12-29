@@ -140,7 +140,7 @@ function SubagentMessage({
         {label}
       </Copy>
       <OutputWell plain>
-        <Markdown text={part.text} />
+        <Markdown text={part.text} rowKey={`${turn.thread}:${turn.turn}:${part.key}`} />
       </OutputWell>
       {turnText(turn, part.source)?.cut ? (
         <TextDetail turn={turn} source={part.source} label="Full message" onInspect={onInspect} />

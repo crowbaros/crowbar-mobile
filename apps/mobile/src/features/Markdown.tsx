@@ -1,84 +1,103 @@
-import type { ReactNode } from "react";
-import { View } from "react-native";
-import { CodeBlock, Copy, InlineText, styles } from "../components/ui";
-import { markdownBlocks } from "./markdownBlocks";
+import { useRef } from "react";
+import { Alert, Linking } from "react-native";
+import * as Clipboard from "expo-clipboard";
+import type { MarkdownCodeBlock, MarkdownLinkOccurrence } from "react-native-enriched-markdown";
+import { FencedCode, Prose } from "../components/ui";
+import { useTheme } from "../design/tokens";
+import { mayOpenLink, posesAsAnotherSite } from "./links";
+import { useRowOpen } from "./openRows";
 
-type InlinePart = {
-  type: string;
-  content: string;
-};
-
-type StyledSpan = {
-  text: string;
-  bold: boolean;
-  italic: boolean;
-  code: boolean;
-};
-
-function parseInlineSpans(parts: readonly InlinePart[] | null): StyledSpan[] {
-  if (!parts) return [];
-  const spans: StyledSpan[] = [];
-  let bold = false;
-  let italic = false;
-  for (const part of parts) {
-    switch (part.type) {
-      case "strong_open":
-        bold = true;
-        break;
-      case "strong_close":
-        bold = false;
-        break;
-      case "em_open":
-        italic = true;
-        break;
-      case "em_close":
-        italic = false;
-        break;
-      case "code_inline":
-        spans.push({ text: part.content, bold, italic, code: true });
-        break;
-      case "softbreak":
-      case "hardbreak":
-        spans.push({ text: "\n", bold: false, italic: false, code: false });
-        break;
-      default:
-        spans.push({ text: part.content, bold, italic, code: false });
-        break;
-    }
-  }
-  return spans;
+function CodeInAnswer({
+  block,
+  rowKey,
+  onResize,
+}: {
+  readonly block: MarkdownCodeBlock;
+  readonly rowKey?: string;
+  readonly onResize?: () => void;
+}) {
+  const [wrapped, setWrapped] = useRowOpen(rowKey && `${rowKey}:${block.id}`);
+  return (
+    <FencedCode
+      key={block.language}
+      code={block.code}
+      language={block.language}
+      growing={!block.isComplete}
+      wrapped={wrapped}
+      onWrappedChange={(next) => {
+        onResize?.();
+        setWrapped(next);
+      }}
+    />
+  );
 }
 
-export function Markdown({ text }: { text: string }) {
-  const blocks: ReactNode[] = [];
-  for (const { token, marker, heading, indent } of markdownBlocks(text)) {
-    const key = blocks.length;
-    const marginLeft = Math.min(indent, 4) * 12;
-    switch (token.type) {
-      case "fence":
-      case "code_block":
-        blocks.push(
-          <View key={key} style={{ marginLeft, flexDirection: "row" }}>
-            {marker ? <Copy>{marker}</Copy> : null}
-            <CodeBlock>{token.content.replace(/\n$/, "")}</CodeBlock>
-          </View>,
-        );
-        break;
-      case "inline": {
-        const spans = parseInlineSpans(token.children);
-        blocks.push(
-          <Copy key={key} kind={heading ? "label" : "body"} style={{ marginLeft }} selectable>
-            {marker}
-            {spans.map((span, index) => (
-              <InlineText key={index} bold={span.bold} italic={span.italic} code={span.code}>
-                {span.text}
-              </InlineText>
-            ))}
-          </Copy>,
-        );
-        break;
-      }
-    }
+export function Markdown({
+  text,
+  streaming,
+  rowKey,
+  onResize,
+}: {
+  readonly text: string;
+  /** Only for text that is still arriving: it hides half-written links, tables and fences. */
+  readonly streaming?: boolean;
+  /** Names this text within the machine, so wrapped code blocks survive the row unmounting. */
+  readonly rowKey?: string;
+  readonly onResize?: () => void;
+}) {
+  const { mode } = useTheme();
+  const links = useRef<readonly MarkdownLinkOccurrence[]>([]);
+
+  function show(title: string, message: string, url: string, onOpen?: () => void) {
+    Alert.alert(
+      title,
+      `${message}\n\n${url}`,
+      [
+        ...(onOpen ? [{ text: "Open link", onPress: onOpen }] : []),
+        { text: "Copy address", onPress: () => void Clipboard.setStringAsync(url) },
+        { text: "Close", style: "cancel" },
+      ],
+      { userInterfaceStyle: mode === "Dark" ? "dark" : "light" },
+    );
   }
-  return <View style={styles.group}>{blocks}</View>;
+
+  function open({ url }: { readonly url: string }) {
+    const refuse = () =>
+      show("Link not opened", "Crowbar only opens web and email links. This one points to:", url);
+    if (mayOpenLink(url)) Linking.openURL(url).catch(refuse);
+    else refuse();
+  }
+
+  function press({ url }: { readonly url: string }) {
+    const poses = links.current.some(
+      (link) => link.url === url && posesAsAnotherSite(link.label, url),
+    );
+    if (poses && mayOpenLink(url))
+      show("Check this link", "Its text names another address. It opens:", url, () =>
+        open({ url }),
+      );
+    else open({ url });
+  }
+
+  return (
+    <Prose
+      markdown={text}
+      streaming={streaming}
+      onLinkPress={press}
+      onLinksChange={(next) => {
+        links.current = next;
+      }}
+      linkMenu={{
+        ".": [
+          { text: "Open link", icon: "arrow.up.right", onPress: open },
+          {
+            text: "Copy address",
+            icon: "doc.on.doc",
+            onPress: ({ url }) => void Clipboard.setStringAsync(url),
+          },
+        ],
+      }}
+      renderCode={(block) => <CodeInAnswer block={block} rowKey={rowKey} onResize={onResize} />}
+    />
+  );
 }

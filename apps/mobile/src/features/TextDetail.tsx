@@ -108,7 +108,11 @@ function StepOutput({
           />
         ) : null}
         {prose ? (
-          <Markdown text={shown} />
+          <Markdown
+            text={shown}
+            streaming={live}
+            rowKey={`${turn.thread}:${turn.turn}:${step.key}`}
+          />
         ) : (
           <View>
             {pieces.map((piece, index) => (
