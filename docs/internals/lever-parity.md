@@ -5,7 +5,7 @@ Crowbar mobile should feel like working with Lever from the computer—calm, dir
 ## Two waves
 
 - **Wave 1 (`v1`)** brings the native look and feel and everything the pinned `v1` protocol already supports. Nothing in it waits on the host. Tracked in [#12](https://github.com/crowbaros/crowbar-mobile/issues/12), [#13](https://github.com/crowbaros/crowbar-mobile/issues/13), and [#14](https://github.com/crowbaros/crowbar-mobile/issues/14).
-- **Wave 2 (parity)** closes the gaps listed below, one capability at a time, as host support lands through [crowbaros#2107](https://github.com/crowbaros/crowbaros/issues/2107). Tracked in [#15](https://github.com/crowbaros/crowbar-mobile/issues/15), [#16](https://github.com/crowbaros/crowbar-mobile/issues/16), and [#17](https://github.com/crowbaros/crowbar-mobile/issues/17).
+- **Wave 2 (parity)** closes the gaps between `v1` and desktop Lever, one capability at a time, as host support lands through [crowbaros#2107](https://github.com/crowbaros/crowbaros/issues/2107). Tracked in [#15](https://github.com/crowbaros/crowbar-mobile/issues/15), [#16](https://github.com/crowbaros/crowbar-mobile/issues/16), and [#17](https://github.com/crowbaros/crowbar-mobile/issues/17).
 
 A Wave 2 capability ships only with its contract: pin the host fixtures, extend `packages/contracts`, then build the UI. Hosts update separately from the app, so the UI must stay honest against a host that lacks it.
 
@@ -49,7 +49,7 @@ This describes where Wave 1 ends up, not what is built today.
 
 ## Known v1 protocol gaps (tracked for `crowbaros`)
 
-These gaps are what Wave 2 waits on, not a ceiling on the app. The pinned `v1` protocol (`packages/contracts/src/lever.ts`) does **not** yet expose the following desktop Lever capabilities. Do not fabricate fake controls, disabled placeholders, or local workarounds for them in mobile until `crowbaros` adds protocol support:
+These gaps are what Wave 2 waits on, not a ceiling on the app. The pinned `v1` protocol (`packages/contracts/src/lever.ts`) does **not** yet expose everything desktop Lever does. The contract is the test: if a request or field is not in it, do not fabricate fake controls, disabled placeholders, or local workarounds in mobile until `crowbaros` adds protocol support. The gaps people reach for most (the Wave 2 trackers hold the rest):
 
 1. **Composer attachments:** Uploading images or files from the phone into a new message or steer.
 2. **Queued-message editing/cancellation:** Editing or cancelling an individual queued follow-up turn.
