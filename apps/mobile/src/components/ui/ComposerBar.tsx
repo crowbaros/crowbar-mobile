@@ -202,7 +202,7 @@ export function ComposerBar({
         {statusHint && !compact ? (
           <Text
             // The input may already be named by it, and VoiceOver should say it once.
-            accessible={statusHint !== inputLabel}
+            accessible={!inputLabel.includes(statusHint)}
             style={[composerStyles.statusHint, { color: theme.text.primary }]}
           >
             {statusHint}

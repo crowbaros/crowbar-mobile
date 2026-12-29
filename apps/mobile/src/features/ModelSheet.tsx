@@ -61,6 +61,7 @@ function useAccessProblem() {
 }
 
 function ThreadChoices({ thread }: { readonly thread: Thread }) {
+  const { machine } = useAccess();
   const latest = useLatestTurn(thread.id);
   const choices = useChoices(thread.project, thread.id, true);
   const { changes, change } = useThreadChange(thread.id);
@@ -85,7 +86,8 @@ function ThreadChoices({ thread }: { readonly thread: Thread }) {
       gone={choices.instances.length > 0 && Boolean(thread.instance)}
       moveHint={(name) => `Choose a model to move this thread to ${name}.`}
       onChoose={(choice) => {
-        if (offers(choices.now(), thread, choice)) void changes.choose(thread.id, choice);
+        const now = machine.getState().snapshot.threads.find((t) => t.id === thread.id);
+        if (now && offers(choices.now(), now, choice)) void changes.choose(thread.id, choice);
       }}
     />
   );
