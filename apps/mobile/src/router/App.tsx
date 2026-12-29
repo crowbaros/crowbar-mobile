@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { AppState, Linking, useColorScheme, View } from "react-native";
+import {
+  Appearance as NativeAppearance,
+  AppState,
+  Linking,
+  useColorScheme,
+  View,
+} from "react-native";
 import {
   NavigationContainer,
   useNavigationContainerRef,
@@ -208,6 +214,13 @@ export function Workspace({
       machine?.stop();
     };
   }, [machine]);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- give UIKit chrome (search toolbar, refresh spinner, alerts) the app's chosen appearance
+  useEffect(() => {
+    NativeAppearance.setColorScheme(
+      appearance === "System" ? "unspecified" : appearance === "Dark" ? "dark" : "light",
+    );
+  }, [appearance]);
 
   function syncNavState(state: Parameters<typeof activeThreadFromState>[0]) {
     const nextThread = activeThreadFromState(state);

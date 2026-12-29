@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AppState, SectionList, View } from "react-native";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { AppState, Keyboard, SectionList, View } from "react-native";
+import { HeaderHeightContext } from "@react-navigation/elements";
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SearchBarCommands } from "react-native-screens";
 import type { Thread } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
@@ -87,6 +88,12 @@ export function useThreadSearchBar(
   }, [navigation, shown, setThreadQuery, theme]);
 }
 
+/** Clears the native search toolbar, which only the enclosing SafeAreaProvider can measure. */
+function AboveToolbar({ children }: { readonly children: ReactNode }) {
+  const { bottom } = useSafeAreaInsets();
+  return <View style={{ paddingBottom: bottom + 8 }}>{children}</View>;
+}
+
 export function ThreadListContent({
   onSelectThread,
   onLeaveThread,
@@ -116,6 +123,8 @@ export function ThreadListContent({
   const [refreshing, setRefreshing] = useState(false);
   const [undo, setUndo] = useState<ArchiveUndo | null>(null);
   const insets = useSafeAreaInsets();
+  // A bar that holds search is translucent, so UIKit lays the list out underneath it.
+  const headerHeight = useContext(HeaderHeightContext);
   const listRef = useRef<SectionList<Thread>>(null);
   const pendingRestoreRef = useRef<number | null>(null);
   const viewportHeightRef = useRef(0);
@@ -216,6 +225,7 @@ export function ThreadListContent({
   function toggleArchived(thread: Thread) {
     const next = !thread.archived;
     const title = threadTitle(thread);
+    Keyboard.dismiss();
     void run(async () => {
       await machine.request({ type: "archive", thread: thread.id, archived: next });
       if (next && selectedThreadId === thread.id) onLeaveThread?.(thread.id);
@@ -278,12 +288,14 @@ export function ThreadListContent({
     <View
       style={{
         flex: 1,
-        paddingTop: inSidebar ? insets.top : 0,
+        paddingTop: headerHeight ?? (inSidebar ? insets.top : 0),
         paddingLeft: insets.left,
         paddingRight: inSidebar ? 0 : insets.right,
       }}
     >
-      <View style={[styles.page, { gap: 12, flex: 1, paddingTop: 12, paddingBottom: 0 }]}>
+      <SafeAreaProvider
+        style={[styles.page, { gap: 12, flex: 1, paddingTop: 12, paddingBottom: 0 }]}
+      >
         {inSidebar && (
           <View style={[styles.row, { justifyContent: "space-between", flexWrap: "nowrap" }]}>
             <Copy
@@ -329,7 +341,9 @@ export function ThreadListContent({
           stickySectionHeadersEnabled={false}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
+          contentInsetAdjustmentBehavior="automatic"
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={{ paddingBottom: 16 }}
           refreshing={refreshing}
           onRefresh={() => void refresh()}
           onLayout={(event) => {
@@ -427,7 +441,7 @@ export function ThreadListContent({
           }
         />
         {undoable && (
-          <View style={{ paddingBottom: insets.bottom + 8 }}>
+          <AboveToolbar>
             <ActionToast
               key={`${undoable.thread}:${undoable.archived}:${undoable.failed}`}
               message={
@@ -441,9 +455,9 @@ export function ThreadListContent({
               onAction={() => undoArchive(undoable)}
               onExpire={() => setUndo(null)}
             />
-          </View>
+          </AboveToolbar>
         )}
-      </View>
+      </SafeAreaProvider>
     </View>
   );
 }

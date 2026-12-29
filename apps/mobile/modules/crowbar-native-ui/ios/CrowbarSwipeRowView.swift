@@ -29,6 +29,8 @@ private final class SwipeActionButton: UIControl {
     )
     icon.tintColor = foreground
     icon.contentMode = .center
+    icon.isAccessibilityElement = false
+    label.isAccessibilityElement = false
     label.text = action.label
     label.textColor = foreground
     label.textAlignment = .center
