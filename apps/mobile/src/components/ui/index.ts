@@ -1,7 +1,7 @@
 export { Button, IconButton } from "./Button";
 export { ComposerBar } from "./ComposerBar";
 export { DisclosureRow } from "./DisclosureRow";
-export { ListChoiceRow, ListRow, ListSection } from "./List";
+export { GroupedItemFrame, ListChoiceRow, ListRow, ListSection, SectionHeader } from "./List";
 export {
   HeaderMenuButton,
   MenuPill,
@@ -10,6 +10,7 @@ export {
   type MenuItem,
 } from "./NativeControls";
 export { PromptCard } from "./PromptCard";
+export { SwipeableRow, type SwipeAction } from "./SwipeableRow";
 export {
   Action,
   CodeBlock,

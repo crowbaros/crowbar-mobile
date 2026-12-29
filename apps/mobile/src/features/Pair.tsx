@@ -1,14 +1,34 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Alert, Linking, View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import { OriginChangedError, parsePairing } from "@crowbar/client-runtime";
 import { appearanceOptions } from "../design/tokens";
-import { Action, Copy, Field, Notice, Page, styles } from "../components/ui";
+import {
+  Button,
+  CodeBlock,
+  Copy,
+  Field,
+  ListRow,
+  ListSection,
+  Notice,
+  Page,
+  SectionHeader,
+  SegmentedControl,
+  SFSymbol,
+  Surface,
+  SwipeableRow,
+  styles,
+} from "../components/ui";
 import { defaultDeviceName } from "../layout/platform";
 import { useAction, useSession } from "../layout/session";
 import { openPair } from "../router/navigation";
 import type { Screen } from "../router/routes";
+
+const APPEARANCE_SEGMENTS = appearanceOptions.map((option) => ({
+  value: option,
+  label: option,
+}));
 
 function useForget(run: ReturnType<typeof useAction>["run"]) {
   const { client, machine, select } = useSession();
@@ -48,10 +68,26 @@ export function Pair({ navigation }: Screen<"Pair">) {
   const { run, busy, error } = useAction();
   const forget = useForget(run);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- lock modal swipe-dismiss gesture while pairing is in flight
-  useEffect(() => {
-    navigation.setOptions({ gestureEnabled: !busy });
-  }, [navigation, busy]);
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync Cancel header action and lock swipe-dismiss while pairing is in flight
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      gestureEnabled: !busy,
+      headerLeft: machine
+        ? () => (
+            <Button
+              title="Cancel"
+              variant="ghost"
+              size="compact"
+              disabled={busy}
+              onPress={() => {
+                clearLink();
+                navigation.goBack();
+              }}
+            />
+          )
+        : undefined,
+    });
+  }, [navigation, busy, machine, clearLink]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- clear incoming pairing grant whenever Pair dismisses (including native swipe-dismiss)
   useEffect(() => {
@@ -95,14 +131,14 @@ export function Pair({ navigation }: Screen<"Pair">) {
         <Copy kind="title" accessibilityRole="header">
           Connect to Lever
         </Copy>
-        <Copy>On your CrowbarOS machine, run</Copy>
-        <Copy kind="code" selectable>
-          crowbar remote pair
-        </Copy>
-        <Copy kind="note">Use the code within five minutes. Both devices need Tailscale.</Copy>
+        <Surface>
+          <Copy>On your CrowbarOS machine, run:</Copy>
+          <CodeBlock inset>crowbar remote pair</CodeBlock>
+          <Copy kind="note">Use the code within five minutes. Both devices need Tailscale.</Copy>
+        </Surface>
       </View>
       {activeScan && permission?.granted ? (
-        <>
+        <View style={styles.group}>
           <CameraView
             style={{ width: "100%", aspectRatio: 1 }}
             barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
@@ -115,21 +151,25 @@ export function Pair({ navigation }: Screen<"Pair">) {
               setScan(false);
             }}
           />
-          <Action title="Stop scanning" onPress={() => setScan(false)} />
-        </>
+          <Button title="Stop scanning" variant="secondary" onPress={() => setScan(false)} />
+        </View>
       ) : (
         <>
           <View style={styles.group}>
             {permission && !permission.canAskAgain && !permission.granted ? (
-              <Action
+              <Button
                 title="Allow camera in Settings"
+                variant="secondary"
+                icon="camera"
                 onPress={() => void Linking.openSettings()}
               />
             ) : (
-              <Action
+              <Button
                 title="Scan QR code"
+                icon="qrcode.viewfinder"
                 disabled={busy}
-                primary={!filled}
+                variant={filled ? "secondary" : "primary"}
+                fullWidth
                 onPress={() => {
                   clearLink();
                   scanned.current = false;
@@ -181,8 +221,9 @@ export function Pair({ navigation }: Screen<"Pair">) {
                 }}
               />
             )}
-            <Action
+            <Button
               title={activeManual ? "Use a pairing link" : "Enter host and code"}
+              variant="ghost"
               disabled={busy}
               onPress={() => {
                 clearLink();
@@ -193,8 +234,10 @@ export function Pair({ navigation }: Screen<"Pair">) {
           </View>
           {origin ? (
             <View style={styles.group}>
-              <Copy>Check that this address matches your machine.</Copy>
-              <Copy kind="code">{origin}</Copy>
+              <Surface>
+                <Copy>Check that this address matches your machine.</Copy>
+                <CodeBlock inset>{origin}</CodeBlock>
+              </Surface>
               <Field
                 label="Device name"
                 value={deviceName}
@@ -203,10 +246,12 @@ export function Pair({ navigation }: Screen<"Pair">) {
                 onChangeText={setDeviceName}
               />
               <Copy kind="note">Use a name you’ll recognize in the list of paired devices.</Copy>
-              <Action
-                primary
+              <Button
+                variant="primary"
                 title={busy ? "Pairing…" : "Pair"}
-                disabled={busy || !deviceName.trim()}
+                loading={busy}
+                disabled={!deviceName.trim()}
+                fullWidth
                 onPress={pair}
               />
             </View>
@@ -216,26 +261,22 @@ export function Pair({ navigation }: Screen<"Pair">) {
           {previous && (
             <View style={styles.group}>
               <Notice text="This machine has a different address. Check the change on your machine. Its previously trusted address is shown below." />
-              <Copy kind="code">{previous.origin}</Copy>
+              <CodeBlock>{previous.origin}</CodeBlock>
               <Copy>
                 To change the address, forget the machine here or in Settings. Then pair with a
                 fresh code.
               </Copy>
-              <Action title="Forget machine" disabled={busy} onPress={() => forget(previous)} />
+              <Button
+                title="Forget machine"
+                variant="destructive"
+                icon="trash"
+                disabled={busy}
+                onPress={() => forget(previous)}
+              />
             </View>
           )}
           <Notice text={error} />
         </>
-      )}
-      {machine && (
-        <Action
-          title="Cancel"
-          disabled={busy}
-          onPress={() => {
-            clearLink();
-            navigation.goBack();
-          }}
-        />
       )}
     </Page>
   );
@@ -247,44 +288,86 @@ export function Settings({ navigation }: Screen<"Settings">) {
   const current = machine?.getState().registration.id;
   const { run, busy, error } = useAction();
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- lock modal swipe-dismiss gesture while forgetting a machine
-  useEffect(() => {
-    navigation.setOptions({ gestureEnabled: !busy });
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync Done header button and lock modal swipe-dismiss while forgetting a machine
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      gestureEnabled: !busy,
+      headerRight: () => (
+        <Button
+          title="Done"
+          variant="ghost"
+          size="compact"
+          disabled={busy}
+          onPress={() => navigation.goBack()}
+        />
+      ),
+    });
   }, [navigation, busy]);
 
   const forget = useForget(run);
   return (
     <Page>
-      <View style={styles.group}>
-        <Copy kind="label">{machines.length > 1 ? "Switch machine" : "Machine"}</Copy>
+      <ListSection title={machines.length > 1 ? "Switch machine" : "Machine"}>
         {machines.map((m) => (
-          <View key={m.id}>
-            <Action
+          <SwipeableRow
+            key={m.id}
+            disabled={busy}
+            actions={[
+              {
+                id: "forget",
+                label: "Forget",
+                icon: "trash",
+                tone: "danger",
+                onPress: () => forget(m),
+              },
+            ]}
+          >
+            <ListRow
               title={m.name}
+              subtitle={m.origin}
               disabled={busy}
               selected={current === m.id}
               onPress={() => select(m.id)}
-            >
-              <Copy kind="note">{m.origin}</Copy>
-            </Action>
-            <Action title="Forget machine" disabled={busy} onPress={() => forget(m)} />
-          </View>
+            />
+          </SwipeableRow>
         ))}
-        <Notice text={error} />
-        <Action title="Pair a machine" disabled={busy} onPress={() => openPair(navigation)} />
-      </View>
+        <ListRow
+          key="pair-machine"
+          title="Pair a machine"
+          leading={<SFSymbol name="plus.circle" size={18} tone="accent" />}
+          chevron
+          disabled={busy}
+          onPress={() => openPair(navigation)}
+        />
+      </ListSection>
+      <Notice text={error} />
+
       <View style={styles.group}>
-        <Copy kind="label">Appearance</Copy>
-        {appearanceOptions.map((name) => (
-          <Action
-            key={name}
-            title={name}
-            selected={appearance === name}
-            onPress={() => setAppearance(name)}
-          />
-        ))}
+        <SectionHeader title="Appearance" />
+        <SegmentedControl
+          options={APPEARANCE_SEGMENTS}
+          value={appearance}
+          onChange={setAppearance}
+        />
       </View>
-      <Action title="Done" disabled={busy} onPress={() => navigation.goBack()} />
+
+      {machines.length > 0 && (
+        <ListSection
+          title="Remove access on this device"
+          footer="To revoke access completely, also remove this device on the CrowbarOS machine."
+        >
+          {machines.map((m) => (
+            <ListRow
+              key={`forget-${m.id}`}
+              title={machines.length > 1 ? `Forget ${m.name}` : "Forget machine"}
+              leading={<SFSymbol name="trash" size={16} tone="danger" />}
+              tone="destructive"
+              disabled={busy}
+              onPress={() => forget(m)}
+            />
+          ))}
+        </ListSection>
+      )}
     </Page>
   );
 }

@@ -35,6 +35,21 @@ export function activity(thread: Thread) {
     .join(" · ");
 }
 
+export function relativeActivity(updated: string, nowMs: number): string {
+  const numeric = Number(updated);
+  if (!Number.isFinite(numeric) || numeric < 1_000_000_000) return "";
+  const timestampMs = numeric >= 1_000_000_000_000 ? numeric : numeric * 1000;
+  const diffSeconds = Math.max(0, Math.floor((nowMs - timestampMs) / 1000));
+  if (diffSeconds < 60) return "now";
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) return `${diffMinutes}m`;
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours}h`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 30) return `${diffDays}d`;
+  return `${Math.floor(diffDays / 30)}mo`;
+}
+
 export function replyControls(latest?: Pick<Turn, "state" | "turn">) {
   return latest?.state === "running"
     ? { field: "Steer this turn", action: "Steer", stopTurn: latest.turn }

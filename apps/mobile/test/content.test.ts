@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { type Row, type Thread } from "@crowbar/contracts";
 import {
   activity,
+  relativeActivity,
   replyControls,
   readOutput,
   choose,
@@ -35,6 +36,17 @@ function thread(id: string, project: string | null, updated: string): Thread {
     effort: null,
   };
 }
+
+test("relativeActivity formats Unix seconds/ms concisely and ignores small sort keys", () => {
+  const nowMs = 1_800_003_600_000;
+  assert.equal(relativeActivity("0", nowMs), "");
+  assert.equal(relativeActivity("100", nowMs), "");
+  assert.equal(relativeActivity("1800003570", nowMs), "now");
+  assert.equal(relativeActivity("1800003300", nowMs), "5m");
+  assert.equal(relativeActivity("1800000000", nowMs), "1h");
+  assert.equal(relativeActivity("1799744400", nowMs), "3d");
+  assert.equal(relativeActivity(String(nowMs - 120_000), nowMs), "2m");
+});
 
 test("thread lists partition by archive and project and keep both waiting states distinct", () => {
   const waiting: Thread = {

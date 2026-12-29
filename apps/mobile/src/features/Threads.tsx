@@ -9,10 +9,18 @@ import {
   Button,
   Copy,
   Field,
+  GroupedItemFrame,
   IconButton,
   KeyboardPage,
+  ListRow,
   Notice,
+  SectionHeader,
+  SegmentedControl,
+  StatusDot,
+  StatusPill,
+  SwipeableRow,
   styles,
+  type SwipeAction,
 } from "../components/ui";
 import { Status, useAction, useMachine } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
@@ -23,6 +31,7 @@ import {
   grouped,
   historyPager,
   type HistoryPage,
+  relativeActivity,
   replyControls,
   seenForOpenThread,
 } from "./content";
@@ -30,31 +39,67 @@ import { TurnView } from "./Turn";
 import { PromptView } from "./Prompts";
 import { promptAccess } from "./promptAccess";
 
+const THREAD_FILTER_OPTIONS = [
+  { value: "current" as const, label: "Current" },
+  { value: "archived" as const, label: "Archived" },
+];
+
 export function ThreadListContent({
   onSelectThread,
+  onLeaveThread,
   onNewThread,
   onSettings,
   selectedThreadId,
   inSidebar = false,
 }: {
   readonly onSelectThread: (id: string) => void;
+  readonly onLeaveThread?: (id: string) => void;
   readonly onNewThread: () => void;
   readonly onSettings?: () => void;
   readonly selectedThreadId?: string | null;
   readonly inSidebar?: boolean;
 }) {
-  const { snapshot, drafts, live, operate, transport } = useMachine();
+  const { machine, snapshot, drafts, live, operate, transport } = useMachine();
   const {
     threadArchivedFilter: archived,
     setThreadArchivedFilter: setArchived,
     getThreadListOffset,
     setThreadListOffset,
   } = useWorkspaceLayout();
+  const { run, busy, error } = useAction();
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const insets = useSafeAreaInsets();
   const listRef = useRef<SectionList<(typeof snapshot.threads)[number]>>(null);
   const pendingRestoreRef = useRef<number | null>(null);
   const viewportHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- refresh relative activity clock periodically while active and on foreground return
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    function start() {
+      if (timer !== null) return;
+      timer = setInterval(() => setNowMs(Date.now()), 60_000);
+    }
+    function stop() {
+      if (timer === null) return;
+      clearInterval(timer);
+      timer = null;
+    }
+    if (AppState.currentState === "active") start();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        setNowMs(Date.now());
+        start();
+      } else {
+        stop();
+      }
+    });
+    return () => {
+      stop();
+      sub.remove();
+    };
+  }, []);
 
   function tryRestoreList() {
     const target = pendingRestoreRef.current;
@@ -81,42 +126,62 @@ export function ThreadListContent({
     listRef.current?.getScrollResponder()?.scrollTo({ y: target, animated: false });
   }, [archived, getThreadListOffset]);
 
+  const canOperate = live && operate && transport !== "revoked" && !busy;
+  const canStartNew = operate && transport !== "revoked";
+
   return (
     <View
       style={{
         flex: 1,
         paddingTop: inSidebar ? insets.top : 0,
-        paddingBottom: insets.bottom,
         paddingLeft: insets.left,
         paddingRight: inSidebar ? 0 : insets.right,
       }}
     >
-      <View style={[styles.page, { gap: 12, flex: 1 }]}>
+      <View style={[styles.page, { gap: 12, flex: 1, paddingTop: 12, paddingBottom: 0 }]}>
         {inSidebar && (
-          <View style={[styles.row, { justifyContent: "space-between" }]}>
-            <Copy kind="title" accessibilityRole="header">
+          <View style={[styles.row, { justifyContent: "space-between", flexWrap: "nowrap" }]}>
+            <Copy
+              kind="title"
+              accessibilityRole="header"
+              numberOfLines={1}
+              style={{ flexShrink: 1 }}
+            >
               Threads
             </Copy>
-            {onSettings && (
-              <IconButton
-                icon="gearshape"
-                accessibilityLabel="Settings"
-                variant="plain"
-                onPress={onSettings}
-              />
-            )}
+            <View style={[styles.row, { gap: 0, flexWrap: "nowrap", flexShrink: 0 }]}>
+              {canStartNew && (
+                <IconButton
+                  icon="square.and.pencil"
+                  accessibilityLabel={drafts.has("new") ? "Continue new thread" : "New thread"}
+                  variant="plain"
+                  onPress={onNewThread}
+                />
+              )}
+              {onSettings && (
+                <IconButton
+                  icon="gearshape"
+                  accessibilityLabel="Settings"
+                  variant="plain"
+                  onPress={onSettings}
+                />
+              )}
+            </View>
           </View>
         )}
         <Status />
-        <View style={styles.row}>
-          <Action title="Current" selected={!archived} onPress={() => setArchived(false)} />
-          <Action title="Archived" selected={archived} onPress={() => setArchived(true)} />
-        </View>
+        <SegmentedControl
+          options={THREAD_FILTER_OPTIONS}
+          value={archived ? "archived" : "current"}
+          onChange={(next) => setArchived(next === "archived")}
+        />
+        <Notice text={error} />
         <SectionList
           ref={listRef}
           sections={grouped(snapshot, archived)}
           keyExtractor={(item) => item.id}
           stickySectionHeadersEnabled={false}
+          contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
           onLayout={(event) => {
             viewportHeightRef.current = event.nativeEvent.layout.height;
             tryRestoreList();
@@ -140,31 +205,90 @@ export function ThreadListContent({
             contentHeightRef.current = contentHeight;
             tryRestoreList();
           }}
-          renderSectionHeader={({ section }) => (
-            <Copy
-              kind="label"
-              accessibilityRole="header"
-              style={{ marginTop: 16, marginBottom: 4 }}
-            >
-              {section.title}
-            </Copy>
-          )}
-          renderItem={({ item }) => {
-            const detail = [activity(item), drafts.has("thread:" + item.id) && "Draft", item.model]
+          renderSectionHeader={({ section }) => <SectionHeader title={section.title} topSpacing />}
+          renderItem={({ item, index, section }) => {
+            const hasDraft = drafts.has("thread:" + item.id);
+            const timestamp = relativeActivity(item.updated, nowMs);
+            const subtitle = [item.model, hasDraft && "Draft", timestamp]
               .filter(Boolean)
               .join(" · ");
+            const statusText = activity(item);
+            const needsAttention = item.pending.length > 0;
+            const waitingDesktop = !needsAttention && item.desktop_waiting.length > 0;
+            const leading = item.unread ? (
+              <StatusDot tone="unread" />
+            ) : needsAttention || waitingDesktop ? (
+              <StatusDot tone="warn" />
+            ) : item.working ? (
+              <StatusDot tone="working" />
+            ) : undefined;
+            const statusPill = needsAttention ? (
+              <StatusPill label="Needs you" tone="warn" />
+            ) : waitingDesktop ? (
+              <StatusPill label="Desktop" tone="warn" />
+            ) : item.working ? (
+              <StatusPill label="Working" tone="working" />
+            ) : undefined;
+
+            const swipeActions: SwipeAction[] = canOperate
+              ? [
+                  ...(!item.unread && !item.archived
+                    ? [
+                        {
+                          id: "mark_unread",
+                          label: "Unread",
+                          icon: "envelope.badge",
+                          tone: "accent" as const,
+                          onPress: () => {
+                            if (selectedThreadId === item.id) onLeaveThread?.(item.id);
+                            void run(async () => {
+                              await machine.request({ type: "mark_unread", thread: item.id });
+                            });
+                          },
+                        },
+                      ]
+                    : []),
+                  {
+                    id: "archive",
+                    label: item.archived ? "Restore" : "Archive",
+                    icon: item.archived ? "tray.and.arrow.up" : "archivebox",
+                    tone: "neutral" as const,
+                    onPress: () =>
+                      void run(async () => {
+                        await machine.request({
+                          type: "archive",
+                          thread: item.id,
+                          archived: !item.archived,
+                        });
+                        if (!item.archived && selectedThreadId === item.id) {
+                          onLeaveThread?.(item.id);
+                        }
+                      }),
+                  },
+                ]
+              : [];
+
             return (
-              <Action
-                title={item.title || "Untitled thread"}
-                selected={inSidebar && selectedThreadId === item.id}
-                onPress={() => onSelectThread(item.id)}
-              >
-                {detail && <Copy kind="note">{detail}</Copy>}
-              </Action>
+              <GroupedItemFrame first={index === 0} last={index === section.data.length - 1}>
+                <SwipeableRow actions={swipeActions} disabled={!canOperate}>
+                  <ListRow
+                    title={item.title || "Untitled thread"}
+                    subtitle={subtitle || undefined}
+                    statusLabel={statusText || undefined}
+                    leading={leading}
+                    meta={inSidebar ? statusPill : undefined}
+                    trailing={inSidebar ? undefined : statusPill}
+                    selected={inSidebar ? selectedThreadId === item.id : undefined}
+                    selectionStyle={inSidebar ? "highlight" : "checkmark"}
+                    chevron={!inSidebar}
+                    onPress={() => onSelectThread(item.id)}
+                  />
+                </SwipeableRow>
+              </GroupedItemFrame>
             );
           }}
           ListEmptyComponent={
-            <Copy kind="note">
+            <Copy kind="note" style={{ paddingHorizontal: 8, paddingTop: 12 }}>
               {!live
                 ? "No saved threads here."
                 : archived
@@ -175,13 +299,6 @@ export function ThreadListContent({
             </Copy>
           }
         />
-        {operate && transport !== "revoked" && (
-          <Action
-            title={drafts.has("new") ? "Continue new thread" : "New thread"}
-            primary
-            onPress={onNewThread}
-          />
-        )}
       </View>
     </View>
   );
@@ -191,8 +308,10 @@ export function Threads({ navigation }: Screen<"Threads">) {
   const { drafts, operate, transport } = useMachine();
   const { metrics, toggleSidebar } = useWorkspaceLayout();
   const insets = useSafeAreaInsets();
+  const canStartNew = operate && transport !== "revoked";
+  const newLabel = drafts.has("new") ? "Continue new thread" : "New thread";
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync Settings or Sidebar toggle into native navigation header
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync Settings, New thread, or Sidebar toggle into native navigation header
   useLayoutEffect(() => {
     navigation.setOptions({
       title: metrics.showSidebar ? "" : "Threads",
@@ -208,9 +327,33 @@ export function Threads({ navigation }: Screen<"Threads">) {
         : undefined,
       headerRight: metrics.showSidebar
         ? undefined
-        : () => <Action title="Settings" onPress={() => openSettings(navigation)} />,
+        : () => (
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              {canStartNew && (
+                <IconButton
+                  icon="square.and.pencil"
+                  accessibilityLabel={newLabel}
+                  variant="plain"
+                  onPress={() => openNewThread(navigation)}
+                />
+              )}
+              <IconButton
+                icon="gearshape"
+                accessibilityLabel="Settings"
+                variant="plain"
+                onPress={() => openSettings(navigation)}
+              />
+            </View>
+          ),
     });
-  }, [navigation, metrics.showSidebar, metrics.canToggleSidebar, toggleSidebar]);
+  }, [
+    navigation,
+    metrics.showSidebar,
+    metrics.canToggleSidebar,
+    toggleSidebar,
+    canStartNew,
+    newLabel,
+  ]);
 
   if (metrics.showSidebar) {
     return (

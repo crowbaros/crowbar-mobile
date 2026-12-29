@@ -27,7 +27,12 @@ import { InspectorView } from "../features/Inspector";
 import { Pair, Settings } from "../features/Pair";
 import { ThreadListContent, Threads, Thread } from "../features/Threads";
 import { New, Options } from "../features/Options";
-import { openNewThreadFromRoot, openSettingsFromRoot, selectThreadFromRoot } from "./navigation";
+import {
+  leaveThreadFromRoot,
+  openNewThreadFromRoot,
+  openSettingsFromRoot,
+  selectThreadFromRoot,
+} from "./navigation";
 import { baseHeaderOptions, modalRoute, pageRoute, sheetRoute } from "./routeOptions";
 import type { Routes } from "./routes";
 import { activeThreadFromState, hasModalRoute } from "./state";
@@ -41,10 +46,12 @@ export function App() {
 
 function SidebarPane({
   onSelectThread,
+  onLeaveThread,
   onNewThread,
   onSettings,
 }: {
   readonly onSelectThread: (id: string) => void;
+  readonly onLeaveThread: (id: string) => void;
   readonly onNewThread: () => void;
   readonly onSettings: () => void;
 }) {
@@ -57,6 +64,7 @@ function SidebarPane({
         closeSidebar();
         onSelectThread(id);
       }}
+      onLeaveThread={onLeaveThread}
       onNewThread={() => closeInspectorAndRun(onNewThread)}
       onSettings={() => closeInspectorAndRun(onSettings)}
     />
@@ -221,6 +229,7 @@ export function Workspace({
               machine ? (
                 <SidebarPane
                   onSelectThread={(id) => selectThreadFromRoot(navigation, id)}
+                  onLeaveThread={(id) => leaveThreadFromRoot(navigation, id)}
                   onNewThread={() => openNewThreadFromRoot(navigation)}
                   onSettings={() => openSettingsFromRoot(navigation)}
                 />

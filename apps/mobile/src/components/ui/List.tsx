@@ -1,7 +1,45 @@
-import { Children, Fragment, isValidElement, useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Children, Fragment, isValidElement, useContext, useState, type ReactNode } from "react";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type AccessibilityActionEvent,
+  type AccessibilityActionInfo,
+} from "react-native";
 import { fonts, radius, spacing, useTheme } from "../../design/tokens";
 import { SFSymbol } from "./NativeControls";
+import { SwipeAccessibilityContext } from "./SwipeableRow";
+
+export function SectionHeader({
+  title,
+  trailing,
+  topSpacing = false,
+}: {
+  readonly title?: string;
+  readonly trailing?: ReactNode;
+  readonly topSpacing?: boolean;
+}) {
+  const theme = useTheme();
+  if (!title && !trailing) return null;
+  return (
+    <View style={[listStyles.sectionHeader, topSpacing && listStyles.sectionHeaderTopSpacing]}>
+      {title ? (
+        <Text
+          accessibilityRole="header"
+          numberOfLines={1}
+          style={[listStyles.sectionTitle, { color: theme.text.muted }]}
+        >
+          {title}
+        </Text>
+      ) : (
+        <View style={{ flex: 1 }} />
+      )}
+      {trailing}
+    </View>
+  );
+}
 
 export function ListSection({
   title,
@@ -20,22 +58,7 @@ export function ListSection({
 
   return (
     <View style={listStyles.section}>
-      {(title || trailing) && (
-        <View style={listStyles.sectionHeader}>
-          {title ? (
-            <Text
-              accessibilityRole="header"
-              numberOfLines={1}
-              style={[listStyles.sectionTitle, { color: theme.text.muted }]}
-            >
-              {title}
-            </Text>
-          ) : (
-            <View style={{ flex: 1 }} />
-          )}
-          {trailing}
-        </View>
-      )}
+      <SectionHeader title={title} trailing={trailing} />
       <View
         style={[
           listStyles.card,
@@ -67,6 +90,44 @@ export function ListSection({
   );
 }
 
+export function GroupedItemFrame({
+  first,
+  last,
+  children,
+}: {
+  readonly first: boolean;
+  readonly last: boolean;
+  readonly children: ReactNode;
+}) {
+  const theme = useTheme();
+  const cardBg = theme.mode === "Light" ? theme.bg.elevated : theme.bg.surface;
+  return (
+    <View
+      style={[
+        listStyles.groupedItem,
+        {
+          backgroundColor: cardBg,
+          borderColor: theme.border.subtle,
+          borderTopLeftRadius: first ? radius.lg : 0,
+          borderTopRightRadius: first ? radius.lg : 0,
+          borderBottomLeftRadius: last ? radius.lg : 0,
+          borderBottomRightRadius: last ? radius.lg : 0,
+          borderTopWidth: first ? StyleSheet.hairlineWidth : 0,
+          borderBottomWidth: last ? StyleSheet.hairlineWidth : 0,
+        },
+      ]}
+    >
+      {children}
+      {!last ? (
+        <View
+          style={[listStyles.divider, { backgroundColor: theme.border.subtle }]}
+          accessibilityElementsHidden
+        />
+      ) : null}
+    </View>
+  );
+}
+
 export function ListRow({
   title,
   subtitle,
@@ -78,11 +139,14 @@ export function ListRow({
   chevron = false,
   selected,
   showCheckmark = true,
+  selectionStyle = "checkmark",
   tone = "default",
   disabled = false,
   onPress,
   accessibilityLabel,
   accessibilityHint,
+  accessibilityActions,
+  onAccessibilityAction,
 }: {
   readonly title: string;
   readonly subtitle?: string;
@@ -94,20 +158,35 @@ export function ListRow({
   readonly chevron?: boolean;
   readonly selected?: boolean;
   readonly showCheckmark?: boolean;
+  readonly selectionStyle?: "checkmark" | "highlight";
   readonly tone?: "default" | "destructive";
   readonly disabled?: boolean;
   readonly onPress?: () => void;
   readonly accessibilityLabel?: string;
   readonly accessibilityHint?: string;
+  readonly accessibilityActions?: ReadonlyArray<AccessibilityActionInfo>;
+  readonly onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
 }) {
   const theme = useTheme();
+  const swipeA11y = useContext(SwipeAccessibilityContext);
   const { fontScale } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
+  const resolvedActions = accessibilityActions ?? swipeA11y?.accessibilityActions;
+  const resolvedActionHandler = onAccessibilityAction ?? swipeA11y?.onAccessibilityAction;
   const stackDetail = fontScale >= 1.4;
   const titleColor = tone === "destructive" ? theme.status.danger : theme.text.primary;
+  const showSelectedCheck = Boolean(selected) && showCheckmark && selectionStyle === "checkmark";
+  const showSelectedHighlight = Boolean(selected) && selectionStyle === "highlight";
+  const selectedBg = showSelectedHighlight ? theme.bg.accentSurface : "transparent";
 
   const content = (
     <View style={[listStyles.rowContent, disabled && listStyles.disabled]}>
+      {showSelectedHighlight ? (
+        <View
+          accessibilityElementsHidden
+          style={[listStyles.selectedBar, { backgroundColor: theme.accent }]}
+        />
+      ) : null}
       {leading ? <View style={listStyles.leading}>{leading}</View> : null}
       <View style={listStyles.textColumn}>
         <Text style={[listStyles.rowTitle, { color: titleColor }]} numberOfLines={2}>
@@ -124,6 +203,7 @@ export function ListRow({
             {detail}
           </Text>
         ) : null}
+        {trailing && stackDetail ? <View style={listStyles.metaRow}>{trailing}</View> : null}
       </View>
       {detail && !stackDetail ? (
         <Text
@@ -134,8 +214,8 @@ export function ListRow({
           {detail}
         </Text>
       ) : null}
-      {trailing}
-      {selected && showCheckmark ? (
+      {trailing && !stackDetail ? <View style={listStyles.trailing}>{trailing}</View> : null}
+      {showSelectedCheck ? (
         <SFSymbol name="checkmark" size={16} weight="semibold" tone="accent" />
       ) : null}
       {chevron ? <SFSymbol name="chevron.right" size={13} weight="semibold" tone="muted" /> : null}
@@ -155,7 +235,9 @@ export function ListRow({
         accessible
         accessibilityLabel={computedLabel}
         accessibilityState={computedState}
-        style={listStyles.rowContainer}
+        accessibilityActions={resolvedActions}
+        onAccessibilityAction={resolvedActionHandler}
+        style={[listStyles.rowContainer, { backgroundColor: selectedBg }]}
       >
         {content}
       </View>
@@ -168,6 +250,8 @@ export function ListRow({
       accessibilityLabel={computedLabel}
       accessibilityHint={accessibilityHint}
       accessibilityState={computedState}
+      accessibilityActions={resolvedActions}
+      onAccessibilityAction={resolvedActionHandler}
       disabled={disabled}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
@@ -175,7 +259,7 @@ export function ListRow({
       style={({ pressed }) => [
         listStyles.rowContainer,
         {
-          backgroundColor: pressed && !disabled ? theme.bg.pressed : "transparent",
+          backgroundColor: pressed && !disabled ? theme.bg.pressed : selectedBg,
           outlineColor: theme.focus,
           outlineWidth: focused ? 2 : 0,
           outlineOffset: -2,
@@ -235,6 +319,10 @@ const listStyles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     gap: spacing.sm,
   },
+  sectionHeaderTopSpacing: {
+    marginTop: spacing.lg,
+    marginBottom: spacing.xs + 2,
+  },
   sectionTitle: {
     fontFamily: fonts.label,
     fontSize: 13,
@@ -253,6 +341,12 @@ const listStyles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
+  groupedItem: {
+    borderCurve: "continuous",
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    overflow: "hidden",
+  },
   divider: {
     height: StyleSheet.hairlineWidth,
     marginLeft: spacing.lg,
@@ -268,11 +362,24 @@ const listStyles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
+  selectedBar: {
+    position: "absolute",
+    left: 0,
+    top: spacing.xs,
+    bottom: spacing.xs,
+    width: 3,
+    borderRadius: radius.pill,
+  },
   disabled: {
     opacity: 0.45,
   },
   leading: {
     alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  trailing: {
+    alignItems: "flex-end",
     justifyContent: "center",
     flexShrink: 0,
   },

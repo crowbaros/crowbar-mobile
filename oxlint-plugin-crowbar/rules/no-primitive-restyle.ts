@@ -15,6 +15,7 @@ const OWNED_PRIMITIVES = new Set([
   "Copy",
   "DisclosureRow",
   "Field",
+  "GroupedItemFrame",
   "HeaderMenuButton",
   "IconButton",
   "ListChoiceRow",
@@ -25,11 +26,13 @@ const OWNED_PRIMITIVES = new Set([
   "Page",
   "PromptCard",
   "Row",
+  "SectionHeader",
   "SegmentedControl",
   "SFSymbol",
   "StatusDot",
   "StatusPill",
   "Surface",
+  "SwipeableRow",
 ]);
 
 const CHROME_KEYS = new Set([
