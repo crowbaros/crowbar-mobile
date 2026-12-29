@@ -311,31 +311,31 @@ test("router state helpers detect active thread, modal presence, and normalize t
   assert.equal(activeThreadFromState({ routes: [root, threadA, draft] }), null);
   assert.equal(hasModalRoute({ routes: [root, threadA, draft] }), false);
 
-  assert.deepEqual(resetAfterThread([root, threadA], "t-1", { next: "t-2" }, "thread-a")?.routes, [
-    root,
-    { name: "Thread", params: { id: "t-2", auto: true } },
-  ]);
   assert.deepEqual(
-    resetAfterThread([root, threadA], "t-1", { next: null, archiving: "t-1" }, "thread-a")?.routes,
-    [{ ...root, params: { archiving: "t-1" } }],
+    resetAfterThread([root, threadA], "t-1", { next: ["t-2"] }, "thread-a")?.routes,
+    [root, { name: "Thread", params: { id: "t-2", auto: true } }],
+  );
+  assert.deepEqual(
+    resetAfterThread([root, threadA], "t-1", { next: [], archiving: "t-1" }, "thread-a")?.routes,
+    [{ ...root, params: { archiving: ["t-1"] } }],
   );
   const advanced = resetAfterThread(
     [root, threadA],
     "t-1",
-    { next: "t-2", archiving: "t-1" },
+    { next: ["t-2"], archiving: "t-1" },
     "thread-a",
   )!;
-  assert.deepEqual(advanced.routes[0], { ...root, params: { archiving: "t-1" } });
+  assert.deepEqual(advanced.routes[0], { ...root, params: { archiving: ["t-1"] } });
   const narrowed = resetWithoutAuto(advanced.routes)!;
   assert.deepEqual(resetToThreadRoutes(narrowed.routes, "t-2", true).routes, advanced.routes);
   assert.deepEqual(
-    resetAfterThread([root, threadA, draft], "t-1", { next: "t-2" }, "thread-a")?.routes,
+    resetAfterThread([root, threadA, draft], "t-1", { next: ["t-2"] }, "thread-a")?.routes,
     [root, draft],
     "leaving a thread under an open draft keeps the draft",
   );
-  assert.equal(resetAfterThread([root, threadA], "t-2", { next: "t-3" }, "thread-a"), null);
+  assert.equal(resetAfterThread([root, threadA], "t-2", { next: ["t-3"] }, "thread-a"), null);
   assert.equal(
-    resetAfterThread([root, threadA], "t-1", { next: "t-2" }, "older-visit"),
+    resetAfterThread([root, threadA], "t-1", { next: ["t-2"] }, "older-visit"),
     null,
     "a late reply never moves a reopened thread",
   );
@@ -362,32 +362,41 @@ test("wide layouts fill the detail pane in the order the list shows", () => {
   const list = [row("a1", "a", 9), row("b1", "b", 8), row("a2", "a", 7), row("old", "a", 10, true)];
 
   assert.equal(rootSelection(snapshot(...list), undefined).open, "a1");
-  assert.equal(threadExit(snapshot(...list), "a1", "archive", true)?.next, "a2");
-  assert.equal(threadExit(snapshot(...list), "a2", "unread", true)?.next, "b1");
-  assert.equal(threadExit(snapshot(...list), "b1", "archive", true)?.next, "a2");
-  assert.equal(threadExit(snapshot(...list), "a1", "archive", false)?.next, null);
+  assert.equal(threadExit(snapshot(...list), "a1", "archive", true)?.next[0], "a2");
+  assert.equal(threadExit(snapshot(...list), "a2", "unread", true)?.next[0], "b1");
+  assert.equal(threadExit(snapshot(...list), "b1", "archive", true)?.next[0], "a2");
+  assert.equal(threadExit(snapshot(...list), "a1", "archive", false)?.next[0], undefined);
 
   const confirmed = list.map((t) => (t.id === "a1" ? { ...t, archived: true } : t));
   assert.equal(
-    threadExit(snapshot(...confirmed), "a1", "archive", true)?.next,
+    threadExit(snapshot(...confirmed), "a1", "archive", true)?.next[0],
     "a2",
     "the archive event may arrive before the reply",
   );
 
   assert.equal(threadExit(snapshot(...list), "old", "restore", true), null);
   assert.deepEqual(threadExit(snapshot(...list), "old", "restore", false), {
-    next: null,
+    next: [],
     archiving: undefined,
   });
 
   const only = snapshot(row("a1", "a", 9));
-  assert.equal(threadExit(only, "a1", "unread", true)?.next, "a1");
-  assert.equal(threadExit(only, "a1", "archive", true)?.next, null);
-  assert.deepEqual(rootSelection(only, "a1"), { open: null, archived: false });
-  assert.deepEqual(rootSelection(snapshot(row("a1", "a", 9, true)), "a1"), {
+  assert.equal(threadExit(only, "a1", "unread", true)?.next[0], "a1");
+  assert.equal(threadExit(only, "a1", "archive", true)?.next[0], undefined);
+  assert.deepEqual(rootSelection(only, ["a1"]), { open: null, pending: ["a1"], settled: false });
+  assert.deepEqual(rootSelection(snapshot(row("a1", "a", 9, true)), ["a1"]), {
     open: null,
-    archived: true,
+    pending: [],
+    settled: true,
   });
+
+  const two = snapshot(row("a1", "a", 9), row("a2", "a", 7));
+  const root = { key: "threads-root", name: "Threads", params: { archiving: ["a1"] } };
+  const open = { key: "thread-a2", name: "Thread", params: { id: "a2", auto: true } };
+  const leave = (reason: "archive" | "unread") =>
+    resetAfterThread([root, open], "a2", threadExit(two, "a2", reason, true)!, "thread-a2")?.routes;
+  assert.deepEqual(leave("archive"), [{ ...root, params: { archiving: ["a1", "a2"] } }]);
+  assert.deepEqual(leave("unread")?.at(-1), { name: "Thread", params: { id: "a2", auto: true } });
 });
 
 test("inspector text loader rejects stale page-0 responses and preserves pages across reconnect", async () => {

@@ -18,7 +18,7 @@ export function useAutoSelect({ navigation, route }: Screen<"Threads">) {
   const { incoming } = useSession();
   const { metrics } = useWorkspaceLayout();
   const focused = useIsFocused();
-  const { open, archived } = rootSelection(snapshot, route.params?.archiving);
+  const { open, pending, settled } = rootSelection(snapshot, route.params?.archiving);
   const wide = metrics.showSidebar;
   const target = wide && focused && !incoming ? open : null;
 
@@ -26,8 +26,8 @@ export function useAutoSelect({ navigation, route }: Screen<"Threads">) {
   useEffect(() => {
     if (!wide) closeAutoThread(navigation);
     if (target) autoSelectThread(navigation, target);
-    else if (archived) navigation.setParams({ archiving: undefined });
-  }, [navigation, wide, target, archived]);
+    else if (settled) navigation.setParams({ archiving: pending.length ? pending : undefined });
+  }, [navigation, wide, target, settled, pending]);
 
   return { pending: open !== null };
 }

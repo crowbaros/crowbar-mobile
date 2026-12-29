@@ -30,7 +30,8 @@ export function hasModalRoute(state: RouteState): boolean {
 }
 
 export type ThreadExit = {
-  readonly next: string | null;
+  /** Threads to open instead, best first. */
+  readonly next: readonly string[];
   readonly archiving?: string;
 };
 
@@ -41,14 +42,23 @@ function stateOf(routes: ResetRoute[]): ResetState {
   return { index: routes.length - 1, routes };
 }
 
+/** Archives the snapshot has yet to confirm, so nothing reopens those threads meanwhile. */
+function pendingArchives(
+  routes: readonly RouteEntry[] | undefined,
+  archiving?: string,
+): readonly string[] {
+  const root = routes?.find((entry) => entry.name === "Threads");
+  const pending = (root?.params as Routes["Threads"])?.archiving ?? [];
+  return archiving && !pending.includes(archiving) ? [...pending, archiving] : pending;
+}
+
 function rootRoute(routes: readonly RouteEntry[] | undefined, archiving?: string): ResetRoute {
   const root = routes?.find((entry) => entry.name === "Threads");
-  // Kept until the snapshot confirms the archive, so nothing reopens that thread meanwhile.
-  const pending = archiving ?? (root?.params as Routes["Threads"])?.archiving;
+  const pending = pendingArchives(routes, archiving);
   return {
     ...(root?.key ? { key: root.key } : {}),
     name: "Threads",
-    ...(pending ? { params: { archiving: pending } } : {}),
+    ...(pending.length > 0 ? { params: { archiving: pending } } : {}),
   };
 }
 
@@ -78,7 +88,9 @@ export function resetAfterThread(
   const at = routes.findIndex((entry) => threadId(entry) === id && entry.key === routeKey);
   if (at < 0) return null;
   const above = routes.slice(at + 1).filter(isNamed);
-  if (above.length === 0 && next) return resetToThreadRoutes(routes, next, true, archiving);
+  const pending = pendingArchives(routes, archiving);
+  const open = next.find((candidate) => !pending.includes(candidate));
+  if (above.length === 0 && open) return resetToThreadRoutes(routes, open, true, archiving);
   return stateOf([rootRoute(routes, archiving), ...above]);
 }
 
