@@ -239,6 +239,11 @@ test("the dock never offers half a decision button, and never takes the composer
         assert.deepEqual([closed.card, closed.composer], [false, true], at);
       }
 
+  // "Send privately" takes two lines, 159pt high, at the largest text size.
+  const largest = { composer: 145, fontScale: 3.571, collapsed: false, focus: "composer" } as const;
+  assert.equal(arrangeDock({ ...largest, room: 430 }).card, false);
+  assert.ok(leastCard(3.571) - 44 - 23 * 3.571 - 28 >= 158.8);
+
   const phone = { composer, fontScale: 1, collapsed: false };
   // Sideways with the keyboard up, not even a chip fits above the composer.
   assert.equal(arrangeDock({ ...phone, room: 106, focus: "composer" }).chip, "beside");

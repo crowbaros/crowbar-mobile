@@ -20,7 +20,9 @@ export const statusHeight = (fontScale: number) => 20 * Math.min(fontScale, 2) +
 
 /** The header, a line of text and one whole button. A card with less than this isn't worth showing. */
 export function leastCard(fontScale: number) {
-  const button = Math.max(44, 20 * fontScale + 16);
+  // Large text breaks most labels in two.
+  const lines = fontScale >= 2 ? 2 : 1;
+  const button = Math.max(44, 20 * fontScale * lines + 16);
   return CARD_HEADER + leastText(fontScale) + FOOTER_PADDING + button;
 }
 
