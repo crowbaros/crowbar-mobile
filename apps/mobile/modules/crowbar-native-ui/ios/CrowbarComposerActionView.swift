@@ -85,6 +85,7 @@ final class CrowbarComposerActionView: ExpoView {
     spinner.color = symbolColor
     if loading { spinner.startAnimating() } else { spinner.stopAnimating() }
     button.isEnabled = !disabled && !loading
+    if !button.isEnabled { cancelled() }
     button.accessibilityLabel = label
     button.menu = crowbarMenu(title: "", items: menuItems) { [weak self] id in
       self?.onMenuSelect(["id": id])

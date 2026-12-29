@@ -102,24 +102,24 @@ export function ComposerBar({
   const [row, setRow] = useState(0);
   const [chipSize, setChipSize] = useState({ width: 0, height: ACTION_SIZE });
   const [placeholderWidth, setPlaceholderWidth] = useState(0);
-  const [draft, setDraft] = useState<{ width: number; breaks: boolean } | null>(null);
+  const [draftWidth, setDraftWidth] = useState<number | null>(null);
   const [form, setForm] = useState<ComposerForm>(
     value.length > 24 || value.includes("\n") ? "stacked" : "row",
   );
 
   // The next draft must not be judged by the width of the one that was sent.
-  if (!value && draft) setDraft(null);
+  if (!value && draftWidth !== null) setDraftWidth(null);
   // Without a draft the placeholder's width is already known, so a send that clears many lines
   // changes the height and the form in one commit.
-  const text = value ? draft : { width: placeholderWidth, breaks: false };
+  const text = value ? draftWidth : placeholderWidth;
   const measured = row > 0 && chipSize.width > 0 && placeholderWidth > 0 && text !== null;
   const wanted = measured
     ? composerForm(form, {
         row,
         chip: chipSize.width,
-        text: text.width,
+        text,
         padding: 2 * spacing.sm,
-        breaks: text.breaks,
+        breaks: value.includes("\n"),
         fontScale,
       })
     : form;
@@ -145,15 +145,9 @@ export function ComposerBar({
         {value ? (
           <Text
             style={composerStyles.measure}
-            onLayout={({ nativeEvent: { layout } }) =>
-              setDraft({
-                width: layout.width,
-                breaks: layout.height > 1.5 * TEXT_LINE * fontScale,
-              })
-            }
+            onLayout={({ nativeEvent }) => setDraftWidth(nativeEvent.layout.width)}
           >
-            {/* A line break at the end has no height of its own without something after it. */}
-            {value.slice(0, MEASURED_LENGTH) + "\u200b"}
+            {value.slice(0, MEASURED_LENGTH)}
           </Text>
         ) : null}
       </View>
