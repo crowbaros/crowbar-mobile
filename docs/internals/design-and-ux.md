@@ -34,6 +34,13 @@ Crowbar mobile supports **System, Light, and Dark** appearances. (Warm Paper is 
 - **Contrast and touch targets:** Minimum 4.5:1 for text (including muted text carrying meaning), 3:1 for icons, borders, and focus rings; minimum `44×44pt` touch targets for interactive controls; respect iOS Dynamic Type without clipping.
 - **Copy:** Sentence case for headings, labels, and actions. Verbs that name the action (_"Archive thread"_, _"Forget machine"_, never _"OK"_). Errors state what happened and what to do next without blaming the user.
 
+## Conversation text
+
+- The Agent's prose is full width with no box. What the person wrote sits in a quiet bubble on the trailing side.
+- **Prose and code have separate selections.** One native selection runs through all the prose between two code blocks or tables. A code block has its own, because it scrolls sideways and has a Copy button for the whole block.
+- Code inside a list item is lifted to the top level (`features/listCode.ts`), since the renderer can only draw plain text inside a list. The numbering carries on after it.
+- Anything a reader opened in a transcript row lives outside the row (`features/openRows.ts`), because rows unmount when they scroll away.
+
 ## Banned "button soup" anti-patterns
 
 The original prototype built every screen out of one generic `<Action>` button. Never repeat that pattern:

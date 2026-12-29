@@ -27,7 +27,7 @@ export function MessageBubble({
   return (
     <View style={[bubbleStyles.bubble, { backgroundColor: theme.bg.surface }]}>
       <View style={{ maxHeight, overflow: "hidden" }}>
-        <SelectableText>{text}</SelectableText>
+        <SelectableText text={text} />
       </View>
       {expanded !== undefined ? (
         <View style={bubbleStyles.more}>

@@ -18,6 +18,18 @@ Private credential prompts have strict invariants enforced in code review and li
 - Values must clear immediately on submit, decline, and component unmount.
 - Desktop-only approvals (`root_ask`, `window_share`) are never answerable from the phone; UI renders passive status only.
 
+## Agent text is untrusted
+
+An answer comes from a model that may have read hostile text, so rendering it must not contact anyone or act on its own.
+
+- **Images are never loaded.** An image URL can carry private data to its host. The parser turns every image into a link, so no image node exists for native code to fetch.
+- **Links open only on a tap, and only `http`, `https`, and `mailto`** (`features/links.ts`). Every other scheme is refused and shown to the reader, including Crowbar's own. There are no link previews, which would fetch the page on a long press.
+- **Raw HTML is shown as text.**
+
+These rest on `patches/react-native-enriched-markdown@1.2.0.patch`, because upstream loads images, drops HTML blocks, and lets UIKit open links itself. pnpm refuses to install if the version moves without the patch. When upgrading, carry the patch over and repeat the checks in the `markdown` preview scene.
+
+**Never allow that package's install script.** It downloads tree-sitter grammars from npm by version with no hash to check them against, and they would be compiled into the app. Highlighting uses `@codemirror/legacy-modes` instead, pinned by the lockfile like any other dependency.
+
 ## Preview build isolation
 
 - The scripted simulator preview (`apps/mobile/src/preview/`) is gated on `APP_VARIANT !== "production"` and `EXPO_PUBLIC_CROWBAR_PREVIEW === "1"`.

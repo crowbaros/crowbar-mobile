@@ -4,6 +4,7 @@ import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { CopyButton } from "./CopyButton";
 import { createHighlighter, languageLabel, type CodeChunk } from "./highlight";
 import { SFSymbol } from "./NativeControls";
+import { Copy } from "./primitives";
 import { SelectableText } from "./SelectableText";
 
 function Chunk({ spans }: { readonly spans: CodeChunk }) {
@@ -42,11 +43,14 @@ export function FencedCode({
   const label = languageLabel(language);
   // The closing fence arrives a character at a time and is not part of the code.
   const source = growing ? code.replace(/\n[ \t]*(?:`+|~+)$/, "") : code;
-  const text = (
-    <SelectableText code style={codeStyles.code}>
-      {highlight(source).map((spans, index) => (
-        <Chunk key={index} spans={spans} />
-      ))}
+  const colored = highlight(source).map((spans, index) => <Chunk key={index} spans={spans} />);
+  const text = growing ? (
+    <Copy kind="code" style={codeStyles.code}>
+      {colored}
+    </Copy>
+  ) : (
+    <SelectableText code text={source} style={codeStyles.code}>
+      {colored}
     </SelectableText>
   );
 

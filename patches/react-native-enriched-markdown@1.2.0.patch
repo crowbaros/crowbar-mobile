@@ -33,3 +33,61 @@ index 55678501d81b6aa23d2e8aec638bbf510123947a..d6cd5dd4edd86a1e263eaa45121a665c
    if (isGFM) {
      flags |= ENRMRKD_FLAG_TABLES | ENRMRKD_FLAG_TASKLISTS;
    }
+diff --git a/ios/EnrichedMarkdown.mm b/ios/EnrichedMarkdown.mm
+index feaff1d913867d8eb151b3e0e2ef7757a537c5c3..b66f5770e7cddad3175d99658a8bc8c100f2a998 100644
+--- a/ios/EnrichedMarkdown.mm
++++ b/ios/EnrichedMarkdown.mm
+@@ -2013,6 +2013,14 @@ Class<RCTComponentViewProtocol> EnrichedMarkdownCls(void)
+                                    customActions, _selectionMenuConfig, [self selectionCopyHandler]);
+ }
+ 
++// Crowbar: UIKit never opens a link itself. Taps reach JS through onLinkPress, which checks the scheme.
++- (UIAction *)textView:(UITextView *)textView
++    primaryActionForTextItem:(UITextItem *)textItem
++               defaultAction:(UIAction *)defaultAction API_AVAILABLE(ios(17.0))
++{
++  return [UIAction actionWithHandler:^(__kindof UIAction *action){}];
++}
++
+ - (UITextItemMenuConfiguration *)textView:(UITextView *)textView
+              menuConfigurationForTextItem:(UITextItem *)textItem
+                               defaultMenu:(UIMenu *)defaultMenu API_AVAILABLE(ios(17.0))
+diff --git a/ios/segments/ENRMBlockquoteContainerView.mm b/ios/segments/ENRMBlockquoteContainerView.mm
+index 41956f00cb00e15bb6ee98ff08fe97ba4213062f..6bbbc140b0e4dfd288d051a339ef709af56dab0e 100644
+--- a/ios/segments/ENRMBlockquoteContainerView.mm
++++ b/ios/segments/ENRMBlockquoteContainerView.mm
+@@ -574,6 +574,14 @@ static UIEdgeInsets ENRMBlockquoteContentInsets(StyleConfig *config)
+ }
+ 
+ #if !TARGET_OS_OSX
++// Crowbar: UIKit never opens a link itself. Taps reach JS through onLinkPress, which checks the scheme.
++- (UIAction *)textView:(UITextView *)textView
++    primaryActionForTextItem:(UITextItem *)textItem
++               defaultAction:(UIAction *)defaultAction API_AVAILABLE(ios(17.0))
++{
++  return [UIAction actionWithHandler:^(__kindof UIAction *action){}];
++}
++
+ - (UITextItemMenuConfiguration *)textView:(UITextView *)textView
+              menuConfigurationForTextItem:(UITextItem *)textItem
+                               defaultMenu:(UIMenu *)defaultMenu API_AVAILABLE(ios(17.0))
+diff --git a/ios/segments/ENRMTableIOSGridView.m b/ios/segments/ENRMTableIOSGridView.m
+index 7a49023fe493438ee84dd42c10535d1506f6ca4e..2c72b02476961d22828315f6d01035658994ae24 100644
+--- a/ios/segments/ENRMTableIOSGridView.m
++++ b/ios/segments/ENRMTableIOSGridView.m
+@@ -107,9 +107,12 @@
+       if (text.length > 0) {
+         CGRect textRect = CGRectMake(xOffset + _horizontalCellPadding, yOffset + _verticalCellPadding,
+                                      columnWidth - _horizontalCellPadding * 2, rowHeight - _verticalCellPadding * 2);
+-        [text drawWithRect:textRect
+-                   options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
+-                   context:nil];
++        // Crowbar: string drawing paints NSLinkAttributeName in the system blue, whatever its color attribute says.
++        NSMutableAttributedString *drawn = [text mutableCopy];
++        [drawn removeAttribute:NSLinkAttributeName range:NSMakeRange(0, drawn.length)];
++        [drawn drawWithRect:textRect
++                    options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
++                    context:nil];
+       }
+ 
+       xOffset += columnWidth;

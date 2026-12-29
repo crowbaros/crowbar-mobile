@@ -45,6 +45,7 @@ function proseStyle(theme: ThemeTokens, fontScale: number): MarkdownStyle {
     link: { color: theme.accent, underline: true },
     strikethrough: { color: theme.text.muted },
     code: {
+      fontSize: styles.code.fontSize,
       color: theme.text.primary,
       backgroundColor: theme.bg.surface,
       borderColor: theme.border.subtle,
@@ -60,8 +61,9 @@ function proseStyle(theme: ThemeTokens, fontScale: number): MarkdownStyle {
       ...body,
       bulletColor: theme.text.muted,
       markerColor: theme.text.muted,
+      // Bullets, numbers and checkboxes share one column, which grows with the text.
+      markerMinWidth: 24 * fontScale,
       gapWidth: spacing.sm * fontScale,
-      marginLeft: spacing.lg * fontScale,
       itemSpacing: spacing.xs,
     },
     taskList: {
