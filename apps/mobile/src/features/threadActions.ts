@@ -104,7 +104,9 @@ export function useThreadActions() {
   /** Asking for a fork that is not confirmed once more finds the same one, so that is not forgotten. */
   async function forkAt(point: ForkPoint, text: string, open: OpenFork) {
     clear(point.thread);
-    opened(await forks.ask(point, text), open);
+    const fork = await forks.ask(point, text);
+    opened(fork, open);
+    return fork !== null;
   }
 
   return {

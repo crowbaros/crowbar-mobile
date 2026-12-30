@@ -17,6 +17,7 @@ import { openingWords } from "./content";
 import { useWholeText, type TurnRef } from "./disclosures";
 import { ownWords } from "./messageParts";
 import { createReader } from "./quoting";
+import { attachmentsOf } from "./steerPart";
 import { useForkState, useThreadActions, type OpenFork } from "./threadActions";
 import type { CopySource, useTextCopy } from "./TurnCopy";
 
@@ -77,7 +78,7 @@ export function ForkProvider({
     );
 
   /** There is nothing before a thread's first message, so it starts a new thread instead. */
-  function startOver(text: string, hadFiles: boolean) {
+  function startOver(text: string, sayLeft: () => void) {
     const { outbox } = machine;
     const { drafts, newThread, snapshot } = machine.getState();
     if (newThread === "sending" || !outbox.takesMore("new"))
@@ -90,7 +91,7 @@ export function ForkProvider({
       machine.draft("new", text);
       machine.chooseNewThread({ project });
       onNewThread();
-      if (hadFiles) announcePoliteHint("Attachments stay in the original thread.");
+      sayLeft();
     }
     if (!drafts.get("new")?.trim() && !outbox.staged("new").length) return replace();
     ask("Replace your unsent new thread?", "Its text and attachments are removed.", {
@@ -100,19 +101,22 @@ export function ForkProvider({
   }
 
   function edit(turn: TurnRef, part: MessagePart, source: CopySource) {
-    function go(text: string) {
-      const { byId } = machine.threadTurns(thread);
-      if (turn.turn === "1" && part.type === "message")
-        return startOver(text, Boolean(byId.get(turn.turn)?.attachments?.length));
-      void forkAt({ thread, turn: turn.turn, part, before: true }, text, onFork);
+    const record = machine.threadTurns(thread).byId.get(turn.turn);
+    const hadFiles = record !== undefined && attachmentsOf(record, part).length > 0;
+    function sayLeft() {
+      if (hadFiles) announcePoliteHint("Attachments stay in the original thread.");
     }
-    if (!source.source || !source.cut) return go(source.text);
+    async function go(text: string) {
+      if (turn.turn === "1" && part.type === "message") return startOver(text, sayLeft);
+      if (await forkAt({ thread, turn: turn.turn, part, before: true }, text, onFork)) sayLeft();
+    }
+    if (!source.source || !source.cut) return void go(source.text);
     const cut = source;
     void reader.read(
       partName(turn, part),
       (wanted) => readWhole(turn, cut.source, cut, wanted),
       (whole) => {
-        if (whole !== undefined) return go(whole);
+        if (whole !== undefined) return void go(whole);
         ask("Could not load the whole message", "Nothing was forked. Try again.");
       },
     );
