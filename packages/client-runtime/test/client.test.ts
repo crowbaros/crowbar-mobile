@@ -1312,6 +1312,32 @@ test("correcting the clock permits a fresh explicit authentication without retry
   assert.equal(sends, 1);
 });
 
+test("a command that still runs beside an old turn is there again right after a relaunch", async (t) => {
+  const { start, cache, auth } = setup(t);
+  const work = {
+    id: "w",
+    title: "Server",
+    state: "running",
+    preview: "",
+    background: true,
+  } as const;
+  const turns = Array.from({ length: 22 }, (_, i): Turn => ({
+    ...turn,
+    turn: String(i + 1),
+    state: "done",
+    queued: [],
+    rows: i === 0 ? [{ type: "work", at: 0, work }] : [],
+  }));
+  (await start()).receive(initial(1, { ...snapshot, turns }));
+  const { snapshot: saved } = new Client(cache, auth, sampleFiles())
+    .machine(registration.id)
+    .getState();
+  assert.deepEqual(
+    saved.turns.map((row) => row.turn),
+    ["1", ...turns.slice(2).map((row) => row.turn)],
+  );
+});
+
 test("evicting a refreshed turn never uncovers a stale offline copy", async (t) => {
   const { start, machine, cache, auth } = setup(t);
   const socket = await start();
