@@ -304,7 +304,12 @@ export function ComposerBar({
         </View>
         {tray && trayed ? (
           <View collapsable={false}>
-            <ComposerTray {...tray} fontScale={fontScale} />
+            <ComposerTray
+              {...tray}
+              fontScale={fontScale}
+              inset={CAPSULE_PADDING}
+              corner={CAPSULE_RADIUS}
+            />
           </View>
         ) : null}
         {statusHint && hinted ? (

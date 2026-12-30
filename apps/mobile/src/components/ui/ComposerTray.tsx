@@ -30,12 +30,17 @@ export function ComposerTray({
   items,
   locked,
   fontScale,
+  inset,
+  corner,
   onRemove,
 }: {
   readonly items: readonly TrayItem[];
   /** They are on their way, so nothing can be taken out. */
   readonly locked: boolean;
   readonly fontScale: number;
+  /** The capsule's padding and corner. Chips scroll through to its edge, so one that is cut looks cut. */
+  readonly inset: number;
+  readonly corner: number;
   readonly onRemove: (id: string) => void;
 }) {
   const theme = useTheme();
@@ -59,24 +64,21 @@ export function ComposerTray({
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="always"
       onContentSizeChange={reveal}
-      style={[trayStyles.tray, { height: trayHeight(fontScale) - spacing.xs }]}
-      contentContainerStyle={{ gap: GAP }}
+      style={[
+        trayStyles.tray,
+        {
+          height: trayHeight(fontScale) + inset,
+          margin: -inset,
+          marginBottom: 0,
+          borderTopLeftRadius: corner,
+          borderTopRightRadius: corner,
+        },
+      ]}
+      contentContainerStyle={{ gap: GAP, padding: inset, paddingBottom: spacing.xs }}
     >
-      {items.map(({ id, icon, image, title, detail, accessibilityLabel, onPress }) => (
-        <View
-          key={id}
-          style={[
-            trayStyles.chip,
-            { width, backgroundColor: theme.bg.surface, borderColor: theme.border.subtle },
-          ]}
-        >
-          <Pressable
-            accessibilityRole={onPress ? "button" : "text"}
-            accessibilityLabel={accessibilityLabel}
-            disabled={!onPress || locked}
-            onPress={onPress}
-            style={({ pressed }) => [trayStyles.body, { opacity: pressed ? 0.6 : 1 }]}
-          >
+      {items.map(({ id, icon, image, title, detail, accessibilityLabel, onPress }) => {
+        const face = (
+          <>
             <View
               style={[
                 trayStyles.picture,
@@ -117,32 +119,50 @@ export function ComposerTray({
                 </Text>
               ) : null}
             </View>
-          </Pressable>
-          {locked ? null : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Remove ${title}`}
-              onPress={() => onRemove(id)}
-              style={({ pressed }) => [trayStyles.remove, { opacity: pressed ? 0.5 : 1 }]}
-            >
-              <SFSymbol name="xmark" size={11} weight="semibold" tone="muted" />
-            </Pressable>
-          )}
-        </View>
-      ))}
+          </>
+        );
+        return (
+          <View
+            key={id}
+            style={[
+              trayStyles.chip,
+              { width, backgroundColor: theme.bg.surface, borderColor: theme.border.subtle },
+            ]}
+          >
+            {onPress ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={accessibilityLabel}
+                disabled={locked}
+                onPress={onPress}
+                style={({ pressed }) => [trayStyles.body, { opacity: pressed ? 0.6 : 1 }]}
+              >
+                {face}
+              </Pressable>
+            ) : (
+              <View accessible accessibilityLabel={accessibilityLabel} style={trayStyles.body}>
+                {face}
+              </View>
+            )}
+            {locked ? null : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${title}`}
+                onPress={() => onRemove(id)}
+                style={({ pressed }) => [trayStyles.remove, { opacity: pressed ? 0.5 : 1 }]}
+              >
+                <SFSymbol name="xmark" size={11} weight="semibold" tone="muted" />
+              </Pressable>
+            )}
+          </View>
+        );
+      })}
     </ScrollView>
   );
 }
 
 const trayStyles = StyleSheet.create({
-  tray: {
-    marginBottom: spacing.xs,
-    // Follows the capsule's own corner, so a chip that is scrolled halfway out is cut along it.
-    borderRadius: radius.xl,
-    borderCurve: "continuous",
-    overflow: "hidden",
-    flexGrow: 0,
-  },
+  tray: { borderCurve: "continuous", overflow: "hidden", flexGrow: 0 },
   chip: {
     height: "100%",
     flexDirection: "row",
