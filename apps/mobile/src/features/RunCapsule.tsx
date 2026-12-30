@@ -23,7 +23,8 @@ export function RunCapsule({
   readonly latest: ReturnType<typeof useLatestTurn>;
   /** Shared with the composer, so that neither can send a second change. */
   readonly action: ReturnType<typeof useAction>;
-  readonly onStop?: (turn: string) => void;
+  /** `rest` when the turn is over and only what goes on after it is stopped. */
+  readonly onStop?: (turn: string, rest?: "rest") => void;
   /** Shows what waits and what runs beside the turn. */
   readonly onActivity: () => void;
   /** Set while the reader is away from the end. */
@@ -79,7 +80,7 @@ export function RunCapsule({
     const { turns } = machine.getState().snapshot;
     if (machine.threadTurns(thread).ids.at(-1) !== after || !backgroundCount(thread, turns)) return;
     const waits = waitingCount(thread, turns);
-    if (waits === 0 || waits === agreedTo) return onStop?.(after);
+    if (waits === 0 || waits === agreedTo) return onStop?.(after, "rest");
     const messages = waits === 1 ? "The queued message" : `The ${waits} queued messages`;
     Alert.alert(
       "Stop all work?",
