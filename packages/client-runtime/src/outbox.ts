@@ -379,6 +379,10 @@ export class Outbox {
       );
       return "kept";
     }
+    if (target.type === "new" && target.place && !registration.features.includes("projects")) {
+      this.fail(key, "This machine can’t say where a thread works. Update CrowbarOS on it.");
+      return "kept";
+    }
     const held = this.heldBack(key, placeOf(target));
     if (held) {
       this.fail(key, held);
