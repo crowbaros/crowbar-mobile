@@ -314,6 +314,30 @@ test("features are the ones both ends know, and a host from before them still co
   status = 503;
   await assert.rejects(auth.renew(registration), { status: 503 });
   assert.equal(offers.length, 4);
+  platform.post = async (url, headers, body) => {
+    if (!url.endsWith("/negotiate")) return post(url, headers, body);
+    offers.push(JSON.parse(body!));
+    return { status: 200, text: "<html>" };
+  };
+  await assert.rejects(auth.renew(registration));
+  assert.equal(offers.length, 5, "a damaged answer is no refusal of features");
+});
+
+test("an attempt that a newer one replaced never offers less in its place", async () => {
+  const { platform, auth } = server();
+  const registration = await auth.pair(manual);
+  const { post } = platform;
+  const attempt = new AbortController();
+  let offers = 0;
+  platform.post = async (url, headers, body, timeout, signal) => {
+    if (signal?.aborted) throw new Error("aborted");
+    if (!url.endsWith("/negotiate")) return post(url, headers, body);
+    offers++;
+    attempt.abort();
+    return { status: 400, text: "" };
+  };
+  await assert.rejects(auth.renew(registration, attempt.signal));
+  assert.equal(offers, 1);
 });
 
 test("a negotiated unsupported version stops retries, including on foreground", async (t) => {

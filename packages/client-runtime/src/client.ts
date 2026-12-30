@@ -145,6 +145,7 @@ export class MachineClient {
   private pendingDrafts = new Set<string>();
   private sentDrafts = new Set<string>();
   private generation = 0;
+  private attempt?: AbortController;
   private socket?: WebSocket;
   private retry?: Timer;
   private deadline?: Timer;
@@ -396,6 +397,7 @@ export class MachineClient {
     this.flush();
     this.foreground = false;
     this.generation++;
+    this.attempt?.abort();
     this.invalidateReads();
     this.target = undefined;
     clearTimeout(this.retry);
@@ -436,10 +438,12 @@ export class MachineClient {
   private async connect() {
     this.disconnect();
     const generation = this.generation;
+    const attempt = new AbortController();
+    this.attempt = attempt;
     this.update({ transport: "connecting", sync: "cached" });
     this.timeout();
     try {
-      const registration = await this.auth.renew(this.state.registration);
+      const registration = await this.auth.renew(this.state.registration, attempt.signal);
       if (generation !== this.generation) return;
       this.cache.register(registration);
       this.update({ registration });
