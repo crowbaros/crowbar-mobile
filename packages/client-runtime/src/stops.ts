@@ -18,12 +18,14 @@ type StopState =
 /** An end that the person did not ask for. */
 export type StopSurprise =
   | { readonly status: "failed"; readonly kind: StopTarget["kind"]; readonly reason?: string }
-  | { readonly status: "missed" };
+  | { readonly status: "missed"; readonly text: string };
 
 type Machine = Pick<MachineClient, "request" | "history" | "getState" | "subscribe">;
 
 interface Entry {
   readonly target: StopTarget;
+  /** What a message said, as it is gone from its turn by the time that it was missed. */
+  readonly text: string;
   state: StopState;
   /** `unsure` has no answer that settles it, so the turn is read again. */
   step: "asked" | "agreed" | "unsure" | "reading" | "failed";
@@ -61,13 +63,37 @@ function isOpen(turns: readonly Turn[], { kind, thread, id }: StopTarget) {
   );
 }
 
+function textOf(turns: readonly Turn[], { thread, id }: StopTarget) {
+  const own = turns.filter((turn) => turn.thread === thread).flatMap((turn) => turn.queued);
+  return own.find((item) => item.id === id)?.text ?? "";
+}
+
+/** Every command that runs in the background of `thread`, also one that Lever gave up on. */
+function commandsOf(turns: readonly Turn[], thread: string) {
+  const works = turns
+    .filter((turn) => turn.thread === thread)
+    .flatMap((turn) => turn.rows)
+    .flatMap((row) =>
+      row.type === "work"
+        ? [row.work]
+        : row.type === "subagent"
+          ? row.items.flatMap((item) => (item.type === "work" ? [item.work] : []))
+          : [],
+    );
+  return works.flatMap(({ background, id }) =>
+    background ? [keyOf({ kind: "command", thread, id })] : [],
+  );
+}
+
 /**
  * Messages being taken back and commands being stopped. The host's `ok` only means that it has
  * asked, so each stays under way until its turn says otherwise, whichever rows are on screen.
  */
 export class Stops {
   private entries = new Map<string, Entry>();
-  private missedIn = new Set<string>();
+  /** The commands that were running when their thread was stopped, by thread. */
+  private stopped = new Map<string, readonly string[]>();
+  private missedIn = new Map<string, readonly string[]>();
   private listeners = new Set<() => void>();
 
   constructor(
@@ -85,8 +111,23 @@ export class Stops {
     };
   };
 
-  get(target: Omit<StopTarget, "turn">) {
-    return this.entries.get(keyOf(target))?.state;
+  get(target: Omit<StopTarget, "turn">): StopState | undefined {
+    const key = keyOf(target);
+    if (this.stopped.get(target.thread)?.includes(key)) return UNDER_WAY;
+    return this.entries.get(key)?.state;
+  }
+
+  /** The host agreed to stop the whole thread, which its commands can outlast for a while. */
+  followStop(thread: string) {
+    const running = commandsOf(this.machine.getState().snapshot.turns, thread);
+    if (!running.length) return;
+    this.stopped.set(thread, running);
+    this.publish();
+  }
+
+  /** Whether commands of a stopped thread have yet to end. */
+  stopping(thread: string) {
+    return this.stopped.has(thread);
   }
 
   /** Whether the host still has it, by its own turns. A saved turn can be older. */
@@ -95,9 +136,9 @@ export class Stops {
     return sync === "live" && isOpen(snapshot.turns, target);
   }
 
-  /** A message had stopped waiting before it could be taken back, and may have gone out. */
+  /** Messages that had stopped waiting before they could be taken back, and may have gone out. */
   missed(thread: string) {
-    return this.missedIn.has(thread);
+    return this.missedIn.get(thread);
   }
 
   forgetMissed(thread: string) {
@@ -112,7 +153,8 @@ export class Stops {
     const asked: Entry[] = [];
     for (const target of targets) {
       if (!isOpen(snapshot.turns, target) || this.get(target)?.status === "underWay") continue;
-      const entry: Entry = { target, state: UNDER_WAY, step: "asked", failedReads: 0 };
+      const text = textOf(snapshot.turns, target);
+      const entry: Entry = { target, text, state: UNDER_WAY, step: "asked", failedReads: 0 };
       this.entries.set(keyOf(target), entry);
       this.missedIn.delete(target.thread);
       asked.push(entry);
@@ -143,16 +185,23 @@ export class Stops {
   }
 
   private settle() {
-    if (!this.entries.size && !this.missedIn.size) return;
+    if (!this.entries.size && !this.missedIn.size && !this.stopped.size) return;
     const { sync, transport, snapshot } = this.machine.getState();
     if (transport === "revoked") {
       this.entries.clear();
+      this.stopped.clear();
       this.missedIn.clear();
       return this.publish();
     }
     // A saved turn can be older than the stop.
     if (sync !== "live") return;
     let changed = false;
+    for (const [thread, running] of this.stopped) {
+      const now = commandsOf(snapshot.turns, thread);
+      if (running.some((key) => now.includes(key))) continue;
+      this.stopped.delete(thread);
+      changed = true;
+    }
     for (const [key, entry] of this.entries) {
       const { step, target } = entry;
       if (step === "asked" || step === "reading") continue;
@@ -161,8 +210,9 @@ export class Stops {
         // A refused message had left before, whatever a read made of it since.
         const left = step === "unsure" || (step === "failed" && entry.refusal !== undefined);
         if (left && target.kind === "message") {
-          this.missedIn.add(target.thread);
-          this.surprised({ status: "missed" });
+          const { thread } = target;
+          this.missedIn.set(thread, [...(this.missedIn.get(thread) ?? []), entry.text]);
+          this.surprised({ status: "missed", text: entry.text });
         }
         changed = true;
       } else if (step === "unsure") void this.reread(entry);

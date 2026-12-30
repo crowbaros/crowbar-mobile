@@ -1,9 +1,11 @@
+import { useSyncExternalStore } from "react";
 import { FloatingCapsule } from "../components/ui";
 import { useHost, useMachineValue, type useAction, type useLatestTurn } from "../layout/session";
 import { backgroundCount } from "./activity";
 import { useThreadChange } from "./choices";
-import { queueHeld, waitingCount } from "./stateLabels";
+import { waitingCount } from "./stateLabels";
 import { useStops } from "./stops";
+import { useQueueHeld } from "./useQueueHeld";
 
 /** What the thread is doing, above the composer, with the way back to its end. */
 export function RunCapsule({
@@ -28,7 +30,8 @@ export function RunCapsule({
   readonly belowPrompt: boolean;
 }) {
   const { live } = useHost();
-  const { supported } = useStops();
+  const { stops, supported } = useStops();
+  const stopping = useSyncExternalStore(stops.subscribe, () => stops.stopping(thread));
   const turn = latest?.state === "running" ? latest.turn : undefined;
   const since = useMachineValue((state) => {
     const start = state.runStarts.get(thread);
@@ -40,39 +43,50 @@ export function RunCapsule({
   const running = useMachineValue((state) =>
     live ? backgroundCount(thread, state.snapshot.turns) : 0,
   );
+  const held = useQueueHeld(latest?.state, waiting);
   const { busy, pending } = action;
   const { change } = useThreadChange(thread);
   const activity = { waiting, running, onPress: supported ? onActivity : undefined };
 
   // A press that began on Stop turn must not end up stopping what goes on after it.
-  function stopOf(id: string, target: string, accessibilityLabel: string) {
+  function stopOf(
+    id: string,
+    target: string,
+    labels: { title?: string; accessibilityLabel: string },
+  ) {
+    const underWay = pending === "stop" || (turn === undefined && stopping);
     return (
       onStop && {
         id,
-        accessibilityLabel,
+        ...labels,
         onPress: () => onStop(target),
-        disabled: busy || change?.status === "sending",
-        loading: pending === "stop",
+        disabled: busy || underWay || change?.status === "sending",
+        loading: underWay,
       }
     );
   }
 
   function status() {
     if (!live) return turn ? { label: "Last seen working", live } : undefined;
-    if (turn)
-      return { label: "Working", live, since, activity, stop: stopOf(turn, turn, "Stop turn") };
-    if (!latest) return undefined;
-    // Stopping the latest turn after its end stops what still runs in the background.
-    if (running > 0)
-      return {
-        label: "In the background",
-        live,
-        activity,
-        stop: stopOf(`after ${latest.turn}`, latest.turn, "Stop all work"),
-      };
-    if (waiting > 0 && queueHeld(latest.state))
-      return { label: "Waiting to send", live: false, activity };
-    return undefined;
+    if (turn) {
+      const stop = stopOf(turn, turn, { accessibilityLabel: "Stop turn" });
+      return { label: "Working", live, since, activity, stop };
+    }
+    // What goes on after a turn is only for a host that can also show and stop it.
+    if (!latest || !supported) return undefined;
+    if (running > 0) {
+      // Stopping the latest turn after its end stops all of the thread, and Lever drops its queue.
+      const labels =
+        waiting > 0
+          ? {
+              title: `Stop and drop ${waiting}`,
+              accessibilityLabel: `Stop all work and drop ${waiting} queued ${waiting === 1 ? "message" : "messages"}`,
+            }
+          : { accessibilityLabel: "Stop all work" };
+      const stop = stopOf(`after ${latest.turn}`, latest.turn, labels);
+      return { label: "In the background", live, activity, stop };
+    }
+    return held ? { label: "Waiting to send", live: false, activity } : undefined;
   }
 
   return <FloatingCapsule status={status()} onLatest={onLatest} ownRow={belowPrompt} />;

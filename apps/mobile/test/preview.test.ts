@@ -279,7 +279,24 @@ test("taking back one message or stopping one command leaves the rest of the tur
   await tick(t, 1500);
   assert.deepEqual(now(), { ...taken, background: ["links-watch", "lifts-watch"] });
   await machine.request({ type: "stop", thread: "background", turn: "2" });
+  assert.deepEqual(now().background, ["links-watch", "lifts-watch"]);
+  await tick(t, 1500);
   assert.deepEqual(now().background, []);
+});
+
+test("stopping a thread after its turn ends its commands and drops what waits, as the host does", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { machine } = setup(t, "background-held");
+  machine.start();
+  await tick(t);
+  const thread = "background-held";
+  const turns = () => machine.getState().snapshot.turns.filter((row) => row.thread === thread);
+  assert.equal(waitingCount(thread, turns()), 2);
+  await machine.request({ type: "stop", thread, turn: "2" });
+  assert.equal(waitingCount(thread, turns()), 0);
+  assert.equal(turns().flatMap(backgroundCommands).length, 1);
+  await tick(t, 1500);
+  assert.equal(turns().flatMap(backgroundCommands).length, 0);
 });
 
 test("a new sample conversation can be renamed and archived without altering other samples", async (t) => {

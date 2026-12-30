@@ -112,9 +112,11 @@ export function waitingCount(thread: string, turns: readonly Pick<Turn, "thread"
   return count;
 }
 
-/** Lever holds the queue after an interrupted turn, and after some failed ones. */
-export function queueHeld(newest: State | undefined) {
-  return newest === "interrupted" || newest === "failed";
+/** Why messages still wait after the `newest` turn has ended, as far as the host says. */
+export function heldLabel(newest: State) {
+  if (newest === "interrupted" || newest === "failed")
+    return queuedStanding("queued", newest, newest)!.label;
+  return "The last turn has ended, but Lever hasn’t sent these. Check the thread on your desktop.";
 }
 
 export function commandsLabel(count: number) {

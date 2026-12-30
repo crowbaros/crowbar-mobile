@@ -14,6 +14,7 @@ export const scenes = [
   "commands",
   "busy",
   "background",
+  "background-held",
   "activity",
   "full-access",
   "permission",
@@ -92,6 +93,7 @@ export function previewRoutes(scene: Scene): Route[] {
     case "desktop":
     case "busy":
     case "background":
+    case "background-held":
     case "full-access":
     case "prompts":
     case "questions":

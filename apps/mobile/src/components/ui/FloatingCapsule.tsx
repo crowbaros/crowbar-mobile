@@ -39,6 +39,8 @@ interface CapsuleStatus {
     readonly onPress: () => void;
     readonly disabled: boolean;
     readonly loading: boolean;
+    /** "Stop" by default. */
+    readonly title?: string;
     readonly accessibilityLabel?: string;
   };
 }
@@ -326,7 +328,7 @@ function Status({
               )}
             </View>
             <Text numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE} style={text}>
-              Stop
+              {stop.title ?? "Stop"}
             </Text>
           </Pressable>
         </>

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { canStop } from "@crowbar/client-runtime";
 import {
@@ -16,9 +16,11 @@ import { useHost, useLatestTurn, useMachineValue } from "../layout/session";
 import type { Screen } from "../router/routes";
 import { activityReader, type RunningCommand, type WaitingMessage } from "./activity";
 import { openingWords, telling } from "./content";
+import { MissedNotice } from "./MissedNotice";
 import { useAccessProblem } from "./ModelSheet";
-import { queuedStanding, queueHeld } from "./stateLabels";
-import { MISSED, useStop, useStops } from "./stops";
+import { heldLabel, queuedStanding } from "./stateLabels";
+import { useStop, useStops } from "./stops";
+import { useQueueHeld } from "./useQueueHeld";
 
 /** Messages that wait and commands that run beside the turn, each with its own way to end it. */
 export function ActivitySheet({ route }: Screen<"Activity">) {
@@ -45,32 +47,37 @@ function ThreadActivity({ thread }: { readonly thread: string }) {
   const newest = useLatestTurn(thread)?.state;
   const problem = useAccessProblem();
   const { stops, offered, live } = useStops();
-  const missed = useSyncExternalStore(stops.subscribe, () => stops.missed(thread));
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tell the stop store that its notice was on screen once the sheet closes
   useEffect(() => () => stops.forgetMissed(thread), [stops, thread]);
 
-  const waits = messages.some(({ item }) => item.state === "queued");
-  const held =
-    live && newest && waits && queueHeld(newest)
-      ? queuedStanding("queued", newest, newest)?.label
-      : undefined;
+  const waiting = messages.filter(({ item }) => item.state === "queued");
+  // The Agent already has these, or is about to. They are no turns of their own to take back.
+  const leaving = messages.filter(({ item }) => item.state !== "queued");
+  const held = useQueueHeld(newest, live ? waiting.length : 0);
 
   return (
     <Page>
       {problem ? <Notice tone="info" text={problem} /> : null}
-      {missed ? <Notice tone="info" text={MISSED} /> : null}
-      {held ? <Notice tone="info" text={held} /> : null}
-      {messages.length > 0 ? (
+      <MissedNotice thread={thread} />
+      {held && newest ? <Notice tone="info" text={heldLabel(newest)} /> : null}
+      {waiting.length > 0 ? (
         <ListSection
           title={live ? "Queued messages" : "Last seen waiting"}
           footer={
-            offered && waits
+            offered
               ? "Each one goes out as its own turn. Swipe a message to take it back."
               : undefined
           }
         >
-          {messages.map((message) => (
+          {waiting.map((message) => (
+            <MessageRow key={message.item.id} thread={thread} message={message} />
+          ))}
+        </ListSection>
+      ) : null}
+      {leaving.length > 0 ? (
+        <ListSection title={live ? "Being sent" : "Last seen being sent"}>
+          {leaving.map((message) => (
             <MessageRow key={message.item.id} thread={thread} message={message} />
           ))}
         </ListSection>

@@ -72,10 +72,10 @@ function endWork(work: Work, state: State) {
   delete work.background;
 }
 
-/** What runs in the background goes on after a turn that is done. */
+/** What runs in the background goes on after its turn. */
 function settle(row: Row, state: State) {
   for (const work of worksOf(row)) {
-    if (work.state === "running" && !(work.background && state === "done")) endWork(work, state);
+    if (work.state === "running" && !work.background) endWork(work, state);
   }
   if (row.type === "subagent" && row.state === "running") row.state = state;
 }
@@ -302,21 +302,33 @@ class SampleHost {
     }
     for (const open of row.rows) settle(open, state);
     row.state = state;
-    const waiting = this.data.turns.filter(
-      (behind) =>
-        behind.thread === item.id && behind.queued.some((queued) => queued.state === "queued"),
-    );
-    if (state === "stopped") {
-      for (const behind of waiting) {
-        for (const queued of behind.queued) {
-          if (queued.state === "queued") queued.state = "dropped";
-        }
-        if (behind !== row) this.publish({ type: "turn", turn: behind });
-      }
-    }
+    if (state === "stopped") this.stopRest(item);
     this.publish({ type: "turn", turn: row });
     this.update(item, { working: false, pending: [] });
-    if (state === "done" && waiting[0]) this.sendNext(item, waiting[0]);
+    const [behind] = this.waitingIn(item);
+    if (state === "done" && behind) this.sendNext(item, behind);
+  }
+
+  private waitingIn({ id }: Thread) {
+    return this.data.turns.filter(
+      ({ thread, queued }) => thread === id && queued.some(({ state }) => state === "queued"),
+    );
+  }
+
+  /** A stop also drops what waits in the thread, and its background commands end a while later. */
+  private stopRest(item: Thread) {
+    for (const row of this.waitingIn(item)) {
+      for (const queued of row.queued) if (queued.state === "queued") queued.state = "dropped";
+      this.publish({ type: "turn", turn: row });
+    }
+    setTimeout(() => {
+      for (const row of this.data.turns.filter(({ thread }) => thread === item.id)) {
+        const works = row.rows.flatMap(worksOf).filter(({ background }) => background);
+        if (!works.length) continue;
+        for (const work of works) endWork(work, "stopped");
+        this.publish({ type: "turn", turn: row });
+      }
+    }, stopping);
   }
 
   /** The oldest waiting message goes out alone. The others stay with the turn they were left with. */
@@ -398,16 +410,6 @@ class SampleHost {
       this.publish({ type: "turn", turn: row });
     }, stopping);
     return ok;
-  }
-
-  /** Stopping a turn that is over ends what still runs in the background of its thread. */
-  private stopBackground(turns: readonly Turn[]) {
-    for (const row of turns) {
-      const works = row.rows.flatMap(worksOf).filter(({ background }) => background);
-      if (!works.length) continue;
-      for (const work of works) endWork(work, "stopped");
-      this.publish({ type: "turn", turn: row });
-    }
   }
 
   /** Numbers every read from the start, so a scenario can tell loaded text from a second request. */
@@ -543,7 +545,7 @@ class SampleHost {
         const current = turns.at(-1);
         if (current?.turn !== request.turn) break;
         if (current.state === "running") this.finish(item, current, "stopped");
-        this.stopBackground(turns);
+        else this.stopRest(item);
         break;
       }
       case "unqueue":

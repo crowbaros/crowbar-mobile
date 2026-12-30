@@ -394,6 +394,26 @@ function backgroundThread() {
   };
 }
 
+/** A turn that failed with a command still running and two messages waiting behind it. */
+function backgroundHeldThread() {
+  const { thread: item, turns } = backgroundThread();
+  const id = "background-held";
+  return {
+    thread: { ...item, id, title: "Print the walking guide", working: false },
+    turns: turns.map((row): Turn => {
+      if (row.state !== "running") return { ...row, thread: id };
+      return {
+        ...row,
+        thread: id,
+        state: "failed",
+        error: "The printer ran out of paper.",
+        rows: row.rows.slice(0, 1),
+        queued: row.queued.filter(({ state }) => state === "queued"),
+      };
+    }),
+  };
+}
+
 /** Threads that are busy, waiting for an answer or set up unusually, each with its own scene. */
 export const runThreads = {
   prompts: promptsThread,
@@ -403,6 +423,7 @@ export const runThreads = {
   "full-access": fullAccessThread,
   busy: busyThread,
   background: backgroundThread,
+  "background-held": backgroundHeldThread,
 } satisfies Record<string, () => { thread: Thread; turns: Turn[] }>;
 
 const guideStops = [

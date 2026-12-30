@@ -380,10 +380,11 @@ test("a refusal is never judged by a read that began before it", async (t) => {
   assert.equal(outcome(host, second), "under way");
   await host.reads[1]!.answer();
   assert.equal(outcome(host, second), "missed");
-  assert.deepEqual(
-    host.said.map(({ status }) => status),
-    ["failed", "missed"],
-  );
+  assert.deepEqual(host.said, [
+    { status: "failed", kind: "message", reason: "The disk is full." },
+    { status: "missed", text: "Second" },
+  ]);
+  assert.deepEqual(host.stops.missed("t"), ["Second"]);
 });
 
 test("several commands are asked one at a time, and nothing else is touched", async (t) => {
@@ -403,6 +404,20 @@ test("several commands are asked one at a time, and nothing else is touched", as
   assert.equal(outcome(host, command), "gone");
   assert.equal(outcome(host, inSubagent), "under way");
   assert.equal(host.stops.get(message), undefined);
+});
+
+test("stopping the thread lasts until the last command it had has ended, and no longer", async (t) => {
+  const host = await desk(t);
+  host.stops.followStop("t");
+  assert.equal(outcome(host, command), "under way");
+  assert.equal(outcome(host, inSubagent), "under way");
+  void host.stops.ask([command]);
+  assert.equal(host.asked.length, 0);
+  host.show(giveUp);
+  host.show((turn) => ({ ...turn, rows: turn.rows.slice(0, 1) }));
+  assert.equal(host.stops.stopping("t"), true);
+  host.show((turn) => ({ ...turn, rows: [{ type: "work", at: 0, work: background("new") }] }));
+  assert.equal(host.stops.stopping("t"), false);
 });
 
 test("nothing is asked for without a live connection, the right to change threads or a host that can", async (t) => {

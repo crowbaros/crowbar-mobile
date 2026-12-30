@@ -27,9 +27,11 @@ import type { Screen } from "../router/routes";
 import { useAutoSelect, useThreadExit } from "./autoSelect";
 import { seenForOpenThread } from "./content";
 import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
+import { MissedNotice } from "./MissedNotice";
 import { Prompts } from "./Prompts";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
 import { RunCapsule } from "./RunCapsule";
+import { useStops } from "./stops";
 import { ThreadComposer } from "./ThreadComposer";
 import { Transcript, type TranscriptHandle } from "./Transcript";
 
@@ -137,6 +139,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const theme = useTheme();
   const thread = useMachineValue((state) => state.snapshot.threads.find((t) => t.id === id));
   const latest = useLatestTurn(id);
+  const { stops } = useStops();
   const action = useAction();
   const { run, busy, error } = action;
   const transcript = useRef<TranscriptHandle>(null);
@@ -311,6 +314,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           thread: id,
           turn,
         });
+        stops.followStop(id);
       },
       undefined,
       "stop",
@@ -337,6 +341,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       </Inspector>
       <StorageNotice />
       <Notice text={visibleSeenError} />
+      <MissedNotice thread={id} dismissible />
       <Transcript
         key={id}
         ref={transcript}

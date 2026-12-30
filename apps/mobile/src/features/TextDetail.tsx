@@ -206,7 +206,7 @@ export function StepRow({
       title={thought && live ? "Thinking" : (named ?? step.title)}
       spokenKind={named && step.title}
       summary={expanded || named ? undefined : line}
-      alert={stop.problem ? "Not stopped" : label}
+      alert={stop.alert ?? label}
       status={running ? "running" : status}
       icon={thought ? "brain" : undefined}
       expanded={expanded}
