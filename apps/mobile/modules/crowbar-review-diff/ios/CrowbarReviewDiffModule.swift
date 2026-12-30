@@ -45,7 +45,7 @@ struct DiffFileRecord: Record {
   @Field var kind = ""
   @Field var tone = ""
   @Field var document: String?
-  @Field var partial = false
+  @Field var copyDiff: String?
   @Field var added: Int?
   @Field var deleted: Int?
   @Field var counts: String?

@@ -125,11 +125,16 @@ export function ReviewDiff({
   return (
     <NativeReviewDiff
       style={paneStyles.pane}
-      files={files.map(({ path, document, tone, counts, ...file }) => ({
+      files={files.map(({ path, document, partial, tone, counts, ...file }) => ({
         ...file,
         ...splitPath(path),
         tone: tone === "danger" ? "deleted" : tone,
         document: document?.id,
+        copyDiff: document?.content.rows.length
+          ? partial
+            ? "Copy partial diff"
+            : "Copy diff"
+          : undefined,
         ...(typeof counts === "string" ? { counts } : counts),
       }))}
       colors={{

@@ -51,8 +51,13 @@ type Steps = {
 const STEPS: Record<string, Steps> = {
   changes: {
     press: [/^8 changed files/, /^Open in inspector$/],
-    until: "Close inspector",
+    until: "Line 1, import",
     sheet: { title: "8 changed files", control: "Close inspector" },
+  },
+  "changes-long": {
+    press: [/^4 changed files/, /^Open in inspector$/],
+    until: "Line 1, stop(1",
+    sheet: { title: "4 changed files", control: "Close inspector" },
   },
   commands: { press: [/^Reply$/], until: "/compact" },
 };

@@ -8,8 +8,8 @@ struct DiffFile: Equatable {
   let kind: String
   let tone: String
   let document: String?
-  /// The host kept only the start of this diff.
-  let partial: Bool
+  /// What the action that copies the diff is called, if there is anything to copy.
+  let copyDiff: String?
   let added: Int?
   let deleted: Int?
   /// Stands in for the numbers.
@@ -26,7 +26,7 @@ struct DiffFile: Equatable {
     kind = record.kind
     tone = record.tone
     document = record.document
-    partial = record.partial
+    copyDiff = record.copyDiff
     added = record.added
     deleted = record.deleted
     counts = record.counts
@@ -128,7 +128,7 @@ final class DiffHeaderControl: UIControl {
         return true
       }
     ]
-    copyDiff = file.document == nil ? nil : file.partial ? "Copy partial diff" : "Copy diff"
+    copyDiff = file.copyDiff
     if let copyDiff {
       actions.append(
         UIAccessibilityCustomAction(name: copyDiff) { [weak self] _ in
@@ -140,7 +140,6 @@ final class DiffHeaderControl: UIControl {
     setNeedsLayout()
   }
 
-  /// What the action that copies the diff is called, if there is one.
   private var copyDiff: String?
 
   override func contextMenuInteraction(
