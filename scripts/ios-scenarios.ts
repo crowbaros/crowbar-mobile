@@ -55,8 +55,9 @@ function main() {
 
   for (const scenario of selected) {
     try {
-      driver.startClean(afterFailure);
+      const unclean = afterFailure;
       afterFailure = true;
+      driver.startClean(unclean);
       scenario.run(driver);
       afterFailure = false;
       console.log(`PASS ${scenario.id} — ${scenario.summary}`);
