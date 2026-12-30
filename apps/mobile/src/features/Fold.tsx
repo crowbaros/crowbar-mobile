@@ -76,7 +76,7 @@ function EarlierItems({
 
 /**
  * What a closed group says went wrong. What the person said no to takes that place only when nothing
- * else does, because an alert has the color of the row's own state.
+ * else does, because an alert has one color.
  */
 function trouble(steps: readonly Step[], taken: boolean) {
   const failed = failureLabel(countFailures(steps));
@@ -84,7 +84,7 @@ function trouble(steps: readonly Step[], taken: boolean) {
   const alone = !failed && !taken && refused !== undefined;
   return {
     alert: alone ? refused : failed,
-    status: alone ? ("stopped" as const) : ("neutral" as const),
+    mutedAlert: alone,
     also: alone ? undefined : refused,
   };
 }
@@ -100,7 +100,7 @@ function Burst({
   const { expanded, earlier, shown } = group;
   const current = currentStep(steps, live);
   const count = countSteps(steps.length);
-  const { alert, status, also } = trouble(steps, current !== undefined);
+  const { alert, mutedAlert, also } = trouble(steps, current !== undefined);
   // Next to "1 failed", the name of the last step would read as the one that did.
   const last = alert ? undefined : lastStep(steps, (step) => step.kind === "work");
   const summary = [current && count, also].filter(Boolean).join(" · ") || last?.title;
@@ -112,7 +112,8 @@ function Burst({
       }
       summary={expanded ? undefined : summary}
       alert={alert}
-      status={current ? "running" : status}
+      mutedAlert={mutedAlert}
+      status={current ? "running" : "neutral"}
       icon="list.bullet"
       expanded={expanded}
       onPress={() => {
@@ -216,7 +217,7 @@ function Subagent({
   const running = status === "running";
   const current = running ? lastStep(steps, (step) => step.state === "running") : undefined;
   const commands = steps.flatMap((step) => stopTarget(turn, step) ?? []);
-  const { alert, status: quiet, also } = trouble(steps, running || label !== undefined);
+  const { alert, mutedAlert, also } = trouble(steps, running || label !== undefined);
   // A subagent can be done while its commands run on.
   const rest = commands.length
     ? commandsLabel(commands.length)
@@ -229,7 +230,8 @@ function Subagent({
       title={row.title}
       summary={expanded ? undefined : (current?.title ?? [rest, also].filter(Boolean).join(" · "))}
       alert={label ?? alert}
-      status={status === "done" ? quiet : status}
+      mutedAlert={mutedAlert}
+      status={status === "done" ? "neutral" : status}
       icon="person.2"
       expanded={expanded}
       onPress={() => {
