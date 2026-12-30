@@ -145,11 +145,17 @@ function assertSelected(snapshot: Snapshot, pattern: RegExp, context: string): v
   }
 }
 
+const FOLDED_DUO = { width: 466, height: 678 };
+/** From the right edge of that screen to the far side of a button in the system's bar. */
+const DUO_BAR_EDGE = 32;
+
 /**
- * iPhone Duo draws the system's buttons at its right edge 44pt large or more, but reports them as
- * 38×38. `ios:audit` still lists them. Every other size, place and name counts as it is.
+ * The folded iPhone Duo draws the system's buttons at its right edge 44pt large or more, but reports
+ * them as 38×38. `ios:audit` still lists them. Every other device, size, place and name counts as it is.
  */
 function withDrawnBarButtons(snapshot: Snapshot): Snapshot {
+  const { width, height } = snapshot.viewport;
+  if (width !== FOLDED_DUO.width || height !== FOLDED_DUO.height) return snapshot;
   const bars = new Set(snapshot.nodes.filter((n) => n.kind === "toolbar").map((n) => n.index));
   return {
     ...snapshot,
@@ -157,6 +163,7 @@ function withDrawnBarButtons(snapshot: Snapshot): Snapshot {
       const { rect, label = "", parentIndex } = node;
       if (!/^(Back|Search)$/.test(label) || !bars.has(parentIndex ?? -1)) return node;
       if (!rect || Math.round(rect.width) !== 38 || Math.round(rect.height) !== 38) return node;
+      if (rect.x + rect.width < width - DUO_BAR_EDGE) return node;
       return { ...node, rect: { x: rect.x - 3, y: rect.y - 3, width: 44, height: 44 } };
     }),
   };
