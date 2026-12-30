@@ -2,7 +2,7 @@ import { Platform, StyleSheet, type NativeSyntheticEvent, type ViewProps } from 
 import { requireNativeView, requireOptionalNativeModule } from "expo";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../design/tokens";
-import { splitPath, type LineCounts } from "./ChangedFileRow";
+import type { LineCounts } from "./ChangedFileRow";
 import { useCopy } from "./CopyButton";
 import {
   copyLines,
@@ -13,6 +13,7 @@ import {
   type DiffContent,
 } from "./diffDocument";
 import { languageOfPath } from "./highlight";
+import { splitPath } from "./visibleText";
 
 const native =
   Platform.OS === "ios"

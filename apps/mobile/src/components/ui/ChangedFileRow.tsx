@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { SFSymbol, type SymbolTone } from "./NativeControls";
+import { splitPath } from "./visibleText";
 
 export type LineCounts = { readonly added: number; readonly deleted: number };
 
@@ -26,11 +27,6 @@ export function DiffCounts({ counts }: { readonly counts: LineCounts | string })
       ) : null}
     </Text>
   );
-}
-
-export function splitPath(path: string) {
-  const at = path.lastIndexOf("/") + 1;
-  return { name: path.slice(at), folder: path.slice(0, Math.max(0, at - 1)) };
 }
 
 /** One changed file, which opens its diff. */

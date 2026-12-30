@@ -8,6 +8,7 @@ import {
   parseDiff,
   syntaxKinds,
 } from "../src/components/ui/diffDocument.ts";
+import { splitPath } from "../src/components/ui/visibleText.ts";
 
 type Row = { marker: string; number: number | null; word: string | null; text: string };
 
@@ -80,11 +81,18 @@ test("every line of a diff keeps its text, number and marker, however lines end 
   assert.equal(drawn(diff).at(-1)?.text, "No newline at end of file");
 });
 
-test("hidden characters that reorder or break code are drawn, and copied as they are", () => {
-  const line = "if (admin\u202e) {\u2028} \u0007";
-  const diff = `@@ -0,0 +1 @@\n+${line}\n`;
-  assert.equal(drawn(diff)[1].text, "if (admin\ufffd) {\ufffd} \ufffd");
-  assert.equal(copyLines(parseDiff(diff), 0, 1), line);
+test("hidden characters that reorder or break text are drawn in code and names, and copied as they are", () => {
+  const bidi = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069";
+  for (const hidden of [...bidi, "\u2028", "\u0007", "\u0085"]) {
+    const line = `if (admin${hidden}) {}`;
+    const diff = `@@ -0,0 +1 @@\n+${line}\n`;
+    assert.equal(drawn(diff)[1].text, "if (admin\ufffd) {}", hidden.codePointAt(0)?.toString(16));
+    assert.equal(copyLines(parseDiff(diff), 0, 1), line);
+    assert.deepEqual(splitPath(`s${hidden}c/report${hidden}txt.js`), {
+      name: "report\ufffdtxt.js",
+      folder: "s\ufffdc",
+    });
+  }
 });
 
 test("changed words match the desktop, and longer runs are only paired where the lines are alike", () => {

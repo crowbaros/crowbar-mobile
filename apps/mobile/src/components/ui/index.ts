@@ -53,3 +53,4 @@ export { Prose } from "./Prose";
 export { SwipeableRow, type SwipeAction } from "./SwipeableRow";
 export { CodeBlock, Copy, Field, Notice, Page, Surface, styles } from "./primitives";
 export { StatusDot, StatusPill } from "./StatusBadge";
+export { splitPath, visibleText } from "./visibleText";

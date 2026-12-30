@@ -9,6 +9,7 @@ import {
   DisclosureStack,
   OutputWell,
   SFSymbol,
+  visibleText,
 } from "../components/ui";
 import {
   useArchived,
@@ -89,12 +90,12 @@ function PathRows({ files }: { readonly files: readonly ChangedFile[] }) {
       <View
         key={path}
         accessible
-        accessibilityLabel={`${label}, ${path}`}
+        accessibilityLabel={`${label}, ${visibleText(path)}`}
         style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
       >
         <SFSymbol name={icon} size={11} weight="semibold" tone={tone} />
         <Copy kind="code" numberOfLines={1} ellipsizeMode="head" style={{ flex: 1 }}>
-          {path}
+          {visibleText(path)}
         </Copy>
       </View>
     );

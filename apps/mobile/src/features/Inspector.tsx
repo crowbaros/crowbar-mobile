@@ -15,6 +15,7 @@ import {
   TextPane,
   styles,
   useCopy,
+  visibleText,
 } from "../components/ui";
 import { useHost } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
@@ -251,7 +252,7 @@ function ChangesInspector({
               return (
                 <ListRow
                   key={path}
-                  title={path}
+                  title={visibleText(path)}
                   detail={label}
                   leading={<SFSymbol name={icon} size={12} weight="semibold" tone={tone} />}
                 />

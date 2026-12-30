@@ -10,6 +10,7 @@ import {
   IconButton,
   ReviewDiff,
   SFSymbol,
+  splitPath,
   styles,
   useCopy,
   type DiffDocument,
@@ -158,11 +159,11 @@ export function ReviewActions({
           icon="list.bullet"
           accessibilityLabel="Go to file"
           items={files.map(({ path, kind }, file) => {
-            const at = path.lastIndexOf("/");
+            const { name, folder } = splitPath(path);
             return {
               id: String(file),
-              title: path.slice(at + 1),
-              subtitle: at > 0 ? path.slice(0, at) : undefined,
+              title: name,
+              subtitle: folder || undefined,
               icon: changeKinds[kind].icon,
             };
           })}

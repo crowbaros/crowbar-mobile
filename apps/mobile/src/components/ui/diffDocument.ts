@@ -1,4 +1,5 @@
 import { createLineReader, workBudget, type SyntaxKind } from "./highlight";
+import { visibleText } from "./visibleText";
 
 type DiffRowKind = "hunk" | "context" | "added" | "deleted" | "note";
 
@@ -50,12 +51,8 @@ const markers: Readonly<Record<DiffRowKind, string>> = {
   note: "\\",
 };
 
-// Bidi controls can make code read in another order than it runs, and the line separators would break a drawn row.
-// oxlint-disable-next-line no-control-regex -- control characters are what this looks for
-const UNSAFE = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g;
-
 function displayText(text: string) {
-  const safe = text.replace(UNSAFE, "\ufffd");
+  const safe = visibleText(text);
   if (!safe.includes("\t")) return safe;
   let shown = "";
   for (const [index, part] of safe.split("\t").entries()) {
