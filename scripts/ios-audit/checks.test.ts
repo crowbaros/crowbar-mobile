@@ -278,6 +278,39 @@ test("only what is in the keyboard's own window is left out, and never a control
   }
 });
 
+test("the iPad's bar of undo keys belongs to the keyboard under it, and a bar of the app doesn't", () => {
+  const bar = (label: string, y: number) =>
+    evaluateLayout(
+      baseSnapshot([
+        {
+          index: 0,
+          kind: "application",
+          label: "Crowbar Dev",
+          rect: { x: 0, y: 0, width: 393, height: 852 },
+        },
+        {
+          index: 1,
+          parentIndex: 0,
+          kind: "keyboard",
+          rect: { x: 0, y: 540, width: 393, height: 312 },
+        },
+        { index: 2, parentIndex: 0, kind: "other", rect: { x: 0, y, width: 393, height: 55 } },
+        {
+          index: 3,
+          parentIndex: 2,
+          kind: "button",
+          label,
+          hittable: true,
+          rect: { x: 28, y, width: 22, height: 49 },
+        },
+      ]),
+      BUNDLE,
+    ).flatMap((c) => (c.pass ? [] : c.keys));
+  assert.deepEqual(bar("undo", 485), []);
+  assert.deepEqual(bar("Add attachment", 485), ["small-target:Add attachment"]);
+  assert.deepEqual(bar("undo", 400), ["small-target:undo"]);
+});
+
 test("in a native table, only a line of a diff may be smaller than what can be pressed", () => {
   const inTable = (height: number, identifier = "diff-line") =>
     evaluateLayout(

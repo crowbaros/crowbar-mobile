@@ -167,11 +167,21 @@ function ancestors(node: SnapshotNode, snapshot: Snapshot): SnapshotNode[] {
 
 const isKeyboard = ({ kind, type }: SnapshotNode) => kind === "keyboard" || type === "Keyboard";
 
+/** The iPad's bar with undo, redo and paste, when it is listed beside the keyboard and not with it. */
+function isKeyboardBar(node: SnapshotNode, snapshot: Snapshot): boolean {
+  const keys = snapshot.nodes.find((n) => isKeyboard(n) && n.parentIndex === node.parentIndex);
+  if (!keys?.rect || !node.rect || node.rect.width !== keys.rect.width) return false;
+  if (Math.abs(node.rect.y + node.rect.height - keys.rect.y) > 1) return false;
+  return snapshot.nodes.some(
+    (n) => n.label === "undo" && n.kind === "button" && ancestors(n, snapshot).includes(node),
+  );
+}
+
 function isKeyboardKey(node: SnapshotNode, snapshot: Snapshot): boolean {
   if (node.keyboardOwned === true) return true;
   if (node.kind === "key" || node.type === "Key") return true;
   const within = [node, ...ancestors(node, snapshot)];
-  if (within.some(isKeyboard)) return true;
+  if (within.some((n) => isKeyboard(n) || isKeyboardBar(n, snapshot))) return true;
   // The bar on top of the keyboard is beside it, in what both have to themselves: a window, or in a
   // raw snapshot an application within the app.
   const own = within.find(

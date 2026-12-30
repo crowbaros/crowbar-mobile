@@ -46,11 +46,15 @@ function main() {
 
   const driver = createAgentDeviceDriver(values["agent-device"]!, forwarded);
   let failures = 0;
+  // What ran before this is not known.
+  let afterFailure = true;
 
   for (const scenario of selected) {
     try {
-      driver.startClean();
+      driver.startClean(afterFailure);
+      afterFailure = true;
       scenario.run(driver);
+      afterFailure = false;
       console.log(`PASS ${scenario.id} — ${scenario.summary}`);
     } catch (error) {
       failures++;

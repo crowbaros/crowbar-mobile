@@ -25,10 +25,10 @@ export type ScenarioDriver = {
   readonly swipe: (x1: number, y1: number, x2: number, y2: number) => void;
   readonly rotate: (to: "portrait" | "landscape-left" | "landscape-right") => void;
   /**
-   * Clears what a scenario that failed can leave behind. A link doesn't close an alert. The device
-   * turns only if it is sideways, because each turn can meet XCTest's stall.
+   * Stands the device upright, only if it is sideways, because each turn can meet XCTest's stall.
+   * After a failure it also closes an alert, which a link leaves open.
    */
-  readonly startClean: () => void;
+  readonly startClean: (afterFailure: boolean) => void;
   readonly waitForText: (pattern: string, timeoutMs?: number) => void;
   readonly waitForSelector: (selector: string, timeoutMs?: number) => void;
   readonly waitForAbsent: (selector: string, timeoutMs?: number) => void;
@@ -262,6 +262,24 @@ function areaAround(snapshot: Snapshot, pattern: RegExp, context: string) {
 
 const widthAround = (...where: Parameters<typeof areaAround>) => areaAround(...where).width;
 
+/** Scrolls until this button is whole, and clear of the capsule above the composer. */
+function reachAbove(
+  driver: ScenarioDriver,
+  scene: string,
+  theme: "light" | "dark",
+  button: RegExp,
+  direction: "up" | "down",
+): Snapshot {
+  for (let scrolls = 0; scrolls < 8; scrolls++) {
+    const shown = snapshotInPreview(driver, scene, theme);
+    const row = shown.nodes.find((n) => n.kind === "button" && button.test(n.label ?? ""))?.rect;
+    if (row && row.height >= 44 && row.y + row.height <= topOf(shown, /^Working$/, scene))
+      return shown;
+    driver.scroll(direction, 0.2);
+  }
+  throw new Error(`Could not bring ${button} into reach (${scene})`);
+}
+
 /** Loads one page of Earlier turns from the top of the list, and checks `anchor` stays put. */
 function pageEarlierTurns(
   driver: ScenarioDriver,
@@ -384,12 +402,12 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
       }
       run(["wait", "stable", "400", "10000"]);
     },
-    startClean() {
-      run(["open", APP_ID]);
-      if (!/^No alert/.test(run(["alert", "get"]))) {
-        run(["alert", "dismiss"]);
-        run(["wait", "stable", "400", "10000"]);
-      }
+    startClean(afterFailure) {
+      if (afterFailure) {
+        // Closes a sheet, which the driver would take for an alert, and press a button of.
+        this.openScene("threads", "light");
+        if (!/^No alert/.test(run(["alert", "get"]))) run(["alert", "dismiss"]);
+      } else run(["open", APP_ID]);
       const { width, height } = this.snapshot().viewport;
       if (width > height) this.rotate("portrait");
     },
@@ -836,13 +854,12 @@ export const scenarios: readonly Scenario[] = [
     run(driver) {
       const stopped = "Stop command, Watching for broken links";
       for (const theme of ["dark", "light"] as const) {
-        const running = openAndVerifyPreview(driver, "background", theme, "Stop turn");
-        driver.press(findRef(running, /^Check every link, In progress/));
-        driver.waitForSelector(`label="${stopped}"`, 10_000);
-        const opened = snapshotInPreview(driver, "background", theme);
+        openAndVerifyPreview(driver, "background", theme, "Stop turn");
+        const row = /^Check every link, In progress/;
+        driver.press(findRef(reachAbove(driver, "background", theme, row, "up"), row));
+        const all = /^Stop 2 background commands$/;
+        const opened = reachAbove(driver, "background", theme, all, "down");
         assertCleanLayout(opened, "stop-one-opened");
-        assertTextPresent(opened, /^Stop 2 background commands$/, "stop-one-opened");
-
         driver.press(findRef(opened, new RegExp(`^${stopped}$`)));
         driver.waitForAbsent(`label="${stopped}"`, 10_000);
         const after = snapshotInPreview(driver, "background", theme);
