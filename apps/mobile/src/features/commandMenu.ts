@@ -118,20 +118,49 @@ export function insertion(text: string, { from, to }: Word, command: Command) {
   return { from, to: spaced ? to + 1 : to, text: typedName(command) + " " };
 }
 
-/** What the draft's own command still takes, or why it would not run. */
-export function commandNote(commands: readonly Command[], draft: string): string | undefined {
+/** The command that the draft starts with, and what follows its name. */
+function typed(commands: readonly Command[], draft: string) {
   const head = /^\s*([/$]\S+)(\s?)/.exec(draft);
   if (!head) return undefined;
   const [start, name, space] = head;
   const command = commands.find((item) => typedName(item) === name);
-  if (!command) return undefined;
-  const rest = draft.slice(start.length).trim();
-  const { kind, hint } = command;
+  return command && { name, command, spaced: space !== "", rest: draft.slice(start.length).trim() };
+}
+
+/**
+ * Why the draft must not go out with what is attached: its command would run and the harness never
+ * see the files, which are gone from the phone by then. With a quote the host reads it as prose.
+ */
+export function heldBack(commands: readonly Command[], draft: string, staged: Staged) {
+  const found = staged.files && !staged.quotes ? typed(commands, draft) : undefined;
+  if (!found) return undefined;
+  const { name, rest } = found;
+  const { kind } = found.command;
+  const runs =
+    kind === "planning" || kind === "speed"
+      ? ["", "on", "off"].includes(rest)
+      : kind !== "slash" && kind !== "skill" && !rest;
+  if (!runs) return undefined;
+  return `${name} can’t take attachments. Remove them first.`;
+}
+
+/** What the draft's own command still takes, or why it would not run. */
+export function commandNote(
+  commands: readonly Command[],
+  draft: string,
+  staged: Staged,
+): string | undefined {
+  const found = typed(commands, draft);
+  if (!found) return undefined;
+  const { name, rest, spaced } = found;
+  const { kind, hint } = found.command;
+  if (staged.quotes)
+    return kind === "skill" ? undefined : `With a quote, ${name} goes out as plain text.`;
   if (rest && (kind === "compact" || kind === "context" || kind === "limits"))
     return `${name} works only as the whole message.`;
   if (rest && (kind === "planning" || kind === "speed"))
     return ["on", "off"].some((choice) => choice.startsWith(rest))
       ? undefined
       : `Send ${name} alone, or with on or off.`;
-  return space && !rest && hint ? `${name} ${hint}` : undefined;
+  return spaced && !rest && hint ? `${name} ${hint}` : undefined;
 }

@@ -46,7 +46,8 @@ export function ThreadComposer({
 
   function send() {
     // An edit reaches the store at once, but this screen only with its next render.
-    if (!hasContent(machine.getState().drafts, key)) return;
+    const { drafts } = machine.getState();
+    if (!hasContent(drafts, key) || commands.holds(drafts.get(key) ?? "")) return;
     forgetError();
     onEngage();
     const follow = followSend();
@@ -106,7 +107,9 @@ export function ThreadComposer({
         (!live ? saved : waiting ? "Message. The request keeps waiting." : field) + files.spoken
       }
       placeholder={waiting ? "Message…" : stopTurn ? "Steer…" : "Reply…"}
-      statusHint={changing ?? files.hint ?? (live ? (note ?? commands.note) : saved)}
+      statusHint={
+        changing ?? files.hint ?? (live ? (commands.held ?? note ?? commands.note) : saved)
+      }
       {...files.bar}
       error={[doubt, problem, files.problem].filter(Boolean).join("\n")}
       completion={commands.completion}
@@ -127,7 +130,7 @@ export function ThreadComposer({
         live: live && operate,
         busy: busy || change?.status === "sending",
         changing: underWay !== null,
-        blocked: blocked || files.blocked,
+        blocked: blocked || files.blocked || commands.held !== undefined,
         pending: files.sending ? "send" : pending,
       })}
       onAction={act}

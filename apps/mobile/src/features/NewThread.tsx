@@ -113,6 +113,7 @@ export function New({ navigation }: Screen<"New">) {
     live &&
     operate &&
     !sending &&
+    commands.held === undefined &&
     newThreadTarget({ project, projectGone, instance, model, activeMode, level }) !== null;
 
   /** What a message would be sent with now, unless that is no longer what is on screen. */
@@ -127,7 +128,8 @@ export function New({ navigation }: Screen<"New">) {
 
   function send() {
     // An edit reaches the store at once, but this screen only with its next render.
-    if (!hasContent(machine.getState().drafts, "new")) return;
+    const { drafts: written } = machine.getState();
+    if (!hasContent(written, "new") || commands.holds(written.get("new") ?? "")) return;
     const chosen = target();
     if (!chosen) return;
     void machine.sendNewThread(chosen).then((thread) => {
@@ -228,7 +230,7 @@ export function New({ navigation }: Screen<"New">) {
           value={text}
           onChangeText={(value) => machine.draft("new", value)}
           inputLabel={"Message" + files.spoken}
-          statusHint={files.hint ?? (live ? commands.note : undefined)}
+          statusHint={files.hint ?? (live ? (commands.held ?? commands.note) : undefined)}
           {...files.bar}
           placeholder="Ask Lever…"
           editable={!busy}

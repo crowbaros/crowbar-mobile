@@ -6,6 +6,7 @@ import { announcePoliteHint, useAnnounced } from "../layout/platform";
 import { useHost, useMachineValue } from "../layout/session";
 import {
   commandNote,
+  heldBack,
   insertion,
   matching,
   typedName,
@@ -51,7 +52,14 @@ export function useCommandMenu({
   readonly instance: string | null;
   readonly draft: string;
   readonly staged?: Staged;
-}): { readonly completion?: ComposerCompletion; readonly note?: string } {
+}): {
+  readonly completion?: ComposerCompletion;
+  readonly note?: string;
+  /** Why the draft must not go out as it stands now, however it came to that. */
+  readonly held?: string;
+  /** The same for text that this has yet to show. */
+  readonly holds: (text: string) => boolean;
+} {
   const { machine, live } = useHost();
   const supported = useMachineValue((state) => state.registration.features.includes("commands"));
   const [caret, setCaret] = useState<Caret | null>(null);
@@ -66,7 +74,9 @@ export function useCommandMenu({
   const open = usable && fits && caret !== closed;
   // The draft can be a step ahead of the caret, so the word comes from the text the caret was in.
   const word = open && caret ? wordAt(caret.text, caret.at) : null;
-  const wanted = word !== null;
+  // A saved draft can hold a command that no menu was ever open for.
+  const written = usable && staged.files && !staged.quotes ? draft.trim() : "";
+  const wanted = word !== null || wordAt(written, written.length)?.sigil === "/";
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- keep the host's list fresh while the menu is wanted
   useEffect(() => {
     if (wanted) return commands.watch({ thread, instance });
@@ -82,7 +92,12 @@ export function useCommandMenu({
   const matches = found.length > rows.length ? `The first ${count}` : count;
   useAnnounced(rows.length > 0 ? matches : note);
 
-  if (!supported) return {};
+  const listed = usable ? (list?.commands ?? none) : none;
+  const held = heldBack(listed, draft, staged);
+  const holds = (text: string) => heldBack(listed, text, staged) !== undefined;
+  useAnnounced(held);
+
+  if (!supported) return { holds };
 
   const keys: MenuKey[] = ["escape"];
   if (rows.length > 0) {
@@ -118,7 +133,9 @@ export function useCommandMenu({
   }
 
   return {
-    note: usable && !staged.quotes ? commandNote(list?.commands ?? none, draft) : undefined,
+    note: commandNote(listed, draft, staged),
+    held,
+    holds,
     completion: {
       menu:
         word && (rows.length > 0 || note)
