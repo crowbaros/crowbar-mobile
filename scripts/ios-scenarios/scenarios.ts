@@ -317,9 +317,13 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
         // wait outlasts that. An app that froze and came back looks the same, so say it happened.
         if (!String(error).includes("main thread execution timed out")) throw error;
         console.warn(
-          `Turning to ${to} timed out, and was waited out. Usually this is XCTest and not the app. See "A turn that takes a minute" in docs/internals/testing.md.`,
+          `Turning to ${to} timed out. Waiting it out. Usually this is XCTest and not the app. See "A turn that takes a minute" in docs/internals/testing.md.`,
         );
         run(["wait", "text", "crowbar-preview:", "45000"]);
+        // The driver checks this itself, but not after a timeout.
+        const { width, height } = this.snapshot().viewport;
+        if (width > height !== (to !== "portrait"))
+          throw new Error(`The device never turned to ${to}`);
       }
       run(["wait", "stable", "400", "10000"]);
     },
@@ -793,10 +797,14 @@ export const scenarios: readonly Scenario[] = [
           assertHeld(top, back, reading, context);
         }
       } catch (error) {
-        driver.rotate(home);
+        try {
+          driver.rotate(home);
+        } catch (second) {
+          console.warn(`Could not turn back to ${home}: ${String(second)}`);
+        }
         throw error;
       }
-      turn(home);
+      if (!upright) turn(home);
     },
   },
   {
