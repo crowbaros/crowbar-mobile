@@ -95,7 +95,7 @@ function TurnRow({
 function useHistory(thread: string) {
   const { machine, live } = useHost();
   const snapshotVersion = useMachineValue((state) => state.snapshotVersion);
-  const [page, setPage] = useState<HistoryPage>({ status: "ready" });
+  const [page, setPage] = useState<HistoryPage>({ status: "ready", reads: [] });
   const pagerRef = useRef<ReturnType<typeof historyPager> | null>(null);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind thread history pager lifecycle to machine/thread identity

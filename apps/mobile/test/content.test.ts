@@ -14,6 +14,7 @@ import {
   type HistoryPage,
   interleave,
   partKey,
+  passageAt,
   subagentItems,
   firstShown,
   openedFrom,
@@ -31,7 +32,9 @@ import {
 } from "../src/features/content";
 import { bubbleStart } from "../src/components/ui/bubbleStart";
 import { LINE_BREAK } from "../src/components/ui/composerForm";
+import { groupMatches } from "../src/features/messageGroups";
 import { messageParts, ownWords } from "../src/features/messageParts";
+import { readAround, transcriptRows, type Read } from "../src/features/turnGaps";
 import { offeredSuggestion } from "../src/features/suggestion";
 import { composeMessage } from "../src/preview/attachments";
 import { threadDetails } from "../src/preview/details";
@@ -530,6 +533,122 @@ test("a foreground probe preserves the earlier page boundary until the stream is
   await pager.resume(2);
   assert.equal(pages.at(-1)?.before, "11");
   assert.deepEqual(requests, [undefined, "11", undefined]);
+});
+
+test("before the newest page is read anew, the turns around the reader are, and a failure of that is no failure", async () => {
+  for (const lost of [false, true]) {
+    const requests: (string | undefined)[] = [];
+    const pages: HistoryPage[] = [];
+    const pager = historyPager(
+      async (before) => {
+        requests.push(before);
+        if (lost && before) throw new Error();
+        return "90";
+      },
+      (page) => pages.push(page),
+    );
+    await pager.resume(1, "12");
+    assert.deepEqual(requests, ["12", undefined]);
+    assert.deepEqual(pages.at(-1), {
+      status: "ready",
+      before: "90",
+      reads: [{ from: "90", to: undefined }],
+    });
+  }
+});
+
+test("missing turns always show, each is offered until it was asked for, and never after", () => {
+  const PAGE = 3;
+  let state = 46;
+  const pick = (count: number) => (state = (state * 48271) % 2147483647) % count;
+  for (let run = 0; run < 300; run++) {
+    // The host itself can lack a turn, such as one still being imported.
+    const host = Array.from({ length: 24 }, (_, i) => i + 1).filter(() => pick(8) > 0);
+    const known = new Set(host.filter(() => pick(4) === 0));
+    const reads: Read[] = [];
+    for (let step = 0; ; step++) {
+      assert.ok(step < 60, "every request brings something");
+      const ids = [...known].sort((a, b) => a - b).map(String);
+      const { rows, gaps, older } = transcriptRows(ids, reads);
+      assert.deepEqual(
+        rows.filter((row) => !gaps.has(row)),
+        ids,
+      );
+      for (const [i, id] of ids.entries()) {
+        const before = ids[i - 1];
+        const lacking = host.some((turn) => before && turn > Number(before) && turn < Number(id));
+        if (lacking) assert.ok(gaps.has("gap:" + before), "nothing is joined silently");
+      }
+      const offers = [...gaps.values()].map(({ upper }) => upper);
+      if (older) offers.push(older);
+      if (offers.length === 0) {
+        if (ids.length)
+          assert.deepEqual(ids, host.filter((turn) => turn <= Number(ids.at(-1))).map(String));
+        break;
+      }
+      const before = offers[pick(offers.length)]!;
+      const page = host.filter((turn) => turn < Number(before)).slice(-PAGE);
+      const more = host.some((turn) => turn < (page[0] ?? 0));
+      page.forEach((turn) => known.add(turn));
+      reads.push({ from: more ? String(page[0]) : "0", to: before });
+    }
+  }
+  assert.equal(readAround(["3", "4", "5"], "4"), undefined);
+  assert.equal(readAround(["3", "4", "9"], "4"), "12");
+});
+
+test("an offset in bytes finds the passage of the answer that holds it", () => {
+  const passages = ["Der Lift é", "海の駅 🚢", "e\u0301nd"];
+  const answer = passages.join("");
+  const size = (text: string) => Buffer.byteLength(text);
+  const rows = [
+    { type: "steer", at: size(passages[0]!), text: "And the bus?" },
+    { type: "thought", at: size(passages[0]! + passages[1]!), id: "a", preview: "" },
+  ] as Row[];
+  const turn = sampleTurn("t", 1, "", answer, { rows });
+  const keys = turnParts(turn).flatMap((part, i) =>
+    typeof part === "string" ? [partKey(part, i)] : [],
+  );
+  let offset = 0;
+  for (const [i, passage] of passages.entries()) {
+    for (const character of passage) {
+      assert.equal(passageAt(turn, offset), keys[i]);
+      offset += size(character);
+    }
+  }
+  assert.equal(passageAt(turn, offset), undefined);
+});
+
+test("another page of matches never changes the groups above it, and archived or removed threads have none", () => {
+  const match = (id: string, turn: string) =>
+    ({
+      thread: id,
+      project: null,
+      turn,
+      part: { type: "message" },
+      offset: 0,
+      excerpt: "",
+    }) as const;
+  const index = {
+    projects: [{ id: "app", name: "Wayfinder" }],
+    threads: [
+      thread("a", "app", "1"),
+      thread("b", null, "1"),
+      { ...thread("old", "app", "1"), archived: true },
+    ],
+  };
+  const pages = [[match("a", "9"), match("b", "4"), match("a", "8"), match("old", "2")]];
+  const first = groupMatches(pages, index);
+  assert.deepEqual(
+    first.map(({ title, matches }) => [title, matches.map(({ turn }) => turn)]),
+    [
+      ["a · Wayfinder", ["9", "8"]],
+      ["b", ["4"]],
+    ],
+  );
+  const more = groupMatches([...pages, [match("gone", "1"), match("a", "1")]], index);
+  assert.deepEqual(more.slice(0, 2), first);
+  assert.equal(new Set(more.map(({ key }) => key)).size, 3);
 });
 
 test("a quoted passage reads back line for line, and a message without one is unchanged", () => {

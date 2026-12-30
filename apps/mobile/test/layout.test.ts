@@ -28,6 +28,7 @@ import {
   MEDIUM_MIN_WIDTH,
   MIN_DETAIL_WIDTH,
 } from "../src/layout/widthClass.ts";
+import { matchTarget } from "../src/router/match.ts";
 import {
   activeThreadFromState,
   hasModalRoute,
@@ -313,6 +314,15 @@ test("router state helpers detect active thread, modal presence, and normalize t
       { name: "Thread", params: { id: "t-2" } },
     ],
   });
+  const match = matchTarget("4");
+  assert.deepEqual(
+    resetToThreadRoutes(threadWithSettings.routes, "t-1", false, undefined, match).routes,
+    [
+      { key: "threads-root", name: "Threads" },
+      { name: "Thread", params: { id: "t-1", match } },
+    ],
+    "a match replaces the thread it is in instead of adding a second one",
+  );
 
   const root = { key: "threads-root", name: "Threads" };
   const threadA = { key: "thread-a", name: "Thread", params: { id: "t-1" } };

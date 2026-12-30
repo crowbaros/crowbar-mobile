@@ -13,6 +13,7 @@ import {
 } from "@crowbar/contracts";
 import { canStop } from "@crowbar/client-runtime";
 import { plainLine } from "./plainLine";
+import type { Read } from "./turnGaps";
 import { isRefused } from "./stateLabels";
 
 export const NULL_MENU_ID = "none";
@@ -455,9 +456,23 @@ export function subagentItems(items: SubagentItem[]) {
   });
 }
 
+/** The key of the passage that holds this byte of the answer, unless the host cut it before that. */
+export function passageAt(turn: Pick<Turn, "answer" | "rows">, offset: number) {
+  let bytes = 0;
+  for (const [i, part] of turnParts(turn).entries()) {
+    if (typeof part !== "string") continue;
+    bytes += new TextEncoder().encode(part).length;
+    if (offset < bytes) return partKey(part, i);
+  }
+  return undefined;
+}
+
 export type HistoryPage = {
   status: "ready" | "failed" | "loading";
+  /** What was asked for, and once that is here where the next page ends. */
   before?: string;
+  /** What has been read since the snapshot was replaced. */
+  reads: readonly Read[];
 };
 
 export function historyPager(
@@ -467,14 +482,23 @@ export function historyPager(
   let generation = 0;
   let version: number | undefined;
   let current: HistoryPage | undefined;
-  function publish(page: HistoryPage) {
-    current = page;
-    show(page);
+  let reads: readonly Read[] = [];
+  function publish(page: Omit<HistoryPage, "reads">) {
+    current = { ...page, reads };
+    show(current);
   }
   return {
-    resume(snapshotVersion: number) {
+    /** The newest page drops saved turns it doesn't reach, so what the reader is `around` comes first. */
+    async resume(snapshotVersion: number, around?: string) {
       if (version !== snapshotVersion) {
         version = snapshotVersion;
+        reads = [];
+        if (around) {
+          const request = ++generation;
+          publish({ status: "loading" });
+          await read(around).catch(() => {});
+          if (request !== generation) return;
+        }
         return this.load();
       }
       if (current?.status === "loading") return this.load(current.before);
@@ -484,7 +508,9 @@ export function historyPager(
       publish({ status: "loading", before });
       try {
         const next = await read(before);
-        if (request === generation) publish({ status: "ready", before: next });
+        if (request !== generation) return;
+        reads = [...reads, { from: next ?? "0", to: before }];
+        publish({ status: "ready", before: next });
       } catch {
         if (request === generation) publish({ status: "failed", before });
       }
