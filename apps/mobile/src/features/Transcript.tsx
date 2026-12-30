@@ -272,6 +272,10 @@ function Turns({
   const note = useRef<ComponentRef<typeof View>>(null);
   const list = useRef<LegendListRef>(null);
   const scrolls = useRef(0);
+  /** The turn to start at can't come up to the top yet. No longer of interest once the reader acts. */
+  const cutShort = useRef(false);
+  /** How much followed from the top of that turn on when the list went there. */
+  const landedLength = useRef(0);
   const header = useRef(0);
   /** What the dock and the keyboard cover at the bottom of the list, exactly as the list was told. */
   const covered = useRef(0);
@@ -292,7 +296,8 @@ function Turns({
     const visible = state.scrollLength - covered.current;
     const spare = visible - 2 * PADDING - end;
     // Sums of fractional heights, so equal is never quite equal.
-    return { ...state, ids, visible, spare, fits: spare >= -1, top: state.sizes.get(TOP) ?? 0 };
+    const top = state.sizes.get(TOP) ?? 0;
+    return { ...state, ids, visible, end, spare, fits: spare >= -1, top };
   }
 
   function turnsOnScreen() {
@@ -377,11 +382,13 @@ function Turns({
   function cover(height: number) {
     covered.current = height;
     list.current?.reportContentInset({ top: 0, bottom: height });
+    if (cutShort.current) goToStart();
     showPosition();
   }
 
   /** Call before the `opened` turn grows. */
   function hold(opened?: string) {
+    cutShort.current = false;
     list.current?.cancelScroll();
     const state = measure();
     if (!state) return;
@@ -425,6 +432,7 @@ function Turns({
   }
 
   function goToEnd() {
+    cutShort.current = false;
     dropRoom();
     void list.current?.scrollToEnd({ animated: true });
   }
@@ -436,16 +444,43 @@ function Turns({
     load(atTop ? page.before : older);
   }
 
+  /**
+   * A list whose dock covers little so far ends too early for a turn near its end. It rests on its end
+   * instead and follows that, so it has to be sent to the turn again as the dock grows.
+   */
+  function goToStart() {
+    const state = measure();
+    const index = match ? (state?.ids.indexOf(match.turn) ?? -1) : -1;
+    if (!state || index < 0) return;
+    const length = state.end - state.positionAtIndex(index);
+    if (cutShort.current) {
+      // An answer that has grown since is being followed.
+      if (length > landedLength.current + 1) {
+        cutShort.current = false;
+        return;
+      }
+      list.current?.cancelScroll();
+      void list.current?.scrollToIndex({ index, viewPosition: 0, animated: false });
+    }
+    landedLength.current = length;
+    // Within a point of its end the list counts as resting there.
+    cutShort.current = state.positionAtIndex(index) + PADDING + state.spare >= -1;
+    goToMatch();
+  }
+
   /** From the start of its turn, only to a part that would be out of sight there. */
   function goToMatch() {
     const row = matchRow.current;
     if (!row || !match) return;
+    const before = scrolls.current;
     // Within the turn, because UIKit may not have scrolled to it yet.
     note.current?.measureLayout(row, (_x, top, _width, height) => {
       const state = measure();
       const index = state?.ids.indexOf(match.turn) ?? -1;
       if (!state || index < 0 || top + height < state.visible / 2) return;
+      if (scrolls.current !== before) return;
       const offset = state.positionAtIndex(index) + top - TURN_GAP;
+      if (offset + state.spare >= -1) cutShort.current = true;
       void list.current?.scrollToOffset({ offset, animated: false });
     });
   }
@@ -470,6 +505,7 @@ function Turns({
     followSend() {
       const before = scrolls.current;
       return () => {
+        cutShort.current = false;
         // Already following, the list brings the new turn in by itself.
         const following = list.current?.getState().isFollowingEnd;
         if (scrolls.current === before && !following) goToEnd();
@@ -576,7 +612,7 @@ function Turns({
               initialScrollIndex={
                 start === undefined ? undefined : { index: start, viewPosition: 0 }
               }
-              onLoad={goToMatch}
+              onLoad={goToStart}
               maintainScrollAtEnd
               // Anything above zero pulls a short drag up straight back to the end.
               maintainScrollAtEndThreshold={0}
@@ -608,11 +644,8 @@ function Turns({
                 drawn.current = turnIds;
                 requestAnimationFrame(() => settle(lostTurns));
               }}
-              onScrollBeginDrag={() => {
-                scrolls.current += 1;
-                onScrolled();
-              }}
-              onScrollToTop={() => {
+              onUserScroll={() => {
+                cutShort.current = false;
                 scrolls.current += 1;
                 onScrolled();
               }}
