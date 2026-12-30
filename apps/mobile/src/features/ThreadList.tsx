@@ -106,7 +106,6 @@ function useArchiveUndo(machine: MachineClient) {
 function useSearchField(shown: boolean, visible: boolean) {
   const { threadQuery, setThreadQuery } = useWorkspaceLayout();
   const { machine } = useHost();
-  const machineId = useMachineValue((state) => state.registration.id);
   const placeholder = useSearchesMessages() ? "Search" : "Search threads";
   const theme = useTheme();
   const bar = useRef<SearchBarCommands>(null);
@@ -117,12 +116,13 @@ function useSearchField(shown: boolean, visible: boolean) {
     latestQuery.current = threadQuery;
   }, [threadQuery]);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- hand the native bar a query typed in the other placement, or clear it for another machine
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- hand the native bar a query typed in the other placement, or clear it for another machine, whose own search has to hear of it too
   useEffect(() => {
     if (!shown) return;
+    machine.search.ask(latestQuery.current);
     const frame = requestAnimationFrame(() => bar.current?.setText(latestQuery.current));
     return () => cancelAnimationFrame(frame);
-  }, [shown, machineId]);
+  }, [shown, machine]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- UIKit installs the bar only once its screen or column is on show, so prepare it each time that happens
   useEffect(() => {
