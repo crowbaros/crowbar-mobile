@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ComponentRef,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Alert, Linking, View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
@@ -55,6 +62,32 @@ function useForget(run: ReturnType<typeof useAction>["run"]) {
   };
 }
 
+/**
+ * Holds a one-time secret. iOS takes a filled secure field that goes away beside a filled text field
+ * for a sign-in, whatever their content types, and asks to save the secret as a password.
+ */
+function GrantField(props: Omit<ComponentProps<typeof Field>, "ref">) {
+  const input = useRef<ComponentRef<typeof Field>>(null);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- empty the native field before it goes, so that iOS finds no password to save
+  useLayoutEffect(() => {
+    const field = input.current;
+    return () => field?.clear();
+  }, []);
+
+  return (
+    <Field
+      {...props}
+      ref={input}
+      secureTextEntry
+      textContentType="none"
+      autoCapitalize="none"
+      autoCorrect={false}
+      autoComplete="off"
+    />
+  );
+}
+
 export function Pair({ navigation }: Screen<"Pair">) {
   const { client, incoming, clearLink, select, machine } = useSession();
   const [permission, requestPermission] = useCameraPermissions();
@@ -69,10 +102,16 @@ export function Pair({ navigation }: Screen<"Pair">) {
   const { run, busy, error } = useAction();
   const forget = useForget(run);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync Cancel header action and lock swipe-dismiss while pairing is in flight
+  const activeLink = incoming || link;
+  const activeManual = !incoming && manual;
+  const activeScan = !incoming && scan;
+  // A swipe takes the sheet away before React can empty the code, and iOS would ask to save it.
+  const swipeable = !busy && !(activeManual && code);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync Cancel header action and lock swipe-dismiss while pairing is in flight or a code is typed
   useLayoutEffect(() => {
     navigation.setOptions({
-      gestureEnabled: !busy,
+      gestureEnabled: swipeable,
       headerLeft: machine
         ? () => (
             <Button
@@ -88,7 +127,7 @@ export function Pair({ navigation }: Screen<"Pair">) {
           )
         : undefined,
     });
-  }, [navigation, busy, machine, clearLink]);
+  }, [navigation, busy, swipeable, machine, clearLink]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- clear incoming pairing grant whenever Pair dismisses (including native swipe-dismiss)
   useEffect(() => {
@@ -99,9 +138,6 @@ export function Pair({ navigation }: Screen<"Pair">) {
     };
   }, [navigation, clearLink]);
 
-  const activeLink = incoming || link;
-  const activeManual = !incoming && manual;
-  const activeScan = !incoming && scan;
   const input = activeManual ? { host, code } : activeLink;
   let origin = "";
   try {
@@ -191,29 +227,19 @@ export function Pair({ navigation }: Screen<"Pair">) {
                   autoCapitalize="none"
                   onChangeText={setHost}
                 />
-                <Field
+                <GrantField
                   label="Pairing code"
                   value={code}
                   editable={!busy}
-                  secureTextEntry
-                  textContentType="none"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="off"
                   onChangeText={setCode}
                 />
               </>
             ) : (
-              <Field
+              <GrantField
                 label="Pairing link"
                 placeholder="Paste link"
                 value={activeLink}
-                secureTextEntry
-                textContentType="none"
                 editable={!busy}
-                autoCorrect={false}
-                autoComplete="off"
-                autoCapitalize="none"
                 onChangeText={(value) => {
                   clearLink();
                   setManual(false);
