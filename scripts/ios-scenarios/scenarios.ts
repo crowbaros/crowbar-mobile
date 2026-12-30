@@ -1106,10 +1106,10 @@ export const scenarios: readonly Scenario[] = [
       "Open a folded burst to its failure, then page long output in the Inspector with a retry",
     run(driver) {
       for (const theme of ["light", "dark"] as const) {
-        const folded = openAndVerifyPreview(driver, "work", theme, "26 steps");
-        assertCleanLayout(folded, "burst-folded");
-        assertTextPresent(folded, /^26 steps, 1 failed$/, "burst-failure-outside");
-        assertTextPresent(folded, /^Replaying New Year’s Eve, In progress/, "burst-current-step");
+        const resting = openAndVerifyPreview(driver, "work", theme, "26 steps");
+        assertCleanLayout(resting, "burst-resting");
+        assertTextPresent(resting, /^Replaying New Year’s Eve, In progress/, "burst-current-step");
+        const folded = reachAbove(driver, "work", theme, /^26 steps, 1 failed$/, "up");
         assertTextAbsent(folded, /Exported the platform list/, "burst-folded");
 
         driver.press(findRef(folded, /^26 steps/));
