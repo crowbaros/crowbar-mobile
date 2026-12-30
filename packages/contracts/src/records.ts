@@ -4,18 +4,40 @@ import { SortKey, TurnId } from "./core.ts";
 const text = z.string();
 const optionalText = text.nullable();
 const count = z.uint32();
+/** Unix seconds. */
+const time = z.int().nullable();
 
 export const Project = z.strictObject({ id: text, name: text });
 export type Project = z.infer<typeof Project>;
 export const Choice = z.strictObject({ id: text, label: text });
 export type Choice = z.infer<typeof Choice>;
-export const Model = z.strictObject({ id: text, name: text, efforts: z.array(Choice) });
+/** A setting of a Model that is on or off, apart from its effort. */
+export const Switch = z.strictObject({ id: text, label: text, description: text });
+export type Switch = z.infer<typeof Switch>;
+/** Switches by ID. One that is absent has not been chosen and is off. */
+export const Switches = z.record(text, z.boolean());
+export type Switches = z.infer<typeof Switches>;
+/** `kind` is the program, such as `codex`. A newer host can name one this app does not know. */
+export const HarnessMark = z.strictObject({
+  kind: text,
+  /** A color as `#RRGGBB`. */
+  accent: text,
+});
+export type HarnessMark = z.infer<typeof HarnessMark>;
+export const Model = z.strictObject({
+  id: text,
+  name: text,
+  efforts: z.array(Choice),
+  /** Absent until Lever has read them. */
+  switches: z.array(Switch).optional(),
+});
 export type Model = z.infer<typeof Model>;
 export const Instance = z.strictObject({
   id: text,
   name: text,
   models: z.array(Model),
   modes: z.array(Choice),
+  mark: HarnessMark.optional(),
 });
 export type Instance = z.infer<typeof Instance>;
 
@@ -47,6 +69,32 @@ export const Prompt = z.discriminatedUnion("type", [
 export type Prompt = z.infer<typeof Prompt>;
 export const DesktopWait = z.enum(["root_ask", "window_share"]);
 export type DesktopWait = z.infer<typeof DesktopWait>;
+export const State = z.enum(["running", "done", "stopped", "failed", "interrupted"]);
+export type State = z.infer<typeof State>;
+/** A message the harness offers after the named turn. It is never sent by itself. */
+export const Suggestion = z.strictObject({ turn: TurnId, text });
+export type Suggestion = z.infer<typeof Suggestion>;
+export const ThreadDetails = z.strictObject({
+  finished: z.boolean(),
+  /** A Model is writing the title. */
+  titling: z.boolean(),
+  /** Running while a subagent still works. Null before the first turn. */
+  last_turn: State.nullable(),
+  harness: optionalText,
+  mark: HarnessMark.nullable(),
+  /** Null until the host has read the thread's turns, which says nothing about them. */
+  switches: Switches.nullable(),
+  suggestion: Suggestion.nullable(),
+});
+export type ThreadDetails = z.infer<typeof ThreadDetails>;
+export const ThreadHistory = z.strictObject({
+  /** `finish` names this count. */
+  turns: count,
+  /** An archive or a delete waits for the thread's windows on the desktop. */
+  closing: z.boolean(),
+  fork_of: z.strictObject({ thread: text, turn: TurnId }).nullable(),
+});
+export type ThreadHistory = z.infer<typeof ThreadHistory>;
 export const Thread = z.strictObject({
   id: text,
   title: text,
@@ -62,6 +110,8 @@ export const Thread = z.strictObject({
   working: z.boolean(),
   pending: z.array(Prompt),
   desktop_waiting: z.array(DesktopWait),
+  details: ThreadDetails.optional(),
+  history: ThreadHistory.optional(),
 });
 export type Thread = z.infer<typeof Thread>;
 
@@ -85,8 +135,9 @@ export const TextSource = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("subagent_work"), subagent: text, id: text }),
 ]);
 export type TextSource = z.infer<typeof TextSource>;
-export const State = z.enum(["running", "done", "stopped", "failed", "interrupted"]);
-export type State = z.infer<typeof State>;
+/** What became of the permission that an act asked for. */
+export const Outcome = z.enum(["allowed", "always_allowed", "declined", "withdrawn", "answered"]);
+export type Outcome = z.infer<typeof Outcome>;
 export const Work = z.strictObject({
   id: text,
   title: text,
@@ -94,6 +145,7 @@ export const Work = z.strictObject({
   preview: text,
   /** It runs on beside the turn, so it can be stopped by itself. */
   background: z.boolean().optional(),
+  outcome: Outcome.optional(),
 });
 export type Work = z.infer<typeof Work>;
 export const SubagentItem = z.discriminatedUnion("type", [
@@ -126,6 +178,15 @@ export const Row = z.discriminatedUnion("type", [
     state: State,
     items: z.array(SubagentItem),
   }),
+  /** The harness shortened the history it sends its Model. */
+  z.strictObject({
+    type: z.literal("compaction"),
+    at: count,
+    id: text,
+    state: State,
+    started: time,
+    ended: time,
+  }),
 ]);
 export type Row = z.infer<typeof Row>;
 
@@ -153,6 +214,45 @@ export type ChangeKind = z.infer<typeof ChangeKind>;
 export const ChangedFile = z.strictObject({ path: text, kind: ChangeKind });
 export type ChangedFile = z.infer<typeof ChangedFile>;
 
+export const Cause = z.enum([
+  "unreachable",
+  "not_signed_in",
+  "usage_limit",
+  "rate_limited",
+  "model_unavailable",
+  "harness_missing",
+  "harness_stopped",
+  "other",
+]);
+export type Cause = z.infer<typeof Cause>;
+export const Failure = z.strictObject({
+  cause: Cause,
+  /** One sentence for the person. Null for `other`, where the turn's `error` says it. */
+  reason: optionalText,
+  harness: text,
+  resets_at: time,
+  /** The person has to sign in on the desktop. */
+  sign_in: z.boolean(),
+});
+export type Failure = z.infer<typeof Failure>;
+/** The turn's message can be sent again. At most one turn of a thread offers it. */
+export const Retry = z.strictObject({
+  /** What to ask first, because work may happen twice. */
+  warning: optionalText,
+  /** What the message will lack when it is sent again. */
+  leaves_out: optionalText,
+  /** The message can go to another harness or Model instead. */
+  choose_model: z.boolean(),
+});
+export type Retry = z.infer<typeof Retry>;
+export const TurnDetails = z.strictObject({
+  started: time,
+  ended: time,
+  failure: Failure.nullable(),
+  retry: Retry.nullable(),
+});
+export type TurnDetails = z.infer<typeof TurnDetails>;
+
 export const Turn = z.strictObject({
   thread: text,
   turn: TurnId,
@@ -166,6 +266,7 @@ export const Turn = z.strictObject({
   images: z.array(text),
   changes: Changes.nullable().default(null),
   attachments,
+  details: TurnDetails.optional(),
 });
 export type Turn = z.infer<typeof Turn>;
 

@@ -4,8 +4,10 @@ import { z } from "zod";
 import attachments from "../fixtures/v1/attachments.json" with { type: "json" };
 import auth from "../fixtures/v1/auth.json" with { type: "json" };
 import commands from "../fixtures/v1/commands.json" with { type: "json" };
+import details from "../fixtures/v1/details.json" with { type: "json" };
 import diffs from "../fixtures/v1/diffs.json" with { type: "json" };
 import features from "../fixtures/v1/features.json" with { type: "json" };
+import history from "../fixtures/v1/history.json" with { type: "json" };
 import lever from "../fixtures/v1/lever.json" with { type: "json" };
 import protocol from "../fixtures/v1/protocol.json" with { type: "json" };
 import {
@@ -34,7 +36,7 @@ import {
   TurnId,
   V1Scopes,
   compareThreads,
-  requiredFeature,
+  requiredFeatures,
   requiredScope,
 } from "../src/index.ts";
 
@@ -76,14 +78,17 @@ test("every host example round-trips through its v1 schema", () => {
     z.strictObject({ negotiate: Negotiate, capabilities: Capabilities }).parse(features),
     features,
   );
-  for (const [feature, examples] of Object.entries({ v1: lever, attachments, commands, diffs })) {
+  const groups = { v1: lever, attachments, commands, details, diffs, history };
+  for (const [feature, examples] of Object.entries(groups)) {
     assert.deepEqual(operations.parse(examples), examples);
     for (const [scope, requests] of Object.entries(examples.requests)) {
       for (const example of requests) {
         const request = Request.parse(example);
         assert.equal(requiredScope(request), scope);
-        const plain = feature === "v1" || (request.type === "send" && !request.uploads);
-        assert.equal(requiredFeature(request), plain ? undefined : feature);
+        const plain =
+          feature === "v1" ||
+          (request.type === "send" && !request.uploads && !("switches" in request.target));
+        assert.deepEqual(requiredFeatures(request), plain ? [] : [feature]);
         assert.equal(Request.safeParse({ ...example, surface: true }).success, false);
       }
     }
@@ -161,7 +166,7 @@ test("machine identity, cursors and snapshots reject malformed or positional rec
 
 test("only the v1 allowlist can cross the request boundary", () => {
   for (const invalid of [
-    { type: "delete", thread: "t" },
+    { type: "archive_project", project: "p" },
     { type: "answer_root", thread: "t", answer: "yes" },
     { type: "answer_share", thread: "t", request: "r", answer: "once" },
     { type: "send", target: { type: "thread", thread: "t", shares: [] }, text: "Hi" },

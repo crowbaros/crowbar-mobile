@@ -1685,3 +1685,35 @@ test("a confirmed first message clears its saved text and choices together or no
     machine.draft("thread:other", "");
   }
 });
+
+test("a saved failed turn outlives a snapshot that lacks it, but its offer to retry doesn't", async (t) => {
+  const { start, machine } = setup(t);
+  const socket = await start();
+  const failed: Turn = {
+    ...turn,
+    turn: "8",
+    state: "failed",
+    details: {
+      started: 1,
+      ended: 2,
+      failure: null,
+      retry: { warning: null, leaves_out: null, choose_model: true },
+    },
+  };
+  const compacting: Turn = {
+    ...turn,
+    turn: "9",
+    state: "done",
+    rows: [{ type: "compaction", at: 0, id: "c", state: "running", started: 1, ended: null }],
+  };
+  socket.receive(initial(0, { ...snapshot, turns: [failed, compacting] }));
+  socket.receive({
+    type: "resync",
+    cursor: cursor(0, "c".repeat(32)),
+    snapshot: { ...snapshot, turns: [] },
+  });
+  const kept = { ...failed, details: { ...failed.details, retry: null } };
+  assert.deepEqual(Array.from(machine.threadTurns(thread.id).byId.values()), [kept]);
+  machine.stop();
+  assert.deepEqual(machine.getState().snapshot.turns, [kept]);
+});

@@ -1,6 +1,6 @@
 import {
   Frame,
-  requiredFeature,
+  requiredFeatures,
   requiredScope,
   type Cursor,
   type Changes,
@@ -44,6 +44,7 @@ import {
   turnKey,
   turnsByThread,
   type ThreadTurns,
+  withoutOffer,
   type View,
 } from "./view.ts";
 
@@ -85,6 +86,9 @@ const slow: ReadonlySet<Request["type"]> = new Set([
   "begin_upload",
   "append_upload",
   "cancel_upload",
+  "search",
+  "delete",
+  "fork",
 ]);
 
 export class Client {
@@ -673,9 +677,9 @@ export class MachineClient {
         ? { turns: [] }
         : mergeTurns({ ...snapshot, turns: this.offline }, this.state.snapshot.turns);
       this.viewFeatures = this.state.registration.features;
-      this.offline = previous.turns.filter(
-        (turn) => !isUnderWay(turn) && ids.has(turn.thread) && !current.has(turnKey(turn)),
-      );
+      this.offline = previous.turns
+        .filter((turn) => !isUnderWay(turn) && ids.has(turn.thread) && !current.has(turnKey(turn)))
+        .map(withoutOffer);
       if (!unchanged) {
         this.caughtUp.clear();
         this.bridged.clear();
@@ -752,8 +756,7 @@ export class MachineClient {
     const { sync, registration } = this.state;
     if (sync !== "live") throw new Error("Wait for this machine to reconnect.");
     if (!registration.scopes.includes(requiredScope(request))) throw new AuthError(403);
-    const feature = requiredFeature(request);
-    if (feature && !registration.features.includes(feature))
+    if (requiredFeatures(request).some((feature) => !registration.features.includes(feature)))
       throw new Error("Update CrowbarOS on this machine to use this.");
     const generation = this.generation;
     const revision = this.revision;

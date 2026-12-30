@@ -292,6 +292,28 @@ test("a plain message never needs the attachments feature, and what can't go is 
   assert.deepEqual(host.messages[0]!.send, { type: "send", target, text: "Hello" });
 });
 
+test("a new thread whose switches the host can't take uploads nothing and isn't called uncertain", async (t) => {
+  const { host, files, machine, outbox, connect } = setup(t);
+  await connect();
+  files.batches.set("picked", [small]);
+  await outbox.add("new", "picked");
+  machine.draft("new", "Hello");
+  const start = {
+    type: "new" as const,
+    project: null,
+    instance: "h",
+    model: "m",
+    effort: null,
+    mode: "ask",
+    switches: { fast: true },
+  };
+  const before = host.requests.length;
+  assert.equal(await outbox.deliver("new", start), "kept");
+  assert.equal(host.requests.length, before);
+  assert.equal(outbox.get("new")?.status, "problem");
+  assert.equal(machine.getState().drafts.has("new:unconfirmed"), false);
+});
+
 test("only files that a draft of a known machine names stay on this device", async (t) => {
   const { cache, auth, client, files, machine, outbox, connect, attach, receive } = setup(t);
   await connect();

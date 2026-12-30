@@ -66,14 +66,24 @@ export function isUnderWay({ state, queued, rows }: Turn) {
   return (
     state === "running" ||
     queued.some((item) => onTheWay.has(item.state)) ||
-    rows.some((row) =>
-      row.type === "work"
-        ? row.work.state === "running"
-        : row.type === "subagent" &&
-          (row.state === "running" ||
-            row.items.some((item) => item.type === "work" && item.work.state === "running")),
-    )
+    rows.some((row) => {
+      if (row.type === "work") return row.work.state === "running";
+      if (row.type === "compaction") return row.state === "running";
+      return (
+        row.type === "subagent" &&
+        (row.state === "running" ||
+          row.items.some((item) => item.type === "work" && item.work.state === "running"))
+      );
+    })
   );
+}
+
+/**
+ * A saved turn without the offer to send it again. The offer can have ended meanwhile, and a host
+ * that has just restarted leaves such turns out of its snapshot until the thread is read.
+ */
+export function withoutOffer(turn: Turn): Turn {
+  return turn.details?.retry ? { ...turn, details: { ...turn.details, retry: null } } : turn;
 }
 
 export function mergeTurns(snapshot: Snapshot, incoming: Turn[]): Snapshot {
