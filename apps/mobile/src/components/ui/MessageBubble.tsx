@@ -46,8 +46,10 @@ export function MessageBubble({
       <View style={[bubbleStyles.bubble, { backgroundColor: theme.bg.surface }]}>
         <View style={{ maxHeight, overflow: "hidden" }}>
           {mounted.map(({ quoted, text }, i) => {
-            const last = i === mounted.length - 1 && expanded !== undefined;
-            const spaced = last ? { ...bubbleStyles.text, paddingBottom: 0 } : bubbleStyles.text;
+            // The button below brings its own space. Beside a quote, one line needs its padding to be
+            // tall enough to press, and the bar to end where its text does.
+            const alone = expanded !== undefined && mounted.length === 1 && !quoted;
+            const spaced = alone ? { ...bubbleStyles.text, paddingBottom: 0 } : bubbleStyles.text;
             return quoted ? (
               // The parts of one message never change places.
               <View key={i} style={bubbleStyles.quote}>

@@ -17,6 +17,7 @@ import { sampleCommands } from "./commands";
 import { diffPage, sampleDiffs } from "./diffs";
 import {
   attachmentThread,
+  quoteThread,
   composeMessage,
   draftAttachments,
   sampleFiles,
@@ -58,6 +59,7 @@ const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] 
   ...runThreads,
   activity: runThreads.background,
   attachments: attachmentThread,
+  quotes: quoteThread,
 };
 const noChanges = { files: 0, incomplete: false, with_others: 0 };
 
