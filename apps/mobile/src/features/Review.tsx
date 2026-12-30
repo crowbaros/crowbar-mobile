@@ -17,7 +17,7 @@ import {
   type MenuItem,
   type ReviewFile,
 } from "../components/ui";
-import { useFileDiffs, useReview, type TurnRef } from "./disclosures";
+import { useArchived, useFileDiffs, useReview, type TurnRef } from "./disclosures";
 import { changeKinds, changesLabel, diffCounts, diffNote, diffTotal } from "./stateLabels";
 
 const FOOTNOTE =
@@ -40,6 +40,7 @@ export function Review({
   readonly standing: ReactNode;
 }) {
   const { states, prefer, retry } = useFileDiffs(turn, files);
+  const archived = useArchived(turn.thread);
   const { filter, folded, jump, toggle, place, setPlace } = useReview(turn);
   const [start] = useState(place);
   const shown = files.flatMap(({ path, kind }, file) =>
@@ -83,7 +84,7 @@ export function Review({
       <ReviewDiff
         files={shown.map(({ path, kind, file, state }): ReviewFile => {
           const { label, icon, tone } = changeKinds[kind];
-          const note = diffNote(state, live);
+          const note = diffNote(state, { live, archived });
           const document =
             state.status === "ready" && state.diff.type === "text"
               ? state.diff.document

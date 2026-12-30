@@ -220,12 +220,16 @@ type DiffState = FileDiffState<{
   readonly content: Counts & { readonly rows: readonly unknown[] };
 }>;
 
+/** The host gives no changes of an archived thread until it is restored. */
+export const archivedChanges = "File changes aren’t available while a thread is archived.";
+
 /** Stands below a file's diff, or in its place. */
 export function diffNote(
   state: DiffState,
-  live: boolean,
+  { live, archived }: { readonly live: boolean; readonly archived: boolean },
 ): { readonly text: string; readonly retry?: boolean } | undefined {
   if (state.status !== "ready") {
+    if (archived) return { text: archivedChanges };
     if (state.status === "failed") return { text: "Could not load this diff.", retry: live };
     return { text: live ? "Loading diff…" : "Connect to load this diff." };
   }

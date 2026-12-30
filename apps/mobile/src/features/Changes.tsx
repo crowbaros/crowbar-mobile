@@ -21,7 +21,13 @@ import {
   type ChangesRecord,
 } from "./disclosures";
 import type { InspectorPayload } from "./Inspector";
-import { changeKinds, changesLabel, diffCounts, noFilesLabel } from "./stateLabels";
+import {
+  archivedChanges,
+  changeKinds,
+  changesLabel,
+  diffCounts,
+  noFilesLabel,
+} from "./stateLabels";
 import { ReadFailure } from "./TextDetail";
 
 const INLINE_FILES = 60;
@@ -41,8 +47,7 @@ export function ChangesStanding({
   readonly onRetry: () => void;
 }) {
   const archived = useArchived(thread);
-  if (failed && archived)
-    return <Copy kind="note">File changes aren’t available while a thread is archived.</Copy>;
+  if (failed && archived) return <Copy kind="note">{archivedChanges}</Copy>;
   if (failed) return <ReadFailure text="Could not load the changed files." onRetry={onRetry} />;
   if (!outdated || loading) return null;
   return <Copy kind="note">Connect to load the latest changes.</Copy>;
