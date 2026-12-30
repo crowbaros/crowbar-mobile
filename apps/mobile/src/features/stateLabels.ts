@@ -330,7 +330,8 @@ export function permissionLabel(outcome: Outcome | undefined) {
 }
 
 export function refusalLabel(steps: readonly Act[]) {
-  const count = (which: Outcome) => steps.filter(({ outcome }) => outcome === which).length;
+  const ended = steps.filter(({ state }) => state !== "running");
+  const count = (which: Outcome) => ended.filter(({ outcome }) => outcome === which).length;
   const declined = count("declined");
   const withdrawn = count("withdrawn");
   return (
