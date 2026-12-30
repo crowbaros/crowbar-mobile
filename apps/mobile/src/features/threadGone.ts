@@ -1,6 +1,15 @@
 import type { MachineClient } from "@crowbar/client-runtime";
 import type { Snapshot } from "@crowbar/contracts";
 
+/** Something can keep a new thread from opening at once, and meanwhile it can be deleted. */
+export function unlessGone(machine: Pick<MachineClient, "getState">, id: string, open: () => void) {
+  const lists = () => machine.getState().snapshot.threads.some((thread) => thread.id === id);
+  const listed = lists();
+  return () => {
+    if (!listed || lists()) open();
+  };
+}
+
 /**
  * Leaves an open thread once it is deleted, here or on another device. `leave` gets the last list that
  * had it, to find its neighbors in. A thread that was never listed has just been made and is on its way,

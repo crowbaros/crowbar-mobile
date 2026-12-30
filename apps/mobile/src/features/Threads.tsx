@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import { AppState, View } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { hasDraft } from "@crowbar/client-runtime";
+import { hasDraft, type MachineClient } from "@crowbar/client-runtime";
 import type { Snapshot } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
 import { Button, ComposerDock, Copy, KeyboardPage, Notice, styles } from "../components/ui";
@@ -43,7 +43,7 @@ import { useStops } from "./stops";
 import { ForkOrigin, ThreadEnding, ThreadProblem } from "./ThreadActionNotice";
 import { useThreadActions, useThreadMenu } from "./threadActions";
 import { ThreadComposer } from "./ThreadComposer";
-import { followGone } from "./threadGone";
+import { followGone, unlessGone } from "./threadGone";
 import { choiceOf } from "./threadMenu";
 import { Transcript, type TranscriptHandle } from "./Transcript";
 
@@ -150,6 +150,16 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
   );
 }
 
+/** Closing the Inspector takes a moment, in which the fork can be deleted. */
+function forkOpener(
+  navigation: Screen<"Thread">["navigation"],
+  machine: MachineClient,
+  closeInspectorAndRun: (run: () => void) => void,
+) {
+  return (made: string) =>
+    openForkFrom(navigation, made, (open) => closeInspectorAndRun(unlessGone(machine, made, open)));
+}
+
 export function Thread({ navigation, route }: Screen<"Thread">) {
   const { id, auto, match } = route.params;
   const { machine, live, operate, transport } = useAccess();
@@ -239,7 +249,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       if (action === "retitle") retitle(thread);
       else if (action === "finish") void finish(id, turns, finished);
       else if (action === "fork")
-        void fork(id, through, (made) => openForkFrom(navigation, made, closeInspectorAndRun));
+        void fork(id, through, forkOpener(navigation, machine, closeInspectorAndRun));
       else if (action === "delete") closeInspectorAndRun(() => confirmDelete(thread));
       else if (action === "origin" && thread.history?.fork_of)
         openOriginal(id, thread.history.fork_of, (from, turn) =>
@@ -344,8 +354,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   }
 
   const followSend = () => transcript.current?.followSend();
-  const openFork = (made: string) => openForkFrom(navigation, made, closeInspectorAndRun);
-
+  const openFork = forkOpener(navigation, machine, closeInspectorAndRun);
   const asked = Boolean(thread && (thread.pending.length || thread.desktop_waiting.length));
   const showComposer = Boolean(thread && operate && !thread.archived && transport !== "revoked");
 

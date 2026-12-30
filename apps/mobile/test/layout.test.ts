@@ -14,7 +14,7 @@ import {
   textRevision,
   type OutputItem,
 } from "../src/features/outputStore.ts";
-import { followGone } from "../src/features/threadGone.ts";
+import { followGone, unlessGone } from "../src/features/threadGone.ts";
 import { rootSelection, threadExit } from "../src/features/threadOrder.ts";
 import { createColumnChange } from "../src/layout/columnChange.ts";
 import { connectionCopy, SettledConnection } from "../src/layout/connection.ts";
@@ -484,6 +484,15 @@ test("an open thread is left once it is deleted, and never while it is still on 
   show("live", "b");
   assert.deepEqual(gone, [["b"]], "a new connection has all there is, so it was deleted meanwhile");
   stopNext();
+
+  let opened = 0;
+  const openNew = unlessGone(machine, "new", () => opened++);
+  const openListed = unlessGone(machine, "b", () => opened++);
+  show("live", "a");
+  openListed();
+  assert.equal(opened, 0, "deleted while something closed first");
+  openNew();
+  assert.equal(opened, 1, "the list may not have a new one yet");
 });
 
 function outputHarness(limits?: Parameters<typeof createOutputStore>[1]) {
