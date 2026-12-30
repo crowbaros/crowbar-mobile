@@ -543,7 +543,12 @@ class SampleHost {
       }
       case "stop": {
         const current = turns.at(-1);
-        if (current?.turn !== request.turn) break;
+        const named = turns.find(({ turn }) => turn === request.turn);
+        // A stop of an older turn asks only that turn's commands, and nothing is dropped.
+        if (named && named !== current)
+          for (const { id, background } of named.rows.flatMap(worksOf))
+            if (background) this.stopCommand([named], id);
+        if (!current || named !== current) break;
         if (current.state === "running") this.finish(item, current, "stopped");
         else this.stopRest(item);
         break;

@@ -46,7 +46,7 @@ export function RunCapsule({
   const running = useMachineValue((state) =>
     live ? backgroundCount(thread, state.snapshot.turns) : 0,
   );
-  const held = useQueueHeld(latest?.state, waiting);
+  const held = useQueueHeld(thread);
   const { busy, pending } = action;
   const { change } = useThreadChange(thread);
   const activity = { waiting, running, onPress: supported ? onActivity : undefined };

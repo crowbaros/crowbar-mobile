@@ -233,6 +233,13 @@ class Host {
     this.publish({ type: "turn", turn: structuredClone(turn) });
   }
 
+  /** The newest turn starts one more command. */
+  start(id: string) {
+    const turn = this.turns.at(-1)!;
+    turn.rows = [...turn.rows, { type: "work", at: 0, work: work(id) }];
+    this.publish({ type: "turn", turn: structuredClone(turn) });
+  }
+
   deleteOther() {
     const removed = this.others.splice(0, 1);
     if (removed.length) this.publish({ type: "threads", threads: [], removed });
@@ -668,6 +675,17 @@ test("a stop follows only what it can end, whenever a newer turn begins", async 
     assert.equal(stops.get(command("w1")), undefined, when);
     assert.equal(stops.get(command("w4", "5")), undefined, when);
   }
+});
+
+test("a stop doesn't cover a command that started after it was asked for", async (t) => {
+  const { host, stops } = await desk(t);
+  void stops.stopThread("t", "4");
+  host.process(host.pending[0]!);
+  host.start("w4");
+  while (host.deliver());
+  await answerAll(host);
+  assert.equal(stops.get(command("w4", "4")), undefined);
+  assert.equal(stops.ending("t"), 3);
 });
 
 test("a refused command stops for another device, unless no read can tell", async (t) => {

@@ -54,7 +54,7 @@ function ThreadActivity({ thread }: { readonly thread: string }) {
   const waiting = messages.filter(({ item }) => item.state === "queued");
   // The Agent already has these, or is about to. They are no turns of their own to take back.
   const leaving = messages.filter(({ item }) => item.state !== "queued");
-  const held = useQueueHeld(newest, live ? waiting.length : 0);
+  const held = useQueueHeld(thread);
 
   return (
     <Page>
