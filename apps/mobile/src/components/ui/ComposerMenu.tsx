@@ -29,6 +29,8 @@ export interface ComposerMenuState {
   readonly busy: boolean;
   /** Only where a hardware keyboard could take it. */
   readonly highlighted?: string;
+  /** The row the arrow keys went to, which the list keeps in view. */
+  readonly chosen?: string;
   /** The keys that belong to the menu now, instead of to the text. */
   readonly keys: readonly MenuKey[];
 }
@@ -38,6 +40,12 @@ function createRowKeeper() {
   let scroller: ComponentRef<typeof ScrollView> | null = null;
   let offset = 0;
   let viewport = 0;
+  let dragged = false;
+  /** Not left to `onScroll`, which skips a scroll that comes right after another. */
+  function scrollTo(y: number) {
+    offset = y;
+    scroller?.scrollTo({ y, animated: false });
+  }
   const rows = new Map<string, { y: number; height: number }>();
   return {
     attach(view: ComponentRef<typeof ScrollView> | null) {
@@ -52,17 +60,18 @@ function createRowKeeper() {
     resized(height: number) {
       viewport = height;
     },
-    toTop() {
-      scroller?.scrollTo({ y: 0, animated: false });
+    drag(on: boolean) {
+      dragged = on;
     },
+    isDragged: () => dragged,
+    toTop: () => scrollTo(0),
     reveal(id: string) {
       const row = rows.get(id);
       if (!row || (row.y >= offset && row.y + row.height <= offset + viewport)) return;
-      const y = Math.max(
-        0,
-        row.y < offset ? row.y - MENU_INSET : row.y + row.height + MENU_INSET - viewport,
+      const above = row.y < offset;
+      scrollTo(
+        Math.max(0, above ? row.y - MENU_INSET : row.y + row.height + MENU_INSET - viewport),
       );
-      scroller?.scrollTo({ y, animated: false });
     },
   };
 }
@@ -72,7 +81,7 @@ function createRowKeeper() {
  * dock. What it lies over goes meanwhile (`useDockCovered`), because glass doesn't go on glass.
  */
 export function ComposerMenu({
-  menu: { word, items, note, busy, highlighted },
+  menu,
   height,
   gap,
   tight,
@@ -88,19 +97,21 @@ export function ComposerMenu({
 }) {
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
-  const [{ attach, placed, scrolled, resized, toTop, reveal }] = useState(createRowKeeper);
+  const [{ attach, placed, scrolled, resized, drag, isDragged, toTop, reveal }] =
+    useState(createRowKeeper);
+  // The rows stay as they were under a finger, or a list that grows would swap the one it is on.
+  const [held, setHeld] = useState<ComposerMenuState | null>(null);
+  const { items, note, busy, highlighted } = held?.word === menu.word ? held : menu;
+  const { word, chosen } = menu;
   const color = theme.text.primary;
-  const first = items[0]?.id;
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- a new word starts the native list at its top
   useEffect(() => toTop(), [toTop, word]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- scroll the native list to the row the arrow keys went to
   useEffect(() => {
-    if (highlighted === undefined) return;
-    if (highlighted === first) toTop();
-    else reveal(highlighted);
-  }, [toTop, reveal, highlighted, first]);
+    if (chosen !== undefined) reveal(chosen);
+  }, [reveal, chosen]);
 
   const line = note ? (
     <View
@@ -125,7 +136,15 @@ export function ComposerMenu({
       style={[menuStyles.place, { paddingBottom: gap }]}
     >
       <GlassSurface style={{ ...menuStyles.glass, maxHeight: height }}>
-        <View style={menuStyles.clip}>
+        <View
+          style={menuStyles.clip}
+          onTouchStart={() => setHeld(menu)}
+          onTouchEnd={() => setHeld(null)}
+          // A drag that scrolls ends the touch for React Native, but the finger is still down.
+          onTouchCancel={() => {
+            if (!isDragged()) setHeld(null);
+          }}
+        >
           {items.length > 0 ? (
             <ScrollView
               ref={attach}
@@ -135,6 +154,14 @@ export function ComposerMenu({
               scrollsToTop={false}
               keyboardShouldPersistTaps="always"
               scrollEventThrottle={16}
+              onScrollBeginDrag={() => {
+                drag(true);
+                setHeld((before) => before ?? menu);
+              }}
+              onScrollEndDrag={() => {
+                drag(false);
+                setHeld(null);
+              }}
               onScroll={({ nativeEvent }) => scrolled(nativeEvent.contentOffset.y)}
               onLayout={({ nativeEvent }) => resized(nativeEvent.layout.height)}
             >

@@ -125,6 +125,7 @@ export function useCommandMenu({
               note,
               busy: !list || list.status === "asking",
               highlighted: caret?.hardware || moved ? highlighted : undefined,
+              chosen: moved ? highlighted : undefined,
               keys,
             }
           : null,
