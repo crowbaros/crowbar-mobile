@@ -613,7 +613,8 @@ export function renderDiffReport(diffs: readonly ScreenDiff[]): string {
   return lines.join("\n");
 }
 
-export function parseSnapshotEnvelope(raw: string): Snapshot {
+/** `mayBeCut` is for a list with more rows than agent-device reads. What comes after them is then missing. */
+export function parseSnapshotEnvelope(raw: string, mayBeCut = false): Snapshot {
   const parsed = JSON.parse(raw) as {
     success?: boolean;
     error?: { message?: string; hint?: string };
@@ -633,7 +634,7 @@ export function parseSnapshotEnvelope(raw: string): Snapshot {
     keyboard?: { kind?: string; rect?: Rect };
     truncated?: boolean;
   };
-  if (data.truncated === true) {
+  if (data.truncated === true && !mayBeCut) {
     throw new Error("agent-device snapshot was truncated; capture is incomplete");
   }
   const nodes = Array.isArray(data.nodes) ? data.nodes : [];

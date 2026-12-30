@@ -46,6 +46,8 @@ type Steps = {
   readonly until: string;
   /** What they open is this sheet where a column has no room. */
   readonly sheet?: Sheet;
+  /** They open more rows than agent-device reads, so only the start of the screen is checked. The report says so. */
+  readonly mayBeCut?: boolean;
 };
 /** What a link can't do. The scene has to be up before these and still be up after them. */
 const STEPS: Record<string, Steps> = {
@@ -57,6 +59,7 @@ const STEPS: Record<string, Steps> = {
   "changes-long": {
     press: [/^4 changed files/, /^Open in inspector$/],
     until: "Line 1, stop(1",
+    mayBeCut: true,
     sheet: { title: "4 changed files", control: "Close inspector" },
   },
   commands: { press: [/^Reply$/], until: "/compact" },
@@ -90,8 +93,14 @@ function runAgentDevice(bin: string, args: string[], forwarded: string[]): strin
   });
 }
 
-function takeSnapshot(bin: string, forwarded: string[], ...flags: string[]): Snapshot {
-  return parseSnapshotEnvelope(runAgentDevice(bin, ["snapshot", "--json", ...flags], forwarded));
+function takeSnapshot(
+  bin: string,
+  forwarded: string[],
+  { raw = false, mayBeCut = false } = {},
+): Snapshot {
+  const flags = raw ? ["--raw"] : [];
+  const output = runAgentDevice(bin, ["snapshot", "--json", ...flags], forwarded);
+  return parseSnapshotEnvelope(output, mayBeCut);
 }
 
 /** So that what fails now can't pass for an earlier success. */
@@ -114,11 +123,13 @@ async function captureScreen(input: {
   forwarded: string[];
   screen: string;
   outDir: string;
+  mayBeCut?: boolean;
   /** Throws unless the snapshot shows what this capture is for. */
   expect: (snapshot: Snapshot) => void;
 }): Promise<AuditCapture> {
+  const { mayBeCut } = input;
   removeCapture(input.outDir, input.screen);
-  const snapshot = takeSnapshot(input.bin, input.forwarded);
+  const snapshot = takeSnapshot(input.bin, input.forwarded, { mayBeCut });
   input.expect(snapshot);
 
   const pngPath = path.join(input.outDir, `${input.screen}.png`);
@@ -129,7 +140,7 @@ async function captureScreen(input: {
 
   const checks = evaluateLayout(snapshot, APP_ID);
   const { findings: found, limitations } = parseAuditEnvelope(auditRaw);
-  const raw = takeSnapshot(input.bin, input.forwarded, "--raw");
+  const raw = takeSnapshot(input.bin, input.forwarded, { raw: true, mayBeCut });
   // It must not have become something else in the meantime, such as offline.
   input.expect(raw);
   const { findings, clippedByScrolling } = withoutScrollClipped(withoutKeyboard(found, raw), raw);
@@ -204,6 +215,7 @@ async function captureScene(input: {
       forwarded,
       screen,
       outDir,
+      mayBeCut: steps?.mayBeCut,
       expect(snapshot) {
         const marker = previewMarkerId(scene, theme, true);
         const covering = snapshot.nodes.some((n) => n.identifier === marker) ? null : steps?.sheet;
