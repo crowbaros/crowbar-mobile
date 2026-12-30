@@ -104,6 +104,10 @@ test("copied lines keep the file's own line endings", () => {
   }
 });
 
+test("a header that is none is drawn without its tabs, which part the fields of a row", () => {
+  assert.equal(drawn("@@\t-1\t+1 @@\n a\n")[0].text, "@@  -1  +1 @@");
+});
+
 test("a header with numbers nobody can count to keeps its text and numbers no line", () => {
   for (const number of ["9".repeat(10), "9".repeat(400)]) {
     const header = `@@ -${number},2 +1,2 @@`;

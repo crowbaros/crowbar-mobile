@@ -193,7 +193,7 @@ export function parseDiff(source: string): DiffContent {
       // The host can cut a diff within its last header.
       if (!header && end === source.length) return;
       lines.push({ kind, start: start + 1, end });
-      shown.push(header ? hunkLabel(header) : visibleText(source.slice(start, end)));
+      shown.push(header ? hunkLabel(header) : displayText(source.slice(start, end)));
       numbers.push(null);
       return;
     }
