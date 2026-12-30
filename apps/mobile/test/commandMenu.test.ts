@@ -57,6 +57,37 @@ test("a pick changes only the word at the caret, closes the menu, and fits where
   }
 });
 
+test("a pick never takes text along that is not part of a name", () => {
+  const listed = [command("slash", "review"), command("skill", "release-notes")];
+  const tails = [
+    "please",
+    ", please",
+    "，请不要删除这句话。",
+    "—keep-🧑🏼‍🚀!",
+    "/$other",
+    "view",
+    "lease-notes",
+  ];
+  for (const sigil of ["/", "$"]) {
+    for (const before of befores) {
+      for (const tail of tails) {
+        const text = `${before}${sigil}re${tail} now`;
+        const at = before.length + 3;
+        const word = wordAt(text, at);
+        const offered = word ? matching(listed, word, nothing) : [];
+        const names = listed.filter((item) => sigil === "/" || item.kind === "skill");
+        const known = names.some(({ name }) => name.startsWith("re" + tail));
+        assert.equal(offered.length > 0, known, text);
+        for (const pick of offered) {
+          const { from, to, text: added } = insertion(text, word!, pick);
+          const next = text.slice(0, from) + added + text.slice(to);
+          assert.equal(next, `${before}${typedName(pick)} now`);
+        }
+      }
+    }
+  }
+});
+
 test("what is staged beside a draft leaves out the commands that would lose it", () => {
   const word = wordAt("/re", 3)!;
   const kinds = (staged: typeof nothing) =>

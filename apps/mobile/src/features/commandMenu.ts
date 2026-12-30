@@ -11,6 +11,8 @@ export interface Word {
   readonly to: number;
   /** What is typed after the sigil, up to the caret. */
   readonly query: string;
+  /** The rest of the word, after the caret. */
+  readonly tail: string;
   /** Nothing else is in the draft. */
   readonly alone: boolean;
 }
@@ -37,6 +39,7 @@ export function wordAt(text: string, at: number): Word | null {
     from,
     to,
     query: text.slice(from + 1, at),
+    tail: text.slice(at, to),
     alone: !text.slice(0, from).trim() && !text.slice(to).trim(),
   };
 }
@@ -78,16 +81,26 @@ function offered({ kind }: Command, { sigil, alone }: Word, staged: Staged) {
   return kind === "slash" || (alone && !staged.files);
 }
 
+/**
+ * A pick replaces the whole word, so what follows the caret has to belong to a name. Otherwise it is
+ * text that the name was typed in front of, without a space, and the pick would take it along.
+ */
+function endsInName(commands: readonly Command[], { query, tail }: Word) {
+  const whole = (query + tail).toLowerCase();
+  return !tail || commands.some(({ name }) => name.toLowerCase().startsWith(whole));
+}
+
 /** Best first. In a sentence only the start of a name counts, because there a path is likelier. */
 export function matching(commands: readonly Command[], word: Word, staged: Staged): Command[] {
   const seen = new Set<string>();
-  return commands
-    .filter((command) => {
-      const name = typedName(command);
-      if (seen.has(name) || !offered(command, word, staged)) return false;
-      seen.add(name);
-      return true;
-    })
+  const choices = commands.filter((command) => {
+    const name = typedName(command);
+    if (seen.has(name) || !offered(command, word, staged)) return false;
+    seen.add(name);
+    return true;
+  });
+  if (!endsInName(choices, word)) return [];
+  return choices
     .map((command) => ({ command, rank: score(word.query, command) }))
     .filter(({ rank }) => rank <= (word.alone ? 100 : PART_START))
     .sort((a, b) => a.rank - b.rank)

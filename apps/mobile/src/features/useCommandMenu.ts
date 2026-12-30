@@ -27,7 +27,7 @@ function menuNote(list: CommandList | undefined, word: Word, found: number) {
     return list?.more ? "Only the first 1,024 commands are listed." : undefined;
   }
   // In a sentence, or once a name is typed, it is more likely not a command at all.
-  if (word.sigil !== "/" || !word.alone || word.query) return undefined;
+  if (word.sigil !== "/" || !word.alone || word.query || word.tail) return undefined;
   if (list?.status === "failed")
     return list.problem ?? "Could not load commands. Type / again to retry.";
   return list?.status === "ready" ? "This harness has no commands." : "Loading commands…";
