@@ -150,13 +150,21 @@ function wordChanges(lines: readonly DiffLine[], shown: readonly string[]) {
   return words;
 }
 
-/** Where only the ends of the lines differ, both sides look the same. */
-function onlyEndings(source: string, lines: readonly DiffLine[]) {
-  const side = (wanted: DiffRowKind) => lines.filter(({ kind }) => kind === wanted);
-  const [before, after] = [side("deleted"), side("added")];
-  const ending = ({ end }: DiffLine) => /\r?\n?/.exec(source.slice(end, end + 2))![0];
+/** Where only the ends of the lines differ, both sides look the same. A hunk that the host may have cut says nothing. */
+function onlyEndings(source: string, header: DiffLine, lines: readonly DiffLine[]) {
+  const without = (other: DiffRowKind) =>
+    lines.filter(({ kind }) => kind !== other && kind !== "note");
+  const [before, after] = [without("added"), without("deleted")];
+  const counts = HEADER.exec(source.slice(header.start - 1, header.end));
+  const whole =
+    before.length === Number(counts?.[2] ?? 1) &&
+    after.length === Number(counts?.[4] ?? 1) &&
+    // Its last line can be cut too, even between the two characters of its ending.
+    (lines.at(-1)!.end < source.length - 2 || source.endsWith("\n"));
   const text = ({ start, end }: DiffLine) => source.slice(start, end);
+  const ending = ({ end }: DiffLine) => /\r?\n?/.exec(source.slice(end, end + 2))![0];
   return (
+    whole &&
     before.length === after.length &&
     before.every((line, i) => text(line) === text(after[i])) &&
     before.some((line, i) => ending(line) !== ending(after[i]))
@@ -216,7 +224,8 @@ export function parseDiff(source: string): DiffContent {
   if (start < source.length) read(start, source.length);
 
   for (const { first, last } of hunks) {
-    if (lines[first - 1]?.kind === "hunk" && onlyEndings(source, lines.slice(first, last + 1)))
+    const header = lines[first - 1];
+    if (header?.kind === "hunk" && onlyEndings(source, header, lines.slice(first, last + 1)))
       shown[first - 1] += ", only line endings changed";
   }
   const words = wordChanges(lines, shown);

@@ -124,18 +124,31 @@ test("a header with numbers nobody can count to keeps its text and numbers no li
   }
 });
 
-test("a change of line endings alone says so, and nothing else does", () => {
-  const label = (...lines: string[]) => drawn("@@ -1,2 +1,2 @@\n" + lines.join(""))[0].text;
-  const said = "Lines 1–2, only line endings changed";
-  assert.equal(label("-a\r\n", "-b\r\n", "+a\n", "+b\n"), said);
-  assert.equal(label("-a\r", "+a\r\n", " b\n"), said);
-  for (const lines of [
-    ["-a\r\n", "-b\r\n", "+a\n", "+c\n"],
-    ["-a\r\n", "-b\r\n", "+a\n"],
-    ["-a\n", "\\ No newline at end of file\n", "+a\n"],
-    [" a\r\n"],
+test("a change of line endings alone says so, and nothing else does, however the diff was cut", () => {
+  const note = ", only line endings changed";
+  const says = (diff: string) => drawn(diff)[0]?.text.endsWith(note) ?? false;
+  const only = [
+    "@@ -1,2 +1,2 @@\n-a\r\n-b\r\n+a\n+b\n",
+    "@@ -1,2 +1,2 @@\n-a\r+a\r\n b\n",
+    "@@ -1 +1 @@\n-a\r\n+a\n",
+    "@@ -1,3 +1,3 @@\n-a\r\n+a\n b\n-c\r\n+c\n",
+  ];
+  for (const diff of only) {
+    assert.ok(says(diff), JSON.stringify(diff));
+    // The rest could hold any other change.
+    for (let cut = 0; cut < diff.length; cut++)
+      assert.ok(!says(diff.slice(0, cut)), JSON.stringify(diff.slice(0, cut)));
+  }
+  for (const diff of [
+    "@@ -1,2 +1,2 @@\n-a\r\n-b\r\n+a\n+c\n",
+    "@@ -1,2 +1 @@\n-a\r\n-b\r\n+a\n",
+    "@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a\n",
+    "@@ -1 +1 @@\n a\r\n",
+    "@@ -1,2 +1,2 @@\n-run()\r\n check()\n+run()\n",
+    "@@ -1 +1 @@\n-foo\n+foo",
+    "@@ -1 +1 @@\n-\n+",
   ])
-    assert.equal(label(...lines), "Lines 1–2", JSON.stringify(lines));
+    assert.ok(!says(diff), JSON.stringify(diff));
 });
 
 test("changed words match the desktop, and longer runs are only paired where the lines are alike", () => {
