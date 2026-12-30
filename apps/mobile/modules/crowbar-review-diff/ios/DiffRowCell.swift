@@ -16,6 +16,8 @@ final class DiffRowCell: UITableViewCell {
   override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
     super.init(style: style, reuseIdentifier: reuseIdentifier)
     backgroundConfiguration = .clear()
+    // For the layout audit, which takes any other cell for something to press.
+    accessibilityIdentifier = "diff-line"
     contentView.addSubview(canvas)
   }
 

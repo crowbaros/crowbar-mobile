@@ -108,6 +108,8 @@ const MIN_TOUCH_PT = 44;
 const SCROLL_CLIP_TOLERANCE = 2;
 /** Where a request pins its buttons. It is a scroll area, but one that must never cut them. */
 const PINNED_FOOTER = "prompt-footer";
+/** A line of a diff is a cell to UIKit, but it is text and can't be pressed. */
+const DIFF_LINE = "diff-line";
 const IOS_STATUS_BAR_GUARD_PT = 40;
 const NOT_CAPTURED = "not-captured";
 const RED = "#ef4444";
@@ -186,8 +188,7 @@ function isInteractiveCandidate(node: SnapshotNode, snapshot: Snapshot): boolean
   if (!node.rect || area(node.rect) <= 0) return false;
   if (isKeyboardKey(node, snapshot) || !appOwned(node, snapshot)) return false;
   if (node.editable === true || kind === "text-field") return true;
-  // UIKit calls each row of a native table a cell. What can be pressed in one is a button of its own.
-  if (kind === "cell" && ancestors(node, snapshot).some((p) => p.kind === "table")) return false;
+  if (kind === "cell" && node.identifier === DIFF_LINE) return false;
   return !NOT_CONTROLS.has(kind);
 }
 
