@@ -55,10 +55,14 @@ The audit verifies zero render errors, zero clipped fixed chrome, zero overlappi
 
 Some findings stay in the report and need no fix, because iOS draws or measures those controls that way and they work:
 
-- iPhone Duo: `Back` and `Search` in the system's bar at the right edge count as 38×38. Taps outside that frame, but on the drawn button, work.
-- Landscape: `Threads`, `New thread` and `Settings` above the sidebar count as covered. Taps on them work.
+- iPhone Duo, folded: `Back` and `Search` in the system's bar at the right edge count as 38×38. They are drawn larger, and taps outside that frame work. The scenarios allow for exactly this, the audit lists it.
+- iPhone Duo unfolded, and iPad in landscape: `Threads`, `New thread` and `Settings` above the sidebar count as covered. Taps on them work.
 - Sheets: `elementDetection` without a name or a place is the text of the app behind the sheet.
-- The contrast of the system's search field, whose glass the audit can't see through, links within a sentence, which are as high as their line, and model names such as `GPT-6.3`, which are "not human-readable".
+- "Not human-readable" is said of names that are what they should be: model names such as `GPT-6.3`, and images named after their file, such as `Station.png`. The second can come without the name.
+- The contrast of the system's search field, whose glass the audit can't see through.
+- Links within a sentence, which are as high as their line.
+
+If most messages, code lines or `Toggle sidebar` turn up as findings at once, look at `warnings` in `snapshot --json`. After a very long screen such as `changes-long`, `agent-device` can give up its simulator reader until the app is relaunched (`circuit-disabled`), and XCTest, which it reads with instead, lists plain text as controls. Relaunch the app and repeat the sweep. The unfolded iPhone Duo is always read by XCTest.
 
 Use dummy text only. Samples are held in a separate in-memory database and reset on a new scene or reload. Sends and decisions are local simulations. Pairing is disabled. Use a [physical phone](verification.md) for Secure Enclave signing, camera scans and real network checks.
 
