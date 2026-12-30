@@ -16,8 +16,9 @@ import { useAnnounced } from "../layout/platform";
 import { useAway, useHost, useMachineValue } from "../layout/session";
 import { groupMatches } from "./messageGroups";
 
-/** More matches of one thread than this wait behind a row, so that they don't hide other threads. */
+/** More of one thread waits behind a row, so that it doesn't hide other threads. One alone needs no row. */
 const SHOWN = 3;
+const FOLD_FROM = SHOWN + 2;
 const SEARCHING = "Searching saved messages…";
 
 type MessageRow =
@@ -74,7 +75,8 @@ export function useMessageResults(query: string, archived: boolean, threadsFound
 
   const sections: MessageSection[] = groups.map(({ key, title, thread, matches }) => {
     const all = `${query}\n${key}`;
-    const rest = opened.has(all) ? 0 : Math.max(0, matches.length - SHOWN);
+    const folded = matches.length >= FOLD_FROM && !opened.has(all);
+    const rest = folded ? matches.length - SHOWN : 0;
     const rows: MessageRow[] = matches
       .slice(0, matches.length - rest)
       .map((match) => ({ type: "match", key: place(match), match, thread }));
@@ -137,6 +139,8 @@ export function MessageItem({
     <GroupedItemFrame first={first} last={last}>
       <ListRow
         title={excerpt}
+        answer
+        showCheckmark={false}
         subtitle={place(match)}
         chevron={chevron}
         accessibilityLabel={`${place(match)}, ${thread}, ${excerpt}`}

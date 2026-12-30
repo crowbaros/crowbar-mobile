@@ -221,14 +221,23 @@ function threadSearch(driver: ScenarioDriver, list: Snapshot): string {
   const isField = (n: SnapshotNode) =>
     n.ref !== undefined &&
     (isEditableNode(n) || n.kind === "search") &&
-    /Search threads/i.test(`${n.label} ${n.value}`);
+    /^Search( threads)?$/i.test(n.label || (n.value ?? ""));
   const field = list.nodes.find(isField);
   if (field?.ref) return field.ref;
   driver.press(findRef(list, /^Search$/, (n) => n.kind === "button"));
-  driver.waitForText("Search threads", 10_000);
+  driver.waitForSelector("role=search", 10_000);
   const opened = driver.snapshot().nodes.find(isField);
   if (!opened?.ref) throw new Error("Expected a thread search field (threads-search)");
   return opened.ref;
+}
+
+/** Back to the list, or to the list beside the thread. */
+function returnToThreads(driver: ScenarioDriver, scene: string, theme: "light" | "dark"): Snapshot {
+  const shown = snapshotInPreview(driver, scene, theme);
+  if (hasText(shown, /^Back$/)) driver.press(findRef(shown, /^Back$/));
+  else showThreads(driver, scene, theme);
+  driver.waitForSelector('role=button label="Archived"', 10_000);
+  return snapshotInPreview(driver, scene, theme);
 }
 
 /** A short leftward swipe that reveals a row's actions, or a long one that performs the last. */
@@ -506,6 +515,86 @@ export const scenarios: readonly Scenario[] = [
       const none = snapshotInPreview(driver, "threads", "light");
       assertSelected(none, /Archived/, "threads-search-no-results");
       assertTextPresent(none, /No results for “wayfinder map”/, "threads-search-no-results");
+    },
+  },
+  {
+    id: "search-messages",
+    summary: "Find saved messages, page them, open one at its turn, and come back to the results",
+    run(driver) {
+      openAndVerifyPreview(driver, "threads", "dark", "Sample desktop");
+      driver.fill(threadSearch(driver, showThreads(driver, "threads", "dark")), "busy");
+      driver.waitForText("No results for “busy”", 10_000);
+      const none = snapshotInPreview(driver, "threads", "dark");
+      assertTextPresent(none, /^No thread, project or message/, "search-none");
+      assertTextAbsent(none, /Search is busy/, "search-busy-host-is-asked-again");
+
+      const last = /^Message 2, Rebuild the timetable importer/;
+      const steer = /^Follow-up 1 in turn 40, /;
+      openAndVerifyPreview(driver, "search", "light", "Sample desktop");
+      showThreads(driver, "search", "light");
+      driver.waitForText("Plan the winter timetable · Wayfinder", 10_000);
+      driver.scroll("bottom");
+      const found = snapshotInPreview(driver, "search", "light");
+      assertTextAbsent(found, steer, "search-folded");
+      const before = topOf(found, last, "search-found");
+      driver.press(findRef(found, /^More messages$/));
+      driver.waitForAbsent('label="More messages"', 10_000);
+      const paged = snapshotInPreview(driver, "search", "light");
+      assertHeld(before, paged, last, "search-more-adds-below");
+      assertTextPresent(paged, /^Message 1, Rebuild the timetable importer/, "search-paged");
+      driver.press(findRef(paged, /^Show 2 more$/));
+      driver.waitForAbsent('label="Show 2 more"', 10_000);
+
+      driver.press(findRef(snapshotInPreview(driver, "search", "light"), steer));
+      driver.waitForText("Match in the saved follow-up", 10_000);
+      driver.waitForText("46 turns not shown", 10_000);
+      const opened = snapshotInPreview(driver, "search", "light");
+      assertCleanLayout(opened, "search-opened");
+      assertTextPresent(opened, /^Write the notice for riders/, "search-opened");
+      assertTextPresent(opened, /^Latest turn$/, "search-opened-away-from-the-end");
+      const note = /^Match in the saved follow-up/;
+      const place = topOf(opened, note, "search-opened");
+      driver.press(findRef(opened, /^Next turns$/));
+      driver.waitForAbsent('label="46 turns not shown"', 10_000);
+      const closer = snapshotInPreview(driver, "search", "light");
+      assertHeld(place, closer, note, "search-next-turns");
+      assertTextPresent(closer, /^Which stops have no shelter/, "search-next-turns");
+
+      const back = returnToThreads(driver, "search", "light");
+      assertTextPresent(back, /^timetable$/, "search-query-kept");
+      assertTextPresent(back, steer, "search-results-kept");
+      chooseSegment(driver, back, "Archived");
+      driver.waitForText("Messages in archived threads are not searched.", 10_000);
+      const archived = snapshotInPreview(driver, "search", "light");
+      assertTextAbsent(archived, steer, "search-archived");
+    },
+  },
+  {
+    id: "search-offline",
+    summary:
+      "Search saved threads without a connection, and messages by themselves once it is back",
+    run(driver) {
+      const local = /^Rebuild the timetable importer, /;
+      openAndVerifyPreview(driver, "offline", "light", "Sample desktop, Offline");
+      const list = returnToThreads(driver, "offline", "light");
+      driver.fill(threadSearch(driver, list), "timetable");
+      driver.waitForText("Messages are searched once you reconnect.", 10_000);
+      const offline = snapshotInPreview(driver, "offline", "light");
+      assertTextAbsent(offline, /^Message \d/, "search-offline");
+
+      // An active search hides the list's own bar.
+      driver.press(findRef(offline, local));
+      driver.waitForText("Replaying New Year", 10_000);
+      driver.press(
+        findRef(snapshotInPreview(driver, "offline", "light"), /Sample desktop, Offline$/),
+      );
+      driver.waitForText("Reconnect", 10_000);
+      driver.press(findRef(snapshotInPreview(driver, "offline", "light"), /^Reconnect$/));
+      driver.waitForText("Sample desktop, Live", 10_000);
+      const live = returnToThreads(driver, "offline", "light");
+      assertTextPresent(live, local, "search-reconnected");
+      assertTextPresent(live, /^Message 2, Rebuild the timetable/, "search-reconnected");
+      assertTextAbsent(live, /once you reconnect/, "search-reconnected");
     },
   },
   {

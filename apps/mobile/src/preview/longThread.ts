@@ -34,10 +34,12 @@ const special: Record<number, () => Turn> = {
       "I’ll keep it to three lines.\n\nThe notice is ready. It names the stop, the reason and the next bus that runs.",
       {
         rows: [
-          { type: "steer", at: 29, text: "Say what to do in snow, and link the winter timetable." },
+          { type: "steer", at: 30, text: "Say what to do in snow, and link the winter timetable." },
         ],
       },
     ),
+  60: () =>
+    turn("search-match", 60, "Is the timetable at the stops already?", "At all but two of them."),
   90: () =>
     turn(
       "search-match",
