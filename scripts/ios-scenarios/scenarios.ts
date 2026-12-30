@@ -312,11 +312,9 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
       try {
         run(["orientation", to]);
       } catch (error) {
-        // The device has turned, but XCTest can wait a minute for the app to come to rest: UIKit's
-        // split view cancels animations as it turns, Core Animation can then report one's start
-        // twice, and XCTest counts that one as running until the app is relaunched. Other commands
-        // are refused meanwhile. A text wait outlasts that. An app that froze for as long and came
-        // back looks the same from here, so say what happened.
+        // XCTest can wait a minute after a turn, for an animation of UIKit's that it counts as
+        // running (docs/internals/testing.md), and other commands are refused meanwhile. A text
+        // wait outlasts that. An app that froze and came back looks the same, so say it happened.
         if (!String(error).includes("main thread execution timed out")) throw error;
         console.warn(
           `Turning to ${to} timed out, and was waited out. Usually this is XCTest and not the app. See "A turn that takes a minute" in docs/internals/testing.md.`,
