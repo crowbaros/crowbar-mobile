@@ -9,6 +9,7 @@ import { showsFailure } from "./failure";
 import { Fold } from "./Fold";
 import { ReplyMenu } from "./forking";
 import type { InspectorPayload } from "./Inspector";
+import { isReply } from "./latestReply";
 import { Markdown } from "./Markdown";
 import { MatchNote, useMatchIn } from "./MatchNote";
 import { QuoteAnswer, useQuote } from "./quoting";
@@ -55,7 +56,7 @@ export function TurnView({
     <>
       <CopyTextButton copy={copyAnswer} place="below" />
       <QuoteAnswer turn={turn} source={answer} />
-      {turn.state === "done" && <ReplyMenu turn={turn} text={answer.text} />}
+      {isReply(turn) && <ReplyMenu turn={turn} text={answer.text} />}
     </>
   ) : null;
   const besidePill = Boolean(statusPill(turn));

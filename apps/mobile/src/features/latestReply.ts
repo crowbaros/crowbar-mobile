@@ -1,7 +1,12 @@
 import type { MachineClient } from "@crowbar/client-runtime";
 import type { Turn } from "@crowbar/contracts";
 
-const isReply = (turn?: Turn) => turn?.state === "done" && Boolean(turn.answer.trim());
+/**
+ * Whether the host forks from this turn's reply. One that a fork took over only in part is `done`, but
+ * it has no end.
+ */
+export const isReply = (turn?: Turn) =>
+  turn?.state === "done" && Boolean(turn.answer.trim()) && turn.details?.ended !== null;
 
 type Machine = Pick<MachineClient, "threadTurns" | "history" | "getState">;
 
