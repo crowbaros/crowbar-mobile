@@ -163,3 +163,29 @@ async function run(t: TestContext, seed: number) {
   if (status === "unconfirmed") assert.ok(sends >= 3, `Gave up after ${sends}. ${at()}`);
   machine.stop();
 }
+
+test("an unconfirmed fork is found again after its notice is hidden, and not once it was dismissed", async (t) => {
+  const host = await desk(t, ["a"]);
+  let keys = 0;
+  const forks = new Forks(host.machine, () => `key-${++keys}`);
+  const point = points[0]!;
+  const asked = forks.ask(point);
+  for (const _ of Array(3)) {
+    await flush();
+    host.pending()[0]!.settle(host.lost());
+  }
+  await asked;
+  assert.equal(forks.get()?.status, "unconfirmed");
+  const sentNow = async () => {
+    void forks.ask(point);
+    await flush();
+    const { request, settle } = host.pending()[0]!;
+    settle({ type: "error", message: "Choose a saved message." });
+    await flush();
+    return request.type === "fork" && request.key;
+  };
+  forks.hide();
+  assert.equal(await sentNow(), "key-1");
+  forks.forget();
+  assert.equal(await sentNow(), "key-2");
+});

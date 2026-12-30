@@ -96,7 +96,7 @@ export function useThreadActions() {
 
   /** Only the last thing asked of a thread has a say. */
   function begin(thread: string) {
-    if (forks.get()?.thread === thread) forks.forget();
+    if (forks.get()?.thread === thread) forks.hide();
     clear(thread);
   }
 

@@ -76,6 +76,11 @@ export class Forks {
     this.show(undefined);
   }
 
+  /** Something else was asked of the thread. Asking for the same fork again still finds it. */
+  hide() {
+    if (!this.underWay()) this.show(undefined);
+  }
+
   /** Gives the fork, or null when there is none or nobody knows. `text` becomes its draft. */
   async ask(point: ForkPoint, text = ""): Promise<string | null> {
     if (this.underWay()) return null;
