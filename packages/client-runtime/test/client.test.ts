@@ -9,7 +9,6 @@ import {
   Turn,
   type Cursor,
   type Request,
-  type Retry,
   type Snapshot,
 } from "@crowbar/contracts";
 import lever from "../../contracts/fixtures/v1/lever.json" with { type: "json" };
@@ -1687,26 +1686,34 @@ test("a confirmed first message clears its saved text and choices together or no
   }
 });
 
-test("a saved turn that could be sent again goes once a snapshot lacks it, and a finished one stays", async (t) => {
+test("a saved failed turn outlives a snapshot that lacks it, but its offer to retry doesn't", async (t) => {
   const { start, machine } = setup(t);
   const socket = await start();
-  const failed = (n: string, retry: Retry | null): Turn => ({
+  const failed: Turn = {
     ...turn,
-    turn: n,
+    turn: "8",
     state: "failed",
-    details: { started: 1, ended: 2, failure: null, retry },
-  });
-  const offer = { warning: null, leaves_out: null, choose_model: true };
+    details: {
+      started: 1,
+      ended: 2,
+      failure: null,
+      retry: { warning: null, leaves_out: null, choose_model: true },
+    },
+  };
   const compacting: Turn = {
     ...turn,
-    turn: "3",
+    turn: "9",
     state: "done",
     rows: [{ type: "compaction", at: 0, id: "c", state: "running", started: 1, ended: null }],
   };
-  const turns = [failed("1", null), failed("2", offer), compacting];
-  socket.receive(initial(0, { ...snapshot, turns }));
-  socket.receive({ ...initial(0), cursor: cursor(0, "c".repeat(32)) });
+  socket.receive(initial(0, { ...snapshot, turns: [failed, compacting] }));
+  socket.receive({
+    type: "resync",
+    cursor: cursor(0, "c".repeat(32)),
+    snapshot: { ...snapshot, turns: [] },
+  });
+  const kept = { ...failed, details: { ...failed.details, retry: null } };
+  assert.deepEqual(Array.from(machine.threadTurns(thread.id).byId.values()), [kept]);
   machine.stop();
-  const shown = machine.getState().snapshot.turns.map((row) => row.turn);
-  assert.deepEqual(shown, Array.from(new Set(["1", turn.turn])).sort());
+  assert.deepEqual(machine.getState().snapshot.turns, [kept]);
 });

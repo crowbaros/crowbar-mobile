@@ -59,13 +59,12 @@ export function turnsByThread(
 const onTheWay = new Set<QueuedState>(["queued", "steering", "confirming", "going"]);
 
 /**
- * Something of the turn still runs or waits, or it can be sent again, by the rule the host has for
- * it. Its snapshots hold all such turns, so in a saved one that a snapshot lacks, that has ended.
+ * Something of the turn still runs or waits, by the rule the host has for it. Its snapshots hold all
+ * such turns, so in a saved one that a snapshot lacks, that has ended.
  */
-export function isUnderWay({ state, details, queued, rows }: Turn) {
+export function isUnderWay({ state, queued, rows }: Turn) {
   return (
     state === "running" ||
-    !!details?.retry ||
     queued.some((item) => onTheWay.has(item.state)) ||
     rows.some((row) => {
       if (row.type === "work") return row.work.state === "running";
@@ -77,6 +76,14 @@ export function isUnderWay({ state, details, queued, rows }: Turn) {
       );
     })
   );
+}
+
+/**
+ * A saved turn without the offer to send it again. The offer can have ended meanwhile, and a host
+ * that has just restarted leaves such turns out of its snapshot until the thread is read.
+ */
+export function withoutOffer(turn: Turn): Turn {
+  return turn.details?.retry ? { ...turn, details: { ...turn.details, retry: null } } : turn;
 }
 
 export function mergeTurns(snapshot: Snapshot, incoming: Turn[]): Snapshot {

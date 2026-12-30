@@ -44,6 +44,7 @@ import {
   turnKey,
   turnsByThread,
   type ThreadTurns,
+  withoutOffer,
   type View,
 } from "./view.ts";
 
@@ -676,9 +677,9 @@ export class MachineClient {
         ? { turns: [] }
         : mergeTurns({ ...snapshot, turns: this.offline }, this.state.snapshot.turns);
       this.viewFeatures = this.state.registration.features;
-      this.offline = previous.turns.filter(
-        (turn) => !isUnderWay(turn) && ids.has(turn.thread) && !current.has(turnKey(turn)),
-      );
+      this.offline = previous.turns
+        .filter((turn) => !isUnderWay(turn) && ids.has(turn.thread) && !current.has(turnKey(turn)))
+        .map(withoutOffer);
       if (!unchanged) {
         this.caughtUp.clear();
         this.bridged.clear();
