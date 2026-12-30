@@ -1767,3 +1767,39 @@ test("a saved failed turn outlives a snapshot that lacks it, but its offer to re
   machine.stop();
   assert.deepEqual(machine.getState().snapshot.turns, [kept]);
 });
+
+test("found messages go with the access or the machine, and a search waits for the connection", async (t) => {
+  const { auth, client, machine, sockets, start } = setup(t);
+  auth.renew = async (item) => ({ ...item, features: ["history"] });
+  const { request: other } = auth;
+  let asked = 0;
+  auth.request = async (item, request) => {
+    if (request.type !== "search") return other(item, request);
+    asked++;
+    const part = { type: "message" as const };
+    const match = { thread: thread.id, project: null, turn: "1", part, offset: 0, excerpt: "Hi" };
+    return { type: "search_results", matches: [match], next: null };
+  };
+  machine.search.ask("hi", true);
+  assert.equal(asked, 0);
+  (await start()).receive(initial());
+  await flush();
+  assert.deepEqual([asked, machine.search.getState().pages.length], [1, 1]);
+  const { renew } = auth;
+  auth.renew = async () => {
+    throw new RevokedError();
+  };
+  machine.reopen();
+  await flush();
+  assert.equal(machine.getState().transport, "revoked");
+  assert.deepEqual(machine.search.getState().pages, []);
+  auth.renew = renew;
+  machine.retryAuthentication();
+  await flush();
+  sockets.at(-1)!.onopen?.();
+  sockets.at(-1)!.receive(initial());
+  await flush();
+  assert.deepEqual([asked, machine.search.getState().pages.length], [2, 1]);
+  await client.forget(registration.id);
+  assert.deepEqual([machine.search.getState().text, machine.search.getState().pages], ["", []]);
+});

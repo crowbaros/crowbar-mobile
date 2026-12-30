@@ -4,14 +4,16 @@ import type { TextSource, Turn } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
 import { Copy, MessageNote, SelectionMenu } from "../components/ui";
 import { Changes } from "./Changes";
-import { agentImages, partKey, turnParts, turnText } from "./content";
+import { agentImages, partKey, passageAt, turnParts, turnText } from "./content";
 import { showsFailure } from "./failure";
 import { Fold } from "./Fold";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
+import { MatchNote, useMatchIn } from "./MatchNote";
 import { QuoteAnswer, useQuote } from "./quoting";
 import { localTime } from "./localTime";
 import { isLeftOver } from "./stateLabels";
+import { steerPart } from "./steerPart";
 import { TextDetail } from "./TextDetail";
 import { CopyTextButton, useTextCopy } from "./TurnCopy";
 import { TurnFailure } from "./TurnFailure";
@@ -55,6 +57,8 @@ export function TurnView({
   const besidePill = Boolean(statusPill(turn));
   const passages = parts.filter((part) => typeof part === "string" && part.trim());
   const lastPassage = parts.lastIndexOf(passages.at(-1) ?? "");
+  const passage = useMatchIn(turn, { type: "reply" });
+  const matchedAt = passage && passageAt(turn, passage.offset);
   const hasAgentContent =
     parts.length > 0 ||
     answer.cut ||
@@ -71,6 +75,7 @@ export function TurnView({
           turn={turn}
           source={message}
           attachments={turn.attachments}
+          part={{ type: "message" }}
           onExpand={onExpandDisclosure}
           onShorten={onShortenMessage}
         >
@@ -103,6 +108,7 @@ export function TurnView({
             if (typeof part === "string")
               return (
                 <Fragment key={key}>
+                  {passage && key === matchedAt && <MatchNote passage={passage} />}
                   <SelectionMenu
                     title={canCopy ? copyAnswer.title : ""}
                     onSelect={copyAnswer.run}
@@ -129,6 +135,7 @@ export function TurnView({
                     source={{ text: part.text }}
                     attachments={part.attachments}
                     row={key}
+                    part={steerPart(turn, part)}
                     onExpand={onExpandDisclosure}
                   />
                   <MessageNote icon="arrow.turn.down.right">Steered</MessageNote>
@@ -145,6 +152,7 @@ export function TurnView({
               />
             );
           })}
+          {passage && !matchedAt && <MatchNote passage={passage} />}
           {answer.cut && (
             <TextDetail
               turn={turn}

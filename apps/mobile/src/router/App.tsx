@@ -18,6 +18,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import storage from "expo-sqlite/kv-store";
 import { Client, hasDraft } from "@crowbar/client-runtime";
+import type { SearchMatch } from "@crowbar/contracts";
 import { createAttachmentFiles } from "../native/attachments";
 import { createAuth } from "../native/auth";
 import { createCache } from "../native/cache";
@@ -46,6 +47,7 @@ import {
   openThreadKey,
   selectThreadFromRoot,
 } from "./navigation";
+import { matchTarget } from "./match";
 import { baseHeaderOptions, modalRoute, pageRoute, sheetRoute } from "./routeOptions";
 import type { Routes } from "./routes";
 import { activeThreadFromState, hasModalRoute, type ThreadExit } from "./state";
@@ -59,9 +61,11 @@ export function App() {
 
 function SidebarPane({
   onSelectThread,
+  onSelectMatch,
   onLeaveThread,
 }: {
   readonly onSelectThread: (id: string) => void;
+  readonly onSelectMatch: (match: SearchMatch) => void;
   readonly onLeaveThread: (id: string) => (exit: ThreadExit | null) => void;
 }) {
   const { selectedThreadId, closeSidebar } = useWorkspaceLayout();
@@ -73,6 +77,10 @@ function SidebarPane({
       onSelectThread={(id) => {
         closeSidebar();
         onSelectThread(id);
+      }}
+      onSelectMatch={(match) => {
+        closeSidebar();
+        onSelectMatch(match);
       }}
       onLeaveThread={(id, reason) => {
         const leave = onLeaveThread(id);
@@ -164,6 +172,7 @@ type WorkspaceProps = {
   preferences?: typeof storage;
   initialAppearance?: Appearance;
   initialState?: InitialState;
+  initialQuery?: string;
 };
 
 export function Workspace({
@@ -171,6 +180,7 @@ export function Workspace({
   preferences,
   initialAppearance,
   initialState,
+  initialQuery,
 }: WorkspaceProps) {
   const [selected, setSelected] = useState<string | undefined>(() => {
     const previous = preferences?.getItemSync("machine");
@@ -308,10 +318,14 @@ export function Workspace({
               scopeId={navState.scopeId}
               selectedThreadId={navState.threadId}
               hasActiveModal={navState.hasModal}
+              initialQuery={initialQuery}
               sidebar={
                 machine ? (
                   <SidebarPane
                     onSelectThread={(id) => selectThreadFromRoot(navigation, id)}
+                    onSelectMatch={(match) =>
+                      selectThreadFromRoot(navigation, match.thread, matchTarget(match.turn, match))
+                    }
                     onLeaveThread={(id) => {
                       const key = openThreadKey(navigation, id);
                       return (exit) => leaveThreadFromRoot(navigation, id, key, exit);

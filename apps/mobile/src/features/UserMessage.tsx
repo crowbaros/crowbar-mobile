@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
-import type { Attachment } from "@crowbar/contracts";
+import type { Attachment, MessagePart } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
 import { MessageBubble, SelectionMenu } from "../components/ui";
 import { useExpanded, type TurnRef } from "./disclosures";
+import { MatchNote, useMatchIn } from "./MatchNote";
 import { messageParts } from "./messageParts";
 import { useQuote } from "./quoting";
 import { SentAttachments } from "./SentAttachments";
@@ -19,6 +20,7 @@ export function UserMessage({
   source,
   attachments = [],
   row = "message",
+  part,
   onExpand,
   onShorten,
   children,
@@ -28,6 +30,8 @@ export function UserMessage({
   readonly attachments?: readonly Attachment[];
   /** Names this message within the turn. */
   readonly row?: string;
+  /** How the host names it. A message that still waits has no name yet. */
+  readonly part?: MessagePart;
   readonly onExpand?: () => void;
   readonly onShorten?: () => void;
   readonly children?: ReactNode;
@@ -36,6 +40,7 @@ export function UserMessage({
   const [open, setOpen] = useExpanded(turn, row);
   const copy = useTextCopy(turn, source, "message");
   const quote = useQuote();
+  const passage = useMatchIn(turn, part);
   const bubble = (
     <SelectionMenu title={copy.title} onSelect={copy.run} onQuote={quote}>
       <MessageBubble
@@ -52,10 +57,11 @@ export function UserMessage({
       </MessageBubble>
     </SelectionMenu>
   );
-  if (attachments.length === 0) return bubble;
+  if (attachments.length === 0 && !passage) return bubble;
   return (
     <View style={{ gap: spacing.sm }}>
-      <SentAttachments turn={turn} attachments={attachments} />
+      {attachments.length > 0 && <SentAttachments turn={turn} attachments={attachments} />}
+      {passage && <MatchNote passage={passage} />}
       {text.trim() || children ? bubble : null}
     </View>
   );

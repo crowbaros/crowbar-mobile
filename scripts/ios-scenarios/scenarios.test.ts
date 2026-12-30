@@ -272,6 +272,8 @@ test("every interactive scenario fails against an inert driver that ignores taps
 
   for (const id of [
     "threads-filter",
+    "search-messages",
+    "search-offline",
     "composer-keyboard",
     "commands-autocomplete",
     "stream-stop",

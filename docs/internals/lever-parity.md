@@ -16,6 +16,7 @@ This describes where Wave 1 ends up, not what is built today.
 ### Thread list / Sidebar
 
 - Project-grouped **inset rows** showing title, concise secondary metadata (model, draft badge, relative activity), and quiet status markers for **Unread**, **Working/Streaming**, and **Needs you** (pending prompt or desktop wait).
+- **One search field, two searches.** Titles, projects and models are searched on the phone at once, with every word in any order. Where the host has `history`, it also searches the text of messages, for one literal phrase and never in archived threads, as on the desktop. So the two can disagree, and that is right. Matches are grouped by thread within each page the host sends, so another page never adds rows above the reader, unlike the desktop, whose pages replace each other. A match opens its thread at its turn, with a note above the part it was found in, because the words can be cut off there or drawn as Markdown.
 - **The harness's mark** stands before the metadata, always, where the desktop shows it only in a row's details. Two harnesses of one kind look alike, so their names come first in the metadata. The desktop tells them apart by accent color, which has a meaning of its own here. **Finished** is a quiet pill and hides **Failed**, as on the desktop. **Failed** comes from `last_turn`, never from saved offline turns, which can predate a later success.
 - **Current / Archived** filter via a native segmented control or header filter menu—not stacked toggle buttons.
 - Native **swipe actions** on rows for Archive/Restore and Mark unread.
@@ -84,6 +85,6 @@ The gaps people reach for most:
 
 These need no work in `crowbaros`. The app already negotiates `history` and has its schemas, so it lacks only UI. The others also need both ([security-and-protocol.md](security-and-protocol.md) has the steps). The Wave 2 trackers hold the order.
 
-- **`history`:** Search in the text of messages and answers on the host (mobile searches titles, projects and models itself), and deleting, finishing, forking and retitling a thread.
+- **`history`:** Deleting, finishing, forking and retitling a thread.
 - **`delegation`:** Tasks given to other threads, and waits. `withdraw_task` and `stop_group` already have schemas, but the app learns no task or group ID without this.
 - **`projects`:** Creating, pinning and archiving projects, their copies, actions and notes.

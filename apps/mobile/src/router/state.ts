@@ -1,3 +1,4 @@
+import type { MatchTarget } from "./match";
 import type { Routes } from "./routes";
 
 type RouteEntry = {
@@ -71,11 +72,10 @@ export function resetToThreadRoutes(
   id: string,
   auto = false,
   archiving?: string,
+  match?: MatchTarget,
 ): ResetState {
-  return stateOf([
-    rootRoute(routes, archiving),
-    { name: "Thread", params: auto ? { id, auto: true } : { id } },
-  ]);
+  const params = { id, ...(auto && { auto }), ...(match && { match }) };
+  return stateOf([rootRoute(routes, archiving), { name: "Thread", params }]);
 }
 
 export function resetAfterThread(

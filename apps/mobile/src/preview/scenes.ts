@@ -1,4 +1,5 @@
 import type { Appearance } from "../design/tokens";
+import { matchTarget } from "../router/match";
 import type { Routes } from "../router/routes";
 
 export const scenes = [
@@ -36,6 +37,8 @@ export const scenes = [
   "approval",
   "private-retry",
   "composer",
+  "search",
+  "search-match",
   "model",
   "offline",
   "reconnecting",
@@ -69,6 +72,12 @@ type Route = {
   [K in keyof Routes]: undefined extends Routes[K] ? { name: K } : { name: K; params: Routes[K] };
 }[keyof Routes];
 
+/** What has been typed into the thread list's search. */
+export function previewQuery(scene: Scene) {
+  if (scene === "search") return "timetable";
+  return scene === "search-match" ? "snow" : "";
+}
+
 export function previewRoutes(scene: Scene): Route[] {
   const list: Route = { name: "Threads" };
   const thread = (id: string): Route => ({ name: "Thread", params: { id } });
@@ -87,6 +96,14 @@ export function previewRoutes(scene: Scene): Route[] {
     case "offline":
     case "read-only":
       return [list, thread("thread")];
+    case "search-match": {
+      const match = matchTarget("4", {
+        part: { type: "reply" },
+        offset: 109,
+        excerpt: "…ith **heavy snow** the whole northern loop is dropped, and riders ar…",
+      });
+      return [list, { name: "Thread", params: { id: scene, match } }];
+    }
     case "failure-read-only":
       return [list, thread("failure")];
     case "markdown":

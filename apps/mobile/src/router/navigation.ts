@@ -4,6 +4,7 @@ import {
   type NavigationContainerRefWithCurrent,
 } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { MatchTarget } from "./match";
 import type { Routes } from "./routes";
 import {
   activeThreadFromState,
@@ -18,45 +19,50 @@ import {
 type StackNav<Name extends keyof Routes> = NativeStackNavigationProp<Routes, Name>;
 type RootNav = NavigationContainerRefWithCurrent<Routes>;
 
-function keepThread(source: string) {
-  return { ...CommonActions.setParams({ auto: undefined }), source };
+function keepThread(source: string, match?: MatchTarget) {
+  return { ...CommonActions.setParams({ auto: undefined, ...(match && { match }) }), source };
 }
 
 export function selectThread<Name extends keyof Routes>(
   navigation: StackNav<Name>,
   id: string,
+  match?: MatchTarget,
 ): void {
   const state = navigation.getState();
+  const params = { id, match };
   const top = state.routes.at(-1);
   if (top?.name === "Thread") {
-    if (activeThreadFromState(state) === id) navigation.dispatch(keepThread(top.key));
-    else navigation.replace("Thread", { id });
+    if (activeThreadFromState(state) === id) navigation.dispatch(keepThread(top.key, match));
+    else navigation.replace("Thread", params);
     return;
   }
-  navigation.dispatch(StackActions.push("Thread", { id }));
+  navigation.dispatch(StackActions.push("Thread", params));
 }
 
-export function selectThreadFromRoot(navigation: RootNav, id: string): void {
+export function selectThreadFromRoot(navigation: RootNav, id: string, match?: MatchTarget): void {
   if (!navigation.isReady()) return;
+  const params = { id, match };
   const state = navigation.getRootState();
   const routes = state?.routes ?? [];
   const top = routes.at(-1);
   if (top?.name === "Thread") {
-    if (activeThreadFromState(state) === id) navigation.dispatch(keepThread(top.key));
-    else navigation.dispatch(StackActions.replace("Thread", { id }));
+    if (activeThreadFromState(state) === id) navigation.dispatch(keepThread(top.key, match));
+    else navigation.dispatch(StackActions.replace("Thread", params));
     return;
   }
   if (top?.name === "Threads") {
-    navigation.dispatch(StackActions.push("Thread", { id }));
+    navigation.dispatch(StackActions.push("Thread", params));
     return;
   }
   const below = routes.slice(0, -1);
   if (below.length === 2 && activeThreadFromState({ routes: below }) === id) {
-    navigation.dispatch(keepThread(below[1]!.key));
+    navigation.dispatch(keepThread(below[1]!.key, match));
     navigation.dispatch(StackActions.pop(1));
     return;
   }
-  navigation.dispatch(CommonActions.reset(resetToThreadRoutes(routes, id)));
+  navigation.dispatch(
+    CommonActions.reset(resetToThreadRoutes(routes, id, false, undefined, match)),
+  );
 }
 
 export function autoSelectThread(navigation: StackNav<"Threads">, id: string): void {

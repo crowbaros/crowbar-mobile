@@ -13,6 +13,7 @@ import {
 } from "@crowbar/contracts";
 import { canStop } from "@crowbar/client-runtime";
 import { plainLine } from "./plainLine";
+import { turnAfter, type Read } from "./turnGaps";
 import { isRefused } from "./stateLabels";
 
 export const NULL_MENU_ID = "none";
@@ -455,9 +456,23 @@ export function subagentItems(items: SubagentItem[]) {
   });
 }
 
+/** The key of the passage that holds this byte of the answer, unless the host cut it before that. */
+export function passageAt(turn: Pick<Turn, "answer" | "rows">, offset: number) {
+  let bytes = 0;
+  for (const [i, part] of turnParts(turn).entries()) {
+    if (typeof part !== "string") continue;
+    bytes += new TextEncoder().encode(part).length;
+    if (offset < bytes) return partKey(part, i);
+  }
+  return undefined;
+}
+
 export type HistoryPage = {
   status: "ready" | "failed" | "loading";
+  /** What was asked for, and once that is here where the next page ends. */
   before?: string;
+  /** What has been read since the snapshot was replaced. */
+  reads: readonly Read[];
 };
 
 export function historyPager(
@@ -466,25 +481,47 @@ export function historyPager(
 ) {
   let generation = 0;
   let version: number | undefined;
+  let newestRead = false;
   let current: HistoryPage | undefined;
-  function publish(page: HistoryPage) {
-    current = page;
-    show(page);
+  let reads: readonly Read[] = [];
+  function publish(page: Omit<HistoryPage, "reads">) {
+    current = { ...page, reads };
+    show(current);
   }
   return {
-    resume(snapshotVersion: number) {
+    /** After a replaced snapshot everything is read anew, after a mere drop only what it cut off. */
+    async resume(snapshotVersion: number, onScreen: readonly string[] = []) {
       if (version !== snapshotVersion) {
         version = snapshotVersion;
-        return this.load();
+        newestRead = false;
+        reads = [];
+        return this.load(undefined, onScreen);
       }
-      if (current?.status === "loading") return this.load(current.before);
+      if (current?.status === "loading") return this.load(current.before, onScreen);
     },
-    async load(before?: string) {
+    /** The newest page drops saved turns it doesn't reach, so the ones `onScreen` come first. */
+    async load(before?: string, onScreen: readonly string[] = []): Promise<void> {
       const request = ++generation;
+      async function readPage(to?: string) {
+        const next = await read(to);
+        if (request === generation) reads = [...reads, { from: next ?? "0", to }];
+        return next;
+      }
       publish({ status: "loading", before });
       try {
-        const next = await read(before);
-        if (request === generation) publish({ status: "ready", before: next });
+        let from: string | undefined;
+        for (const turn of before === undefined ? [...onScreen].reverse() : []) {
+          if (from !== undefined && BigInt(turn) >= BigInt(from)) continue;
+          // Ends with that turn, because the host always sends the last one, however long it is.
+          from = (await readPage(turnAfter(turn, 1))) ?? "0";
+          if (request !== generation) return;
+        }
+        const next = await readPage(before);
+        if (request !== generation) return;
+        // A page from a gap doesn't make up for the newest one, if that failed before.
+        if (before !== undefined && !newestRead) return this.load(undefined, onScreen);
+        newestRead = true;
+        publish({ status: "ready", before: next });
       } catch {
         if (request === generation) publish({ status: "failed", before });
       }

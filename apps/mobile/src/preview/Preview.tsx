@@ -5,7 +5,7 @@ import { Workspace } from "../router/App";
 import { cacheFor } from "../native/cache";
 import { Catalog } from "./Catalog";
 import { sampleClient } from "./host";
-import { previewRoutes, previewSpec, type PreviewSpec } from "./scenes";
+import { previewQuery, previewRoutes, previewSpec, type PreviewSpec } from "./scenes";
 
 export function Preview() {
   const [selection, select] = useState<{ spec: PreviewSpec; revision: number }>({
@@ -47,7 +47,10 @@ export function Preview() {
 function Sample({ scene, appearance, held }: PreviewSpec) {
   const [session] = useState(() => {
     const db = openDatabaseSync(":memory:", { useNewConnection: true });
-    return { db, client: sampleClient(cacheFor(db), scene, held) };
+    const client = sampleClient(cacheFor(db), scene, held);
+    const [registration] = client.list();
+    if (registration) client.machine(registration.id).search.ask(previewQuery(scene));
+    return { db, client };
   });
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- stop sample machines and close in-memory SQLite handle on unmount
   useEffect(() => {
@@ -63,6 +66,7 @@ function Sample({ scene, appearance, held }: PreviewSpec) {
       client={session.client}
       initialAppearance={appearance}
       initialState={{ routes: previewRoutes(scene) }}
+      initialQuery={previewQuery(scene)}
     />
   );
 }

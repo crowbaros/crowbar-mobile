@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentRef,
   type ReactNode,
   type Ref,
 } from "react";
@@ -15,10 +16,15 @@ import * as Haptics from "expo-haptics";
 import { LegendList, useSyncLayout, type LegendListRef } from "@legendapp/list/react-native";
 import { Button, Copy, Notice, UnderDock } from "../components/ui";
 import { useHost, useMachineValue, useSession, useTurn, useTurnIds } from "../layout/session";
+import type { MatchTarget } from "../router/match";
 import { historyPager, type HistoryPage } from "./content";
+import { GapRow } from "./GapRow";
 import type { InspectorPayload } from "./Inspector";
+import { MatchContext } from "./MatchNote";
 import { followStream } from "./streamHaptics";
 import { TurnView } from "./Turn";
+import { transcriptRows, type Gap } from "./turnGaps";
+import { useLanding } from "./useLanding";
 
 /** Closer to the end than this, there is nothing worth going back to. */
 const AWAY_DISTANCE = 64;
@@ -37,10 +43,30 @@ const MIN_WIDTH = 280;
  * turns when its height changes, because the list makes up for that only once it is off screen.
  */
 const TOP = "top";
+const isTurn = (row: string) => row !== TOP && !row.startsWith("gap:");
 const TopContext = createContext<ReactNode>(null);
 
 function TopRow() {
   return useContext(TopContext);
+}
+
+/** From here, because a mounted row keeps what it was first given. */
+const GapsContext = createContext<{
+  readonly gaps: ReadonlyMap<string, Gap>;
+  readonly live: boolean;
+  readonly page: HistoryPage;
+  readonly onLoad: (before: string) => void;
+} | null>(null);
+
+function TurnsMissing({ row }: { readonly row: string }) {
+  const { gaps, ...rest } = useContext(GapsContext)!;
+  const gap = gaps.get(row);
+  if (!gap) return null;
+  return (
+    <View style={{ paddingTop: TURN_GAP }}>
+      <GapRow gap={gap} {...rest} />
+    </View>
+  );
 }
 
 /** Where the reader had a turn when something was about to grow. */
@@ -74,6 +100,7 @@ function TurnRow({
 }) {
   const turn = useTurn(thread, id);
   const measure = useSyncLayout();
+  const match = useContext(MatchContext);
   const state = turn?.state;
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- have the list measure a turn that starts or ends right away, so that it lands together with the change to the dock
@@ -81,7 +108,7 @@ function TurnRow({
 
   if (!turn) return null;
   return (
-    <View style={{ paddingTop: TURN_GAP }}>
+    <View ref={match?.turn === id ? match.row : undefined} style={{ paddingTop: TURN_GAP }}>
       <TurnView
         turn={turn}
         onInspect={onInspect}
@@ -92,10 +119,15 @@ function TurnRow({
   );
 }
 
-function useHistory(thread: string) {
+/** `reader` gives the turns that the newest page may not take from under the reader. */
+function useHistory(
+  thread: string,
+  setPage: (page: HistoryPage) => void,
+  reader: () => readonly string[],
+) {
   const { machine, live } = useHost();
+  const readerNow = useEffectEvent(reader);
   const snapshotVersion = useMachineValue((state) => state.snapshotVersion);
-  const [page, setPage] = useState<HistoryPage>({ status: "ready" });
   const pagerRef = useRef<ReturnType<typeof historyPager> | null>(null);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind thread history pager lifecycle to machine/thread identity
@@ -106,31 +138,19 @@ function useHistory(thread: string) {
       pager.cancel();
       if (pagerRef.current === pager) pagerRef.current = null;
     };
-  }, [machine, thread]);
+  }, [machine, thread, setPage]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- trigger history page fetch when connection becomes live or snapshot refreshes
   useLayoutEffect(() => {
     const pager = pagerRef.current;
-    if (live && pager) void pager.resume(snapshotVersion);
+    if (live && pager) void pager.resume(snapshotVersion, readerNow());
     return () => pager?.cancel();
   }, [live, snapshotVersion, machine, thread]);
 
-  return {
-    loading: live && page.status === "loading",
-    failed: live && page.status === "failed",
-    more: live && page.before !== undefined,
-    load: () => void pagerRef.current?.load(page.before),
-  };
+  return (before?: string) => void pagerRef.current?.load(before, reader());
 }
 
-export function Transcript({
-  ref,
-  thread: id,
-  watching,
-  onTouch,
-  onInspect,
-  onReadingBack,
-}: {
+type TranscriptProps = {
   readonly ref: Ref<TranscriptHandle>;
   readonly thread: string;
   /** The screen is focused and the app is in the foreground. */
@@ -139,17 +159,123 @@ export function Transcript({
   readonly onInspect: (payload: InspectorPayload) => void;
   /** Whether the reader has gone away from the end. Reported with every scroll. */
   readonly onReadingBack: (away: boolean) => void;
+};
+
+const landingProblems = {
+  gone: { text: "That message is no longer available.", action: undefined },
+  away: { text: "Connect to open this message.", action: undefined },
+  left: { text: "This message can be opened now.", action: "Open" },
+  failed: { text: "Could not open this message.", action: "Try again" },
+};
+
+function LandingNotice({
+  problem,
+  onRetry,
+}: {
+  readonly problem: keyof typeof landingProblems;
+  readonly onRetry: () => void;
+}) {
+  const { text, action } = landingProblems[problem];
+  return (
+    <Notice
+      text={text}
+      tone={problem === "failed" ? "error" : "info"}
+      action={
+        action && <Button title={action} variant="secondary" size="compact" onPress={onRetry} />
+      }
+    />
+  );
+}
+
+/** A thread from its end, or from the turn of a match once that is here. */
+export function Transcript({
+  match,
+  ...props
+}: TranscriptProps & { readonly match?: MatchTarget }) {
+  const { thread } = props;
+  const turnIds = useTurnIds(thread);
+  const { live } = useHost();
+  const [page, setPage] = useState<HistoryPage>({ status: "loading", reads: [] });
+  const starting = live && page.status === "loading" && page.before === undefined;
+  const { at, next, reading, problem, retry, giveUp } = useLanding(
+    thread,
+    match,
+    turnIds,
+    starting,
+  );
+  /** The turns on screen, or the one the list starts at. None for a reader who follows the end. */
+  const place = useRef<readonly string[]>([]);
+  const load = useHistory(thread, setPage, () => (next ? [next] : place.current));
+
+  if (reading)
+    return (
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+        <Copy kind="note">Opening message…</Copy>
+      </View>
+    );
+  return (
+    <>
+      {problem && <LandingNotice problem={problem} onRetry={retry} />}
+      <Turns
+        // Only a list that starts at a turn goes there without showing another place first.
+        key={at?.key ?? "end"}
+        {...props}
+        match={at}
+        turnIds={turnIds}
+        page={page}
+        load={load}
+        onPlace={(turns) => {
+          place.current = turns;
+        }}
+        onScrolled={giveUp}
+      />
+    </>
+  );
+}
+
+function Turns({
+  ref,
+  thread: id,
+  watching,
+  onTouch,
+  onInspect,
+  onReadingBack,
+  match,
+  turnIds,
+  page,
+  load,
+  onPlace,
+  onScrolled,
+}: TranscriptProps & {
+  /** Where to start. */
+  readonly match?: MatchTarget;
+  readonly turnIds: readonly string[];
+  readonly page: HistoryPage;
+  readonly load: ReturnType<typeof useHistory>;
+  readonly onPlace: (turns: readonly string[]) => void;
+  readonly onScrolled: () => void;
 }) {
   const { machine, live } = useHost();
   const { streamHaptics } = useSession();
-  const turnIds = useTurnIds(id);
-  const history = useHistory(id);
+  const { rows, gaps, older } = transcriptRows(turnIds, page.reads);
+  const loading = live && page.status === "loading";
+  const failed = live && page.status === "failed";
+  const data = [TOP, ...rows];
+  const [start] = useState(() => {
+    const index = match ? data.indexOf(match.turn) : -1;
+    return index < 0 ? undefined : index;
+  });
+  const revoked = useMachineValue(({ transport }) => transport === "revoked");
+  const [passage, setPassage] = useState(match?.passage);
+  if (revoked && passage) setPassage(undefined);
+  const matchRow = useRef<ComponentRef<typeof View>>(null);
+  const note = useRef<ComponentRef<typeof View>>(null);
   const list = useRef<LegendListRef>(null);
   const scrolls = useRef(0);
   const header = useRef(0);
   /** What the dock and the keyboard cover at the bottom of the list, exactly as the list was told. */
   const covered = useRef(0);
-  const [followsEnd, setFollowsEnd] = useState(true);
+  const [followsEnd, setFollowsEnd] = useState(start === undefined);
   const held = useRef<Hold | null>(null);
   const width = useRef(0);
   const drawn = useRef(turnIds);
@@ -167,6 +293,13 @@ export function Transcript({
     const spare = visible - 2 * PADDING - end;
     // Sums of fractional heights, so equal is never quite equal.
     return { ...state, ids, visible, spare, fits: spare >= -1, top: state.sizes.get(TOP) ?? 0 };
+  }
+
+  function turnsOnScreen() {
+    const state = list.current?.getState();
+    // -1 until the list has worked out what is on screen.
+    if (!state || state.start < 0) return [];
+    return (state.data as readonly string[]).slice(state.start, state.end + 1).filter(isTurn);
   }
 
   /** Keeps the held turn where it is, whatever grows around it, until the next scroll. */
@@ -233,6 +366,9 @@ export function Transcript({
       // The list counts what is covered as part of its content.
       const below = state.contentLength - Math.max(0, state.scroll) - state.scrollLength;
       onReadingBack(!state.isFollowingEnd && below > AWAY_DISTANCE);
+      const turns = turnsOnScreen();
+      if (state.isFollowingEnd) onPlace([]);
+      else if (turns.length) onPlace(turns);
       setFollowsEnd(state.isFollowingEnd);
     });
   }
@@ -252,7 +388,8 @@ export function Transcript({
     const { ids, sizes, scroll } = state;
     const visible = ids.findIndex(
       (turn, i) =>
-        i > 0 && state.positionAtIndex(i) + (sizes.get(turn) ?? -Infinity) > scroll - PADDING,
+        isTurn(turn) &&
+        state.positionAtIndex(i) + (sizes.get(turn) ?? -Infinity) > scroll - PADDING,
     );
     if (visible < 0) return;
     const now = held.current ? ids.indexOf(held.current.turn) : -1;
@@ -296,10 +433,24 @@ export function Transcript({
     // A thread that fits rests on the composer, so its end is what stays put.
     if (measure()?.fits) goToEnd();
     else hold();
-    history.load();
+    load(atTop ? page.before : older);
   }
 
-  /** After the content changed size, `lostTurns` if that was because turns are gone after a reconnect. */
+  /** From the start of its turn, only to a part that would be out of sight there. */
+  function goToMatch() {
+    const row = matchRow.current;
+    if (!row || !match) return;
+    // Within the turn, because UIKit may not have scrolled to it yet.
+    note.current?.measureLayout(row, (_x, top, _width, height) => {
+      const state = measure();
+      const index = state?.ids.indexOf(match.turn) ?? -1;
+      if (!state || index < 0 || top + height < state.visible / 2) return;
+      const offset = state.positionAtIndex(index) + top - TURN_GAP;
+      void list.current?.scrollToOffset({ offset, animated: false });
+    });
+  }
+
+  /** After the content changed size, `lostTurns` if turns above the reader are gone after a reconnect. */
   function settle(lostTurns: boolean) {
     const state = measure();
     if (!state) return;
@@ -327,15 +478,22 @@ export function Transcript({
   }));
 
   const positionChanged = useEffectEvent(showPosition);
+  const mounted = useEffectEvent(() => onPlace(match ? [match.turn] : []));
+  /** While a match is being read there is no list to take to its end. */
+  const unmounted = useEffectEvent(() => onReadingBack(false));
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- follow the list's own scroll position, which also changes as text streams in
   useLayoutEffect(() => {
+    mounted();
     const state = list.current?.getState();
     const stops = [
       state?.listen("isFollowingEnd", positionChanged),
       state?.listen("totalSize", positionChanged),
     ];
-    return () => stops.forEach((stop) => stop?.());
+    return () => {
+      stops.forEach((stop) => stop?.());
+      unmounted();
+    };
   }, []);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tick the Taptic Engine as watched text arrives
@@ -346,6 +504,13 @@ export function Transcript({
     });
   }, [streamHaptics, watching, machine, id]);
 
+  function loadMissing(before: string) {
+    hold();
+    load(before);
+  }
+
+  /** What was asked for last is what comes before the first turn, or the newest page. */
+  const atTop = (loading || failed) && (page.before === undefined || page.before === older);
   const earlier = (
     <View
       style={{ gap: 8, alignItems: "center" }}
@@ -353,13 +518,13 @@ export function Transcript({
         header.current = layout.height;
       }}
     >
-      <Notice text={history.failed ? "Could not load this conversation." : ""} />
-      {(history.more || history.loading || history.failed) && (
+      <Notice text={failed && atTop ? "Could not load this conversation." : ""} />
+      {live && (older !== undefined || atTop) && (
         <Button
-          title={history.loading ? "Loading…" : history.failed ? "Try again" : "Earlier turns"}
+          title={atTop ? (loading ? "Loading…" : "Try again") : "Earlier turns"}
           variant="ghost"
           size="compact"
-          loading={history.loading}
+          loading={loading && atTop}
           onPress={loadEarlier}
         />
       )}
@@ -376,74 +541,92 @@ export function Transcript({
       <TopContext.Provider
         value={<View style={{ minHeight: room, justifyContent: "flex-end" }}>{earlier}</View>}
       >
-        <LegendList
-          ref={list}
-          style={{ flex: 1, minWidth: MIN_WIDTH }}
-          data={turnIds.length > 0 ? [TOP, ...turnIds] : []}
-          keyExtractor={(item) => item}
-          getItemType={(item) => (item === TOP ? TOP : "turn")}
-          renderItem={({ item }) =>
-            item === TOP ? (
-              <TopRow />
-            ) : (
-              <TurnRow
-                thread={id}
-                turn={item}
-                onInspect={onInspect}
-                onExpandDisclosure={hold}
-                onShortenMessage={holdBelow}
-              />
-            )
-          }
-          // A list doesn't lay itself out again for a row it has not drawn.
-          alwaysRender={{ top: 1 }}
-          estimatedItemSize={240}
-          drawDistance={500}
-          recycleItems={false}
-          alignItemsAtEnd
-          initialScrollAtEnd
-          maintainScrollAtEnd
-          // Anything above zero pulls a short drag up straight back to the end.
-          maintainScrollAtEndThreshold={0}
-          maintainVisibleContentPosition={{
-            data: true,
-            size: true,
-            // Below a room, older turns appear on screen above the turn being read.
-            anchor: room > 0 ? "end" : "start",
-            shouldRestorePosition: (item) => item !== TOP,
-          }}
-          keyboardDismissMode="interactive"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingVertical: PADDING }}
-          onMetricsChange={showPosition}
-          onLayout={({ nativeEvent: { layout } }) => {
-            // Every turn wraps anew at another width, so there is no place left to hold. The first
-            // layout has none yet, and the list is about to scroll to the end.
-            if (width.current && layout.width !== width.current) dropRoom();
-            width.current = layout.width;
-            showPosition();
-          }}
-          onScroll={showPosition}
-          onContentSizeChange={() => {
-            const lostTurns = drawn.current.some((turn) => !turnIds.includes(turn));
-            drawn.current = turnIds;
-            requestAnimationFrame(() => settle(lostTurns));
-          }}
-          onScrollBeginDrag={() => {
-            scrolls.current += 1;
-          }}
-          onScrollToTop={() => {
-            scrolls.current += 1;
-          }}
-          ListEmptyComponent={
-            <>
-              {earlier}
-              {!history.loading && !history.failed && (
-                <Copy kind="note">{live ? "No turns yet." : "No saved turns."}</Copy>
-              )}
-            </>
-          }
-        />
+        <GapsContext.Provider value={{ gaps, live, page, onLoad: loadMissing }}>
+          <MatchContext.Provider
+            value={match ? { thread: id, turn: match.turn, passage, row: matchRow, note } : null}
+          >
+            <LegendList
+              ref={list}
+              style={{ flex: 1, minWidth: MIN_WIDTH }}
+              data={turnIds.length > 0 ? data : []}
+              keyExtractor={(item) => item}
+              getItemType={(item) => (item === TOP ? TOP : isTurn(item) ? "turn" : "gap")}
+              renderItem={({ item }) =>
+                item === TOP ? (
+                  <TopRow />
+                ) : !isTurn(item) ? (
+                  <TurnsMissing row={item} />
+                ) : (
+                  <TurnRow
+                    thread={id}
+                    turn={item}
+                    onInspect={onInspect}
+                    onExpandDisclosure={hold}
+                    onShortenMessage={holdBelow}
+                  />
+                )
+              }
+              // A list doesn't lay itself out again for a row it has not drawn.
+              alwaysRender={{ top: 1 }}
+              estimatedItemSize={240}
+              drawDistance={500}
+              recycleItems={false}
+              alignItemsAtEnd
+              initialScrollAtEnd={start === undefined}
+              initialScrollIndex={
+                start === undefined ? undefined : { index: start, viewPosition: 0 }
+              }
+              onLoad={goToMatch}
+              maintainScrollAtEnd
+              // Anything above zero pulls a short drag up straight back to the end.
+              maintainScrollAtEndThreshold={0}
+              maintainVisibleContentPosition={{
+                data: true,
+                size: true,
+                // Below a room, older turns appear on screen above the turn being read.
+                anchor: room > 0 ? "end" : "start",
+                shouldRestorePosition: isTurn,
+              }}
+              keyboardDismissMode="interactive"
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingVertical: PADDING }}
+              onMetricsChange={showPosition}
+              onLayout={({ nativeEvent: { layout } }) => {
+                // Every turn wraps anew at another width, so there is no place left to hold. The first
+                // layout has none yet, and the list is about to scroll to the end.
+                if (width.current && layout.width !== width.current) dropRoom();
+                width.current = layout.width;
+                showPosition();
+              }}
+              onScroll={showPosition}
+              onContentSizeChange={() => {
+                // Turns that went below the reader move nothing.
+                const reader = drawn.current.indexOf(turnsOnScreen()[0] ?? "");
+                const lostTurns = drawn.current
+                  .slice(0, reader < 0 ? undefined : reader)
+                  .some((turn) => !turnIds.includes(turn));
+                drawn.current = turnIds;
+                requestAnimationFrame(() => settle(lostTurns));
+              }}
+              onScrollBeginDrag={() => {
+                scrolls.current += 1;
+                onScrolled();
+              }}
+              onScrollToTop={() => {
+                scrolls.current += 1;
+                onScrolled();
+              }}
+              ListEmptyComponent={
+                <>
+                  {earlier}
+                  {!loading && !failed && (
+                    <Copy kind="note">{live ? "No turns yet." : "No saved turns."}</Copy>
+                  )}
+                </>
+              }
+            />
+          </MatchContext.Provider>
+        </GapsContext.Provider>
       </TopContext.Provider>
     </UnderDock>
   );

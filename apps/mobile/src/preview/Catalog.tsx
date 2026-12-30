@@ -69,6 +69,7 @@ import { DetailSpecimens } from "./DetailSpecimens";
 import { sampleDiffs } from "./diffs";
 import { FailureSpecimens } from "./FailureSpecimens";
 import { catalogMarkdown } from "./markdown";
+import { SearchSpecimens } from "./SearchSpecimens";
 
 const themeOptions = [
   { value: "Light" as const, label: "Light" },
@@ -752,6 +753,8 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 />
               </DisclosureStack>
             </View>
+
+            <SearchSpecimens />
 
             <View style={styles.group}>
               <Copy kind="label" accessibilityRole="header">
