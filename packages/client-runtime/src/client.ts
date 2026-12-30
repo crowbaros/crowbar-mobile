@@ -22,7 +22,7 @@ import {
   type Registration,
 } from "./auth.ts";
 import type { Cache } from "./cache.ts";
-import { CommandCatalog } from "./commands.ts";
+import { CommandCatalog, type CommandPlace } from "./commands.ts";
 import { RefusedError } from "./errors.ts";
 import {
   newThreadChoices,
@@ -226,6 +226,8 @@ export class MachineClient {
   private summaries = new Map<string, { sequence: string; summary: Changes }>();
   /** The newest read of each page, for others to join. */
   private reads = new Map<string, Promise<string | undefined>>();
+  /** What each harness runs, from the choices that a new thread's harness is picked from. */
+  private programs = new Map<string, string>();
   /** Every read that is out. Each needs the summaries that came since it began. */
   private pages = new Set<Promise<string | undefined>>();
   readonly outbox: Outbox;
@@ -895,6 +897,8 @@ export class MachineClient {
         this.resync();
         throw new Error("The machine restarted. Try again once connected.");
       }
+      if (reply.type === "choices")
+        for (const { id, mark } of reply.instances) if (mark) this.programs.set(id, mark.kind);
       // While it is being made, the next request tells.
       if (copied !== null && reply.type !== "preparing") this.actions.copiesChanged(copied);
       return reply;
@@ -909,6 +913,12 @@ export class MachineClient {
         this.fail(generation, error);
       throw error;
     }
+  }
+
+  /** Such as `codex`. Undefined where the host has not said it, as for a harness that is off. */
+  programOf({ thread, instance }: CommandPlace): string | undefined {
+    if (thread === null) return instance === null ? undefined : this.programs.get(instance);
+    return this.state.snapshot.threads.find(({ id }) => id === thread)?.details?.mark?.kind;
   }
 
   /** Joins a read of the same page that is under way, unless `anew` asks for what is true from now. */

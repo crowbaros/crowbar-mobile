@@ -10,9 +10,15 @@ const alone = new Set(["/compact", "/context", "/limits"]);
 /**
  * Why a text must not go out with files: the host runs these itself, the Model never gets the files,
  * and they are gone from the phone then. The text alone decides, as a list can lack a command. Only
- * for an argument that Lever's `/plan` and `/fast` refuse does the list say whose command it is.
+ * for an argument that Lever's `/plan` and `/fast` refuse does it matter whose command it is. Codex
+ * refuses it whatever its list says, which leaves out a command that can't be used at the moment.
  */
-export function heldBack(text: string, offered: readonly Command[] = []): string | undefined {
+export function heldBack(
+  text: string,
+  offered: readonly Command[] = [],
+  /** The program that would get the message, if the host has named it. */
+  program?: string,
+): string | undefined {
   const typed = HEAD.exec(text)?.[1];
   if (!typed) return undefined;
   const [, ...rest] = text.split(GAPS).filter(Boolean);
@@ -29,6 +35,7 @@ export function heldBack(text: string, offered: readonly Command[] = []): string
   const clear = rest.length <= 1 && ["", "on", "off"].includes(choice);
   if (clear && (fast || oneLine)) return held;
   const kind = fast ? "speed" : "planning";
-  const lists = offered.some((item) => item.kind === kind && `/${item.name}` === name);
-  return oneLine && lists ? held : undefined;
+  const own =
+    program === "codex" || offered.some((item) => item.kind === kind && `/${item.name}` === name);
+  return oneLine && own ? held : undefined;
 }
