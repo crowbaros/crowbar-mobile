@@ -63,6 +63,26 @@ export function useFocusedProject() {
   return { focused, focus: setProjectFocus };
 }
 
+/** Asks again, with the reason, until Lever could take the name. */
+function askName(
+  appearance: "Light" | "Dark",
+  text: string,
+  problem: string | undefined,
+  onName: (name: string) => void,
+) {
+  promptForText({
+    title: "Rename project",
+    message: problem,
+    defaultValue: text,
+    confirmLabel: "Rename",
+    appearance,
+    onConfirm: (name) =>
+      validProjectName(name)
+        ? onName(name)
+        : askName(appearance, name, "Enter a name on one line, up to 128 bytes.", onName),
+  });
+}
+
 export function useProjectActions() {
   const { machine } = useHost();
   const { live, operate, transport } = useAccess();
@@ -71,18 +91,9 @@ export function useProjectActions() {
   const changes = changesOf(machine);
   const appearance = { userInterfaceStyle: mode === "Dark" ? "dark" : "light" } as const;
 
-  function rename(project: Project, text: string, problem?: string) {
-    promptForText({
-      title: "Rename project",
-      message: problem,
-      defaultValue: text,
-      confirmLabel: "Rename",
-      appearance: mode,
-      onConfirm: (name) => {
-        if (!validProjectName(name))
-          return rename(project, name, "Enter a name on one line, up to 128 bytes.");
-        if (name !== project.name) void changes.change(project.id, { type: "update", name });
-      },
+  function rename(project: Project) {
+    askName(mode, project.name, undefined, (name) => {
+      if (name !== project.name) void changes.change(project.id, { type: "update", name });
     });
   }
 
@@ -167,7 +178,7 @@ export function useProjectActions() {
         case "icon":
           return chooseIcon(project);
         case "rename":
-          return rename(project, project.name);
+          return rename(project);
         case "remove":
           return remove(project);
         case "archive":
