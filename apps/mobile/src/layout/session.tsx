@@ -109,6 +109,18 @@ function connectionFor(machine: MachineClient) {
   return connection;
 }
 
+function useConnection() {
+  const connection = connectionFor(useSession().machine!);
+  const kind = useSyncExternalStore(connection.subscribe, connection.getState);
+  return { connection, kind };
+}
+
+/** Why there has been no connection for longer than a moment. */
+export function useAway() {
+  const { kind } = useConnection();
+  return kind === null || kind === "live" || kind === "read-only" ? undefined : kind;
+}
+
 export function ConnectionTitle({
   title,
   align,
@@ -121,8 +133,7 @@ export function ConnectionTitle({
   readonly onSettings?: () => void;
 }) {
   const machine = useSession().machine!;
-  const connection = connectionFor(machine);
-  const kind = useSyncExternalStore(connection.subscribe, connection.getState);
+  const { connection, kind } = useConnection();
   const name = useSyncExternalStore(machine.subscribe, () => machine.getState().registration.name);
   const { tone, status, spoken, detail, action } = connectionCopy(kind);
   return (

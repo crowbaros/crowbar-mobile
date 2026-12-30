@@ -9,6 +9,10 @@ export type Gap = {
   readonly missing: number;
 };
 
+export function turnAfter(turn: string, count: number) {
+  return String(BigInt(turn) + BigInt(count));
+}
+
 /** The host numbers the turns of a thread one after another, so what is missing shows in the numbers. */
 export function transcriptRows(ids: readonly string[], reads: readonly Read[]) {
   const complete = (from: bigint, to: bigint) =>
@@ -37,5 +41,5 @@ export function readAround(ids: readonly string[], turn: string) {
   const at = ids.indexOf(turn);
   if (at < 0) return undefined;
   const following = BigInt(ids.length - 1 - at);
-  return BigInt(ids.at(-1)!) - BigInt(turn) === following ? undefined : String(BigInt(turn) + 8n);
+  return BigInt(ids.at(-1)!) - BigInt(turn) === following ? undefined : turnAfter(turn, 8);
 }

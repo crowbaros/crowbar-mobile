@@ -23,6 +23,7 @@ import {
   openSettings,
   selectThread,
 } from "../router/navigation";
+import { matchTarget } from "../router/match";
 import { headerActions, sidebarToggle, type HeaderAction } from "../router/headerItems";
 import type { Screen } from "../router/routes";
 import { useAutoSelect, useThreadExit } from "./autoSelect";
@@ -129,11 +130,18 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
     );
   }
 
-  return <ThreadListContent onSelectThread={(id) => selectThread(navigation, id)} />;
+  return (
+    <ThreadListContent
+      onSelectThread={(id) => selectThread(navigation, id)}
+      onSelectMatch={(found) =>
+        selectThread(navigation, found.thread, matchTarget(found.turn, found))
+      }
+    />
+  );
 }
 
 export function Thread({ navigation, route }: Screen<"Thread">) {
-  const { id, auto } = route.params;
+  const { id, auto, match } = route.params;
   const { machine, live, operate, transport } = useAccess();
   const { metrics, headerActionsCollapsed, sidebarOpen, toggleSidebar, closeInspectorAndRun } =
     useWorkspaceLayout();
@@ -357,6 +365,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
             key={id}
             ref={transcript}
             thread={id}
+            match={match}
             watching={focused && foreground}
             onTouch={engage}
             onInspect={setInspected}

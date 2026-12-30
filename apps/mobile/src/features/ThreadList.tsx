@@ -10,7 +10,7 @@ import {
   type SearchBarCommands,
 } from "react-native-screens";
 import { hasDraft, type MachineClient } from "@crowbar/client-runtime";
-import type { Thread } from "@crowbar/contracts";
+import type { SearchMatch, Thread } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
 import {
   ActionToast,
@@ -25,7 +25,7 @@ import {
   type SwipeAction,
 } from "../components/ui";
 import { announcePoliteHint, promptForText } from "../layout/platform";
-import { StorageNotice, useAccess, useAction, useMachineValue } from "../layout/session";
+import { StorageNotice, useAccess, useAction, useHost, useMachineValue } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import {
   followArchive,
@@ -39,6 +39,17 @@ import {
 import { grouped, sharedHarnessMarks } from "./content";
 import { ThreadRow } from "./ThreadRow";
 import { threadTitle } from "./threadTitle";
+import {
+  MessageFooter,
+  MessageItem,
+  MessageSectionHeader,
+  useMessageResults,
+  useSearchesMessages,
+  type MessageSection,
+} from "./messageResults";
+
+type Row = Thread | MessageSection["data"][number];
+type ThreadSection = ReturnType<typeof grouped>[number];
 
 const UNDO_MS = 6000;
 const SCREEN_READER_UNDO_MS = 30_000;
@@ -49,7 +60,6 @@ const THREAD_FILTER_OPTIONS = [
 ];
 
 const SEARCH_FIELD = {
-  placeholder: "Search threads",
   autoCapitalize: "none",
   hideWhenScrolling: false,
   obscureBackground: false,
@@ -95,7 +105,9 @@ function useArchiveUndo(machine: MachineClient) {
 
 function useSearchField(shown: boolean, visible: boolean) {
   const { threadQuery, setThreadQuery } = useWorkspaceLayout();
+  const { machine } = useHost();
   const machineId = useMachineValue((state) => state.registration.id);
+  const placeholder = useSearchesMessages() ? "Search" : "Search threads";
   const theme = useTheme();
   const bar = useRef<SearchBarCommands>(null);
   const latestQuery = useRef(threadQuery);
@@ -117,7 +129,16 @@ function useSearchField(shown: boolean, visible: boolean) {
     if (shown && visible) prepareSearchField(theme.text.muted);
   }, [shown, visible, theme]);
 
-  return { bar, theme, setThreadQuery };
+  function change({ nativeEvent: { text } }: { readonly nativeEvent: { readonly text: string } }) {
+    setThreadQuery(text);
+    machine.search.ask(text);
+  }
+
+  function submit({ nativeEvent: { text } }: { readonly nativeEvent: { readonly text: string } }) {
+    machine.search.ask(text, true);
+  }
+
+  return { bar, theme, placeholder, change, submit };
 }
 
 /** Puts thread search in a screen's native bar. Every bar shares the workspace's one query. */
@@ -125,7 +146,7 @@ export function useThreadSearchBar(
   navigation: { readonly setOptions: (options: Partial<NativeStackNavigationOptions>) => void },
   shown: boolean,
 ) {
-  const { bar, theme, setThreadQuery } = useSearchField(shown, useIsFocused());
+  const { bar, theme, placeholder, change, submit } = useSearchField(shown, useIsFocused());
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- install the native search bar
   useLayoutEffect(() => {
@@ -133,29 +154,33 @@ export function useThreadSearchBar(
       headerSearchBarOptions: shown
         ? {
             ...SEARCH_FIELD,
+            placeholder,
             ref: bar,
             tintColor: theme.accent,
             textColor: theme.text.primary,
-            onChangeText: ({ nativeEvent }) => setThreadQuery(nativeEvent.text),
+            onChangeText: change,
+            onSearchButtonPress: submit,
           }
         : undefined,
     });
-  }, [navigation, shown, bar, setThreadQuery, theme]);
+  }, [navigation, shown, bar, placeholder, change, submit, theme]);
 }
 
 /** The same search for the sidebar's own native bar. */
 export function SidebarSearch() {
   const { sidebarOpen } = useWorkspaceLayout();
-  const { bar, theme, setThreadQuery } = useSearchField(true, sidebarOpen);
+  const { bar, theme, placeholder, change, submit } = useSearchField(true, sidebarOpen);
   return (
     <ScreenStackHeaderSearchBarView>
       <SearchBar
         {...SEARCH_FIELD}
+        placeholder={placeholder}
         ref={bar}
         placement="stacked"
         tintColor={theme.accent}
         textColor={theme.text.primary}
-        onChangeText={({ nativeEvent }) => setThreadQuery(nativeEvent.text)}
+        onChangeText={change}
+        onSearchButtonPress={submit}
       />
     </ScreenStackHeaderSearchBarView>
   );
@@ -169,11 +194,13 @@ function AboveToolbar({ children }: { readonly children: ReactNode }) {
 
 export function ThreadListContent({
   onSelectThread,
+  onSelectMatch,
   onLeaveThread,
   selectedThreadId,
   inSidebar = false,
 }: {
   readonly onSelectThread: (id: string) => void;
+  readonly onSelectMatch: (match: SearchMatch) => void;
   /** Call before the request, and the function it returns once the thread should be left. */
   readonly onLeaveThread?: (id: string, reason: "archive" | "unread") => () => void;
   readonly selectedThreadId?: string | null;
@@ -193,6 +220,9 @@ export function ThreadListContent({
     setThreadListOffset,
   } = useWorkspaceLayout();
   const query = threadQuery.trim();
+  const found = grouped({ threads, projects }, archived, query);
+  const messages = useMessageResults(query, archived, found.length > 0);
+  const sections: (ThreadSection | MessageSection)[] = [...found, ...messages.sections];
   const theme = useTheme();
   const { run, busy, error } = useAction();
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -201,7 +231,7 @@ export function ThreadListContent({
   const insets = useSafeAreaInsets();
   // A bar that holds search is translucent, so UIKit lays the list out underneath it.
   const headerHeight = useContext(HeaderHeightContext);
-  const listRef = useRef<SectionList<Thread>>(null);
+  const listRef = useRef<SectionList<Row, ThreadSection | MessageSection>>(null);
   const pendingRestoreRef = useRef<number | null>(null);
   const viewportHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
@@ -267,7 +297,7 @@ export function ThreadListContent({
     setRefreshing(false);
     if (machine.getState().sync !== "live") {
       announcePoliteHint("Could not refresh. Showing saved threads.");
-    }
+    } else if (query) machine.search.refresh();
   }
 
   function markUnread(thread: Thread) {
@@ -393,8 +423,8 @@ export function ThreadListContent({
         <SectionList
           ref={listRef}
           style={{ flex: 1 }}
-          sections={grouped({ threads, projects }, archived, query)}
-          keyExtractor={(item) => item.id}
+          sections={sections}
+          keyExtractor={(item) => ("type" in item ? item.key : item.id)}
           stickySectionHeadersEnabled={false}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
@@ -426,8 +456,27 @@ export function ThreadListContent({
             contentHeightRef.current = contentHeight;
             tryRestoreList();
           }}
-          renderSectionHeader={({ section }) => <SectionHeader title={section.title} topSpacing />}
+          renderSectionHeader={({ section }) =>
+            "messages" in section ? (
+              <MessageSectionHeader section={section} />
+            ) : (
+              <SectionHeader title={section.title} topSpacing />
+            )
+          }
           renderItem={({ item, index, section }) => {
+            if ("type" in item)
+              return (
+                <MessageItem
+                  row={item}
+                  first={index === 0}
+                  last={index === section.data.length - 1}
+                  chevron={!inSidebar}
+                  onSelect={(match) => {
+                    Keyboard.dismiss();
+                    onSelectMatch(match);
+                  }}
+                />
+              );
             const { swipe, menu } = threadActions(item);
             return (
               <GroupedItemFrame first={index === 0} last={index === section.data.length - 1}>
@@ -450,6 +499,7 @@ export function ThreadListContent({
               </GroupedItemFrame>
             );
           }}
+          ListFooterComponent={<MessageFooter results={messages} />}
           ListEmptyComponent={
             query ? (
               <View style={[styles.group, { paddingHorizontal: 8, paddingTop: 12 }]}>
@@ -459,7 +509,9 @@ export function ThreadListContent({
                 <Copy kind="note">
                   {archived
                     ? "Search looks through archived threads by title, project and model. Try Current."
-                    : "Search looks through current threads by title, project and model. Try Archived."}
+                    : messages.nothing
+                      ? "No thread, project or message on this machine matches. Try Archived."
+                      : "Search looks through current threads by title, project and model. Try Archived."}
                 </Copy>
               </View>
             ) : (

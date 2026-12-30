@@ -165,6 +165,7 @@ export function WorkspaceShell({
   scopeId,
   selectedThreadId,
   hasActiveModal,
+  initialQuery = "",
   sidebar,
   sidebarHeader,
   children,
@@ -173,6 +174,7 @@ export function WorkspaceShell({
   readonly scopeId: number;
   readonly selectedThreadId: string | null;
   readonly hasActiveModal: boolean;
+  readonly initialQuery?: string;
   readonly sidebar: ReactNode;
   readonly sidebarHeader?: PaneHeader;
   readonly children: ReactNode;
@@ -200,7 +202,7 @@ export function WorkspaceShell({
   const [queryState, setQueryState] = useState<{
     readonly machineId: string | null;
     readonly query: string;
-  }>({ machineId, query: "" });
+  }>({ machineId, query: initialQuery });
 
   const inspectorScrollRef = useRef<{
     machineId: string | null;
