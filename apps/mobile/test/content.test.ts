@@ -28,6 +28,7 @@ import {
   seenForOpenThread,
   threadStatuses,
 } from "../src/features/content";
+import { bubbleStart } from "../src/components/ui/bubbleStart";
 import { messageParts } from "../src/features/messageParts";
 import { composeMessage } from "../src/preview/attachments";
 import { turn as sampleTurn } from "../src/preview/fixtures";
@@ -531,6 +532,21 @@ test("a message of nothing but short quotes makes few parts and loses no line", 
   );
   const shown = parts.flatMap(({ text }) => text.split("\n")).map((line) => line.replace("> ", ""));
   assert.equal(shown.join(""), "ab".repeat(64 * 128));
+});
+
+test("a collapsed message mounts little, whatever it holds, and still fills its bubble", () => {
+  const long = ["a\nb\n", "> a\nb\n", "> a\n", "word ", "x"].map((text) =>
+    text.repeat((64 * 1024) / text.length),
+  );
+  for (const text of long) {
+    const parts = messageParts(text);
+    const start = bubbleStart(parts, 10);
+    const lines = start.flatMap((part) => part.text.split("\n"));
+    const chars = lines.join("").length;
+    assert.ok(lines.length <= 11 * 11 && chars <= 2000, JSON.stringify([lines.length, chars]));
+    assert.ok(lines.length > 10 || chars >= 1200);
+    start.forEach((part, i) => assert.ok(parts[i]!.text.startsWith(part.text)));
+  }
 });
 
 test("an image that came with a message is not shown again as the Agent's", () => {

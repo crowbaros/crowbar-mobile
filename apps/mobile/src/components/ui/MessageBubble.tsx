@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { radius, spacing, useTheme } from "../../design/tokens";
+import { bubbleStart, type BubblePart } from "./bubbleStart";
 import { Button } from "./Button";
 import { SFSymbol } from "./NativeControls";
 import { Copy, styles } from "./primitives";
@@ -19,7 +20,7 @@ export function MessageBubble({
   children,
 }: {
   /** What was written, and the passages it quotes, in reading order. */
-  readonly parts: readonly { readonly quoted: boolean; readonly text: string }[];
+  readonly parts: readonly BubblePart[];
   /** Leave out for a message short enough to always show in full. */
   readonly expanded?: boolean;
   readonly onExpandedChange: (expanded: boolean) => void;
@@ -30,9 +31,8 @@ export function MessageBubble({
 }) {
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
-  const plain = parts.length === 1 && !parts[0]!.quoted ? parts[0] : undefined;
-  // Every part takes a line or more, so later ones could not show and would only cost memory.
-  const mounted = expanded === false ? parts.slice(0, collapsedLines) : parts;
+  const mounted = expanded === false ? bubbleStart(parts, collapsedLines) : parts;
+  const plain = mounted.length === 1 && !mounted[0]!.quoted ? mounted[0] : undefined;
   const maxHeight =
     expanded === false
       ? collapsedLines * styles.body.lineHeight * fontScale + bubbleStyles.text.paddingTop
