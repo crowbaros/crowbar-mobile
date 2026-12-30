@@ -31,6 +31,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
 - Drives multi-step user journeys on the real iOS Simulator against the deterministic scripted desktop host (no live LLM calls, no network flakiness) and asserts concrete post-action state transitions:
   - `threads-filter` & `threads-swipe-archive`: switching between Current and Archived threads, searching them from the native search bar, and swiping to Archive (with Undo) and Restore rows.
   - `search-messages` & `search-offline`: finding saved messages, paging them, opening one at its turn with the turns between it and the end still missing, and finding the results again after Back; and searching saved threads without a connection until the messages come by themselves.
+  - `thread-delete`, `thread-fork` & `thread-finish-title`: keeping a thread at the question and then deleting it from its menu and another from its row, editing a message in a fork whose first answer is lost without making two, and finishing and retitling a thread.
   - `composer-keyboard` & `draft-persistence`: focusing the seeded draft with the composer resting on the software keyboard, and preserving drafts across thread navigation.
   - `commands-autocomplete`: filtering commands and skills between the bar and the composer, and picking one into the draft with the keyboard still up.
   - `stream-stop` & `stream-steer`: stopping a live streaming turn and steering an active turn in place from the docked composer.
