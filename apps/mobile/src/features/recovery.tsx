@@ -50,6 +50,65 @@ type Recoveries = {
 
 const RecoveryContext = createContext<Recoveries | undefined>(undefined);
 
+type Way = {
+  readonly machine: MachineClient;
+  readonly retries: Retries;
+  readonly changes: ReturnType<typeof useThreadChange>["changes"];
+  readonly mode: "Light" | "Dark";
+  /** Asked once the host has answered, because the person can have left by then. */
+  readonly inFront: () => boolean;
+  readonly onEngage: () => void;
+  /** Call the result once the message is sent. */
+  readonly followSend: () => (() => void) | undefined;
+  readonly setAsking: (turn: string | undefined) => void;
+};
+
+/** What is true now counts, also when the question is answered. */
+async function retryTurn(target: TurnRef, way: Way, agreed?: string) {
+  const { retries, changes, inFront, onEngage, followSend, setAsking } = way;
+  onEngage();
+  const offer = retries.offer(target);
+  if (!offer) return setAsking(undefined);
+  const ask = retries.asked(target) ?? offer.warning;
+  // From the start, or a question of the host's would flash up in the card before it is on screen.
+  setAsking(target.turn);
+  if (ask !== null && ask !== agreed) return question(target, way, ask);
+  const follow = followSend();
+  let outcome: Awaited<ReturnType<Retries["send"]>> | undefined;
+  await changes.whileSending(target.thread, async () => {
+    outcome = await retries.send(target, ask !== null);
+  });
+  if (outcome === "asks" && inFront()) return void retryTurn(target, way);
+  setAsking(undefined);
+  if (outcome === "sent") follow?.();
+}
+
+function question(target: TurnRef, way: Way, ask: string) {
+  const { machine, retries, mode, setAsking } = way;
+  const key = "thread:" + target.thread;
+  const isEmpty = () => !hasDraft(machine.getState().drafts, key);
+  function leave() {
+    setAsking(undefined);
+    retries.forget(target);
+  }
+  function continueInstead() {
+    leave();
+    if (!isEmpty()) return;
+    machine.draft(key, CONTINUE);
+    announcePoliteHint("Message written. Check it, then send.");
+  }
+  Alert.alert(
+    "Retry this message?",
+    ask,
+    [
+      { text: "Retry anyway", onPress: () => void retryTurn(target, way, ask) },
+      ...(isEmpty() ? [{ text: "Continue instead", onPress: continueInstead }] : []),
+      { text: "Cancel", style: "cancel", onPress: leave },
+    ],
+    { userInterfaceStyle: mode === "Dark" ? "dark" : "light" },
+  );
+}
+
 /** Sends a failed turn's message again. It outlives rows, which unmount as they scroll away. */
 export function RecoveryProvider({
   thread,
@@ -58,14 +117,9 @@ export function RecoveryProvider({
   onChooseModel,
   followSend,
   children,
-}: {
+}: Pick<Way, "inFront" | "onEngage" | "followSend"> & {
   readonly thread: string;
-  /** Asked once the host has answered, because the person can have left by then. */
-  readonly inFront: () => boolean;
-  readonly onEngage: () => void;
   readonly onChooseModel: () => void;
-  /** Call the result once the message is sent. */
-  readonly followSend: () => (() => void) | undefined;
   readonly children: ReactNode;
 }) {
   const { machine } = useAccess();
@@ -74,49 +128,18 @@ export function RecoveryProvider({
   const [asking, setAsking] = useState<string>();
   const retries = retriesFor(machine);
 
-  /** What is true now counts, also when the question is answered. */
-  async function retry(target: TurnRef, agreed?: string) {
-    onEngage();
-    const offer = retries.offer(target);
-    if (!offer) return;
-    const ask = retries.asked(target) ?? offer.warning;
-    if (ask !== null && ask !== agreed) return question(target, ask);
-    // From the start, or the question would flash up in the card before it is on screen.
-    setAsking(target.turn);
-    const follow = followSend();
-    let outcome: Awaited<ReturnType<Retries["send"]>> | undefined;
-    await changes.whileSending(thread, async () => {
-      outcome = await retries.send(target, ask !== null);
+  function retry({ turn }: TurnRef) {
+    const target = { thread, turn };
+    void retryTurn(target, {
+      machine,
+      retries,
+      changes,
+      mode,
+      inFront,
+      onEngage,
+      followSend,
+      setAsking,
     });
-    if (outcome === "asks" && inFront()) return void retry(target);
-    setAsking(undefined);
-    if (outcome === "sent") follow?.();
-  }
-
-  function question(target: TurnRef, ask: string) {
-    const key = "thread:" + thread;
-    const isEmpty = () => !hasDraft(machine.getState().drafts, key);
-    const then = (act: () => void) => () => {
-      setAsking(undefined);
-      act();
-    };
-    function continueInstead() {
-      retries.forget(target);
-      if (!isEmpty()) return;
-      machine.draft(key, CONTINUE);
-      announcePoliteHint("Message written. Check it, then send.");
-    }
-    setAsking(target.turn);
-    Alert.alert(
-      "Retry this message?",
-      ask,
-      [
-        { text: "Retry anyway", onPress: then(() => void retry(target, ask)) },
-        ...(isEmpty() ? [{ text: "Continue instead", onPress: then(continueInstead) }] : []),
-        { text: "Cancel", style: "cancel", onPress: then(() => retries.forget(target)) },
-      ],
-      { userInterfaceStyle: mode === "Dark" ? "dark" : "light" },
-    );
   }
 
   function chooseModel() {
@@ -125,9 +148,7 @@ export function RecoveryProvider({
   }
 
   return (
-    <RecoveryContext.Provider
-      value={{ retries, asking, retry: (target) => void retry(target), chooseModel }}
-    >
+    <RecoveryContext.Provider value={{ retries, asking, retry, chooseModel }}>
       {children}
     </RecoveryContext.Provider>
   );
