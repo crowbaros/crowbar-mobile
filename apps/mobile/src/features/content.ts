@@ -198,6 +198,23 @@ function findText(turn: Turn, source: TextSource): Omit<TurnText, "cut"> | undef
   return undefined;
 }
 
+/** The images the Agent made or looked at. The others came with a message and show there. */
+export function agentImages(turn: Pick<Turn, "images" | "rows" | "queued" | "attachments">) {
+  const sent = [
+    ...(turn.attachments ?? []),
+    ...turn.rows.flatMap((row) => (row.type === "steer" ? (row.attachments ?? []) : [])),
+    ...turn.queued.flatMap(({ attachments }) => attachments ?? []),
+  ].flatMap((item) => (item.type === "image" ? [item.image] : []));
+  return Array.from(new Set(turn.images)).filter((image) => !sent.includes(image));
+}
+
+/** As iOS counts them, so it matches what Files and Photos say. */
+export function fileSize(bytes: number) {
+  if (bytes < 1000) return `${bytes} bytes`;
+  if (bytes < 999_500) return `${Math.round(bytes / 1000)} KB`;
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
 export type Step = {
   readonly key: string;
   readonly kind: "work" | "thought";

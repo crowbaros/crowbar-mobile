@@ -20,6 +20,7 @@ import {
   type Replacement,
 } from "./ComposerInput";
 import { ComposerMenu, type ComposerMenuState } from "./ComposerMenu";
+import { ComposerTray, trayHeight, type TrayItem } from "./ComposerTray";
 import { DockCoverContext, useDockRoom } from "./ComposerDock";
 import {
   ACTION_SIZE,
@@ -30,7 +31,7 @@ import {
 } from "./composerForm";
 import { menuRoom } from "./dockArrangement";
 import { GlassSurface } from "./Glass";
-import { hasNativeUI } from "./NativeControls";
+import { hasNativeUI, MenuTrigger, SFSymbol, type MenuItem } from "./NativeControls";
 import { Notice } from "./primitives";
 import { ComposerFocusContext } from "./PromptDock";
 
@@ -113,6 +114,9 @@ export function ComposerBar({
   action,
   onAction,
   onSubmit,
+  attach,
+  tray,
+  onFiles,
   error,
   completion,
 }: {
@@ -129,6 +133,19 @@ export function ComposerBar({
   readonly onAction: (id: string) => void;
   /** A hardware keyboard sends. The draft may be newer than the one this was rendered with. */
   readonly onSubmit: () => void;
+  /** Ways to add something to the message. */
+  readonly attach?: {
+    readonly items: readonly MenuItem[];
+    readonly disabled: boolean;
+    readonly onSelect: (id: string) => void;
+  };
+  readonly tray?: {
+    readonly items: readonly TrayItem[];
+    readonly locked: boolean;
+    readonly onRemove: (id: string) => void;
+  };
+  /** Images were pasted or dropped. */
+  readonly onFiles?: (batch: string) => void;
   readonly error?: string;
   readonly completion?: ComposerCompletion;
 }) {
@@ -202,7 +219,14 @@ export function ComposerBar({
   const line = Math.max(ACTION_SIZE, Math.ceil(TEXT_LINE * fontScale) + TEXT_PADDING);
   const toolbar = Math.max(chipSize.height, line);
   const hintHeight = statusHint ? Math.ceil(HINT_LINE * fontScale) + spacing.xs : 0;
-  const { shown, hinted } = formInRoom(wanted, { room, line, toolbar, hint: hintHeight });
+  const { shown, hinted, trayed } = formInRoom(wanted, {
+    room,
+    line,
+    toolbar,
+    hint: hintHeight,
+    tray: tray?.items.length ? trayHeight(fontScale) : 0,
+  });
+  const textRoom = room - (trayed ? trayHeight(fontScale) : 0);
   const hint = hinted ? hintHeight : 0;
   const compact = shown === "compact";
   return (
@@ -254,16 +278,35 @@ export function ComposerBar({
               setChipSize({ width: layout.width, height: layout.height })
             }
           >
-            <ComposerChip
-              {...chip}
-              onPress={() => {
-                // It would stay up over the sheet, which has nothing to type in at first.
-                Keyboard.dismiss();
-                chip.onPress();
-              }}
-            />
+            {attach ? (
+              <MenuTrigger
+                accessibilityLabel="Add attachment"
+                items={attach.items}
+                disabled={attach.disabled}
+                onSelect={attach.onSelect}
+              >
+                <View style={composerStyles.add}>
+                  <SFSymbol name="plus" size={18} weight="medium" />
+                </View>
+              </MenuTrigger>
+            ) : null}
+            <View style={composerStyles.model}>
+              <ComposerChip
+                {...chip}
+                onPress={() => {
+                  // It would stay up over the sheet, which has nothing to type in at first.
+                  Keyboard.dismiss();
+                  chip.onPress();
+                }}
+              />
+            </View>
           </View>
         </View>
+        {tray && trayed ? (
+          <View collapsable={false}>
+            <ComposerTray {...tray} fontScale={fontScale} />
+          </View>
+        ) : null}
         {statusHint && hinted ? (
           <Text
             // The input may already be named by it, and VoiceOver should say it once.
@@ -301,7 +344,7 @@ export function ComposerBar({
             label={inputLabel}
             placeholder={placeholder}
             editable={editable}
-            maxHeight={shown === "stacked" ? room - toolbar - hint : room}
+            maxHeight={shown === "stacked" ? textRoom - toolbar - hint : textRoom}
             value={value}
             onChangeText={onChangeText}
             onFocus={() => {
@@ -310,6 +353,7 @@ export function ComposerBar({
             }}
             onBlur={() => setFocused(false)}
             onSubmit={() => send(onSubmit)}
+            onFiles={onFiles}
           />
         </View>
         <View
@@ -370,7 +414,9 @@ const composerStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
-  chip: { maxWidth: "100%" },
+  chip: { maxWidth: "100%", flexDirection: "row", alignItems: "center" },
+  add: { width: ACTION_SIZE, height: ACTION_SIZE, alignItems: "center", justifyContent: "center" },
+  model: { flexShrink: 1 },
   trailing: {
     position: "absolute",
     right: CAPSULE_PADDING,

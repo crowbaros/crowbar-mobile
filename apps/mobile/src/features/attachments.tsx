@@ -1,0 +1,154 @@
+import { useSyncExternalStore } from "react";
+import {
+  MOST_DOCUMENTS,
+  MOST_IMAGES,
+  stagedKey,
+  type AttachmentSource,
+  type Staged,
+} from "@crowbar/client-runtime";
+import type { MenuItem, TrayItem } from "../components/ui";
+import { useTheme } from "../design/tokens";
+import { announcePoliteHint, promptForText, useAnnounced } from "../layout/platform";
+import { useAccess, useMachineValue } from "../layout/session";
+import { useWorkspaceLayout } from "../layout/workspace";
+import { fileSize, openingLine } from "./content";
+
+const UNSUPPORTED = "This machine can’t take attachments. Remove them to send.";
+
+const nameOf = (item: Staged) =>
+  item.kind === "quote" ? (openingLine(item.text) ?? "Quote") : item.name;
+
+function menuItems(staged: readonly Staged[], hasCamera: boolean): MenuItem[] {
+  const count = (kind: Staged["kind"]) => staged.filter((item) => item.kind === kind).length;
+  const imagesFull = count("image") >= MOST_IMAGES;
+  const full = imagesFull && count("document") >= MOST_DOCUMENTS;
+  const image = { disabled: imagesFull, subtitle: imagesFull ? "Six images at most" : undefined };
+  const sources: (MenuItem & { id: AttachmentSource })[] = [
+    { id: "photos", title: "Photo library", icon: "photo.on.rectangle", ...image },
+    ...(hasCamera
+      ? [{ id: "camera" as const, title: "Take photo", icon: "camera", ...image }]
+      : []),
+    {
+      id: "files",
+      title: "Choose file",
+      icon: "doc",
+      disabled: full,
+      subtitle: full ? "Six images and six files at most" : undefined,
+    },
+  ];
+  return sources;
+}
+
+/** What a draft carries besides its text, ready for the composer that shows it. */
+export function useAttachments(key: string) {
+  const { machine, operate } = useAccess();
+  const { outbox } = machine;
+  const { mode } = useTheme();
+  const { closeInspectorAndRun } = useWorkspaceLayout();
+  const supported = useMachineValue((state) => state.registration.features.includes("attachments"));
+  const staged = useMachineValue(() => outbox.staged(key));
+  const unsaved = useMachineValue((state) => state.unsavedDrafts.has(stagedKey(key)));
+  const outgoing = useSyncExternalStore(outbox.subscribe, () => outbox.get(key));
+
+  const status = outgoing?.status;
+  const locked = status === "adding" || status === "uploading" || status === "sending";
+  const blocked = staged.length > 0 && !supported;
+  const under = status === "adding" ? "Adding…" : status === "uploading" ? "Uploading…" : undefined;
+  const hint =
+    outgoing?.status === "uploading"
+      ? `${under} ${Math.floor((100 * outgoing.sent) / outgoing.total)}%`
+      : (under ?? (blocked ? UNSUPPORTED : undefined));
+  // Without the share that is done, which would be said over and over.
+  useAnnounced(under);
+
+  async function added(work: Promise<void>) {
+    const before = new Set(outbox.staged(key).map(({ id }) => id));
+    await work;
+    const names = outbox.staged(key).flatMap((item) => (before.has(item.id) ? [] : [nameOf(item)]));
+    if (names.length) announcePoliteHint(`Added ${names.join(", ")}`);
+  }
+
+  function comment(item: Extract<Staged, { kind: "quote" }>) {
+    closeInspectorAndRun(() =>
+      promptForText({
+        title: "Comment on this quote",
+        message: item.text.length > 200 ? item.text.slice(0, 200).trimEnd() + "…" : item.text,
+        defaultValue: item.comment,
+        confirmLabel: "Save",
+        allowEmpty: true,
+        appearance: mode,
+        onConfirm: (text) => outbox.comment(key, item.id, text),
+      }),
+    );
+  }
+
+  function trayItem(item: Staged): TrayItem {
+    const title = nameOf(item);
+    const { id } = item;
+    if (item.kind === "quote") {
+      const detail = item.comment || "Add a comment";
+      return {
+        id,
+        icon: "text.quote",
+        title,
+        detail,
+        accessibilityLabel: `Quote, ${title}, ${detail}`,
+        onPress: () => comment(item),
+      };
+    }
+    const detail = fileSize(item.bytes);
+    if (item.kind === "document")
+      return { id, icon: "doc", title, detail, accessibilityLabel: `File, ${title}, ${detail}` };
+    const image = outbox.thumbnail(item) ?? undefined;
+    return { id, icon: "photo", image, title, accessibilityLabel: `Image, ${title}` };
+  }
+
+  const takes = supported && operate;
+  return {
+    /** For `ComposerBar`. */
+    bar: {
+      attach: takes
+        ? {
+            items: menuItems(staged, outbox.hasCamera),
+            disabled: locked,
+            onSelect: (source: string) =>
+              closeInspectorAndRun(
+                () => void added(outbox.choose(key, source as AttachmentSource)),
+              ),
+          }
+        : undefined,
+      tray: {
+        items: staged.map(trayItem),
+        locked,
+        onRemove: (id: string) => outbox.remove(key, id),
+      },
+      onFiles: takes ? (batch: string) => void added(outbox.add(key, batch)) : undefined,
+    },
+    attached: staged.length > 0,
+    /** What the command menu has to know. */
+    staged: {
+      quotes: staged.some(({ kind }) => kind === "quote"),
+      files: staged.some(({ kind }) => kind !== "quote"),
+    },
+    /** For VoiceOver, also where there is no room for the tray. */
+    spoken:
+      staged.length === 0
+        ? ""
+        : staged.length === 1
+          ? ", 1 attachment"
+          : `, ${staged.length} attachments`,
+    unsaved,
+    sending: status === "sending",
+    uploading: status === "uploading",
+    cancels:
+      status === "adding"
+        ? ("adding" as const)
+        : status === "uploading"
+          ? ("sending" as const)
+          : null,
+    cancel: () => outbox.cancel(key),
+    hint,
+    problem: outgoing?.status === "problem" ? outgoing.message : undefined,
+    blocked,
+  };
+}

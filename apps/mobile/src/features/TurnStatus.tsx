@@ -61,7 +61,7 @@ export function TurnStatus({
 
 export function QueuedMessage({
   turn,
-  item: { id, text, state },
+  item: { id, text, state, attachments },
   newest,
   onExpand,
 }: {
@@ -75,7 +75,13 @@ export function QueuedMessage({
   if (!standing) return null;
   return (
     <View style={{ gap: spacing.xs }}>
-      <UserMessage turn={turn} source={{ text }} row={"queued:" + id} onExpand={onExpand} />
+      <UserMessage
+        turn={turn}
+        source={{ text }}
+        attachments={attachments}
+        row={"queued:" + id}
+        onExpand={onExpand}
+      />
       <MessageNote icon={standing.icon} tone={standing.tone}>
         {standing.label}
       </MessageNote>

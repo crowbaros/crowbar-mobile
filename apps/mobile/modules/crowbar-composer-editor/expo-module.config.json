@@ -1,4 +1,4 @@
 {
   "platforms": ["apple"],
-  "apple": { "modules": ["CrowbarComposerEditorModule"] }
+  "apple": { "modules": ["CrowbarComposerEditorModule", "CrowbarAttachmentsModule"] }
 }

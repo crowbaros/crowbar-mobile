@@ -12,13 +12,14 @@ const GUTTER = 48;
 
 /** What the person wrote, set apart from the Agent's full-width prose by side and surface alone. */
 export function MessageBubble({
-  text,
+  parts,
   expanded,
   onExpandedChange,
   action,
   children,
 }: {
-  readonly text: string;
+  /** What was written, and the passages it quotes, in reading order. */
+  readonly parts: readonly { readonly quoted: boolean; readonly text: string }[];
   /** Leave out for a message short enough to always show in full. */
   readonly expanded?: boolean;
   readonly onExpandedChange: (expanded: boolean) => void;
@@ -29,6 +30,7 @@ export function MessageBubble({
 }) {
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
+  const plain = parts.length === 1 && !parts[0]!.quoted ? parts[0] : undefined;
   const maxHeight =
     expanded === false
       ? collapsedLines * styles.body.lineHeight * fontScale + bubbleStyles.text.paddingTop
@@ -42,14 +44,40 @@ export function MessageBubble({
       ) : null}
       <View style={[bubbleStyles.bubble, { backgroundColor: theme.bg.surface }]}>
         <View style={{ maxHeight, overflow: "hidden" }}>
-          <SelectableText
-            text={text}
-            style={
-              expanded === undefined
-                ? bubbleStyles.text
-                : { ...bubbleStyles.text, paddingBottom: 0 }
-            }
-          />
+          {plain ? (
+            <SelectableText
+              text={plain.text}
+              style={
+                expanded === undefined
+                  ? bubbleStyles.text
+                  : { ...bubbleStyles.text, paddingBottom: 0 }
+              }
+            />
+          ) : (
+            <View
+              style={[
+                bubbleStyles.parts,
+                { paddingBottom: expanded === undefined ? bubbleStyles.text.paddingBottom : 0 },
+              ]}
+            >
+              {parts.map(({ quoted, text }, i) =>
+                quoted ? (
+                  <View
+                    // The parts of one message never change places.
+                    key={i}
+                    style={[bubbleStyles.quote, { borderLeftColor: theme.border.strong }]}
+                  >
+                    <SelectableText
+                      text={text}
+                      style={{ color: theme.text.muted, paddingHorizontal: spacing.md }}
+                    />
+                  </View>
+                ) : (
+                  <SelectableText key={i} text={text} style={{ paddingHorizontal: spacing.lg }} />
+                ),
+              )}
+            </View>
+          )}
           {expanded === false ? (
             <View
               pointerEvents="none"
@@ -125,6 +153,8 @@ const bubbleStyles = StyleSheet.create({
     paddingTop: spacing.sm + 2,
     paddingBottom: spacing.sm + 2,
   },
+  parts: { gap: spacing.sm, paddingTop: spacing.sm + 2 },
+  quote: { marginLeft: spacing.lg, marginRight: spacing.xs, borderLeftWidth: 3 },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0 },
   more: { alignSelf: "flex-start", marginLeft: spacing.xs },
   note: {

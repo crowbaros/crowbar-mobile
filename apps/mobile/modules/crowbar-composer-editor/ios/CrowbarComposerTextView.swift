@@ -1,4 +1,5 @@
 import UIKit
+import UniformTypeIdentifiers
 
 final class CrowbarComposerTextView: UITextView {
   var onSubmit: (() -> Void)?
@@ -11,16 +12,49 @@ final class CrowbarComposerTextView: UITextView {
     "up": UIKeyCommand.inputUpArrow, "down": UIKeyCommand.inputDownArrow, "tab": "\t",
     "return": "\r", "escape": UIKeyCommand.inputEscape,
   ]
+  /// Takes the images that are pasted or dropped here. Without it only text is accepted.
+  var onImages: (([ArrivingImage]) -> Void)? { didSet { acceptPastes() } }
+  private var arriving: [ArrivingImage] = []
 
   init() {
     super.init(frame: .zero, textContainer: nil)
-    // Paste and drop both ask this first. Only text can be sent for now.
-    pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self)
+    acceptPastes()
+    pasteDelegate = self
     addGestureRecognizer(BackGestureBlocker(textView: self))
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  /// Paste and drop both ask this first.
+  private func acceptPastes() {
+    let configuration = UIPasteConfiguration(forAccepting: NSString.self)
+    if onImages != nil {
+      configuration.addAcceptableTypeIdentifiers([UTType.image.identifier])
+    }
+    pasteConfiguration = configuration
+  }
+
+  /// Asking what kinds there are needs no permission. Text wins, as in a passage copied from a page.
+  private var pastesImages: Bool {
+    let board = UIPasteboard.general
+    return onImages != nil && isEditable && board.hasImages && !board.hasStrings
+  }
+
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    if action == #selector(paste(_:)), pastesImages { return true }
+    return super.canPerformAction(action, withSender: sender)
+  }
+
+  override func paste(_ sender: Any?) {
+    guard pastesImages else { return super.paste(sender) }
+    onImages?(UIPasteboard.general.itemProviders.filter(Self.isImage).map(ArrivingImage.init))
+  }
+
+  private static func isImage(_ provider: NSItemProvider) -> Bool {
+    provider.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+      || provider.canLoadObject(ofClass: UIImage.self)
+  }
 
   /// UIKit asks for these only for a hardware keyboard, so the software Return is always a new line.
   override var keyCommands: [UIKeyCommand]? {
@@ -63,6 +97,28 @@ final class CrowbarComposerTextView: UITextView {
   @objc private func submit() { onSubmit?() }
 
   @objc private func insertLine() { insertText("\n") }
+}
+
+extension CrowbarComposerTextView: UITextPasteDelegate {
+  /// Everything that is dropped comes through here, one item at a time. The app gets them as one.
+  func textPasteConfigurationSupporting(
+    _ support: any UITextPasteConfigurationSupporting, transform item: any UITextPasteItem
+  ) {
+    let provider = item.itemProvider
+    guard onImages != nil, !provider.canLoadObject(ofClass: NSString.self), Self.isImage(provider)
+    else { return item.setDefaultResult() }
+    if arriving.isEmpty {
+      RunLoop.main.perform(inModes: [.common]) { [weak self] in self?.deliver() }
+    }
+    arriving.append(ArrivingImage(provider))
+    item.setNoResult()
+  }
+
+  private func deliver() {
+    let images = arriving
+    arriving = []
+    if !images.isEmpty { onImages?(images) }
+  }
 }
 
 /// While the text has focus, a drag that starts in it selects text or moves the caret. Every pan of

@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { Row, State, TextSource, Thread } from "@crowbar/contracts";
 import {
+  agentImages,
   decodeOptionId,
   encodeOptionId,
   NULL_MENU_ID,
@@ -27,6 +28,8 @@ import {
   seenForOpenThread,
   threadStatuses,
 } from "../src/features/content";
+import { messageParts } from "../src/features/messageParts";
+import { composeMessage } from "../src/preview/attachments";
 import { turn as sampleTurn } from "../src/preview/fixtures";
 
 function thread(id: string, project: string | null, updated: string): Thread {
@@ -475,4 +478,47 @@ test("a foreground probe preserves the earlier page boundary until the stream is
   await pager.resume(2);
   assert.equal(pages.at(-1)?.before, "11");
   assert.deepEqual(requests, [undefined, "11", undefined]);
+});
+
+test("a quoted passage reads back line for line, and a message without one is unchanged", () => {
+  const passages = [
+    "One line",
+    "Two\n\nparagraphs",
+    "> A quote\n>\n> of a quote",
+    "```ts\n> not a quote\n```\nafter",
+    "    indented\n  \ntrailing  spaces  \nend",
+  ];
+  const own = ["", "Is this right?", "See:\n\n```sh\n> out.txt\n```\n\nand more", "a\n\n\nb"];
+  for (const first of passages) {
+    for (const second of passages) {
+      for (const comment of own) {
+        for (const text of own) {
+          const quotes = [
+            { text: first, comment },
+            { text: second, comment: "" },
+          ];
+          const expected = [
+            { quoted: true, text: first },
+            ...(comment ? [{ quoted: false, text: comment }] : []),
+            { quoted: true, text: second },
+            ...(text ? [{ quoted: false, text }] : []),
+          ];
+          assert.deepEqual(messageParts(composeMessage(quotes, text)), expected);
+        }
+      }
+    }
+  }
+  for (const text of [...own, "  \n a > b\n>no space\n\n", "~~~\n> inside\n~~~\n"])
+    assert.deepEqual(messageParts(text), [{ quoted: false, text }]);
+});
+
+test("an image that came with a message is not shown again as the Agent's", () => {
+  const image = (id: string) =>
+    ({ type: "image", image: id, name: null, width: 1, height: 1 }) as const;
+  const turn = sampleTurn("t", 1, "", "", {
+    images: ["sent", "steered", "queued", "made", "made"],
+    rows: [{ type: "steer", at: 0, text: "", attachments: [image("steered")] }],
+    queued: [{ id: "q", text: "", state: "queued", attachments: [image("queued")] }],
+  });
+  assert.deepEqual(agentImages({ ...turn, attachments: [image("sent")] }), ["made"]);
 });

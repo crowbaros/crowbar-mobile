@@ -45,20 +45,44 @@ test("large text or a long model name gives the text the full width", () => {
 });
 
 test("only the text and the button stay where a keyboard and large text leave no room for more", () => {
-  const largest = { line: 87, toolbar: 151, hint: 54 };
+  const largest = { line: 87, toolbar: 151, hint: 54, tray: 0 };
   assert.equal(formInRoom("stacked", { ...largest, room: 142 }).shown, "compact");
   assert.equal(formInRoom("row", { ...largest, room: 142 }).shown, "compact");
   assert.equal(formInRoom("stacked", { ...largest, room: 400 }).shown, "stacked");
-  const usual = { line: 44, toolbar: 44, hint: 20, room: 142 };
+  const usual = { line: 44, toolbar: 44, hint: 20, tray: 0, room: 142 };
   assert.equal(formInRoom("stacked", usual).shown, "stacked");
   assert.equal(formInRoom("row", usual).shown, "row");
   // The hint gives way before the chip that it speaks of.
-  const tight = { line: 97, toolbar: 174, hint: 62, room: 288 };
-  assert.deepEqual(formInRoom("stacked", tight), { shown: "stacked", hinted: false });
+  const tight = { line: 97, toolbar: 174, hint: 62, tray: 0, room: 288 };
+  assert.deepEqual(formInRoom("stacked", tight), {
+    shown: "stacked",
+    hinted: false,
+    trayed: false,
+  });
   assert.deepEqual(formInRoom("stacked", { ...tight, room: 333 }), {
     shown: "stacked",
     hinted: true,
+    trayed: false,
   });
+});
+
+test("whatever is attached, the text and the button fit, and the tray goes only after the chip", () => {
+  const sizes = { line: 44, toolbar: 60, hint: 20, tray: 52 };
+  for (const form of ["row", "stacked"] as const) {
+    let before = { chip: false, trayed: false };
+    for (let room = sizes.line; room < 300; room++) {
+      const { shown, hinted, trayed } = formInRoom(form, { ...sizes, room });
+      const chip = shown !== "compact";
+      const text = shown === "row" ? 0 : sizes.line;
+      const height =
+        text + (chip ? sizes.toolbar : 0) + (hinted ? sizes.hint : 0) + (trayed ? sizes.tray : 0);
+      assert.ok(height <= room, `${form} at ${room}`);
+      assert.ok(trayed || !chip, `${form} at ${room}`);
+      assert.ok((chip || !before.chip) && (trayed || !before.trayed), "more room never hides more");
+      before = { chip, trayed };
+    }
+    assert.deepEqual(before, { chip: true, trayed: true });
+  }
 });
 
 test("a draft with any line break UIKit knows, or a long one, never waits to be measured", () => {
@@ -77,7 +101,14 @@ test("a monogram never cuts an emoji in half", () => {
 });
 
 const settled = { stopTurn: undefined, live: true, busy: false, changing: false, blocked: false };
-const idle = { ...settled, thread: "t", draft: "", pending: null };
+const idle = {
+  ...settled,
+  thread: "t",
+  draft: "",
+  attached: false,
+  cancels: null,
+  pending: null,
+};
 
 test("the button is Send, Steer or Stop, and never two of them", () => {
   const running = { ...idle, stopTurn: "7" };
@@ -89,6 +120,22 @@ test("the button is Send, Steer or Stop, and never two of them", () => {
   for (const draft of ["", "Hi"]) {
     assert.equal(composerAction({ ...running, draft, live: false }).disabled, true);
     assert.equal(composerAction({ ...running, draft, busy: true }).disabled, true);
+  }
+});
+
+test("a file alone can be sent, and while it goes up both the message and the turn can be stopped", () => {
+  const attached = { ...idle, attached: true };
+  assert.equal(composerAction(attached).label, "Send");
+  assert.equal(composerAction(attached).disabled, false);
+  assert.equal(composerAction({ ...attached, stopTurn: "7" }).label, "Steer");
+
+  const uploading = { ...attached, cancels: "sending" as const, busy: true };
+  for (const stopTurn of [undefined, "7"]) {
+    const { id, label, disabled, menu } = composerAction({ ...uploading, stopTurn });
+    assert.deepEqual([label, disabled], ["Cancel sending", false]);
+    assert.equal(tapped(id, "t", { ...settled, busy: true, stopTurn }), "cancel");
+    const stop = menu?.map((item) => tapped(item.id, "t", { ...settled, stopTurn }));
+    assert.deepEqual(stop, stopTurn && ["cancel", "stop"]);
   }
 });
 

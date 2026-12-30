@@ -14,7 +14,7 @@ export {
   MOST_IMAGES,
   type AttachmentFiles,
   type AttachmentSource,
-  type Outgoing,
+  type Room,
   type Staged,
   type Taken,
 } from "./outbox.ts";

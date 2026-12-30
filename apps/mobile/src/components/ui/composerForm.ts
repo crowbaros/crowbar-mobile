@@ -47,7 +47,8 @@ export function composerForm(
 /**
  * `compact` is only the text and the button. It takes over where a keyboard and large text leave no
  * room for the whole form, so that neither of those two is cut off. The hint goes first, because
- * the chip may be the only way to do what it says. All sizes are heights.
+ * the chip may be the only way to do what it says. The tray outlives both, because it shows what a
+ * tap on the button would send. All sizes are heights.
  */
 export function formInRoom(
   form: ComposerForm,
@@ -56,14 +57,22 @@ export function formInRoom(
     line,
     toolbar,
     hint,
+    tray,
   }: {
     readonly room: number;
     readonly line: number;
     readonly toolbar: number;
     readonly hint: number;
+    /** 0 when nothing is attached. */
+    readonly tray: number;
   },
-): { readonly shown: ComposerForm | "compact"; readonly hinted: boolean } {
-  const needed = toolbar + (form === "stacked" ? line : 0);
-  if (needed > room) return { shown: "compact", hinted: false };
-  return { shown: form, hinted: hint > 0 && hint + needed <= room };
+): {
+  readonly shown: ComposerForm | "compact";
+  readonly hinted: boolean;
+  readonly trayed: boolean;
+} {
+  const needed = toolbar + (form === "stacked" ? line : 0) + tray;
+  if (needed > room)
+    return { shown: "compact", hinted: false, trayed: tray > 0 && line + tray <= room };
+  return { shown: form, hinted: hint > 0 && hint + needed <= room, trayed: tray > 0 };
 }

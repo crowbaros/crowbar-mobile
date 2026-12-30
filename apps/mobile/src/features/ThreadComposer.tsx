@@ -1,7 +1,9 @@
 import type { Thread } from "@crowbar/contracts";
 import { ComposerBar } from "../components/ui";
+import { hasContent } from "@crowbar/client-runtime";
 import { useAnnounced } from "../layout/platform";
 import { useAccess, useMachineValue, type useAction, type useLatestTurn } from "../layout/session";
+import { useAttachments } from "./attachments";
 import { useChoices, useThreadChange } from "./choices";
 import { composerAction, SEND, tapped } from "./composerAction";
 import { replyControls } from "./content";
@@ -31,65 +33,63 @@ export function ThreadComposer({
 }) {
   const { id } = thread;
   const { machine, live, operate } = useAccess();
-  const { run, busy, pending, error } = action;
+  const { busy, pending, error } = action;
   const { changes, change } = useThreadChange(id);
   const { field, stopTurn } = replyControls(live ? latest : undefined);
   const { instances, names } = useChoices(thread.project, id);
   const key = "thread:" + id;
   const text = useMachineValue((state) => state.drafts.get(key) ?? "");
   const unsaved = useMachineValue((state) => state.unsavedDrafts.has(key));
+  const files = useAttachments(key);
   const current = instances.find((i) => i.id === thread.instance);
   const gone = instances.length > 0 && Boolean(thread.instance) && !current;
 
   function send() {
     // An edit reaches the store at once, but this screen only with its next render.
-    const text = machine.getState().drafts.get(key) ?? "";
-    if (!text.trim()) return;
+    if (!hasContent(machine.getState().drafts, key)) return;
     onEngage();
     const follow = followSend();
-    void run(
-      () =>
-        changes.whileSending(id, async () => {
-          const reply = await machine.request({
-            type: "send",
-            target: { type: "thread", thread: id },
-            text,
-          });
-          if ((reply.type !== "sent" && reply.type !== "queued") || reply.thread !== id) {
-            throw new Error();
-          }
-          if (machine.getState().drafts.get(key) === text) machine.draft(key, "");
-          follow?.();
-        }),
-      undefined,
-      "send",
-    );
+    void changes.whileSending(id, async () => {
+      const sent = await machine.outbox.deliver(key, { type: "thread", thread: id });
+      if (typeof sent === "object") follow?.();
+    });
   }
 
   function act(tap: string) {
     const now = changes.moment(id);
-    const meant = tapped(tap, id, { ...now, busy: busy || now.busy });
-    if (meant === "send") send();
+    // While its files go up a message has not reached the thread, so a turn can still be stopped.
+    const uploading = machine.outbox.get(key)?.status === "uploading";
+    const meant = tapped(tap, id, { ...now, busy: busy || (now.busy && !uploading) });
+    if (meant === "cancel") files.cancel();
+    else if (meant === "send" && !uploading) send();
     else if (meant === "stop" && now.stopTurn) onStop(now.stopTurn);
   }
 
   const underWay = change?.status === "changing" ? change : null;
   const changing = underWay ? changeUnderWay(names, thread, underWay) : undefined;
   const problem =
-    change?.status === "failed" ? changeProblem(names, thread, change.choice) : error || undefined;
+    change?.status === "failed"
+      ? changeProblem(names, thread, change.choice)
+      : error || files.problem;
   const blocked = thread.mode === CHOOSE_ACCESS;
   // Lever takes a message meanwhile, but not as an answer.
   const waiting = thread.pending.length > 0;
   const note = blocked
     ? "Choose access before sending."
-    : waiting && text.trim()
+    : waiting && (text.trim() || files.attached)
       ? "The request keeps waiting."
       : undefined;
   // The sheet shows these too and leaves the saying to this, which stays mounted beneath it.
   useAnnounced(changing);
   useAnnounced(problem);
-  const commands = useCommandMenu({ thread: id, instance: null, draft: text });
-  const saved = unsaved ? "Unsaved draft — free up storage" : "Draft saved on this device";
+  const commands = useCommandMenu({
+    thread: id,
+    instance: null,
+    draft: text,
+    staged: files.staged,
+  });
+  const saved =
+    unsaved || files.unsaved ? "Unsaved draft — free up storage" : "Draft saved on this device";
   return (
     <ComposerBar
       value={text}
@@ -98,9 +98,12 @@ export function ThreadComposer({
         machine.draft(key, value);
       }}
       onFocus={onEngage}
-      inputLabel={!live ? saved : waiting ? "Message. The request keeps waiting." : field}
+      inputLabel={
+        (!live ? saved : waiting ? "Message. The request keeps waiting." : field) + files.spoken
+      }
       placeholder={waiting ? "Message…" : stopTurn ? "Steer…" : "Reply…"}
-      statusHint={changing ?? (live ? (note ?? commands.note) : saved)}
+      statusHint={changing ?? files.hint ?? (live ? (note ?? commands.note) : saved)}
+      {...files.bar}
       error={problem}
       completion={commands.completion}
       chip={{
@@ -114,12 +117,14 @@ export function ThreadComposer({
       action={composerAction({
         thread: id,
         draft: text,
+        attached: files.attached,
+        cancels: files.cancels,
         stopTurn,
         live: live && operate,
         busy: busy || change?.status === "sending",
         changing: underWay !== null,
-        blocked,
-        pending,
+        blocked: blocked || files.blocked,
+        pending: files.sending ? "send" : pending,
       })}
       onAction={act}
       onSubmit={() => act(SEND)}

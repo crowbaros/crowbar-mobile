@@ -9,6 +9,7 @@ public final class CrowbarComposerEditorModule: Module {
       ViewName("Editor")
       Events("onEdit", "onEditorFocus", "onEditorBlur", "onEditorSubmit")
       Events("onCaret", "onMenuKey")
+      Events("onEditorFiles")
       Prop("text") { (view: CrowbarComposerEditorView, value: String) in view.text = value }
       Prop("editCount") { (view: CrowbarComposerEditorView, value: Int) in view.editCount = value }
       Prop("placeholder") { (view: CrowbarComposerEditorView, value: String) in
@@ -37,6 +38,9 @@ public final class CrowbarComposerEditorModule: Module {
       AsyncFunction("replaceText") {
         (view: CrowbarComposerEditorView, from: Int, to: Int, text: String, count: Int) in
         view.replaceText(from: from, to: to, with: text, count: count)
+      }
+      Prop("takesFiles") { (view: CrowbarComposerEditorView, value: Bool) in
+        view.takesFiles = value
       }
       OnViewDidUpdateProps { (view: CrowbarComposerEditorView) in view.applyProps() }
     }

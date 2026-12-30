@@ -25,6 +25,7 @@ import {
   DisclosureRow,
   DisclosureStack,
   Field,
+  FileChip,
   FloatingCapsule,
   HarnessRail,
   HeaderMenuButton,
@@ -56,6 +57,7 @@ import {
   styles,
   type MenuItem,
   type ReviewFile,
+  type TrayItem,
 } from "../components/ui";
 import { ChangeKind, DesktopWait, QueuedState, State } from "@crowbar/contracts";
 import { composerAction } from "../features/composerAction";
@@ -121,6 +123,26 @@ const modeItems: readonly MenuItem[] = [
   { id: "ask-first", title: "Ask first", icon: "hand.raised" },
   { id: "plan", title: "Plan", icon: "list.bullet.rectangle" },
 ];
+
+const trayItems: readonly TrayItem[] = [
+  {
+    id: "quote",
+    icon: "text.quote",
+    title: "The next departure, its platform",
+    detail: "Add a comment",
+    accessibilityLabel: "Quote, The next departure, its platform, Add a comment",
+    onPress: () => {},
+  },
+  { id: "image", icon: "photo", title: "Station.png", accessibilityLabel: "Image, Station.png" },
+  {
+    id: "document",
+    icon: "doc",
+    title: "timetable.pdf",
+    detail: "184 KB",
+    accessibilityLabel: "File, timetable.pdf, 184 KB",
+  },
+];
+const plain = (text: string) => [{ quoted: false, text }];
 
 const sampleTurn = { thread: "catalog", turn: "1" };
 
@@ -869,6 +891,8 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 action={composerAction({
                   thread: "catalog",
                   draft,
+                  attached: false,
+                  cancels: null,
                   stopTurn: streamingComposer ? "1" : undefined,
                   live: true,
                   pending: loadingDemo ? "send" : null,
@@ -897,6 +921,8 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 action={composerAction({
                   thread: "catalog",
                   draft: "",
+                  attached: false,
+                  cancels: null,
                   stopTurn: undefined,
                   live: false,
                   pending: null,
@@ -907,6 +933,48 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 onAction={() => {}}
                 onSubmit={() => {}}
               />
+              {(["ready", "failed", "uploading"] as const).map((state) => (
+                <ComposerBar
+                  key={state}
+                  value={state === "ready" ? "" : "Do these match?"}
+                  onChangeText={() => {}}
+                  editable={false}
+                  inputLabel={`Catalog attachments ${state}`}
+                  placeholder="Reply…"
+                  statusHint={state === "uploading" ? "Uploading… 40%" : undefined}
+                  error={
+                    state === "failed"
+                      ? "“recording.mov” is larger than 25 MB, the most Lever takes."
+                      : undefined
+                  }
+                  attach={{
+                    items: [{ id: "files", title: "Choose file", icon: "doc" }],
+                    disabled: state === "uploading",
+                    onSelect: () => {},
+                  }}
+                  tray={{ items: trayItems, locked: state === "uploading", onRemove: () => {} }}
+                  chip={{
+                    model: activeModelLabel,
+                    accessibilityLabel: `Sample model, ${state}`,
+                    disabled: false,
+                    onPress: () => {},
+                  }}
+                  action={composerAction({
+                    thread: "catalog",
+                    draft: "",
+                    attached: true,
+                    cancels: state === "uploading" ? "sending" : null,
+                    stopTurn: undefined,
+                    live: true,
+                    pending: null,
+                    busy: false,
+                    changing: false,
+                    blocked: false,
+                  })}
+                  onAction={() => {}}
+                  onSubmit={() => {}}
+                />
+              ))}
             </View>
 
             <View style={styles.group}>
@@ -1003,9 +1071,23 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               <Copy kind="label" accessibilityRole="header">
                 Conversation text
               </Copy>
-              <MessageBubble text="Show the next train first." onExpandedChange={() => {}} />
               <MessageBubble
-                text={"A long message is shortened until you ask for the rest.\n".repeat(17).trim()}
+                parts={plain("Show the next train first.")}
+                onExpandedChange={() => {}}
+              />
+              <MessageBubble
+                parts={[
+                  { quoted: true, text: "The next train sits at the top." },
+                  { quoted: false, text: "Does this hold on the small screen?" },
+                  { quoted: true, text: "Its platform is on the right." },
+                ]}
+                onExpandedChange={() => {}}
+              />
+              <FileChip name="timetable.pdf" detail="184 KB" />
+              <MessageBubble
+                parts={plain(
+                  "A long message is shortened until you ask for the rest.\n".repeat(17).trim(),
+                )}
                 expanded={messageOpen}
                 onExpandedChange={setMessageOpen}
               />

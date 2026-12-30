@@ -17,7 +17,8 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import storage from "expo-sqlite/kv-store";
-import { Client } from "@crowbar/client-runtime";
+import { Client, hasDraft } from "@crowbar/client-runtime";
+import { createAttachmentFiles } from "../native/attachments";
 import { createAuth } from "../native/auth";
 import { createCache } from "../native/cache";
 import {
@@ -52,7 +53,7 @@ import { activeThreadFromState, hasModalRoute, type ThreadExit } from "./state";
 const Stack = createNativeStackNavigator<Routes>();
 
 export function App() {
-  const [client] = useState(() => new Client(createCache(), createAuth()));
+  const [client] = useState(() => new Client(createCache(), createAuth(), createAttachmentFiles()));
   return <Workspace client={client} preferences={storage} />;
 }
 
@@ -106,7 +107,7 @@ function SidebarActions({
   readonly onNewThread: () => void;
   readonly onSettings: () => void;
 }) {
-  const hasDraft = useMachineValue((state) => state.drafts.has("new"));
+  const drafted = useMachineValue((state) => hasDraft(state.drafts, "new"));
   const canStartThread = useCanStartThread();
   const { closeInspectorAndRun } = useWorkspaceLayout();
   return (
@@ -114,7 +115,7 @@ function SidebarActions({
       {canStartThread && (
         <IconButton
           icon="square.and.pencil"
-          accessibilityLabel={hasDraft ? "Continue new thread" : "New thread"}
+          accessibilityLabel={drafted ? "Continue new thread" : "New thread"}
           variant="plain"
           onPress={() => closeInspectorAndRun(onNewThread)}
         />
