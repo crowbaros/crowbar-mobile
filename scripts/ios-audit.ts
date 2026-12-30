@@ -39,7 +39,7 @@ const SHEETS: Record<string, Sheet> = {
   settings: { title: "Settings", control: "Sample desktop, https://desktop.example.org" },
   model: { title: "Model and access", control: "Codex, in use" },
 };
-/** What a link can't do. The scene is checked before these, so what they open belongs to it. */
+/** What a link can't do. The scene has to be up before these and still be up after them. */
 const STEPS: Record<string, { readonly press: readonly RegExp[]; readonly until: string }> = {
   commands: { press: [/^Reply$/], until: "/compact" },
 };
@@ -187,8 +187,8 @@ async function captureScene(input: {
       outDir,
       expect(snapshot) {
         if (sheet) assertPreviewSheetLoaded(snapshot, sheet);
-        else if (steps) assertShows(snapshot, steps.until);
         else assertPreviewSceneLoaded(snapshot, scene, theme, true);
+        if (steps) assertShows(snapshot, steps.until);
         if (scene === "reconnecting") assertConnecting(snapshot);
         if (orientation) assertOrientation(snapshot, orientation);
       },
