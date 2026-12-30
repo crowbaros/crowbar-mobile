@@ -34,6 +34,7 @@ async function run(t: TestContext, seed: number) {
   /** Keys that must not go out again. */
   const spent = new Set<string>();
   let taps = 0;
+  let last: ForkPoint | undefined;
 
   const next = () => host.pending()[0];
   function make(item: ReturnType<typeof next>) {
@@ -65,7 +66,12 @@ async function run(t: TestContext, seed: number) {
   const actions: Record<string, () => unknown> = {
     fork: () => {
       const point = points[pick(points.length)]!;
+      const status = forks.get()?.status;
+      const known = keys;
       void tap(forks.ask(point, point.before ? "Edited" : ""));
+      if (status === "unconfirmed" && point === last)
+        assert.equal(keys, known, `Another key for a fork that may be there. ${at()}`);
+      if (status !== "asked" && status !== "again") last = point;
     },
     "try again": () => void tap(forks.again()),
     dismiss: () => {
