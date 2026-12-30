@@ -33,6 +33,7 @@ export function HarnessMark({
   const { fontScale } = useWindowDimensions();
   const side = size * Math.min(Math.max(fontScale, 1), 2);
   const color = theme.text[tone];
+  const box = theme.mode === "Dark" ? theme.bg.elevated : theme.bg.surface;
   const mark = marks.get(kind ?? "");
   if (mark)
     return (
@@ -49,7 +50,7 @@ export function HarnessMark({
       style={[
         markStyles.letters,
         { minWidth: side, height: side },
-        tone === "muted" && [markStyles.boxed, { backgroundColor: theme.bg.surface }],
+        tone === "muted" && [markStyles.boxed, { backgroundColor: box }],
       ]}
     >
       <Text
