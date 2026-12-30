@@ -51,7 +51,9 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
 - **An iPhone, upright, runs them all.** Elsewhere a failure of these says nothing about the change under test:
   - Upright iPad: `stream-read-back`, `stream-earlier-turns` and `thread-paging-and-disclosure` need a thread longer than the screen, and theirs fits. `threads-swipe-archive` finds a gap of the app: a swipe on a row of the sidebar that lies over the thread opens that thread.
   - Folded iPhone Duo: `thread-rotate` finds a gap of the app: turned back, the thread can stand two lines lower when the end of a long answer was at the top. `quote-into-message` can't type into the system's prompt there.
+  - Unfolded iPhone Duo: most fail, because only XCTest can read that screen, and it leaves out menus and scroll areas. Use `ios:audit` and your eyes there.
   - iPhone Duo loses its simulated keyboard or touch now and then. `agent-device` then says "no usable keyboard HID service" or "the display size could not be read", and works again once the simulator has been restarted.
+- Leave the app's source alone while scenarios or an audit run. Metro reloads the app in the middle of one.
 - Uses bounded accessibility-state waitsâ€”never fixed sleeps.
 - Every scenario starts upright and without an alert, so one that fails halfway can't fail those after it. The runner turns the device only if it is sideways.
 - **A turn that takes a minute is XCTest, not a frozen app.** UIKit's split view cancels animations as the device turns, Core Animation can report the start of one twice, and XCTest then waits for it to end, on that turn and often on later ones too. `rotate` waits this out and prints a warning, because an app that froze for as long and came back would look the same. To tell the two apart, `sample` the app meanwhile: when it is only XCTest, the main thread waits in its run loop (`mach_msg`), and not on a lock.
