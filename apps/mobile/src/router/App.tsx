@@ -392,7 +392,7 @@ export function Workspace({
                         component={ActivitySheet}
                         layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
                         options={({ navigation: sheet }) => ({
-                          ...sheetRoute({ title: "Activity", detents: [0.5, 1] }),
+                          ...sheetRoute({ title: "Activity", detents: [0.6, 1] }),
                           headerRight: () => (
                             <IconButton
                               icon="checkmark"

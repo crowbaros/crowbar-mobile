@@ -26,6 +26,7 @@ Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-d
 | `images`                                        | Turn images of many shapes, slow, failing and damaged ones, the full-screen viewer                  |
 | `outcomes`, `queued`                            | Turns that stopped, failed or were interrupted, queued messages, and copying text the host cut      |
 | `busy`                                          | A long answer to read back in, with thoughts, a subagent, a steer and queued messages               |
+| `background`, `activity`                        | Stopping a background command, one that won’t stop, and taking back a queued message                |
 | `full-access`                                   | A thread that runs commands without asking                                                          |
 | `permission`, `question`, `private`, `desktop`  | Decisions, custom answers, masked dummy input and desktop-only requests                             |
 | `prompts`, `questions`, `approval`              | Several requests at once, a long set of questions, and a long command in the middle of a turn       |

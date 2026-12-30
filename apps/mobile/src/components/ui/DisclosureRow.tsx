@@ -103,7 +103,8 @@ export function DisclosureRow({
       : status === "stopped"
         ? theme.text.muted
         : theme.status.danger;
-  const label = [spokenKind, title, STATUS_ANNOUNCEMENTS[status], alert, summary]
+  const stopping = stop?.stopping ? "Stopping…" : undefined;
+  const label = [spokenKind, title, STATUS_ANNOUNCEMENTS[status], stopping ?? alert, summary]
     .filter(Boolean)
     .join(", ");
 
@@ -161,7 +162,14 @@ export function DisclosureRow({
                     {title}
                   </Text>
                 </Shimmer>
-                {alert ? (
+                {stopping ? (
+                  <Text
+                    numberOfLines={1}
+                    style={[disclosureStyles.alert, { color: theme.text.muted }]}
+                  >
+                    {stopping}
+                  </Text>
+                ) : alert ? (
                   <Text numberOfLines={1} style={[disclosureStyles.alert, { color: alertColor }]}>
                     {alert}
                   </Text>

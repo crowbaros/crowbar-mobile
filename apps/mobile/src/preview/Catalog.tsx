@@ -617,7 +617,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 />
                 <DisclosureRow
                   title="Watching for broken links"
-                  summary="Stopping…"
+                  summary="41 of 96 checked"
                   status="running"
                   stop={{ label: "Stop command, Watching", stopping: true, onPress: () => {} }}
                   onPress={() => {}}

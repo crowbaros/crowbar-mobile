@@ -205,7 +205,7 @@ export function StepRow({
     <DisclosureRow
       title={thought && live ? "Thinking" : (named ?? step.title)}
       spokenKind={named && step.title}
-      summary={stop.underWay ? "Stopping…" : expanded || named ? undefined : line}
+      summary={expanded || named ? undefined : line}
       alert={stop.problem ? "Not stopped" : label}
       status={running ? "running" : status}
       icon={thought ? "brain" : undefined}

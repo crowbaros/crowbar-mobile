@@ -159,6 +159,7 @@ function CommandRow({
           <IconButton
             icon="stop.fill"
             accessibilityLabel={`Stop command, ${openingWords(work.title)}`}
+            variant="quiet"
             inSheet
             loading={underWay}
             onPress={ask}
