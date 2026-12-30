@@ -61,14 +61,16 @@ final class AttachmentPicker: NSObject {
 
   private func present(_ picker: UIViewController, from presenter: UIViewController) {
     self.picker = picker
-    // UIKit only logs that it can't, such as while something else is on its way out.
-    guard presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil else {
-      return end(.failure(.unavailable))
-    }
     presenter.present(picker, animated: true)
-    guard picker.presentingViewController != nil else { return end(.failure(.unavailable)) }
     // A picker that is swiped away must not leave the app waiting.
     picker.presentationController?.delegate = self
+    // UIKit only logs when it can't present. It can wait for the menu that this was chosen from to
+    // go, so whether anything is in the way now says nothing.
+    Task { [weak picker] in
+      try? await Task.sleep(for: .seconds(1))
+      guard let picker, picker === self.picker, picker.presentingViewController == nil else { return }
+      end(.failure(.unavailable))
+    }
   }
 
   private func finish(_ batch: String?) { end(.success(batch)) }
@@ -76,6 +78,7 @@ final class AttachmentPicker: NSObject {
   private func end(_ result: Result<String?, Problem>) {
     let settle = settle
     self.settle = nil
+    picker = nil
     settle?(result)
   }
 }
