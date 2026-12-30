@@ -5,6 +5,9 @@ export type DockFocus = "composer" | "prompt" | null;
 
 export const DOCK_GAP = spacing.sm;
 export const CHIP_HEIGHT = 44;
+/** A line of a suggested message, and the space above and below its two lines. */
+export const CHIP_LINE = 20;
+export const CHIP_PADDING = spacing.sm;
 export const CARD_HEADER = 44;
 const STATUS_HEIGHT = 44;
 /** Around a card's buttons, above and below. */
@@ -33,6 +36,14 @@ export function leastCard(fontScale: number) {
  */
 export const hasStatusRoom = (room: number, composer: number) =>
   composer + DOCK_GAP + STATUS_HEIGHT <= room;
+
+/** A suggested message goes only where its two lines and a line of the composer both fit. */
+export const hasSuggestionRoom = (room: number, fontScale: number) =>
+  Math.max(CHIP_HEIGHT, 2 * CHIP_LINE * fontScale + 2 * CHIP_PADDING) +
+    DOCK_GAP +
+    leastText(fontScale) +
+    2 * spacing.md <=
+  room;
 
 /** About six rows. More would hide the conversation that a command is about. */
 const MENU_MOST = 336;

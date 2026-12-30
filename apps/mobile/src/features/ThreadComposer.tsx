@@ -1,14 +1,19 @@
+import { useSyncExternalStore } from "react";
+import { View } from "react-native";
 import type { Thread } from "@crowbar/contracts";
-import { ComposerBar } from "../components/ui";
-import { hasContent } from "@crowbar/client-runtime";
+import { ComposerBar, SuggestionChip } from "../components/ui";
+import { hasContent, hasDraft } from "@crowbar/client-runtime";
+import { spacing } from "../design/tokens";
 import { useAnnounced } from "../layout/platform";
 import { useAccess, useMachineValue, type useAction, type useLatestTurn } from "../layout/session";
 import { useAttachments } from "./attachments";
 import { useChoices, useThreadChange } from "./choices";
 import { composerAction, SEND, tapped } from "./composerAction";
 import { replyControls } from "./content";
+import { useExpanded } from "./disclosures";
 import { useCommandMenu } from "./useCommandMenu";
-import { changeProblem, changeUnderWay, CHOOSE_ACCESS, chipState } from "./modelChoice";
+import { changeProblem, changeUnderWay, CHOOSE_ACCESS, chipState, threadUse } from "./modelChoice";
+import { offeredSuggestion } from "./suggestion";
 
 /** Writes to a thread and shows how the Agent works on it. */
 export function ThreadComposer({
@@ -43,6 +48,23 @@ export function ThreadComposer({
   const files = useAttachments(key, { thread: id, instance: null }, forgetError);
   const current = instances.find((i) => i.id === thread.instance);
   const gone = instances.length > 0 && Boolean(thread.instance) && !current;
+  const inUse = threadUse(thread);
+  const underWay = change?.status === "changing" ? change : null;
+  const sending = change?.status === "sending";
+
+  const blocked = thread.mode === CHOOSE_ACCESS;
+  const suggestedAfter = thread.details?.suggestion?.turn ?? "";
+  const [dismissed, setDismissed] = useExpanded({ thread: id, turn: suggestedAfter }, "suggestion");
+  const outgoing = useSyncExternalStore(
+    machine.outbox.subscribe,
+    () => machine.outbox.get(key) !== undefined,
+  );
+  const suggestion = offeredSuggestion({
+    thread,
+    latest,
+    ready: live && operate && !busy && !blocked && !dismissed && !underWay && !sending,
+    drafted: Boolean(text) || files.attached || outgoing || files.unconfirmed,
+  });
 
   function send() {
     // An edit reaches the store at once, but this screen only with its next render.
@@ -50,6 +72,8 @@ export function ThreadComposer({
     forgetError();
     onEngage();
     const follow = followSend();
+    // Otherwise it would show again between the cleared draft and the new turn.
+    if (suggestedAfter) setDismissed(true);
     void changes.whileSending(id, async () => {
       const sent = await machine.outbox.deliver(key, { type: "thread", thread: id });
       if (typeof sent === "object") follow?.();
@@ -66,11 +90,21 @@ export function ThreadComposer({
     else if (meant === "stop" && now.stopTurn) onStop(now.stopTurn);
   }
 
-  const underWay = change?.status === "changing" ? change : null;
-  const changing = underWay ? changeUnderWay(names, thread, underWay) : undefined;
+  function dismissSuggestion() {
+    onEngage();
+    setDismissed(true);
+  }
+
+  /** It goes into the composer to be read and edited, and is never sent by itself. */
+  function takeSuggestion() {
+    const { drafts } = machine.getState();
+    if (suggestion && !hasDraft(drafts, key)) machine.draft(key, suggestion);
+    dismissSuggestion();
+  }
+
+  const changing = underWay ? changeUnderWay(names, inUse, underWay) : undefined;
   const problem =
-    change?.status === "failed" ? changeProblem(names, thread, change.choice) : error || undefined;
-  const blocked = thread.mode === CHOOSE_ACCESS;
+    change?.status === "failed" ? changeProblem(names, inUse, change.choice) : error || undefined;
   // Lever takes a message meanwhile, but not as an answer.
   const waiting = thread.pending.length > 0;
   const note = blocked
@@ -95,43 +129,49 @@ export function ThreadComposer({
   const saved =
     unsaved || files.unsaved ? "Unsaved draft — free up storage" : "Draft saved on this device";
   return (
-    <ComposerBar
-      value={text}
-      onChangeText={(value) => {
-        onEngage();
-        machine.draft(key, value);
-      }}
-      onFocus={onEngage}
-      inputLabel={
-        (!live ? saved : waiting ? "Message. The request keeps waiting." : field) + files.spoken
-      }
-      placeholder={waiting ? "Message…" : stopTurn ? "Steer…" : "Reply…"}
-      statusHint={changing ?? files.hint ?? (live ? (note ?? commands.note) : saved)}
-      {...files.bar}
-      error={[doubt, problem, files.problem].filter(Boolean).join("\n")}
-      completion={commands.completion}
-      chip={{
-        ...chipState(names, thread, gone ? "Not available" : undefined),
-        disabled: !live,
-        onPress: () => {
+    // Always there, because the text would lose the keyboard as it moved to another parent.
+    <View collapsable={false} pointerEvents="box-none" style={{ gap: spacing.sm }}>
+      {suggestion ? (
+        <SuggestionChip text={suggestion} onTake={takeSuggestion} onDismiss={dismissSuggestion} />
+      ) : null}
+      <ComposerBar
+        value={text}
+        onChangeText={(value) => {
           onEngage();
-          onChoose();
-        },
-      }}
-      action={composerAction({
-        thread: id,
-        draft: text,
-        attached: files.attached,
-        cancels: files.cancels,
-        stopTurn,
-        live: live && operate,
-        busy: busy || change?.status === "sending",
-        changing: underWay !== null,
-        blocked: blocked || files.blocked,
-        pending: files.sending ? "send" : pending,
-      })}
-      onAction={act}
-      onSubmit={() => act(SEND)}
-    />
+          machine.draft(key, value);
+        }}
+        onFocus={onEngage}
+        inputLabel={
+          (!live ? saved : waiting ? "Message. The request keeps waiting." : field) + files.spoken
+        }
+        placeholder={waiting ? "Message…" : stopTurn ? "Steer…" : "Reply…"}
+        statusHint={changing ?? files.hint ?? (live ? (note ?? commands.note) : saved)}
+        {...files.bar}
+        error={[doubt, problem, files.problem].filter(Boolean).join("\n")}
+        completion={commands.completion}
+        chip={{
+          ...chipState(names, inUse, gone ? "Not available" : undefined),
+          disabled: !live,
+          onPress: () => {
+            onEngage();
+            onChoose();
+          },
+        }}
+        action={composerAction({
+          thread: id,
+          draft: text,
+          attached: files.attached,
+          cancels: files.cancels,
+          stopTurn,
+          live: live && operate,
+          busy: busy || sending,
+          changing: underWay !== null,
+          blocked: blocked || files.blocked,
+          pending: files.sending ? "send" : pending,
+        })}
+        onAction={act}
+        onSubmit={() => act(SEND)}
+      />
+    </View>
   );
 }

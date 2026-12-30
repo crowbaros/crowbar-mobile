@@ -1,10 +1,12 @@
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
-import { monogram } from "./monogram";
+import { HarnessMark } from "./HarnessMark";
 
 export type RailItem = {
   readonly id: string;
   readonly name: string;
+  /** Which program it is, if the host says. */
+  readonly kind?: string;
   /** In use now, whichever one is being looked at. */
   readonly active: boolean;
 };
@@ -31,7 +33,7 @@ export function HarnessRail({
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
     >
-      {items.map(({ id, name, active }) => {
+      {items.map(({ id, name, kind, active }) => {
         const selected = id === shown;
         return (
           <Pressable
@@ -60,14 +62,12 @@ export function HarnessRail({
                 },
               ]}
             >
-              <Text
-                style={[
-                  railStyles.initials,
-                  { color: active ? theme.text.onAccent : theme.text.primary },
-                ]}
-              >
-                {monogram(name)}
-              </Text>
+              <HarnessMark
+                kind={kind}
+                name={name}
+                size={20}
+                tone={active ? "onAccent" : "primary"}
+              />
             </View>
             <Text
               numberOfLines={2}
@@ -108,6 +108,5 @@ const railStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  initials: { ...typography.bold, fontSize: 13, lineHeight: 17 },
   name: { ...typography.body, fontSize: 11, lineHeight: 14, textAlign: "center" },
 });

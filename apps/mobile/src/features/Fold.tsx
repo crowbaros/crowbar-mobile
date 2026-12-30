@@ -4,6 +4,7 @@ import type { StopTarget } from "@crowbar/client-runtime";
 import type { Turn } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
 import {
+  ActivityLine,
   Button,
   Copy,
   DisclosureList,
@@ -23,11 +24,18 @@ import {
   type Step,
   type ActivityPart,
 } from "./content";
-import { useMachineValue } from "../layout/session";
+import { useHost, useMachineValue } from "../layout/session";
 import { useOpenGroup } from "./disclosures";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
-import { commandsLabel, failureLabel, roleLabel, stepState } from "./stateLabels";
+import {
+  commandsLabel,
+  compactionStates,
+  failureLabel,
+  refusalLabel,
+  roleLabel,
+  stepState,
+} from "./stateLabels";
 import { useStops } from "./stops";
 import { StepRow, stopTarget, TextDetail } from "./TextDetail";
 
@@ -65,6 +73,21 @@ function EarlierItems({
   );
 }
 
+/**
+ * What a closed group says went wrong. What the person said no to takes that place only when nothing
+ * else does, because an alert has the color of the row's own state.
+ */
+function trouble(steps: readonly Step[], taken: boolean) {
+  const failed = failureLabel(countFailures(steps));
+  const refused = refusalLabel(steps);
+  const alone = !failed && !taken && refused !== undefined;
+  return {
+    alert: alone ? refused : failed,
+    status: alone ? ("stopped" as const) : ("neutral" as const),
+    also: alone ? undefined : refused,
+  };
+}
+
 function Burst({
   steps,
   turn,
@@ -76,18 +99,19 @@ function Burst({
   const { expanded, earlier, shown } = group;
   const current = currentStep(steps, live);
   const count = countSteps(steps.length);
-  const failures = countFailures(steps);
+  const { alert, status, also } = trouble(steps, current !== undefined);
   // Next to "1 failed", the name of the last step would read as the one that did.
-  const last = failures ? undefined : lastStep(steps, (step) => step.kind === "work");
+  const last = alert ? undefined : lastStep(steps, (step) => step.kind === "work");
+  const summary = [current && count, also].filter(Boolean).join(" · ") || last?.title;
 
   return (
     <DisclosureRow
       title={
         current && !expanded ? (current.kind === "thought" ? "Thinking" : current.title) : count
       }
-      summary={expanded ? undefined : current ? count : last?.title}
-      alert={failureLabel(failures)}
-      status={current ? "running" : "neutral"}
+      summary={expanded ? undefined : summary}
+      alert={alert}
+      status={current ? "running" : status}
       icon="list.bullet"
       expanded={expanded}
       onPress={() => {
@@ -191,6 +215,7 @@ function Subagent({
   const running = status === "running";
   const current = running ? lastStep(steps, (step) => step.state === "running") : undefined;
   const commands = steps.flatMap((step) => stopTarget(turn, step) ?? []);
+  const { alert, status: quiet, also } = trouble(steps, running || label !== undefined);
   // A subagent can be done while its commands run on.
   const rest = commands.length
     ? commandsLabel(commands.length)
@@ -201,9 +226,9 @@ function Subagent({
   return (
     <DisclosureRow
       title={row.title}
-      summary={expanded ? undefined : (current?.title ?? rest)}
-      alert={label ?? failureLabel(countFailures(steps))}
-      status={status === "done" ? "neutral" : status}
+      summary={expanded ? undefined : (current?.title ?? [rest, also].filter(Boolean).join(" · "))}
+      alert={label ?? alert}
+      status={status === "done" ? quiet : status}
       icon="person.2"
       expanded={expanded}
       onPress={() => {
@@ -245,11 +270,28 @@ function Subagent({
   );
 }
 
+function Compaction({ row }: { readonly row: Extract<Activity, { type: "compaction" }>["row"] }) {
+  const { live } = useHost();
+  const { label, tone } = compactionStates[row.state];
+  const active = live && row.state === "running";
+  return (
+    <ActivityLine
+      icon="arrow.down.right.and.arrow.up.left"
+      title={label}
+      tone={tone}
+      active={active}
+      since={active && row.started !== null ? row.started * 1000 : undefined}
+    />
+  );
+}
+
 export function Fold({ part, ...rest }: RowProps & { readonly part: ActivityPart }) {
   const { live, ...row } = rest;
   const rows: ReactNode[] = part.items.map((item, index) =>
     item.type === "subagent" ? (
       <Subagent key={item.key} row={item.row} {...row} />
+    ) : item.type === "compaction" ? (
+      <Compaction key={item.key} row={item.row} />
     ) : (
       <Steps
         key={item.key}

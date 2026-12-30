@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, FlatList, View } from "react-native";
+import { ActivityIndicator, FlatList, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { readSelection, UnsupportedVersion } from "@crowbar/client-runtime";
 import type { Thread } from "@crowbar/contracts";
@@ -11,6 +11,7 @@ import {
   ListMenuRow,
   ListRow,
   ListSection,
+  ListSwitchRow,
   Notice,
   SearchField,
 } from "../components/ui";
@@ -29,6 +30,8 @@ import {
   newThreadUse,
   offers,
   searchModels,
+  shownSwitches,
+  threadUse,
   type Choice,
   type InUse,
 } from "./modelChoice";
@@ -82,16 +85,17 @@ function ThreadChoices({ thread }: { readonly thread: Thread }) {
   const underWay = change?.status === "changing" ? change : null;
   const changing = underWay?.choice ?? null;
   const running = thread.working || latest?.state === "running";
+  const inUse = threadUse(thread);
 
   return (
     <Choices
       choices={choices}
-      inUse={applyChoice(thread, changing)}
+      inUse={applyChoice(inUse, changing)}
       changing={changing}
-      error={change?.status === "failed" ? changeProblem(choices.names, thread, change.choice) : ""}
+      error={change?.status === "failed" ? changeProblem(choices.names, inUse, change.choice) : ""}
       locked={
         underWay?.step === "checking"
-          ? changeUnderWay(choices.names, thread, underWay)
+          ? changeUnderWay(choices.names, inUse, underWay)
           : (accessProblem ??
             (running ? "Lever can change this once the current turn ends." : uploadProblem))
       }
@@ -100,7 +104,8 @@ function ThreadChoices({ thread }: { readonly thread: Thread }) {
       moveHint={(name) => `Choose a model to move this thread to ${name}.`}
       onChoose={(choice) => {
         const now = machine.getState().snapshot.threads.find((t) => t.id === thread.id);
-        if (now && offers(choices.now(), now, choice)) void changes.choose(thread.id, choice);
+        if (now && offers(choices.now(), threadUse(now), choice))
+          void changes.choose(thread.id, choice);
       }}
     />
   );
@@ -213,6 +218,7 @@ function Choices({
             items={instances.map((i) => ({
               id: i.id,
               name: i.name || i.id,
+              kind: i.mark?.kind,
               active: i === active,
             }))}
             shown={shown?.id}
@@ -245,7 +251,7 @@ function Choices({
                 </View>
               ) : locked && !shown && names.model ? (
                 <Copy kind="note" style={{ padding: spacing.sm }}>
-                  {`In use: ${[names.harness, names.model, names.effort, names.mode].filter(Boolean).join(", ")}.`}
+                  {`In use: ${[names.harness, names.model, names.effort, ...names.switches, names.mode].filter(Boolean).join(", ")}.`}
                 </Copy>
               ) : shown ? (
                 <Copy kind="note" style={{ padding: spacing.sm }}>
@@ -274,12 +280,15 @@ function Choices({
           />
         </View>
       </View>
-      <View
-        style={{
+      <ScrollView
+        style={{ flexGrow: 0, maxHeight: "50%" }}
+        contentContainerStyle={{
           paddingHorizontal: spacing.lg,
           paddingTop: spacing.sm,
           paddingBottom: Math.max(insets.bottom, spacing.lg),
         }}
+        alwaysBounceVertical={false}
+        keyboardShouldPersistTaps="handled"
       >
         {shown && shown !== active ? (
           <Copy kind="note">{moveHint(shown.name || shown.id)}</Copy>
@@ -302,6 +311,19 @@ function Choices({
                 onSelect={(id) => onChoose({ type: "effort", effort: decodeOptionId(id) })}
               />
             ) : null}
+            {moving
+              ? null
+              : shownSwitches(instances, inUse, changing).map(({ id, name, description, on }) => (
+                  <ListSwitchRow
+                    key={"switch:" + id}
+                    title={name}
+                    subtitle={description}
+                    value={on}
+                    loading={changing?.type === "switch" && changing.id === id}
+                    disabled={off}
+                    onChange={(next) => onChoose({ type: "switch", id, on: next })}
+                  />
+                ))}
             {modes.length > 0 ? (
               <ListMenuRow
                 title="Mode"
@@ -319,7 +341,7 @@ function Choices({
             ) : null}
           </ListSection>
         ) : null}
-      </View>
+      </ScrollView>
     </View>
   );
 }

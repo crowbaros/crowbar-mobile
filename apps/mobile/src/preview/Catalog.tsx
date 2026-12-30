@@ -882,7 +882,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 placeholder="Reply…"
                 chip={{
                   model: activeModelLabel,
-                  effort: activeEffortLabel,
+                  settings: activeEffortLabel,
                   accessibilityLabel: "Sample model and access",
                   disabled: false,
                   onPress: () => setFullAccess(!fullAccess),

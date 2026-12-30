@@ -1,5 +1,6 @@
 import { Children, Fragment, isValidElement, useContext, useState, type ReactNode } from "react";
 import {
+  ActivityIndicator,
   Pressable,
   StyleSheet,
   Switch,
@@ -11,6 +12,7 @@ import {
 } from "react-native";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { SFSymbol } from "./NativeControls";
+import { Shimmer } from "./Output";
 import { SwipeAccessibilityContext } from "./SwipeableRow";
 
 export function SectionHeader({
@@ -144,6 +146,8 @@ function ignoreLongPress() {}
 export function ListRow({
   title,
   subtitle,
+  mark,
+  titling = false,
   meta,
   detail,
   statusLabel,
@@ -166,6 +170,10 @@ export function ListRow({
 }: {
   readonly title: string;
   readonly subtitle?: string;
+  /** Goes before the subtitle, on its first line. */
+  readonly mark?: { readonly icon: ReactNode; readonly label: string };
+  /** The title is still being written. */
+  readonly titling?: boolean;
   readonly meta?: ReactNode;
   readonly detail?: string;
   readonly statusLabel?: string;
@@ -198,13 +206,26 @@ export function ListRow({
   const titleColor =
     tone === "destructive"
       ? theme.status.danger
-      : emphasis === "quiet"
+      : emphasis === "quiet" || titling
         ? theme.text.muted
         : theme.text.primary;
   const showSelectedCheck = Boolean(selected) && showCheckmark && selectionStyle === "checkmark";
   const showSelectedHighlight = Boolean(selected) && selectionStyle === "highlight";
   const selectedBg = showSelectedHighlight ? theme.bg.accentSurface : "transparent";
 
+  const heading = (
+    <Text
+      style={[
+        listStyles.rowTitle,
+        emphasis === "strong" && listStyles.rowTitleStrong,
+        answer && listStyles.rowTitleAnswer,
+        { color: titleColor },
+      ]}
+      numberOfLines={answer ? undefined : stackDetail ? 4 : 2}
+    >
+      {title}
+    </Text>
+  );
   const content = (
     <View style={[listStyles.rowContent, disabled && listStyles.disabled]}>
       {showSelectedHighlight ? (
@@ -215,24 +236,26 @@ export function ListRow({
       ) : null}
       {leading ? <View style={listStyles.leading}>{leading}</View> : null}
       <View style={listStyles.textColumn}>
-        <Text
-          style={[
-            listStyles.rowTitle,
-            emphasis === "strong" && listStyles.rowTitleStrong,
-            answer && listStyles.rowTitleAnswer,
-            { color: titleColor },
-          ]}
-          numberOfLines={answer ? undefined : stackDetail ? 4 : 2}
-        >
-          {title}
-        </Text>
-        {subtitle ? (
-          <Text
-            style={[listStyles.rowSubtitle, { color: theme.text.muted }]}
-            numberOfLines={stackDetail ? 4 : 2}
-          >
-            {subtitle}
-          </Text>
+        {titling ? <Shimmer active>{heading}</Shimmer> : heading}
+        {subtitle || mark ? (
+          <View style={listStyles.markedLine}>
+            {mark ? (
+              <View
+                style={{
+                  height: listStyles.rowSubtitle.lineHeight * fontScale,
+                  justifyContent: "center",
+                }}
+              >
+                {mark.icon}
+              </View>
+            ) : null}
+            <Text
+              style={[listStyles.rowSubtitle, listStyles.besideMark, { color: theme.text.muted }]}
+              numberOfLines={stackDetail ? 4 : 2}
+            >
+              {subtitle}
+            </Text>
+          </View>
         ) : null}
         {meta ? <View style={listStyles.metaRow}>{meta}</View> : null}
         {detail && stackDetail ? (
@@ -263,7 +286,8 @@ export function ListRow({
   );
 
   const computedLabel =
-    accessibilityLabel ?? [title, statusLabel, subtitle, detail].filter(Boolean).join(", ");
+    accessibilityLabel ??
+    [title, statusLabel, mark?.label, subtitle, detail].filter(Boolean).join(", ");
   const computedState = {
     disabled,
     ...(selected === undefined ? {} : { selected }),
@@ -357,23 +381,30 @@ export function ListSwitchRow({
   title,
   subtitle,
   value,
+  loading = false,
   disabled = false,
   onChange,
 }: {
   readonly title: string;
   readonly subtitle?: string;
-  readonly value: boolean;
+  /** Null while nobody knows it, which must not look like off. */
+  readonly value: boolean | null;
+  /** The value was just chosen and is not confirmed yet. */
+  readonly loading?: boolean;
   readonly disabled?: boolean;
   readonly onChange: (value: boolean) => void;
 }) {
   const theme = useTheme();
+  const known = value !== null;
   return (
     <Pressable
-      accessibilityRole="switch"
-      accessibilityLabel={title}
+      accessibilityRole={known ? "switch" : undefined}
+      accessibilityLabel={[title, loading ? "changing" : known ? "" : "not loaded"]
+        .filter(Boolean)
+        .join(", ")}
       accessibilityHint={subtitle}
-      accessibilityState={{ checked: value, disabled }}
-      disabled={disabled}
+      accessibilityState={{ ...(known && { checked: value }), disabled: disabled || !known }}
+      disabled={disabled || !known}
       onPress={() => onChange(!value)}
       style={listStyles.rowContainer}
     >
@@ -385,13 +416,18 @@ export function ListSwitchRow({
           ) : null}
         </View>
         {/* The row speaks for the switch, which alone is too small a target. */}
-        <View accessibilityElementsHidden>
-          <Switch
-            value={value}
-            disabled={disabled}
-            trackColor={{ true: theme.accent }}
-            onValueChange={onChange}
-          />
+        <View accessibilityElementsHidden style={listStyles.switch}>
+          {loading ? <ActivityIndicator size="small" color={theme.text.muted} /> : null}
+          {known ? (
+            <Switch
+              value={value}
+              disabled={disabled}
+              trackColor={{ true: theme.accent }}
+              onValueChange={onChange}
+            />
+          ) : loading ? null : (
+            <Text style={[listStyles.rowSubtitle, { color: theme.text.muted }]}>Not loaded</Text>
+          )}
         </View>
       </View>
     </Pressable>
@@ -497,6 +533,9 @@ const listStyles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 19,
   },
+  switch: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  markedLine: { flexDirection: "row", gap: spacing.xs + 2 },
+  besideMark: { flexShrink: 1 },
   metaRow: {
     flexDirection: "row",
     flexWrap: "wrap",

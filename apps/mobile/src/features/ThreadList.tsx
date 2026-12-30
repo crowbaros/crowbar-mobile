@@ -16,13 +16,9 @@ import {
   ActionToast,
   Copy,
   GroupedItemFrame,
-  ListRow,
   Notice,
   SectionHeader,
   SegmentedControl,
-  StatusDot,
-  StatusPill,
-  SwipeableRow,
   prepareSearchField,
   styles,
   type MenuItem,
@@ -40,7 +36,9 @@ import {
   undoUnconfirmed,
   type ArchiveUndo,
 } from "./archiveUndo";
-import { grouped, relativeActivity, threadStatuses } from "./content";
+import { grouped, sharedHarnessMarks } from "./content";
+import { ThreadRow } from "./ThreadRow";
+import { threadTitle } from "./threadTitle";
 
 const UNDO_MS = 6000;
 const SCREEN_READER_UNDO_MS = 30_000;
@@ -56,18 +54,6 @@ const SEARCH_FIELD = {
   hideWhenScrolling: false,
   obscureBackground: false,
 } as const;
-
-const STATUS_STYLE = {
-  "Needs you": { tone: "warn", label: "Needs you" },
-  "Waiting on desktop": { tone: "warn", label: "Desktop" },
-  Failed: { tone: "danger", label: "Failed" },
-  Working: { tone: "working", label: "Working" },
-  Unread: { tone: "unread", label: undefined },
-} as const;
-
-function threadTitle(thread: Thread) {
-  return thread.title || "Untitled thread";
-}
 
 async function undoDeadline() {
   const reading = await AccessibilityInfo.isScreenReaderEnabled();
@@ -273,6 +259,7 @@ export function ThreadListContent({
   }, [archived, query, getThreadListOffset]);
 
   const canOperate = live && operate && transport !== "revoked";
+  const sharedMarks = sharedHarnessMarks(threads);
 
   async function refresh() {
     setRefreshing(true);
@@ -441,48 +428,25 @@ export function ThreadListContent({
           }}
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} topSpacing />}
           renderItem={({ item, index, section }) => {
-            const statuses = threadStatuses(item, failedThreads.has(item.id));
-            const [status] = statuses;
-            const shown = status && STATUS_STYLE[status];
-            const subtitle = [
-              item.model,
-              hasDraft(drafts, "thread:" + item.id) && "Draft",
-              relativeActivity(item.updated, nowMs),
-            ]
-              .filter(Boolean)
-              .join(" · ");
-            const pill =
-              shown?.label === undefined ? undefined : (
-                <StatusPill
-                  label={shown.label}
-                  tone={shown.tone}
-                  since={live && status === "Working" ? runStarts.get(item.id)?.at : undefined}
-                />
-              );
             const { swipe, menu } = threadActions(item);
             return (
               <GroupedItemFrame first={index === 0} last={index === section.data.length - 1}>
-                <SwipeableRow
-                  actions={swipe}
-                  menuItems={menu}
+                <ThreadRow
+                  thread={item}
+                  failed={failedThreads.has(item.id)}
+                  drafted={hasDraft(drafts, "thread:" + item.id)}
+                  now={nowMs}
+                  startedAt={runStarts.get(item.id)?.at}
+                  live={live}
+                  namesHarness={sharedMarks.has(item.details?.mark?.kind ?? "")}
+                  inSidebar={inSidebar}
+                  selected={selectedThreadId === item.id}
+                  swipe={swipe}
+                  menu={menu}
                   onMenuSelect={(id) => selectMenu(item, id)}
                   disabled={!canOperate || busy}
-                >
-                  <ListRow
-                    title={threadTitle(item)}
-                    subtitle={subtitle || undefined}
-                    statusLabel={statuses.join(" · ") || undefined}
-                    leading={shown && <StatusDot tone={shown.tone} />}
-                    meta={inSidebar ? pill : undefined}
-                    trailing={inSidebar ? undefined : pill}
-                    emphasis={item.unread ? "strong" : status === "Working" ? "quiet" : "default"}
-                    selected={inSidebar ? selectedThreadId === item.id : undefined}
-                    selectionStyle={inSidebar ? "highlight" : "checkmark"}
-                    chevron={!inSidebar}
-                    onPress={() => onSelectThread(item.id)}
-                    holdOpensMenu={canOperate && !busy}
-                  />
-                </SwipeableRow>
+                  onPress={() => onSelectThread(item.id)}
+                />
               </GroupedItemFrame>
             );
           }}

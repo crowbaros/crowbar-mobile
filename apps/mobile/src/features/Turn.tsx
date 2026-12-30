@@ -9,12 +9,14 @@ import { Fold } from "./Fold";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
 import { QuoteAnswer, useQuote } from "./quoting";
+import { localTime } from "./localTime";
 import { isLeftOver } from "./stateLabels";
 import { TextDetail } from "./TextDetail";
 import { CopyTextButton, useTextCopy } from "./TurnCopy";
 import { TurnImages } from "./TurnImages";
 import { AnswerCopy, QueuedMessages, statusPill, TurnStatus } from "./TurnStatus";
 import { UserMessage } from "./UserMessage";
+import { useToday } from "./useToday";
 
 function textOf(turn: Turn, source: TextSource) {
   return { ...turnText(turn, source)!, source };
@@ -32,6 +34,9 @@ export function TurnView({
   readonly onShortenMessage?: () => void;
 }) {
   const parts = turnParts(turn);
+  const today = useToday();
+  const started = turn.details?.started ?? null;
+  const sent = started === null ? undefined : localTime(started, today);
   const message = textOf(turn, { type: "message" });
   const answer = textOf(turn, { type: "answer" });
   const copyAnswer = useTextCopy(turn, answer, "answer");
@@ -59,22 +64,25 @@ export function TurnView({
 
   return (
     <View style={{ gap: spacing.md }}>
-      <UserMessage
-        turn={turn}
-        source={message}
-        attachments={turn.attachments}
-        onExpand={onExpandDisclosure}
-        onShorten={onShortenMessage}
-      >
-        {message.cut && (
-          <TextDetail
-            turn={turn}
-            source={message.source}
-            label="Full message"
-            onInspect={onInspect}
-          />
-        )}
-      </UserMessage>
+      <View style={{ gap: spacing.xs }}>
+        <UserMessage
+          turn={turn}
+          source={message}
+          attachments={turn.attachments}
+          onExpand={onExpandDisclosure}
+          onShorten={onShortenMessage}
+        >
+          {message.cut && (
+            <TextDetail
+              turn={turn}
+              source={message.source}
+              label="Full message"
+              onInspect={onInspect}
+            />
+          )}
+        </UserMessage>
+        {sent ? <MessageNote spoken={`Sent at ${sent}`}>{sent}</MessageNote> : null}
+      </View>
       {hasAgentContent && (
         <View
           style={{

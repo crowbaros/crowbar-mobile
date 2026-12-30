@@ -19,12 +19,12 @@ const STATUS_ANNOUNCEMENTS: Record<DisclosureStatus, string | undefined> = {
 
 const TARGET = 44;
 const LINE = 28;
-const ICON_SLOT = 18;
+export const ICON_SLOT = 18;
 /** An open row shows what was run, short of a pasted script. The Inspector has all of it. */
 const OPEN_TITLE_LINES = 8;
 
 /** Symbols grow with the text beside them, up to where they would take its room. */
-function useSymbolScale() {
+export function useSymbolScale() {
   const { fontScale } = useWindowDimensions();
   return Math.min(Math.max(fontScale, 1), 2);
 }
