@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { Alert } from "react-native";
+import { useTheme } from "../design/tokens";
 import { FloatingCapsule } from "../components/ui";
 import { useHost, useMachineValue, type useAction, type useLatestTurn } from "../layout/session";
 import { backgroundCount } from "./activity";
@@ -30,6 +32,7 @@ export function RunCapsule({
   readonly belowPrompt: boolean;
 }) {
   const { live } = useHost();
+  const { mode } = useTheme();
   const { stops, supported } = useStops();
   const stopping = useSyncExternalStore(stops.subscribe, () => stops.stopping(thread));
   const turn = latest?.state === "running" ? latest.turn : undefined;
@@ -49,44 +52,44 @@ export function RunCapsule({
   const activity = { waiting, running, onPress: supported ? onActivity : undefined };
 
   // A press that began on Stop turn must not end up stopping what goes on after it.
-  function stopOf(
-    id: string,
-    target: string,
-    labels: { title?: string; accessibilityLabel: string },
-  ) {
+  function stopOf(id: string, accessibilityLabel: string, onPress: (stop: () => void) => void) {
+    if (!onStop || !latest) return undefined;
     const underWay = pending === "stop" || (turn === undefined && stopping);
-    return (
-      onStop && {
-        id,
-        ...labels,
-        onPress: () => onStop(target),
-        disabled: busy || underWay || change?.status === "sending",
-        loading: underWay,
-      }
+    return {
+      id,
+      accessibilityLabel,
+      onPress: () => onPress(() => onStop(latest.turn)),
+      disabled: busy || underWay || change?.status === "sending",
+      loading: underWay,
+    };
+  }
+
+  /** Stopping the latest turn after its end stops all of the thread, and Lever drops its queue. */
+  function stopRest(stop: () => void) {
+    if (waiting === 0) return stop();
+    const messages = waiting === 1 ? "The queued message" : `The ${waiting} queued messages`;
+    Alert.alert(
+      "Stop all work?",
+      `${messages} won’t be sent. To stop only a command, open the counts beside Stop.`,
+      [
+        { text: "Stop all work", style: "destructive", onPress: stop },
+        { text: "Cancel", style: "cancel" },
+      ],
+      { userInterfaceStyle: mode === "Dark" ? "dark" : "light" },
     );
   }
 
   function status() {
     if (!live) return turn ? { label: "Last seen working", live } : undefined;
     if (turn) {
-      const stop = stopOf(turn, turn, { accessibilityLabel: "Stop turn" });
+      const stop = stopOf(turn, "Stop turn", (now) => now());
       return { label: "Working", live, since, activity, stop };
     }
     // What goes on after a turn is only for a host that can also show and stop it.
     if (!latest || !supported) return undefined;
     if (running > 0) {
-      // Stopping the latest turn after its end stops all of the thread, and Lever drops its queue.
-      const labels =
-        waiting > 0
-          ? {
-              title: `Stop and drop ${waiting}`,
-              accessibilityLabel: `Stop all work and drop ${waiting} queued ${waiting === 1 ? "message" : "messages"}`,
-            }
-          : { accessibilityLabel: "Stop all work" };
-      const stop = stopOf(`after ${latest.turn}`, latest.turn, labels);
-      // The longer button leaves less room for the name.
-      const label = waiting > 0 ? "Background" : "In the background";
-      return { label, live, activity, stop };
+      const stop = stopOf(`after ${latest.turn}`, "Stop all work", stopRest);
+      return { label: "In the background", live, activity, stop };
     }
     return held ? { label: "Waiting to send", live: false, activity } : undefined;
   }
