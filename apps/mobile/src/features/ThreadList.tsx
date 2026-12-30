@@ -53,7 +53,7 @@ import {
 import { ProjectNotice, ProjectToast } from "./ProjectNotice";
 import { ProjectPill } from "./ProjectPill";
 import { ProjectSectionHeader } from "./ProjectSectionHeader";
-import { startInProject } from "./startInProject";
+import { startFromList } from "./startInProject";
 import { ThreadProblem } from "./ThreadActionNotice";
 import { useDeletions, useThreadActions, useThreadMenu, type OpenFork } from "./threadActions";
 import { choiceOf } from "./threadMenu";
@@ -352,7 +352,7 @@ export function ThreadListContent({
   }
 
   function newThreadIn(project: string) {
-    startInProject(machine, project);
+    startFromList(machine, project);
     onNewThread();
   }
 

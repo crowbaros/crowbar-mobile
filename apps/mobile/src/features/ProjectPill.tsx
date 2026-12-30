@@ -29,7 +29,7 @@ export function ProjectPill({ onAddProject }: { readonly onAddProject: () => voi
     <View style={{ flexDirection: "row", marginVertical: -6 }}>
       <MenuPill
         label={focused ? focused.name || focused.id : "All projects"}
-        icon={focused ? projectIcon(focused) : "square.stack"}
+        icon={focused ? projectIcon(focused) : "folder"}
         tone={focused ? "accent" : "default"}
         accessibilityLabel={`Projects, ${focused ? focused.name : "All projects"}`}
         items={items}

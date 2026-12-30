@@ -1833,6 +1833,95 @@ export const scenarios: readonly Scenario[] = [
       assertTextPresent(driver.snapshot(), /^Mark finished$/, "finish-active-again");
     },
   },
+  {
+    id: "projects-organize",
+    summary:
+      "Pin a project, change its icon, focus on it, and archive it after a refusal, then Undo",
+    run(driver) {
+      const plain = 'label="Field notes, project"';
+      const pinned = 'label="Field notes, pinned, project"';
+      const notes = /^Field notes, pinned, project$/;
+      openAndVerifyPreview(driver, "projects", "light", "Sample desktop");
+      chooseFrom(driver, /^Field notes, project$/, /^Pin project$/);
+      driver.waitForSelector(pinned, 10_000);
+      chooseFrom(driver, /^Wayfinder, pinned, project$/, /^Unpin project$/);
+      driver.waitForSelector('label="Wayfinder, project"', 10_000);
+      const ordered = snapshotInPreview(driver, "projects", "light");
+      assertCleanLayout(ordered, "projects-pinned");
+      if (
+        topOf(ordered, notes, "projects-pinned") >=
+        topOf(ordered, /^Wayfinder, project$/, "projects-pinned")
+      )
+        throw new Error("Expected the pinned project first (projects-pinned)");
+
+      chooseFrom(driver, notes, /^Change icon/);
+      driver.press(findRef(driver.snapshot(), /^Terminal$/));
+      driver.waitForAbsent('label="Terminal"', 10_000);
+      driver.waitForSelector(pinned, 10_000);
+      chooseFrom(driver, notes, /^Change icon/);
+      assertTextPresent(driver.snapshot(), /^✓ Terminal$/, "projects-icon");
+      driver.press(findRef(driver.snapshot(), /^Cancel$/));
+      driver.waitForAbsent('label="Cancel"', 10_000);
+
+      chooseFrom(driver, notes, /^Focus on project$/);
+      driver.waitForSelector('label="Projects, Field notes"', 10_000);
+      const focused = snapshotInPreview(driver, "projects", "light");
+      assertCleanLayout(focused, "projects-focused");
+      assertTextAbsent(focused, /^Wayfinder, project$/, "projects-focused");
+      chooseFrom(driver, /^Projects, Field notes$/, /^All projects$/);
+      driver.waitForSelector('label="Wayfinder, project"', 10_000);
+
+      const confirm = () => {
+        driver.waitForText("Archive project?", 10_000);
+        driver.press(findRef(driver.snapshot(), /^Archive project$/, (n) => n.kind === "button"));
+      };
+      chooseFrom(driver, notes, /^Archive project/);
+      confirm();
+      driver.waitForSelector('label="Review again"', 10_000);
+      const refused = snapshotInPreview(driver, "projects", "light");
+      assertCleanLayout(refused, "projects-refused");
+      assertTextPresent(refused, notes, "projects-refused");
+      driver.press(findRef(refused, /^Review again$/));
+      confirm();
+      driver.waitForSelector('label="Undo"', 10_000);
+      const archived = snapshotInPreview(driver, "projects", "light");
+      assertCleanLayout(archived, "projects-archived");
+      assertTextAbsent(archived, notes, "projects-archived");
+      driver.press(findRef(archived, /^Undo$/));
+      driver.waitForSelector(pinned, 10_000);
+      assertTextAbsent(
+        snapshotInPreview(driver, "projects", "light"),
+        /^(Undo|Review again)$/,
+        "projects-undone",
+      );
+      driver.waitForAbsent(plain, 10_000);
+    },
+  },
+  {
+    id: "projects-add",
+    summary: "Go through folders, create one whose answer is lost, and start a thread in it",
+    run(driver) {
+      openAndVerifyPreview(driver, "projects", "dark", "Sample desktop");
+      chooseFrom(driver, /^Projects, All projects$/, /^Add project/);
+      driver.waitForSelector('label="garden"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^Up one folder$/));
+      driver.waitForSelector('label="Choose a subfolder"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^Projects$/, (n) => n.kind === "button"));
+      driver.waitForSelector('label="garden"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^Create folder/));
+      driver.waitForText("The new folder becomes a project", 10_000);
+      driver.fill(findRef(driver.snapshot(), /^/, isEditableNode), "orchard");
+      const typed = driver.snapshot();
+      const buttons = { ...typed, nodes: Array.from(typed.nodes).reverse() };
+      driver.press(findRef(buttons, /^Create folder$/, (n) => n.kind === "button"));
+      driver.waitForText("Added “orchard”", 15_000);
+      const added = snapshotInPreview(driver, "projects", "dark");
+      assertCleanLayout(added, "projects-added");
+      driver.press(findRef(added, /^New thread$/, (n) => n.kind === "button" && n.rect!.y > 300));
+      driver.waitForSelector('label="Project, orchard"', 10_000);
+      assertCleanLayout(snapshotInPreview(driver, "projects", "dark"), "projects-new-thread");
+    },
+  },
   // Last, because agent-device 0.22 gives up its simulator reader when a scenario after this one types, and what it
   // reads the screen with from then on takes plain text for controls.
   {

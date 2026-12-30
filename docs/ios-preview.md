@@ -19,6 +19,7 @@ Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-d
 | Scene                                           | What to check                                                                                                                |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `threads`, `empty`                              | Project groups, unread status, Current and Archived, an empty list                                                           |
+| `projects`, `projects-archived`, `add-project`  | Projects with every icon, a long name or no threads, archived ones with Restore, and the folders of the sample home          |
 | `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                                                             |
 | `work`                                          | A long run of steps folded into one row, a failure in it, and long output that loads in pages                                |
 | `commands`                                      | Commands and skills above the composer once you tap Reply, and picking one into the draft                                    |
