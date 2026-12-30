@@ -146,7 +146,9 @@ struct DiffLayout {
       while length - start > columns {
         var cut = start + columns
         let earliest = start + columns / 2
-        while cut > earliest, !Self.endsWord(document.unit(index, cut - 1)) { cut -= 1 }
+        while cut > earliest, !Self.parts(document.unit(index, cut - 1), document.unit(index, cut)) {
+          cut -= 1
+        }
         start = cut > earliest ? cut : start + columns
         // A space right after the last column is not seen there, and would indent the next line.
         if start < length - 1, document.unit(index, start) == 32, document.unit(index, start - 1) != 32 {
@@ -170,5 +172,10 @@ struct DiffLayout {
 
   private static let enders: Set<UInt16> = Set(" ,;:(){}[]<>/|&=.-".utf16)
 
-  private static func endsWord(_ unit: UInt16) -> Bool { enders.contains(unit) }
+  /// What closes something belongs to the line it closes.
+  private static let closers: Set<UInt16> = Set(")]}>;,".utf16)
+
+  private static func parts(_ unit: UInt16, _ next: UInt16) -> Bool {
+    enders.contains(unit) && !closers.contains(next)
+  }
 }
