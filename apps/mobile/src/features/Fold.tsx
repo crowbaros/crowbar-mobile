@@ -23,6 +23,7 @@ import {
   type Step,
   type ActivityPart,
 } from "./content";
+import { useMachineValue } from "../layout/session";
 import { useOpenGroup } from "./disclosures";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
@@ -159,7 +160,9 @@ function StopCommands({ targets }: { readonly targets: readonly StopTarget[] }) 
     stops.subscribe,
     () => targets.filter((target) => stops.get(target)?.status !== "underWay").length,
   );
-  if (!offered) return null;
+  // As for one command: a saved turn on screen can still show what has ended.
+  const open = useMachineValue(() => targets.filter((target) => stops.has(target)).length);
+  if (!offered || open < 2) return null;
   return (
     <View style={{ alignItems: "flex-start" }}>
       <Button
