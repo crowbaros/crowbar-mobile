@@ -274,6 +274,8 @@ function Turns({
   const scrolls = useRef(0);
   /** The turn to start at can't come up to the top yet. No longer of interest once the reader acts. */
   const cutShort = useRef(false);
+  /** Where the content ended when the list went to its turn. */
+  const landedEnd = useRef(0);
   const header = useRef(0);
   /** What the dock and the keyboard cover at the bottom of the list, exactly as the list was told. */
   const covered = useRef(0);
@@ -294,7 +296,8 @@ function Turns({
     const visible = state.scrollLength - covered.current;
     const spare = visible - 2 * PADDING - end;
     // Sums of fractional heights, so equal is never quite equal.
-    return { ...state, ids, visible, spare, fits: spare >= -1, top: state.sizes.get(TOP) ?? 0 };
+    const top = state.sizes.get(TOP) ?? 0;
+    return { ...state, ids, visible, end, spare, fits: spare >= -1, top };
   }
 
   function turnsOnScreen() {
@@ -450,9 +453,15 @@ function Turns({
     const index = match ? (state?.ids.indexOf(match.turn) ?? -1) : -1;
     if (!state || index < 0) return;
     if (cutShort.current) {
+      // An answer that has grown since is being followed.
+      if (Math.abs(state.end - landedEnd.current) > 1) {
+        cutShort.current = false;
+        return;
+      }
       list.current?.cancelScroll();
       void list.current?.scrollToIndex({ index, viewPosition: 0, animated: false });
     }
+    landedEnd.current = state.end;
     cutShort.current = state.positionAtIndex(index) + PADDING + state.spare > 1;
     goToMatch();
   }
@@ -467,6 +476,7 @@ function Turns({
       const index = state?.ids.indexOf(match.turn) ?? -1;
       if (!state || index < 0 || top + height < state.visible / 2) return;
       const offset = state.positionAtIndex(index) + top - TURN_GAP;
+      if (offset + state.spare > 1) cutShort.current = true;
       void list.current?.scrollToOffset({ offset, animated: false });
     });
   }
