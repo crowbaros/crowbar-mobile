@@ -57,7 +57,7 @@ The audit verifies zero render errors, zero clipped fixed chrome, zero overlappi
 Some findings stay in the report and need no fix, because iOS draws or measures those controls that way and they work:
 
 - iPhone Duo, folded: `Back` and `Search` in the system's bar at the right edge count as 38×38. They are drawn larger, and taps outside that frame work. The scenarios allow for exactly this, the audit lists it.
-- iPhone Duo unfolded, and iPad in landscape: `Threads`, `New thread` and `Settings` above the sidebar count as covered. Taps on them work.
+- iPhone Duo unfolded, and iPhone and iPad in landscape: `Threads`, `New thread` and `Settings` above the sidebar count as covered. Taps on them work.
 - Sheets: `elementDetection` without a name or a place is the text of the app behind the sheet.
 - "Not human-readable" is said of names that are what they should be: model names such as `GPT-6.3`, and images named after their file, such as `Station.png`. The second can come without the name.
 - The contrast of the system's search field, whose glass the audit can't see through.
