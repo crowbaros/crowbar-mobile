@@ -39,8 +39,14 @@ export function useProjectStart(project: string | null) {
     if (project !== null && version !== null) places.look(project);
   }, [places, project, version, working]);
 
+  const copies = useSyncExternalStore(places.subscribe, () =>
+    project === null ? undefined : places.copies(project)?.list,
+  );
+
   return {
     known,
+    /** Only what the sheet has read. */
+    copies,
     /** `known` as it is when called. */
     now: () => (project === null ? undefined : places.start(project)),
     look: () => {

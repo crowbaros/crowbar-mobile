@@ -82,8 +82,8 @@ export function underWayLabel(under: UnderWay | undefined) {
     .join(" · ");
 }
 
-/** Attached delegates of `id` that wait, also of its delegates. The person's own come first. */
-export function waitingDelegates(threads: Threads, id: string): Threads {
+/** What was given away from `id` and still belongs to it, also by its delegates. */
+function attachedBelow(threads: Threads, id: string): Threads {
   const byId = indexed(threads);
   const isUnder = (thread: Thread) => {
     const passed = new Set<string>();
@@ -95,13 +95,19 @@ export function waitingDelegates(threads: Threads, id: string): Threads {
     }
     return false;
   };
-  const waiting = threads.filter(
-    (thread) =>
-      thread.id !== id &&
-      thread.delegation &&
-      (thread.pending.length > 0 || thread.desktop_waiting.length > 0) &&
-      isUnder(thread),
-  );
+  return threads.filter((thread) => thread.id !== id && thread.delegation && isUnder(thread));
+}
+
+const isWaiting = ({ pending, desktop_waiting }: Thread) =>
+  pending.length > 0 || desktop_waiting.length > 0;
+
+/** Whether archiving `id` stops the work of others. */
+export const delegatesAtWork = (threads: Threads, id: string) =>
+  attachedBelow(threads, id).some((thread) => thread.working || isWaiting(thread));
+
+/** Attached delegates of `id` that wait, also of its delegates. The person's own come first. */
+export function waitingDelegates(threads: Threads, id: string): Threads {
+  const waiting = attachedBelow(threads, id).filter(isWaiting);
   return [...waiting].sort((a, b) => Number(b.pending.length > 0) - Number(a.pending.length > 0));
 }
 
@@ -117,9 +123,16 @@ export function waitsFor(
   return waiting.some((thread) => thread.desktop_waiting.length > 0) ? "desktop" : undefined;
 }
 
-/** Lever deletes no thread that still has these, also when they are archived. */
-export function hasAttached(threads: Threads, id: string) {
-  return threads.some(({ delegation }) => delegation?.thread === id && !delegation.independent);
+/** Which lists have the delegates that Lever wants deleted before `id`. */
+export function attachedIn(threads: Threads, id: string): string | undefined {
+  const attached = threads.filter(
+    ({ delegation }) => delegation?.thread === id && !delegation.independent,
+  );
+  const tabs = [
+    ...(attached.some(({ archived }) => !archived) ? ["Current"] : []),
+    ...(attached.some(({ archived }) => archived) ? ["Archived"] : []),
+  ];
+  return tabs.length ? tabs.join(" and ") : undefined;
 }
 
 type TaskTone = "muted" | "warn" | "danger" | "agent";

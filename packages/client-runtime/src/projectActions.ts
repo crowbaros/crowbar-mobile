@@ -68,6 +68,8 @@ export interface ActionsState {
   readonly copies?: readonly ProjectCopy[];
   /** The copies were read on this connection, since the pane opened and since the last change. */
   readonly copiesCurrent: boolean;
+  /** This app had to do with a copy, so that none are listed proves nothing. */
+  readonly mayHaveCopy: boolean;
   readonly moreCopies: boolean;
   /** Oldest first. */
   readonly runs: readonly ActionRun[];
@@ -142,6 +144,7 @@ const IDLE: ActionsState = {
   status: "idle",
   moreCopies: false,
   copiesCurrent: false,
+  mayHaveCopy: false,
   runs: [],
   asks: [],
 };
@@ -175,6 +178,7 @@ export class ProjectActions {
   private watchers = new Map<string, number>();
   private listeners = new Set<() => void>();
   private asked = 0;
+  private rounds = 0;
   /** While several steps make one change. */
   private holding = false;
 
@@ -183,6 +187,7 @@ export class ProjectActions {
       live(): boolean;
       cursor(): Cursor | null;
       request(request: Request): Promise<Reply>;
+      mayHaveCopy(project: string): boolean;
     },
   ) {}
 
@@ -224,6 +229,23 @@ export class ProjectActions {
     if (!this.host.live() || entry.closed) return;
     if (entry.read) entry.read.again = true;
     else void this.read(project, entry);
+  }
+
+  /** From here on nobody can say that there are no copies. */
+  copyAsked(project: string) {
+    const entry = this.entries.get(project);
+    if (entry) this.set(entry, { copiesCurrent: false, mayHaveCopy: true });
+  }
+
+  /**
+   * One was made, or perhaps. The host says nothing of it to anybody else, and with no copies known an
+   * action would run in the project's folder without a question.
+   */
+  copiesChanged(project: string) {
+    const entry = this.entries.get(project);
+    if (!entry) return;
+    this.set(entry, { copiesCurrent: false });
+    if (this.watchers.has(project)) this.refresh(project);
   }
 
   /** Call it only while the words for how this run ended are on screen. */
@@ -371,6 +393,7 @@ export class ProjectActions {
   startOver() {
     if (!this.host.live()) return this.drop();
     const projects = new Set([...this.entries.keys(), ...this.watchers.keys()]);
+    const unwatched: string[] = [];
     for (const project of projects) {
       const entry = this.entry(project);
       entry.read = undefined;
@@ -381,8 +404,19 @@ export class ProjectActions {
       const unsure = Array.from(entry.asks.values()).some(
         ({ shown }) => shown.status === "unconfirmed",
       );
-      if (this.watchers.has(project) || unsure || entry.state.runs.some(isAtWork))
-        this.refresh(project);
+      if (this.watchers.has(project)) this.refresh(project);
+      else if (unsure || entry.state.runs.some(isAtWork)) unwatched.push(project);
+    }
+    void this.readInTurn(unwatched);
+  }
+
+  /** The host has four places for all that is asked of projects, and the person needs one. */
+  private async readInTurn(projects: readonly string[]) {
+    const round = ++this.rounds;
+    for (const project of projects) {
+      const entry = this.entries.get(project);
+      if (round !== this.rounds || !this.host.live()) return;
+      if (entry && !entry.read && !entry.complete && !entry.closed) await this.read(project, entry);
     }
   }
 
@@ -619,13 +653,16 @@ export class ProjectActions {
       if (!read.again) this.settleStops(entry);
       this.holding = false;
       this.tell();
-      const copies = await this.copies(project, current);
+      const copies = this.watchers.has(project) ? await this.copies(project, current) : {};
       if (!current()) return;
       entry.read = undefined;
+      const mayHaveCopy = this.host.mayHaveCopy(project);
+      const none = "copies" in copies && copies.copies?.length === 0;
       this.set(entry, {
         status: "ready",
         ...copies,
-        copiesCurrent: "copies" in copies && !read.again,
+        copiesCurrent: "copies" in copies && !read.again && !(none && mayHaveCopy),
+        mayHaveCopy,
       });
     } catch (error) {
       if (!current()) return;

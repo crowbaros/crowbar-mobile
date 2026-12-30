@@ -49,7 +49,13 @@ export interface ThreadMenuState {
   /** The reply that Fork goes through, where that is known. */
   readonly reply?: string;
   /** What Lever refuses because of who gave this thread its work, or whom it gave some. */
-  readonly delegate?: { readonly child: boolean; readonly hasAttached: boolean };
+  readonly delegate?: {
+    readonly child: boolean;
+    /** The lists that have the delegates it still stands for. */
+    readonly attachedIn: string | undefined;
+    /** Archiving it stops them. */
+    readonly atWork: boolean;
+  };
   /** The thread this one was forked from, if the list has it. */
   readonly original?: Pick<Thread, "title">;
 }
@@ -70,7 +76,7 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): MenuItem[] {
   });
   // Without a section between two groups that have one, iOS draws a line on both sides.
   const group = "_divider";
-  const stops = busy || queued ? "Stop and archive" : "Archive";
+  const stops = busy || queued || delegate?.atWork ? "Stop and archive" : "Archive";
   const from = history?.fork_of;
   const blocked = projectArchived ? "Restore the project first" : undefined;
   const origin: MenuItem[] =
@@ -162,14 +168,13 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): MenuItem[] {
               title: "Delete",
               subtitle:
                 blocked ??
-                (delegate?.hasAttached
-                  ? "Delete its delegates first. Search shows them."
-                  : undefined),
+                (delegate?.attachedIn &&
+                  `Delete its delegates first. Search All projects in ${delegate.attachedIn}.`),
               icon: "trash",
               destructive: true,
               section: group,
             },
-            busy || underWay || projectArchived || Boolean(delegate?.hasAttached),
+            busy || underWay || projectArchived || Boolean(delegate?.attachedIn),
           ),
         ]
       : []),

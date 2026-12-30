@@ -178,7 +178,12 @@ export class MachineClient {
     cursor: () => this.state.cursor,
     request: (request: Request) => this.request(request),
   };
-  readonly actions = new ProjectActions(this.projects);
+  /** Projects this app had to do with a copy of since it started, as its draft then tells too. */
+  private readonly copied = new Set<string>();
+  readonly actions = new ProjectActions({
+    ...this.projects,
+    mayHaveCopy: (project) => this.copied.has(project),
+  });
   readonly notes = new ProjectNotes(this.projects);
   readonly tasks = new Tasks({
     live: () =>
@@ -252,6 +257,8 @@ export class MachineClient {
     };
     this.visible = this.display();
     this.outbox = new Outbox(this, registration.id, files, (sent, key) => this.settle(sent, key));
+    // Before the outbox tidies up what an empty draft left.
+    this.rememberCopy();
     this.outbox.adopt();
   }
 
@@ -314,6 +321,7 @@ export class MachineClient {
     else drafts.delete(key);
     this.pendingDrafts.add(key);
     this.saveDrafts(drafts, this.state.newThread);
+    if (key === newThreadPlace) this.rememberCopy();
     this.outbox.edited(key);
   }
 
@@ -809,6 +817,7 @@ export class MachineClient {
       });
     } else this.save(snapshot, cursor);
     if (event.type === "threads") this.followCommands(threads, event);
+    if (event.type === "threads") this.followCopies(threads, event.threads);
     if (event.type === "projects") this.followProjects();
     if (event.type === "project_run") this.actions.receive(event.run, cursor);
     if (event.type === "notes_changed") this.notes.changed(event.project);
@@ -818,6 +827,13 @@ export class MachineClient {
     this.tasks.caughtUp();
     if (event.type === "threads") this.outbox.followThreads();
     if (this.target && reached(cursor, this.target)) this.live();
+  }
+
+  /** A new thread can have come with a copy, from here or from anywhere else. */
+  private followCopies(before: readonly Thread[], threads: readonly Thread[]) {
+    const known = new Map(before.map(({ id, project }) => [id, project]));
+    for (const { id, project } of threads)
+      if (project !== null && known.get(id) !== project) this.actions.copiesChanged(project);
   }
 
   /** A thread's commands come from its harness and its project's folder. */
@@ -834,6 +850,30 @@ export class MachineClient {
     }
   }
 
+  /**
+   * Lever can finish a copy after a refusal, a cancel or a lost answer, and lists none that it still
+   * makes. So once this app had to do with one, a list without any proves nothing.
+   */
+  private rememberCopy(project = this.copyInDraft()) {
+    if (project === null) return;
+    this.copied.add(project);
+    this.actions.copyAsked(project);
+  }
+
+  private copyInDraft(): string | null {
+    const place = readPlace(this.state.drafts);
+    if (!place) return null;
+    return place.choice.type === "copy" || place.copying || place.doubts ? place.project : null;
+  }
+
+  /** The project whose copies this request can change. */
+  private copiedBy(request: Request): string | null {
+    if (request.type === "prepare_copy" || request.type === "cancel_copy") return request.project;
+    if (!startsInCopy(request) || request.type !== "send" || request.target.type !== "new")
+      return null;
+    return request.target.project;
+  }
+
   async request(request: Request, signal?: AbortSignal): Promise<Reply> {
     const { sync, registration } = this.state;
     if (sync !== "live") throw new Error("Wait for this machine to reconnect.");
@@ -843,6 +883,8 @@ export class MachineClient {
     const generation = this.generation;
     const revision = this.revision;
     const staleHistory = () => request.type === "turns" && revision !== this.revision;
+    const copied = this.copiedBy(request);
+    if (copied !== null) this.rememberCopy(copied);
     try {
       const reply = await this.auth.request(registration, request, signal);
       if (staleHistory()) throw new Error("History changed. Try again.");
@@ -853,8 +895,11 @@ export class MachineClient {
         this.resync();
         throw new Error("The machine restarted. Try again once connected.");
       }
+      // While it is being made, the next request tells.
+      if (copied !== null && reply.type !== "preparing") this.actions.copiesChanged(copied);
       return reply;
     } catch (error) {
+      if (copied !== null) this.actions.copiesChanged(copied);
       const harmless =
         signal?.aborted || slow.has(request.type) || startsInCopy(request) || staleHistory();
       if (

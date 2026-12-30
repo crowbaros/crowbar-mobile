@@ -47,6 +47,7 @@ import { ProjectInspector } from "../features/ProjectInspector";
 import { ProjectPaneProvider } from "../features/projectPane";
 import {
   forkOpenerFromRoot,
+  keepThreadFromRoot,
   leaveThreadFromRoot,
   openAddProjectFromRoot,
   openNewThreadFromRoot,
@@ -70,6 +71,7 @@ function SidebarPane({
   onSelectThread,
   onSelectMatch,
   forkOpener,
+  onKeepThread,
   onLeaveThread,
   onNewThread,
   onAddProject,
@@ -77,6 +79,7 @@ function SidebarPane({
   readonly onSelectThread: (id: string, turn?: string) => void;
   readonly onSelectMatch: (match: SearchMatch) => void;
   readonly forkOpener: () => (fork: string) => boolean;
+  readonly onKeepThread: () => void;
   readonly onLeaveThread: (id: string) => (exit: ThreadExit | null) => void;
   readonly onNewThread: () => void;
   readonly onAddProject: () => void;
@@ -104,6 +107,7 @@ function SidebarPane({
           return opened;
         };
       }}
+      onKeepThread={onKeepThread}
       onLeaveThread={(id, reason) => {
         const leave = onLeaveThread(id);
         return () => {
@@ -374,6 +378,7 @@ export function Workspace({
                       selectThreadFromRoot(navigation, match.thread, matchTarget(match.turn, match))
                     }
                     forkOpener={() => forkOpenerFromRoot(navigation)}
+                    onKeepThread={() => keepThreadFromRoot(navigation)}
                     onLeaveThread={(id) => {
                       const key = openThreadKey(navigation, id);
                       return (exit) => leaveThreadFromRoot(navigation, id, key, exit);

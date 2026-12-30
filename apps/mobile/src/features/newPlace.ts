@@ -5,8 +5,8 @@ import {
   type PlaceChoice,
   type StartState,
 } from "@crowbar/client-runtime";
-import type { Branches, CopyStart } from "@crowbar/contracts";
-import { copyNames } from "./copyNames";
+import type { Branches, CopyStart, ProjectCopy } from "@crowbar/contracts";
+import { copyName, copyNames } from "./copyNames";
 
 /** As many branches as Lever lists at most. With so many, one that is missing can still be there. */
 const MOST_BRANCHES = 256;
@@ -45,6 +45,13 @@ function startLabel(start: CopyStart, remote: string | null | undefined) {
   return `Copy of ${remote ?? "the default branch"}`;
 }
 
+/** As the sheet and Actions call it. One that is not listed yet can only go by what was chosen. */
+function copyLabel(copy: Pick<ProjectCopy, "id" | "branch">, copies: readonly ProjectCopy[]) {
+  if (copy.branch && !copies.some(({ id }) => id === copy.id))
+    return copyNames([copy]).get(copy.id)!;
+  return copyName(copy.id, copies);
+}
+
 /** Where the next thread of `project` would work, and what the person has to know about that. */
 export function placeInEffect(
   project: string,
@@ -52,6 +59,8 @@ export function placeInEffect(
   known: StartState | undefined,
   /** Whether a Send goes on with the copy that is saved, as `Outbox.keepsCopy` says. */
   keeps = false,
+  /** As they were last listed. */
+  copies: readonly ProjectCopy[] = [],
 ) {
   const own = saved?.project === project ? saved : null;
   const start = known?.start;
@@ -66,7 +75,7 @@ export function placeInEffect(
     : choice.type === "folder"
       ? "Project folder"
       : choice.type === "copy"
-        ? ["Saved copy", choice.copy.branch].filter(Boolean).join(" ")
+        ? copyLabel(choice.copy, copies)
         : startLabel(choice.start, remote);
   const gone =
     choice?.type === "new_copy" &&
@@ -89,13 +98,14 @@ export function placeInEffect(
         action: "again",
       };
     if (inFolder && start?.notice) return { tone: "info", text: start.notice, action: "copy" };
-    if (!own && choice) return { tone: "info", text: "This project starts in a separate copy." };
-    if (choice?.type === "new_copy" && start?.setup.length)
-      return {
-        tone: "info",
-        text: `Setup doesn’t run in a new copy: ${start.setup.join(", ")}. Run it from Actions.`,
-      };
-    return undefined;
+    const starts = !own && choice ? "This project starts in a separate copy." : undefined;
+    const setup = choice?.type === "new_copy" && start?.setup.length ? start.setup.join(", ") : "";
+    const text = [
+      starts,
+      setup &&
+        `Setup doesn’t run ${starts ? "there" : "in a new copy"}: ${setup}. Run it from Actions.`,
+    ];
+    return starts || setup ? { tone: "info", text: text.filter(Boolean).join(" ") } : undefined;
   }
 
   return {

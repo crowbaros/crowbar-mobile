@@ -1,6 +1,7 @@
-import type { ProjectCopy, Reply } from "@crowbar/contracts";
+import type { ProjectCopy, Reply, Request } from "@crowbar/contracts";
 import type { MachineClient } from "./client.ts";
-import { refusalOf } from "./errors.ts";
+import { refusalOf, type RefusedError } from "./errors.ts";
+import { readPatiently } from "./projectReads.ts";
 
 type Status = "loading" | "ready" | "failed";
 type ProjectStart = Extract<Reply, { type: "project_start" }>;
@@ -18,6 +19,8 @@ export interface CopiesState {
 }
 
 type Machine = Pick<MachineClient, "request" | "getState" | "subscribe">;
+const isAnswer = ({ message }: RefusedError) => !message.startsWith("Lever is busy");
+
 /** What is out for a project, on the connection it was asked on. */
 type Asked = { readonly version: string; again: boolean };
 
@@ -57,12 +60,8 @@ export class ProjectPlaces {
     const start = this.starts.get(project)?.start;
     this.starts.set(project, { status: "loading", start });
     this.publish();
-    this.machine
-      .request({ type: "project_start", project })
-      .then((reply): StartState => {
-        if (reply.type !== "project_start") throw new Error("Unexpected reply.");
-        return { status: "ready", start: reply };
-      })
+    this.read({ type: "project_start", project }, key, asked)
+      .then((reply): StartState => ({ status: "ready", start: reply }))
       .catch((error): StartState => ({ status: "failed", start, problem: refusalOf(error) }))
       .then((state) => {
         if (!this.end(key, asked)) return;
@@ -80,11 +79,9 @@ export class ProjectPlaces {
     const { list = [], more = false } = this.lists.get(project) ?? {};
     this.lists.set(project, { status: "loading", list, more });
     this.publish();
-    this.machine
-      .request({ type: "project_copies", project, before: null })
-      .then((reply): CopiesState => {
-        if (reply.type !== "project_copies") throw new Error("Unexpected reply.");
-        return { status: "ready", list: reply.copies, more: reply.before !== null };
+    this.read({ type: "project_copies", project, before: null }, key, asked)
+      .then(({ copies, before }): CopiesState => {
+        return { status: "ready", list: copies, more: before !== null };
       })
       .catch((error): CopiesState => {
         return { status: "failed", list, more, problem: refusalOf(error) };
@@ -95,6 +92,15 @@ export class ProjectPlaces {
         this.publish();
         if (asked.again) this.loadCopies(project);
       });
+  }
+
+  private read<Type extends "project_start" | "project_copies">(
+    request: Extract<Request, { type: Type }>,
+    key: string,
+    asked: Asked,
+  ) {
+    const send = (item: Request) => this.machine.request(item);
+    return readPatiently<Type>(send, request, () => this.asked.get(key) === asked, isAnswer);
   }
 
   /** Nothing while another request for the same is out on this connection. */

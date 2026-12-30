@@ -270,7 +270,9 @@ function Review({
   const oneFolder = place === null && copies.length === 0;
   const footer =
     !state.copiesCurrent && !reading && live
-      ? "The project’s copies could not be read."
+      ? state.mayHaveCopy
+        ? "This project may have a copy that isn’t listed yet."
+        : "The project’s copies could not be read."
       : moreCopies
         ? "Only the newest 16 copies are listed."
         : undefined;

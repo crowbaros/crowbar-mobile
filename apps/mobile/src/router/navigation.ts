@@ -91,6 +91,12 @@ export function selectThreadFromRoot(navigation: RootNav, id: string, match?: Ma
   navigation.dispatch(CommonActions.reset(resetToSelected(routes, id, match)));
 }
 
+/** An open thread stays when the window narrows, also one that the app had opened by itself. */
+export function keepThreadFromRoot(navigation: RootNav): void {
+  const top = navigation.isReady() ? navigation.getRootState()?.routes.at(-1) : undefined;
+  if (top?.name === "Thread") navigation.dispatch(keepThread(top.key));
+}
+
 /** Opens a fork for somebody who is still on the screen where they asked for it, and says whether it did. */
 export function openForkFrom(
   navigation: StackNav<"Thread"> | StackNav<"Threads">,

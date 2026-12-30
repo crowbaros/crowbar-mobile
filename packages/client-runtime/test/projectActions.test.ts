@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
 import { inspect } from "node:util";
-import type { Cursor, ProjectRun, Reply, Request, RunStatus } from "@crowbar/contracts";
+import {
+  Thread,
+  type Cursor,
+  type ProjectRun,
+  type Reply,
+  type Request,
+  type RunStatus,
+} from "@crowbar/contracts";
+import lever from "../../contracts/fixtures/v1/lever.json" with { type: "json" };
 import { AuthError, isAtWork, type ActionRun, type ActionText } from "../src/index.ts";
+import { ProjectActions } from "../src/projectActions.ts";
 import { random } from "./desk.ts";
 import { projectDesk, type Pending } from "./projectDesk.ts";
 
@@ -402,29 +412,31 @@ async function run(t: TestContext, seed: number) {
 const TEST = { name: "Test", command: "pnpm test" };
 
 /** A project whose pane is closed, with a list that is read, and the moves of its host. */
-async function garden(t: TestContext) {
-  const host = await projectDesk(t);
+const RUN: ProjectRun = {
+  id: "r1",
+  project: "p",
+  action: "test",
+  copy: null,
+  status: "running",
+  elapsed_ms: 0,
+  exit_code: null,
+  diagnostic: null,
+  stdout: "",
+  stderr: "",
+  cut: false,
+};
+
+async function garden(t: TestContext, saved?: Readonly<Record<string, string>>) {
+  const host = await projectDesk(t, undefined, saved);
   const { actions } = host.machine;
   const find = (type: Request["type"]) =>
     host
       .pending()
       .filter(({ request }) => request.type === type)
       .at(-1);
-  const run: ProjectRun = {
-    id: "r1",
-    project: "p",
-    action: "test",
-    copy: null,
-    status: "running",
-    elapsed_ms: 0,
-    exit_code: null,
-    diagnostic: null,
-    stdout: "",
-    stderr: "",
-    cut: false,
-  };
   const garden = {
     ...host,
+    event: host.publish,
     actions,
     state: () => actions.get("p"),
     /** Each run as its ID, how it stands, and what it says of itself. */
@@ -448,7 +460,7 @@ async function garden(t: TestContext) {
       const reply = {
         revision: `r ${text?.command}`,
         actions: text ? [{ id: "test", copy_setup: false, ...text }] : [],
-        runs: runs.map((change) => ({ ...run, ...change })),
+        runs: runs.map((change) => ({ ...RUN, ...change })),
       };
       find("project_actions")!.settle({ type: "project_actions", cursor, ...reply });
       await host.settled();
@@ -472,7 +484,7 @@ async function garden(t: TestContext) {
       await host.settled();
     },
     publish: (change: Partial<ProjectRun>) =>
-      host.publish({ type: "project_run", run: { ...run, ...change } }),
+      host.publish({ type: "project_run", run: { ...RUN, ...change } }),
     tell(change: Partial<ProjectRun>) {
       garden.publish(change);
       host.deliver();
@@ -510,6 +522,176 @@ test("no copies counts only as long as it was read since the pane opened, on thi
   assert.equal(state().copiesCurrent, false, "another connection");
   close();
   machine.stop();
+});
+
+async function copyBeside(t: TestContext) {
+  const all = await garden(t);
+  const { actions, machine, pending, settled, answerList, copies } = all;
+  actions.watch("p");
+  await answerList();
+  await copies();
+  const target = { type: "new", project: "p", instance: "h", model: "m", effort: null } as const;
+  const choice = { type: "new_copy", start: { type: "current" } } as const;
+  machine.draft("new", "Hello");
+  let keys = 0;
+  const newKey = () => String(++keys).padStart(32, "0");
+  const send = async () => {
+    void machine.sendNewThread({ ...target, mode: "ask" }, { choice, newKey });
+    await settled();
+  };
+  const settle = async (type: Request["type"], reply: Reply | Error) => {
+    pending()
+      .filter(({ request }) => request.type === type)
+      .at(-1)!
+      .settle(reply);
+    await settled();
+  };
+  const reads = () => pending().filter(({ request }) => request.type === "project_actions").length;
+  assert.equal(all.state().copiesCurrent, true);
+  await send();
+  return { ...all, send, settle, reads };
+}
+const COPY = { id: "c1", branch: null, unavailable: null };
+
+test("a copy that is made beside open actions ends what was known of none", async (t) => {
+  const { state, answerList, copies, machine, deliver, event, settle, reads } = await copyBeside(t);
+  assert.deepEqual([state().copiesCurrent, reads()], [false, 0], "asked for, and nothing to read");
+  await settle("prepare_copy", { type: "copy", copy: COPY });
+  await answerList();
+  await copies(["c1"]);
+  assert.equal(state().copiesCurrent, true);
+  const listed = Thread.parse(lever.replies.find((r) => r.type === "threads")!.threads![0]);
+  event({ type: "threads", threads: [{ ...listed, id: "t9", project: "p" }], removed: [] });
+  deliver();
+  assert.equal(state().copiesCurrent, false, "a new thread, perhaps from another device");
+  machine.stop();
+});
+
+test("once this app had to do with a copy, that none are listed proves nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const lost = new Error("No answer.");
+  const late = refused("There is no copy to cancel.");
+  type Host = Awaited<ReturnType<typeof copyBeside>>;
+  const poll = async ({ settle, settled }: Host) => {
+    await settle("prepare_copy", { type: "preparing" });
+    t.mock.timers.tick(2000);
+    await settled();
+  };
+  const cancel = async (host: Host, answer: Reply | Error) => {
+    await host.settle("prepare_copy", { type: "preparing" });
+    host.machine.outbox.cancel("new");
+    await host.settled();
+    await host.settle("cancel_copy", answer);
+  };
+  const ends: Record<string, (host: Host) => Promise<void>> = {
+    refused: ({ settle }) => settle("prepare_copy", refused("This branch has no local commit.")),
+    "refused at work": async (host) => {
+      await poll(host);
+      await host.settle("prepare_copy", refused("Too many copies or actions are at work."));
+    },
+    lost: ({ settle }) => settle("prepare_copy", lost),
+    "cancelled too late": (host) => cancel(host, late),
+    "cancel lost": (host) => cancel(host, lost),
+    "connection lost": async ({ drop, connect }) => {
+      drop();
+      await connect();
+    },
+  };
+  for (const [name, end] of Object.entries(ends)) {
+    const host = await copyBeside(t);
+    const { state, answerList, copies, machine, reads } = host;
+    await end(host);
+    assert.equal(reads(), 1, `${name}: read once, and not at each poll`);
+    await answerList();
+    await copies();
+    assert.deepEqual([state().status, state().copiesCurrent], ["ready", false], name);
+    machine.draft("new", "");
+    host.actions.watch("p");
+    await answerList();
+    await copies();
+    assert.equal(state().copiesCurrent, false, `${name}: also without the message`);
+    machine.stop();
+  }
+});
+
+test("a first message into a saved copy ends what was known of none, whatever its answer", async (t) => {
+  for (const answer of [{ type: "sent", thread: "t9" } as const, new Error("No answer.")]) {
+    const { state, answerList, copies, machine, pending, settled, actions } = await garden(t);
+    actions.watch("p");
+    await answerList();
+    await copies();
+    machine.draft("new", "Hello");
+    const target = { type: "new", project: "p", instance: "h", model: "m", effort: null } as const;
+    const choice = { type: "copy", copy: { id: "c1", branch: null } } as const;
+    const newKey = () => "1".repeat(32);
+    void machine.sendNewThread({ ...target, mode: "ask" }, { choice, newKey });
+    await settled();
+    assert.equal(state().copiesCurrent, false, "as it goes out");
+    pending()
+      .find(({ request }) => request.type === "send")!
+      .settle(answer);
+    await settled();
+    await answerList();
+    await copies();
+    assert.equal(state().copiesCurrent, false);
+    machine.stop();
+  }
+});
+
+test("a draft that names a copy counts from the start, and also once it is gone", async (t) => {
+  const copy = { type: "copy", copy: { id: "c1", branch: null } } as const;
+  const none = async ({
+    actions,
+    answerList,
+    copies,
+    state,
+  }: Awaited<ReturnType<typeof garden>>) => {
+    actions.watch("p");
+    await answerList();
+    await copies();
+    return state().copiesCurrent;
+  };
+  const copying = { key: "1".repeat(32), at: 0 };
+  for (const [place, known] of [
+    [{ choice: { type: "new_copy", start: { type: "current" } }, copying }, false],
+    [{ choice: copy }, false],
+    [{ choice: { type: "folder" } }, true],
+  ] as const) {
+    const host = await garden(t, { "new:place": JSON.stringify({ project: "p", ...place }) });
+    host.machine.draft("new:place", "");
+    assert.equal(await none(host), known);
+    host.machine.stop();
+  }
+  const host = await garden(t);
+  assert.equal(await none(host), true);
+  host.machine.chooseNewPlace("p", copy);
+  assert.equal(host.state().copiesCurrent, false, "chosen from a newer list than this one");
+});
+
+test("what nobody looks at is read one after another, and without its copies", async () => {
+  const cursor = { epoch: "b".repeat(32), sequence: "1" };
+  const waiting: { readonly request: Request; readonly settle: (reply: Reply) => void }[] = [];
+  const actions = new ProjectActions({
+    live: () => true,
+    cursor: () => cursor,
+    mayHaveCopy: () => false,
+    request: (request) => new Promise((resolve) => void waiting.push({ request, settle: resolve })),
+  });
+  const projects = ["a", "b", "c", "d"];
+  for (const project of projects)
+    actions.receive({ ...RUN, id: `run ${project}`, project }, cursor);
+  actions.startOver();
+  for (const project of projects) {
+    assert.deepEqual(
+      waiting.map(({ request }) => request),
+      [{ type: "project_actions", project }],
+    );
+    waiting
+      .pop()!
+      .settle({ type: "project_actions", cursor, revision: "r", actions: [], runs: [] });
+    await flush();
+  }
+  assert.deepEqual(waiting, []);
 });
 
 test("a run says what was read of its action, and nothing once that is in doubt", async (t) => {
@@ -822,7 +1004,6 @@ test("a refusal stays until it was read and the pane is closed, or until it is n
   const { actions, state, asks, ask, tell, answerList, copies } = await garden(t);
   await ask(refused("Too many copies or actions are at work."));
   await answerList();
-  await copies();
   const close = actions.watch("p");
   await answerList();
   await copies();
