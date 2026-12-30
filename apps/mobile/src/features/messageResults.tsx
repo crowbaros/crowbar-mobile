@@ -61,14 +61,17 @@ export function useMessageResults(query: string, archived: boolean, threadsFound
   function note() {
     if (!asked || nothing) return undefined;
     if (archived) return "Messages in archived threads are not searched.";
+    if (found?.status === "too_long") return "Shorten your search to look in messages.";
     if (away) {
       const start = away === "offline" ? "Offline. " : "";
       if (!none) return `${start}These messages were found before.`;
+      // Only a search that got no answer yet is sent once there is a connection again.
+      if (found?.status === "ready")
+        return `${start}Showing saved threads. No messages were found before.`;
       return away === "revoked"
         ? "Showing saved threads. Messages can’t be searched without access."
         : `${start}Showing saved threads. Messages are searched once you reconnect.`;
     }
-    if (found?.status === "too_long") return "Shorten your search to look in messages.";
     if (over) return "No messages match.";
     return none && !found?.more && found?.status !== "failed" ? SEARCHING : undefined;
   }
