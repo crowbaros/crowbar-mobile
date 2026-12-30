@@ -151,6 +151,7 @@ export const sampleDiffs: Record<string, readonly SampleFile[]> = {
     file("~", "src/RouteCard.tsx", ...routeCard),
     file("+", "test/RouteCard.test.ts", ...routeCardTest),
   ],
+  attachments: [file("~", "src/RouteCard.tsx", ...routeCard)],
   changes: [
     file("~", "src/departures/Board.tsx", ...board),
     file("+", "src/departures/time.ts", ...time),

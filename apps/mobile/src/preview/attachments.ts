@@ -80,6 +80,7 @@ export function attachmentThread(): { thread: Thread; turns: Turn[] } {
         "Your notes call it Harbour East, so I used that on the map too.",
         {
           images: ["map", "transparent"],
+          changes: { files: 1, incomplete: false, with_others: 0 },
           rows: [
             {
               type: "steer",
