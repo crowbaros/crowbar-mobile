@@ -59,7 +59,9 @@ Use a test project, because its actions run with full access.
       copied, and once more as the message goes out. Send again each time:
       there is one thread.
 - [ ] Run an action that adds a line to a file, and turn on Airplane Mode as
-      you tap **Run action**. The file has one line. Stop another action.
+      you tap **Run action**. The file has one line at most. Once more, and
+      this time turn it on after the desktop shows the run: exactly one line
+      came with it. Stop another action.
 - [ ] Open a delegate on an iPhone, where Back leads to its parent, and on
       an iPad, where it stands beside it. Steer it and rotate with it open.
       Stop its group while an independent one goes on.

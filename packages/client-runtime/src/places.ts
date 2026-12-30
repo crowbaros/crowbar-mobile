@@ -19,9 +19,9 @@ export interface CopiesState {
 }
 
 type Machine = Pick<MachineClient, "request" | "getState" | "subscribe">;
-/** What is out for a project, on the connection it was asked on. */
 const isAnswer = ({ message }: RefusedError) => !message.startsWith("Lever is busy");
 
+/** What is out for a project, on the connection it was asked on. */
 type Asked = { readonly version: string; again: boolean };
 
 /** Where threads of a project can work, as the host tells it. In memory only. */

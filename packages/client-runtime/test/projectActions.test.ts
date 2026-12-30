@@ -524,26 +524,39 @@ test("no copies counts only as long as it was read since the pane opened, on thi
   machine.stop();
 });
 
-test("a copy that is made beside open actions ends what was known of none", async (t) => {
-  const { actions, state, answerList, copies, machine, pending, settled, deliver, event } =
-    await garden(t);
-  const close = actions.watch("p");
+async function copyBeside(t: TestContext) {
+  const all = await garden(t);
+  const { actions, machine, pending, settled, answerList, copies } = all;
+  actions.watch("p");
   await answerList();
   await copies();
-  assert.equal(state().copiesCurrent, true);
   const target = { type: "new", project: "p", instance: "h", model: "m", effort: null } as const;
+  const choice = { type: "new_copy", start: { type: "current" } } as const;
   machine.draft("new", "Hello");
-  void machine.sendNewThread(
-    { ...target, mode: "ask" },
-    { choice: { type: "new_copy", start: { type: "current" } }, newKey: () => "c".repeat(32) },
-  );
-  await settled();
-  const made = { id: "c1", branch: null, unavailable: null };
-  pending()
-    .find(({ request }) => request.type === "prepare_copy")!
-    .settle({ type: "copy", copy: made });
-  await settled();
-  assert.equal(state().copiesCurrent, false, "made here");
+  let keys = 0;
+  const newKey = () => String(++keys).padStart(32, "0");
+  const send = async () => {
+    void machine.sendNewThread({ ...target, mode: "ask" }, { choice, newKey });
+    await settled();
+  };
+  const settle = async (type: Request["type"], reply: Reply | Error) => {
+    pending()
+      .filter(({ request }) => request.type === type)
+      .at(-1)!
+      .settle(reply);
+    await settled();
+  };
+  const reads = () => pending().filter(({ request }) => request.type === "project_actions").length;
+  assert.equal(all.state().copiesCurrent, true);
+  await send();
+  return { ...all, send, settle, reads };
+}
+const COPY = { id: "c1", branch: null, unavailable: null };
+
+test("a copy that is made beside open actions ends what was known of none", async (t) => {
+  const { state, answerList, copies, machine, deliver, event, settle, reads } = await copyBeside(t);
+  assert.deepEqual([state().copiesCurrent, reads()], [false, 0], "asked for, and nothing to read");
+  await settle("prepare_copy", { type: "copy", copy: COPY });
   await answerList();
   await copies(["c1"]);
   assert.equal(state().copiesCurrent, true);
@@ -551,7 +564,44 @@ test("a copy that is made beside open actions ends what was known of none", asyn
   event({ type: "threads", threads: [{ ...listed, id: "t9", project: "p" }], removed: [] });
   deliver();
   assert.equal(state().copiesCurrent, false, "a new thread, perhaps from another device");
-  close();
+  machine.stop();
+});
+
+test("no copies says nothing until it is known what became of the one that was asked for", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const all = await copyBeside(t);
+  const { state, answerList, copies, machine, settle, reads, send, settled } = all;
+  const none = async () => {
+    await answerList();
+    await copies();
+    return state().copiesCurrent;
+  };
+  await settle("prepare_copy", { type: "preparing" });
+  assert.deepEqual([state().copiesCurrent, reads()], [false, 0], "no read at each poll");
+  t.mock.timers.tick(2000);
+  await settled();
+  await settle("prepare_copy", refused("This branch has no local commit."));
+  assert.equal(await none(), true, "refused after all");
+
+  await send();
+  machine.outbox.cancel("new");
+  await settled();
+  assert.deepEqual([state().copiesCurrent, reads()], [false, 0], "perhaps it was given up");
+  await settle("cancel_copy", refused("There is no copy to cancel."));
+  await answerList();
+  await copies(["c1"]);
+  assert.deepEqual([state().copiesCurrent, state().copies?.length], [true, 1], "too late");
+
+  await send();
+  await settle("prepare_copy", new Error("No answer."));
+  assert.deepEqual([await none(), reads()], [false, 0], "over, read once, and still unknown");
+
+  await send();
+  all.drop();
+  await all.connect();
+  assert.equal(await none(), false, "Lever may still be at it");
+  machine.draft("new", "");
+  assert.equal(await none(), true, "given up with its message");
   machine.stop();
 });
 
@@ -561,6 +611,7 @@ test("what nobody looks at is read one after another, and without its copies", a
   const actions = new ProjectActions({
     live: () => true,
     cursor: () => cursor,
+    copyPending: () => false,
     request: (request) => new Promise((resolve) => void waiting.push({ request, settle: resolve })),
   });
   const projects = ["a", "b", "c", "d"];

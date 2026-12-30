@@ -68,6 +68,8 @@ export interface ActionsState {
   readonly copies?: readonly ProjectCopy[];
   /** The copies were read on this connection, since the pane opened and since the last change. */
   readonly copiesCurrent: boolean;
+  /** One may be on its way, so that none are listed says nothing. */
+  readonly copyPending: boolean;
   readonly moreCopies: boolean;
   /** Oldest first. */
   readonly runs: readonly ActionRun[];
@@ -142,6 +144,7 @@ const IDLE: ActionsState = {
   status: "idle",
   moreCopies: false,
   copiesCurrent: false,
+  copyPending: false,
   runs: [],
   asks: [],
 };
@@ -184,6 +187,7 @@ export class ProjectActions {
       live(): boolean;
       cursor(): Cursor | null;
       request(request: Request): Promise<Reply>;
+      copyPending(project: string): boolean;
     },
   ) {}
 
@@ -225,6 +229,12 @@ export class ProjectActions {
     if (!this.host.live() || entry.closed) return;
     if (entry.read) entry.read.again = true;
     else void this.read(project, entry);
+  }
+
+  /** From here until it is known what became of it, nobody can say that there are no copies. */
+  copyAsked(project: string) {
+    const entry = this.entries.get(project);
+    if (entry) this.set(entry, { copiesCurrent: false, copyPending: true });
   }
 
   /**
@@ -649,7 +659,8 @@ export class ProjectActions {
       this.set(entry, {
         status: "ready",
         ...copies,
-        copiesCurrent: "copies" in copies && !read.again,
+        copiesCurrent: "copies" in copies && !read.again && !this.host.copyPending(project),
+        copyPending: this.host.copyPending(project),
       });
     } catch (error) {
       if (!current()) return;

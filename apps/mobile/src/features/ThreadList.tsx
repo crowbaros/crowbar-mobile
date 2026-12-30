@@ -222,9 +222,9 @@ export function ThreadListContent({
   readonly onSelectMatch: (match: SearchMatch) => void;
   /** Call before a fork is asked for. */
   readonly forkOpener: () => OpenFork;
-  /** Call before the request, and the function it returns once the thread should be left. */
   /** Something was opened beside the open thread, so that was meant. */
   readonly onKeepThread?: () => void;
+  /** Call before the request, and the function it returns once the thread should be left. */
   readonly onLeaveThread?: (id: string, reason: "archive" | "unread") => () => void;
   readonly onNewThread: () => void;
   readonly onAddProject: () => void;

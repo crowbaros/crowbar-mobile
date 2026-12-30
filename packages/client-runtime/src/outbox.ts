@@ -473,8 +473,8 @@ export class Outbox {
     // One that was made, or that Lever can't be told of now, serves the next Send.
     if (!place?.copying || place.copying.made || sync !== "live") return;
     const { project, choice, copying } = place;
-    this.savePlace({ project, choice });
     this.machine.request({ type: "cancel_copy", project, key: copying.key }).catch(() => {});
+    this.savePlace({ project, choice });
   }
 
   /** Sends the draft as it is saved by the time its files are with the host. Never throws. */
