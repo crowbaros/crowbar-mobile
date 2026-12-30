@@ -364,7 +364,10 @@ function chooseFrom(
   how: "press" | "longPress" = "press",
 ): void {
   driver[how](findRef(driver.snapshot(), menu, (n) => n.kind === "button"));
-  driver.press(findRef(driver.snapshot(), item, (n) => n.kind === "button"));
+  // The menu comes last, and what lies under it can have a button of the same name.
+  const shown = driver.snapshot();
+  const nodes = Array.from(shown.nodes).reverse();
+  driver.press(findRef({ ...shown, nodes }, item, (n) => n.kind === "button"));
 }
 
 function rowSelector(row: SnapshotNode): string {
@@ -1240,7 +1243,7 @@ export const scenarios: readonly Scenario[] = [
     summary: "Read why a turn failed, then cancel, continue instead, and retry its message once",
     run(driver) {
       const times = (shown: Snapshot) =>
-        shown.nodes.filter((n) => /^Copy message, Add both lines/.test(n.label ?? "")).length;
+        shown.nodes.filter((n) => /^More for message, Add both lines/.test(n.label ?? "")).length;
       for (const theme of ["light", "dark"] as const) {
         const failed = openAndVerifyPreview(driver, "failure", theme, "Show technical details");
         assertCleanLayout(failed, "failure-initial");
@@ -1275,8 +1278,10 @@ export const scenarios: readonly Scenario[] = [
         const written = snapshotInPreview(driver, "failure", theme);
         assertEditableValue(written, /./, /^Continue from where you stopped\./, "failure-continue");
         assertTextAbsent(written, /^Working$/, "failure-continue-sends-nothing");
-        // With a draft there, only Retry and Cancel are left to choose from.
-        const again = ask();
+        // The message's own menu asks the same. With a draft there, only Retry and Cancel are left.
+        chooseFrom(driver, /^More for message, Add both lines/, /^Retry$/);
+        driver.waitForText("Retry this message?", 10_000);
+        const again = driver.snapshot();
         assertTextAbsent(again, /^Continue instead$/, "failure-keeps-the-draft");
         driver.press(findRef(again, /^Retry anyway$/));
         driver.waitForAbsent('label="Retry"', 10_000);
@@ -1797,6 +1802,17 @@ export const scenarios: readonly Scenario[] = [
         );
         if (forks.length !== 1) throw new Error(`Expected one fork, found ${forks.length}`);
       }
+
+      openAndVerifyPreview(driver, "thread-actions", "light", "Reply");
+      chooseFrom(driver, /^More for reply, All 400 names/, /^Branch from here$/);
+      driver.waitForText("From turn 3", 10_000);
+      driver.press(findRef(driver.snapshot(), /^From turn 3 · Find a calmer walk/));
+      driver.waitForAbsent('label="From turn 3 · Find a calmer walk to the station"', 10_000);
+      const at = snapshotInPreview(driver, "thread-actions", "light");
+      assertCleanLayout(at, "fork-original-turn");
+      assertTextPresent(at, /^More for message, Rewrite these/, "fork-original-turn");
+      // Away from the end, so it opened at the turn.
+      assertTextPresent(at, /^Latest turn$/, "fork-original-turn");
     },
   },
   {
