@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { spacing, useTheme } from "../../design/tokens";
 import { Button } from "./Button";
 import { SFSymbol } from "./NativeControls";
@@ -27,6 +27,7 @@ export function FailureCard({
   };
 }) {
   const theme = useTheme();
+  const { fontScale } = useWindowDimensions();
   const failed = tone === "error";
   return (
     <View
@@ -36,10 +37,10 @@ export function FailureCard({
       ]}
     >
       <View style={cardStyles.header}>
-        <View style={cardStyles.symbol}>
+        <View style={{ height: styles.note.lineHeight * fontScale, justifyContent: "center" }}>
           <SFSymbol
             name={failed ? "exclamationmark.circle" : "exclamationmark.triangle"}
-            size={15}
+            size={15 * Math.min(fontScale, 2)}
             weight="semibold"
             tone={failed ? "danger" : "warn"}
           />
@@ -73,7 +74,6 @@ export function FailureCard({
 
 const cardStyles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
-  symbol: { paddingTop: 2 },
   text: { flex: 1, gap: spacing.xs },
   // Its words line up with the symbol, and its height reaches into the space around it.
   toggle: { alignSelf: "flex-start", marginLeft: -spacing.md, marginVertical: -spacing.sm },
