@@ -689,7 +689,7 @@ export const scenarios: readonly Scenario[] = [
       driver.fill(field(), "Show the way");
       const written = snapshotInPreview(driver, "questions", "light");
       assertEditableValue(written, /^Your answer$/, /Show the way/, "collapse-written");
-      // No layout check here, because the iPad keyboard has a narrow Undo key of its own.
+      assertCleanLayout(written, "collapse-written");
       const keyboard = keyboardRect(written);
       const submit = findNode(written, /^Submit answers$/);
       if (keyboard && (!submit.rect || submit.rect.y + submit.rect.height > keyboard.y + 1)) {
