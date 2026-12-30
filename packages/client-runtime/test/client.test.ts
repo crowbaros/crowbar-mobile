@@ -842,17 +842,26 @@ test("a newer change summary overlays a turn still arriving in a history page", 
   assert.deepEqual(machine.getState().cursor, cursor(11));
 });
 
-test("a slow model lookup or image leaves a working stream available for Stop", async (t) => {
+test("a slow lookup, image, diff or upload leaves a working stream available for Stop", async (t) => {
   const { machine, auth, start } = setup(t);
+  auth.renew = async (item) => ({ ...item, features: ["commands", "diffs", "attachments"] });
   const socket = await start();
   socket.receive(initial());
   auth.request = async (_, req) => {
-    if (req.type === "choices" || req.type === "read_image") throw new AuthError(0);
+    if (req.type !== "stop") throw new AuthError(0);
     return { type: "ok" };
   };
-  await assert.rejects(machine.request({ type: "choices", project: null, thread: null }));
-  await assert.rejects(machine.request({ type: "read_image", thread: thread.id, image: "i" }));
-  assert.equal(machine.getState().sync, "live");
+  const slow: Request[] = [
+    { type: "choices", project: null, thread: null },
+    { type: "read_image", thread: thread.id, image: "i" },
+    { type: "read_diff", thread: thread.id, turn: turn.turn, file: 0, path: "a", offset: 0 },
+    { type: "commands", thread: thread.id, instance: null },
+    { type: "append_upload", upload: "u", offset: 0, data_base64: "" },
+  ];
+  for (const request of slow) {
+    await assert.rejects(machine.request(request));
+    assert.equal(machine.getState().sync, "live", request.type);
+  }
   assert.deepEqual(await machine.request({ type: "stop", thread: thread.id, turn: turn.turn }), {
     type: "ok",
   });
