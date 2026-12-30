@@ -722,8 +722,8 @@ export function assertPreviewSceneLoaded(
   }
 }
 
-/** `control` is one that the sheet shows only once it has loaded. */
-export type Sheet = { readonly title: string; readonly control: string };
+/** `shows` is what the sheet has only once it has loaded, near its top so that any text size fits it. */
+export type Sheet = { readonly title: string; readonly shows: string };
 
 export function assertPreviewSheetLoaded(snapshot: Snapshot, sheet: Sheet): void {
   // UIKit names a navigation bar after the screen it shows.
@@ -731,8 +731,8 @@ export function assertPreviewSheetLoaded(snapshot: Snapshot, sheet: Sheet): void
     (n) => n.kind === "navigation-bar" && n.identifier === sheet.title,
   );
   if (!open) throw new Error(`Expected the "${sheet.title}" sheet to be open`);
-  const loaded = snapshot.nodes.some((n) => n.kind === "button" && n.label === sheet.control);
-  if (!loaded) throw new Error(`Expected "${sheet.control}" in the "${sheet.title}" sheet`);
+  const loaded = snapshot.nodes.some((n) => n.label === sheet.shows);
+  if (!loaded) throw new Error(`Expected "${sheet.shows}" in the "${sheet.title}" sheet`);
 }
 
 /** The client gives up after 15 seconds, and is offline then. */
