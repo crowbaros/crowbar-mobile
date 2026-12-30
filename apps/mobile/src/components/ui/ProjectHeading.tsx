@@ -28,13 +28,13 @@ export function ProjectHeading({
   const label = (
     <View style={headingStyles.label}>
       <SFSymbol name={icon} size={14} tone="muted" />
-      {pinned ? <SFSymbol name="pin.fill" size={10} tone="muted" /> : null}
       <Text
         numberOfLines={fontScale >= 1.4 ? 3 : 1}
         style={[headingStyles.name, { color: theme.text.muted }]}
       >
         {name}
       </Text>
+      {pinned ? <SFSymbol name="pin.fill" size={10} tone="muted" /> : null}
       {busy ? (
         <ActivityIndicator size="small" color={theme.text.muted} />
       ) : items.length ? (

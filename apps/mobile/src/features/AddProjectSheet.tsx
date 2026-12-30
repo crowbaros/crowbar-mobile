@@ -91,7 +91,15 @@ export function AddProjectSheet({ navigation }: Screen<"AddProject">) {
       {adding?.status === "failed" ? (
         <Notice
           text={`“${adding.name}”: ${adding.reason}`}
-          action={<Button title="Dismiss" variant="ghost" size="compact" onPress={dismissAdding} />}
+          action={
+            <Button
+              title="Dismiss"
+              variant="ghost"
+              size="compact"
+              inSheet
+              onPress={dismissAdding}
+            />
+          }
         />
       ) : null}
       <View style={[styles.group, { gap: spacing.md }]}>
@@ -105,11 +113,12 @@ export function AddProjectSheet({ navigation }: Screen<"AddProject">) {
         <Button
           title={path ? "Open this folder" : "Choose a subfolder"}
           variant="primary"
+          inSheet
           disabled={!settled || !path}
           loading={busy}
           onPress={() => void ask({ type: "open_project", path, project: null })}
         />
-        <Button title="Create folder…" disabled={!settled} onPress={create} />
+        <Button title="Create folder…" inSheet disabled={!settled} onPress={create} />
       </View>
       {view.problem ? (
         <Notice
@@ -119,6 +128,7 @@ export function AddProjectSheet({ navigation }: Screen<"AddProject">) {
               title="Try again"
               variant="ghost"
               size="compact"
+              inSheet
               disabled={!ready}
               onPress={() => void browser.start()}
             />

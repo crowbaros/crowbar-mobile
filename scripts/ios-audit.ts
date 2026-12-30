@@ -40,7 +40,7 @@ const SHEETS: Record<string, Sheet> = {
   settings: { title: "Settings", shows: "Sample desktop, https://desktop.example.org" },
   model: { title: "Model and access", shows: "Codex, in use" },
   activity: { title: "Activity", shows: "Queued messages" },
-  "add-project": { title: "Add project", shows: "garden" },
+  "add-project": { title: "Add project", shows: "Open this folder" },
 };
 type Steps = {
   readonly press: readonly RegExp[];

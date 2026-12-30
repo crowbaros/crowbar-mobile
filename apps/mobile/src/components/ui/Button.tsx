@@ -14,6 +14,7 @@ export function Button({
   disabled = false,
   loading = false,
   fullWidth = false,
+  inSheet = false,
   accessibilityLabel,
 }: {
   readonly title: string;
@@ -24,6 +25,8 @@ export function Button({
   readonly disabled?: boolean;
   readonly loading?: boolean;
   readonly fullWidth?: boolean;
+  /** iOS draws a sheet that rests below the top a little smaller, and the target with it. */
+  readonly inSheet?: boolean;
   readonly accessibilityLabel?: string;
 }) {
   const theme = useTheme();
@@ -85,6 +88,7 @@ export function Button({
         buttonStyles.base,
         size === "compact" ? buttonStyles.compact : buttonStyles.regular,
         fullWidth && buttonStyles.fullWidth,
+        inSheet && buttonStyles.inSheet,
         {
           backgroundColor: pressed && !isDisabled ? pressedBackgroundColor : backgroundColor,
           borderColor,
@@ -240,6 +244,7 @@ const buttonStyles = StyleSheet.create({
     gap: spacing.sm,
     flexShrink: 1,
   },
+  inSheet: { minHeight: 47 },
   regular: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
