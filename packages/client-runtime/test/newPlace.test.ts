@@ -847,3 +847,34 @@ test("what the host stops offering is no edit, so a taken copy stays with its me
     await answer(usedWords);
   }
 });
+
+test("a retry that came by changed settings is still no edit when the host's offers change", async (t) => {
+  const { machine, send, answer, copy, lost } = await inDoubt(t);
+  await send({ effort: "high" });
+  const first = await answer(copy);
+  await answer(lost);
+  // Chosen by name now, where the default had been.
+  machine.chooseNewThread({ effort: "high" });
+  assert.deepEqual(await send({ effort: "high" }), first);
+  await answer(lost);
+  for (const _ of Array(2)) {
+    assert.equal((await send({ effort: null }))?.type, "send");
+    await answer(usedWords);
+  }
+  assert.deepEqual(await send({ effort: "high" }), first);
+});
+
+test("other settings end what was said of the last ones, but not the doubt", async (t) => {
+  const { machine, send, answer, copy, lost } = await inDoubt(t);
+  await send();
+  await answer(copy);
+  await answer(lost);
+  machine.chooseNewThread({ model: "n" });
+  await send({ model: "n" });
+  await answer(usedWords);
+  assert.equal(machine.outbox.get("new")?.status, "problem");
+  machine.chooseNewThread({ model: "m" });
+  assert.equal(machine.outbox.get("new"), undefined);
+  assert.ok(machine.outbox.unconfirmed("new"));
+  assert.ok(machine.outbox.startsOnce(target, choices[1]!));
+});

@@ -106,7 +106,8 @@ export function New({ navigation }: Screen<"New">) {
   useAnnounced(refused);
   useAnnounced(live && operate ? place?.note?.text : undefined);
   useAnnounced(doubt);
-  useAnnounced(files.problem);
+  const problem = [files.problem, place?.gone ? undefined : files.next].filter(Boolean).join(" ");
+  useAnnounced(problem || undefined);
   useAnnounced(live && operate ? hint : undefined);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync sidebar and close header actions and lock swipe-back while the message itself goes out
@@ -332,7 +333,7 @@ export function New({ navigation }: Screen<"New">) {
             {...files.bar}
             placeholder="Ask Lever…"
             editable={!busy}
-            error={[doubt, files.problem].filter(Boolean).join("\n")}
+            error={[doubt, problem].filter(Boolean).join("\n")}
             chip={{
               ...chipState(
                 names,

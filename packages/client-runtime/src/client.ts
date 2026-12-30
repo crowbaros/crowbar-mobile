@@ -314,6 +314,8 @@ export class MachineClient {
   chooseNewThread(change: Partial<NewThreadSelection>) {
     const next = { ...readSelection(this.state.drafts), ...change };
     this.draft(newThreadChoices, writeSelection(next));
+    // What was refused was refused with the settings before.
+    this.outbox.edited(newThreadText);
   }
 
   /** Where the next new thread works. It counts for this project only. */

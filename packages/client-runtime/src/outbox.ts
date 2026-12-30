@@ -62,7 +62,12 @@ export type Outgoing =
   /** Lever makes the copy that the new thread will work in. The message has not gone out yet. */
   | { readonly status: "copying" }
   | { readonly status: "sending" }
-  | { readonly status: "problem"; readonly message: string };
+  | {
+      readonly status: "problem";
+      readonly message: string;
+      /** What another Send would do. Only true while the chosen place can be used. */
+      readonly next?: string;
+    };
 
 /** `kept` is certain that nothing was sent. After `unknown` Lever may have the message. */
 export type Delivery = { readonly thread: string } | "kept" | "unknown";
@@ -272,7 +277,14 @@ function unlessAborted<Value>(work: Promise<Value>, signal: AbortSignal): Promis
 }
 
 /** Something on this device stopped the message, such as a file it can't read while it is locked. */
-class LocalError extends Error {}
+class LocalError extends Error {
+  constructor(
+    message: string,
+    readonly next?: string,
+  ) {
+    super(message);
+  }
+}
 
 /** One go at a message. It lives on one connection, so nothing goes out long after the tap. */
 type Attempt = {
@@ -550,7 +562,8 @@ export class Outbox {
       return result;
     } catch (error) {
       const said = error instanceof RefusedError || error instanceof LocalError;
-      this.end(attempt, said ? error.message : lostCopying);
+      const next = error instanceof LocalError ? error.next : undefined;
+      this.end(attempt, said ? error.message : lostCopying, next);
       return "kept";
     }
   }
@@ -710,7 +723,8 @@ export class Outbox {
     const again = doubts.find((launch) => launch.request === request);
     const others = doubts.filter((launch) => launch !== again);
     const said = this.said();
-    const launch = again ?? { key: newKey(), request, said };
+    // The key stays, but the person may have come back to this by another way than the first time.
+    const launch = { key: again?.key ?? newKey(), request, said };
     const before = drafts.get(mark);
     /** This one went nowhere, so the row is what it was. */
     const undo = () => {
@@ -767,7 +781,8 @@ export class Outbox {
           // The mark stays, because only the person can tell whether that thread is still wanted.
           this.startOver(project, choice);
           this.machine.draft(mark, ANY);
-          throw new LocalError(`${startedBefore} ${choice.type === "copy" ? freeCopy : startNew}`);
+          if (choice.type === "copy") throw new LocalError(`${startedBefore} ${freeCopy}`);
+          throw new LocalError(startedBefore, startNew);
         }
         // This one started nothing, which ends its doubt but no other.
         this.machine.draft(mark, !others.length && before === IN_COPY ? "" : (before ?? ""));
@@ -782,9 +797,11 @@ export class Outbox {
             ...(copying && { copying: { ...copying, taken: true } }),
           });
         if (!useless) throw error;
-        const words = others.length ? [error.message, checkFirst] : [error.message];
         const fresh = copying && !others.some((other) => other.said === said);
-        throw new LocalError([...words, ...(fresh ? [anotherCopy] : [])].join(" "));
+        throw new LocalError(
+          others.length ? `${error.message} ${checkFirst}` : error.message,
+          fresh ? anotherCopy : undefined,
+        );
       }
     }
   }
@@ -1084,21 +1101,21 @@ export class Outbox {
   }
 
   /** Later ends of an attempt that was given up change nothing. */
-  private end(attempt: Attempt, problem?: string) {
+  private end(attempt: Attempt, problem?: string, next?: string) {
     const { key } = attempt;
     if (this.attempts.get(key) !== attempt) return;
     this.attempts.delete(key);
     this.forgetEmpty(key);
     // A revoked machine shows no composer, and coming back to it says nothing about this message.
     const revoked = this.machine.getState().transport === "revoked";
-    if (problem !== undefined && !revoked) return this.fail(key, problem);
+    if (problem !== undefined && !revoked) return this.fail(key, problem, next);
     this.states.delete(key);
     this.notify();
   }
 
-  private fail(key: string, message: string) {
+  private fail(key: string, message: string, next?: string) {
     // Such as a picker that could not open, while the draft has been sent on meanwhile.
-    if (!this.busy(key)) this.show(key, { status: "problem", message });
+    if (!this.busy(key)) this.show(key, { status: "problem", message, ...(next && { next }) });
   }
 
   private show(key: string, state: Outgoing) {
