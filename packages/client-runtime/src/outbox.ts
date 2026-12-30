@@ -63,7 +63,10 @@ const UPLOAD_ID = 50;
 const PART = 512 * 1024;
 const LEAST_PART = 64 * 1024;
 
-/** Set while Lever may have a message that this draft still holds. Saved, so a restart keeps it. */
+/**
+ * Set while Lever may have a message that this draft still holds. Saved, so a restart keeps it. On a
+ * full disk it lasts only as long as the app: not being able to write at all would be worse.
+ */
 const doubt = ":unconfirmed";
 export const unconfirmedKey = (key: string) => key + doubt;
 
@@ -285,6 +288,8 @@ export class Outbox {
   }
 
   quote(key: string, passage: string): "added" | "busy" | "refused" {
+    // The rest of a long answer can arrive after its thread was deleted.
+    if (this.gone(key)) return "refused";
     if (this.busy(key) || this.discarded) return "busy";
     const text = lines(passage)
       .replace(/^\s*\n/, "")

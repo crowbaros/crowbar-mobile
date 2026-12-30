@@ -147,6 +147,7 @@ function setup(t: TestContext) {
     await machine.outbox.add(key, "picked");
   }
   return {
+    db,
     cache,
     auth,
     host,
@@ -369,4 +370,19 @@ test("no line of a quote can leave it, whatever the copied text ends its lines w
       { text: "A passage\n\n# Heading", comment: "One\ntwo" },
     ]);
   }
+});
+
+test("on a full disk the app says so, and still warns for as long as it runs", async (t) => {
+  const { db, host, machine, outbox, connect } = setup(t);
+  await connect();
+  machine.draft(key, "Pay the bill");
+  assert.equal(machine.getState().draftFailed, false);
+  db.exec("CREATE TRIGGER full BEFORE INSERT ON drafts BEGIN SELECT RAISE(ABORT, 'full'); END");
+  host.fault = ({ type }) => (type === "send" ? "reply" : undefined);
+  assert.equal(await outbox.deliver(key, target), "unknown");
+  assert.equal(machine.getState().draftFailed, true);
+  machine.flush();
+  await connect();
+  machine.draft(key, "Pay the bill now");
+  assert.deepEqual([outbox.unconfirmed(key), machine.getState().draftFailed], [true, true]);
 });

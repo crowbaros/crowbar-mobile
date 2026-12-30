@@ -389,9 +389,9 @@ async function run(t: TestContext, seed: number) {
     "finish a copy": () => one([...copying.values()])?.finish(),
     quote: () => {
       const key = one(keys)!;
-      if (!exists(key)) return;
-      if (app.machine.outbox.quote(key, `q${++count}`) === "added")
-        drafts.get(key)!.quotes.push(`q${count}`);
+      const result = app.machine.outbox.quote(key, `q${++count}`);
+      if (gone.has(key)) assert.equal(result, "refused", at());
+      if (result === "added") drafts.get(key)!.quotes.push(`q${count}`);
     },
     remove: () => {
       const key = one(keys)!;
