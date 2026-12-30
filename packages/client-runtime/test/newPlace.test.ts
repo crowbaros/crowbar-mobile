@@ -580,6 +580,17 @@ test("a change that is taken back finds the first message, and only that is prom
   assert.deepEqual(await send({ effort: "high" }), first);
 });
 
+test("nothing is promised once two messages are in doubt", async (t) => {
+  const { machine, send, answer, copy, lost } = await inDoubt(t);
+  await send({ effort: "high" });
+  await answer(copy);
+  await answer(lost);
+  await send({ effort: null });
+  await answer(lost);
+  for (const effort of ["high", null])
+    assert.equal(machine.outbox.startsOnce({ ...target, effort }, choices[1]!), false);
+});
+
 test("an edited message gets another copy once the first one is gone", async (t) => {
   const { machine, send, answer, copy, lost } = await inDoubt(t);
   await send();

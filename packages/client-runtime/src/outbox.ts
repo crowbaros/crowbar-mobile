@@ -554,7 +554,8 @@ export class Outbox {
   }
 
   /**
-   * Whether sending now asks for a message again that may have arrived, and nothing else is in doubt.
+   * Whether sending now asks again for the only message in doubt. With another one in doubt, that can
+   * have started in this copy and left it since, and then Lever would start this one too.
    * Only then can the person be told that Lever starts it once.
    */
   startsOnce(target: NewTarget, choice: PlaceChoice): boolean {
@@ -563,7 +564,8 @@ export class Outbox {
     if (drafts.get(unconfirmedKey(newThreadText)) !== IN_COPY || !place) return false;
     if (place.project !== target.project || !sameChoice(place.choice, choice)) return false;
     const request = asked(copyOf(place), this.composed(target));
-    return this.inDoubt(place).some((launch) => launch.request === request);
+    const doubts = this.inDoubt(place);
+    return doubts.length === 1 && doubts[0]?.request === request;
   }
 
   /** What the person wrote and chose, however the host's own offers change. */
