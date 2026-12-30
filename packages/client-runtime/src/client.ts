@@ -35,6 +35,7 @@ import {
   compareTurns,
   failedThreads,
   follows,
+  isUnderWay,
   mergeTurns,
   ordered,
   reached,
@@ -646,7 +647,7 @@ export class MachineClient {
       this.foreground = false;
       if (unchanged) {
         const history = this.state.snapshot.turns.filter(
-          (turn) => turn.state !== "running" && ids.has(turn.thread),
+          (turn) => !isUnderWay(turn) && ids.has(turn.thread),
         );
         snapshot = mergeTurns({ ...snapshot, turns: history }, snapshot.turns);
       }
@@ -656,7 +657,7 @@ export class MachineClient {
         : mergeTurns({ ...snapshot, turns: this.offline }, this.state.snapshot.turns);
       this.viewFeatures = this.state.registration.features;
       this.offline = previous.turns.filter(
-        (turn) => turn.state !== "running" && ids.has(turn.thread) && !current.has(turnKey(turn)),
+        (turn) => !isUnderWay(turn) && ids.has(turn.thread) && !current.has(turnKey(turn)),
       );
       if (!unchanged) {
         this.caughtUp.clear();
