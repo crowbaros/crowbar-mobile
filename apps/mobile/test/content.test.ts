@@ -631,10 +631,8 @@ test("the newest page waits for the turns on screen, also after a failure or a l
   await pager.resume(1, ["12"]);
   assert.equal(pages.at(-1)!.status, "failed");
   failing = false;
-  await pager.load("9");
-  assert.equal(pages.at(-1)!.status, "failed", "a page from a gap doesn't make up for the newest");
-  assert.equal(pages.at(-1)!.before, undefined);
-  requests.length = 1;
+  await pager.load("9", ["12"]);
+  assert.deepEqual(requests.splice(1), ["9", "13", undefined], "a gap's page is not the newest");
   const lost = pager.load(undefined, ["12"]);
   pager.cancel();
   await lost;

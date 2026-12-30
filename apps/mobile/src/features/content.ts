@@ -500,7 +500,7 @@ export function historyPager(
       if (current?.status === "loading") return this.load(current.before, onScreen);
     },
     /** The newest page drops saved turns it doesn't reach, so the ones `onScreen` come first. */
-    async load(before?: string, onScreen: readonly string[] = []) {
+    async load(before?: string, onScreen: readonly string[] = []): Promise<void> {
       const request = ++generation;
       async function readPage(to?: string) {
         const next = await read(to);
@@ -518,9 +518,10 @@ export function historyPager(
         }
         const next = await readPage(before);
         if (request !== generation) return;
-        newestRead ||= before === undefined;
-        // A page from a gap doesn't make up for the newest one, which can still be asked for again.
-        publish(newestRead ? { status: "ready", before: next } : { status: "failed" });
+        // A page from a gap doesn't make up for the newest one, if that failed before.
+        if (before !== undefined && !newestRead) return this.load(undefined, onScreen);
+        newestRead = true;
+        publish({ status: "ready", before: next });
       } catch {
         if (request === generation) publish({ status: "failed", before });
       }
