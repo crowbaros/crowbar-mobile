@@ -111,6 +111,8 @@ export class ProjectChanges {
   private adding?: Adding;
   /** An addition that nobody knows the end of: its folder, and the projects there were before it. */
   private unknown?: { readonly name: string; readonly before: ReadonlySet<string> };
+  /** The snapshot the news came with, and whether the list has shown it. The list can trail an answer. */
+  private told = { snapshot: 0, seen: false };
   private listeners = new Set<() => void>();
   private state: ProjectsState = { standings: new Map() };
 
@@ -255,6 +257,8 @@ export class ProjectChanges {
 
   private async send(id: string, entry: Entry, request: Request, review = false) {
     let reply: Reply;
+    // Lever can start anew while its answer is on the way.
+    const asked = teller(this.machine.getState());
     try {
       reply = await this.machine.request(request);
       if (reply.type !== "ok" && reply.type !== "project_saved")
@@ -264,7 +268,7 @@ export class ProjectChanges {
       const refusal = refusalOf(error);
       if (review && refusal === WAITING) {
         entry.standing = { status: "waiting" };
-        entry.told = teller(this.machine.getState());
+        entry.told = asked;
         this.publish();
         return this.settle();
       }
@@ -299,6 +303,7 @@ export class ProjectChanges {
 
   private say(news: ProjectNews) {
     this.state = { ...this.state, news };
+    this.told = { snapshot: this.machine.getState().snapshotVersion, seen: false };
     this.publish();
   }
 
@@ -310,9 +315,13 @@ export class ProjectChanges {
     for (const listener of this.listeners) listener();
   }
 
+  /** Lever allows equal names, so of two new ones nobody can tell which was asked for here. */
   private appeared(name: string, before: ReadonlySet<string>) {
-    const { projects } = this.machine.getState().snapshot;
-    return projects.find((project) => project.name === name && !before.has(project.id));
+    const { sync, snapshot } = this.machine.getState();
+    const [found, another] = snapshot.projects.filter(
+      (project) => project.name === name && !before.has(project.id),
+    );
+    return sync === "live" && !another ? found : undefined;
   }
 
   /** Runs for every machine state, so it does nothing while there is nothing to follow. */
@@ -329,6 +338,17 @@ export class ProjectChanges {
     }
     if (unknown && this.appeared(unknown.name, unknown.before)) this.forgetAdding();
     for (const [id, entry] of entries) this.follow(id, entry, now);
+    this.followNews(now);
+  }
+
+  /** An archiving that was undone, or done anew by somebody else, is not this app's to undo. */
+  private followNews(now: MachineState) {
+    const { news } = this.state;
+    if (news?.type !== "archived") return;
+    const stands = find(now, news.project)?.details?.archived === true;
+    const { snapshot, seen } = this.told;
+    if (now.snapshotVersion !== snapshot || (seen && !stands)) this.forgetNews();
+    else if (stands) this.told.seen = true;
   }
 
   private follow(id: string, entry: Entry, now: MachineState) {

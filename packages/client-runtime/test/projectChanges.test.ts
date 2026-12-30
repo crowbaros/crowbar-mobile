@@ -353,3 +353,47 @@ test("a late answer about another folder never replaces the one shown", async (t
   await started;
   assert.deepEqual([browser.get().status, browser.get().path], ["ready", "Photos"]);
 });
+
+test("two new projects of one name leave a lost answer unconfirmed, so nobody is led to the wrong one", async (t) => {
+  const { host, changes, said } = await setup(t, ["a"]);
+  const added = changes.add({ type: "create_project", parent: "Projects", name: "garden" });
+  const garden = (id: string) => ({ ...project(id), name: "garden" });
+  host.listProjects([...host.projects(), garden("theirs"), garden("ours")]);
+  host.pending()[0]!.settle(host.lost());
+  assert.equal(await added, false);
+  assert.equal(said.length, 0);
+  host.list("t");
+  assert.equal(changes.get().adding?.status, "failed");
+});
+
+test("Undo of an archiving is offered only while that one stands", async (t) => {
+  for (const end of ["archived anew elsewhere", "a new snapshot", "gone"]) {
+    const { host, changes } = await setup(t, ["a"]);
+    const asked = changes.archive({ project: "a", name: "a", revision: "r", scope: nothing });
+    const [item] = host.pending();
+    item!.settle({ type: "ok" });
+    await asked;
+    host.list("t");
+    assert.equal(changes.get().news?.type, "archived", "the list can trail the answer");
+    host.listProjects([project("a", { archived: true })]);
+    assert.equal(changes.get().news?.type, "archived");
+    if (end === "gone") host.listProjects([]);
+    else if (end === "a new snapshot") host.restart();
+    else {
+      host.listProjects([project("a")]);
+      host.listProjects([project("a", { archived: true })]);
+    }
+    assert.equal(changes.get().news, undefined, end);
+    host.machine.stop();
+  }
+});
+
+test("a wait that a stopped Lever told of holds nothing up", async (t) => {
+  const { host, changes } = await setup(t, ["a"]);
+  const asked = changes.archive({ project: "a", name: "a", revision: "r", scope: nothing });
+  const [item] = host.pending();
+  host.restart();
+  item!.settle(WAITING);
+  await asked;
+  assert.equal(changes.get().standings.size, 0);
+});
