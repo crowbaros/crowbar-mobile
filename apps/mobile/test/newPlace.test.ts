@@ -42,6 +42,13 @@ test("a message goes only to a place that was chosen for its project and is stil
   assert.equal(placeInEffect("app", saved, known(false, full)).gone, false, "the list is cut");
 });
 
+test("a project that starts in a copy says that its setup doesn't run there", () => {
+  const { start } = known(true);
+  const setup = { status: "ready" as const, start: { ...start!, setup: ["Install"] } };
+  const text = placeInEffect("app", null, setup).note?.text;
+  assert.match(text ?? "", /starts in a separate copy\..*Install.*Actions/);
+});
+
 test("what is said of a prepared copy goes by whether a Send goes on with it", () => {
   const choice: PlaceChoice = { type: "new_copy", start: { type: "remote_default" } };
   const copying = { key: "c".repeat(32), at: 0, from: "origin/main", made: "c3" };

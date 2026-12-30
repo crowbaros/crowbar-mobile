@@ -417,7 +417,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         inFront={inFront}
         suppressSeenRef={suppressSeenRef}
         action={action}
-        notices={thread?.project ? <ActionNotice project={thread.project} /> : null}
+        notices={thread?.project ? <ActionNotice project={thread.project} onOpen={engage} /> : null}
         onEngage={engage}
         underParent={drilledIn}
         openDelegate={delegate?.id}

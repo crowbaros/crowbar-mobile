@@ -43,7 +43,14 @@ import {
   seenForOpenThread,
   threadStatuses,
 } from "../src/features/content";
-import { listedThreads, rowOf, taskStanding, waitsFor } from "../src/features/delegates";
+import {
+  attachedIn,
+  delegatesAtWork,
+  listedThreads,
+  rowOf,
+  taskStanding,
+  waitsFor,
+} from "../src/features/delegates";
 import {
   groupQuestion,
   groupStop,
@@ -1020,6 +1027,18 @@ test("a delegate that only the desktop can help is never said to wait for the pe
   assert.equal(status({ desktop_waiting: ["window_share"], ...asks }), "Waiting for you");
   assert.equal(status({}, { desktop_waiting: ["root_ask"] }), "Waiting on desktop");
   assert.equal(status({ desktop_waiting: ["root_ask"] }, asks), "Waiting for you");
+});
+
+test("a thread's menu knows where its delegates are, and whether archiving stops one", () => {
+  const parent = thread("parent", null, "3");
+  const child = { ...thread("t", null, "2"), ...under("parent"), archived: false };
+  const below = { ...thread("u", null, "1"), ...under("t"), working: true };
+  assert.equal(attachedIn([parent, child, below], "parent"), "Current", "not those of its own");
+  const both = [parent, child, { ...below, ...under("parent"), archived: true }];
+  assert.equal(attachedIn(both, "parent"), "Current and Archived");
+  assert.equal(attachedIn([parent, { ...child, ...under("parent", true) }], "parent"), undefined);
+  assert.equal(delegatesAtWork([parent, child, below], "parent"), true);
+  assert.equal(delegatesAtWork([parent, child, below], "u"), false);
 });
 
 test("stopping a group asks first when that ends more than the person was shown", () => {

@@ -809,6 +809,7 @@ export class MachineClient {
       });
     } else this.save(snapshot, cursor);
     if (event.type === "threads") this.followCommands(threads, event);
+    if (event.type === "threads") this.followCopies(threads, event.threads);
     if (event.type === "projects") this.followProjects();
     if (event.type === "project_run") this.actions.receive(event.run, cursor);
     if (event.type === "notes_changed") this.notes.changed(event.project);
@@ -818,6 +819,13 @@ export class MachineClient {
     this.tasks.caughtUp();
     if (event.type === "threads") this.outbox.followThreads();
     if (this.target && reached(cursor, this.target)) this.live();
+  }
+
+  /** A new thread can have come with a copy, from here or from anywhere else. */
+  private followCopies(before: readonly Thread[], threads: readonly Thread[]) {
+    const known = new Map(before.map(({ id, project }) => [id, project]));
+    for (const { id, project } of threads)
+      if (project !== null && known.get(id) !== project) this.actions.copiesChanged(project);
   }
 
   /** A thread's commands come from its harness and its project's folder. */
@@ -832,6 +840,13 @@ export class MachineClient {
       this.commands.forget(id);
       this.commands.askAgain(id);
     }
+  }
+
+  /** Also after a lost answer, because Lever may have done it. */
+  private noteCopy(request: Request) {
+    if (request.type === "prepare_copy") this.actions.copiesChanged(request.project);
+    else if (request.type === "send" && request.target.type === "new" && startsInCopy(request))
+      if (request.target.project !== null) this.actions.copiesChanged(request.target.project);
   }
 
   async request(request: Request, signal?: AbortSignal): Promise<Reply> {
@@ -853,8 +868,10 @@ export class MachineClient {
         this.resync();
         throw new Error("The machine restarted. Try again once connected.");
       }
+      if (reply.type !== "preparing") this.noteCopy(request);
       return reply;
     } catch (error) {
+      if (!(error instanceof RefusedError)) this.noteCopy(request);
       const harmless =
         signal?.aborted || slow.has(request.type) || startsInCopy(request) || staleHistory();
       if (

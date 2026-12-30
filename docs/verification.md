@@ -49,6 +49,23 @@ an item that you could not try as not tried.
       your line stays. With VoiceOver, move by heading from file to file
       and read a changed line.
 
+### Projects, copies and delegates
+
+Use a test project, because its actions run with full access.
+
+- [ ] Add a folder as a project, pin it and focus on it. Archive it while a
+      thread in it works, then Undo. Check each step on the desktop.
+- [ ] Start a thread in a new copy. Turn on Airplane Mode while it is
+      copied, and once more as the message goes out. Send again each time:
+      there is one thread.
+- [ ] Run an action that adds a line to a file, and turn on Airplane Mode as
+      you tap **Run action**. The file has one line. Stop another action.
+- [ ] Open a delegate on an iPhone, where Back leads to its parent, and on
+      an iPad, where it stands beside it. Steer it and rotate with it open.
+      Stop its group while an independent one goes on.
+- [ ] Let a timed wait come while the phone is locked. Stop another wait,
+      and answer the question about Claude Code jobs both ways.
+
 ### Composer
 
 - [ ] Tap the composer. It rises with the keyboard and the last lines stay

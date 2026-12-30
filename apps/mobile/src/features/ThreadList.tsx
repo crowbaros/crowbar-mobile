@@ -211,6 +211,7 @@ export function ThreadListContent({
   onSelectMatch,
   forkOpener,
   onLeaveThread,
+  onKeepThread,
   onNewThread,
   onAddProject,
   selectedThreadId,
@@ -222,6 +223,8 @@ export function ThreadListContent({
   /** Call before a fork is asked for. */
   readonly forkOpener: () => OpenFork;
   /** Call before the request, and the function it returns once the thread should be left. */
+  /** Something was opened beside the open thread, so that was meant. */
+  readonly onKeepThread?: () => void;
   readonly onLeaveThread?: (id: string, reason: "archive" | "unread") => () => void;
   readonly onNewThread: () => void;
   readonly onAddProject: () => void;
@@ -346,6 +349,7 @@ export function ThreadListContent({
   function selectProject(project: Project, item: string) {
     const { action } = projectChoiceOf(item);
     if (action !== "focus" && action !== "open") changeUndo(null);
+    if (action === "open") onKeepThread?.();
     projectActions.select(project, item);
   }
 

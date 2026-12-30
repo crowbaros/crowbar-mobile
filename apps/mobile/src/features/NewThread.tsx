@@ -86,7 +86,9 @@ export function New({ navigation }: Screen<"New">) {
     () => placed !== null && machine.outbox.keepsCopy(going, placed, remoteDefault(start.known)),
   );
   const place =
-    placed === null ? undefined : placeInEffect(placed, readPlace(drafts), start.known, keeps);
+    placed === null
+      ? undefined
+      : placeInEffect(placed, readPlace(drafts), start.known, keeps, start.copies);
   const text = drafts.get("new") ?? "";
   const quotes = staged.flatMap((item) => (item.kind === "quote" ? [item] : []));
   const refused =
@@ -168,7 +170,8 @@ export function New({ navigation }: Screen<"New">) {
     const shown = newThreadTarget(chosenNow);
     const known = start.now();
     const kept = placed && machine.outbox.keepsCopy(chosen, placed, remoteDefault(known));
-    const where = placed && placeInEffect(placed, readPlace(saved), known, Boolean(kept));
+    const where =
+      placed && placeInEffect(placed, readPlace(saved), known, Boolean(kept), start.copies);
     const same =
       JSON.stringify([chosen, where && [where.choice, where.label]]) ===
       JSON.stringify([shown, placed && [place?.choice, place?.label]]);
@@ -208,7 +211,8 @@ export function New({ navigation }: Screen<"New">) {
   // The pills give way where a keyboard leaves little room, and then only this says it.
   const spokenPlace =
     place?.choice && place.choice.type !== "folder"
-      ? `, ${place.label.charAt(0).toLowerCase()}${place.label.slice(1)}`
+      ? // A saved copy goes by the name of its branch, which is as it is.
+        `, ${place.choice.type === "copy" ? place.label : place.label.charAt(0).toLowerCase() + place.label.slice(1)}`
       : "";
   const pills = (
     <DockAside>
@@ -231,7 +235,7 @@ export function New({ navigation }: Screen<"New">) {
               known={start.known}
               disabled={sending || !operate}
               onChoose={(choice) => machine.chooseNewPlace(placed, choice)}
-              onAll={() => closeInspectorAndRun(() => openPlaceSheet(navigation))}
+              onAll={() => closeInspectorAndRun(() => openPlaceSheet(navigation), { beside: true })}
             />
           </View>
         ) : null}
@@ -349,7 +353,8 @@ export function New({ navigation }: Screen<"New">) {
                 instance && !activeMode ? "Choose access" : undefined,
               ),
               disabled: sending || !live,
-              onPress: () => closeInspectorAndRun(() => openModelSheet(navigation, null)),
+              onPress: () =>
+                closeInspectorAndRun(() => openModelSheet(navigation, null), { beside: true }),
             }}
             action={
               files.cancels

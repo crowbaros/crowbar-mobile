@@ -90,7 +90,14 @@ function spokenOn(machine: MachineClient) {
  * Follows what this device asked for in the thread's project until its end was seen. One thing at a
  * time, and what has come to an end goes first.
  */
-export function ActionNotice({ project }: { readonly project: string }) {
+export function ActionNotice({
+  project,
+  onOpen,
+}: {
+  readonly project: string;
+  /** The thread it stands in was meant, also when the app had opened it by itself. */
+  readonly onOpen: () => void;
+}) {
   const { machine, live } = useHost();
   const { pane, open } = useProjectPane();
   const state = useActions(machine, project);
@@ -128,7 +135,10 @@ export function ActionNotice({ project }: { readonly project: string }) {
             title="Details"
             variant="ghost"
             size="compact"
-            onPress={() => open(project, "actions", rowOf(shown))}
+            onPress={() => {
+              onOpen();
+              open(project, "actions", rowOf(shown));
+            }}
           />
           {shown.open ? null : (
             <Button title="Dismiss" variant="ghost" size="compact" onPress={shown.putAway} />
