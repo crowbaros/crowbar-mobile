@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { TextInput, useWindowDimensions, View } from "react-native";
 import { arrangeDock, DOCK_GAP, hasStatusRoom, type DockFocus } from "./dockArrangement";
-import { useDockCovered, useDockRoom } from "./ComposerDock";
+import { useDockRoom } from "./ComposerDock";
 
 /** What the dock grants a card, and how the card's fields say that they went. */
 const PromptPlaceContext = createContext({
@@ -11,10 +11,19 @@ const PromptPlaceContext = createContext({
   fieldGone: () => {},
 });
 
-/** How the composer's text, which is not a React Native field, says that it has the keyboard. */
-export const ComposerFocusContext = createContext({
-  took: (_blur: () => void) => {},
+/**
+ * How the composer's text, which is not a React Native field, says that it has the keyboard, and
+ * what its menu has to leave clear.
+ */
+export const ComposerFocusContext = createContext<{
+  took: (blur: () => void) => void;
+  left: () => void;
+  /** From the composer to the top of a request's chip, or null while the request itself is open. */
+  above: number | null;
+}>({
+  took: () => {},
   left: () => {},
+  above: 0,
 });
 
 type Holder = { readonly focus: DockFocus; readonly blur?: () => void };
@@ -52,6 +61,7 @@ export function PromptDock({
   const [{ focus, blur }, setHolder] = useState<Holder>(NOBODY);
   const [height, setHeight] = useState(0);
   const [composer, setComposer] = useState(0);
+  const [asked, setAsked] = useState(0);
   if (focus === "composer" && !children) setHolder(NOBODY);
 
   const place = { room, composer: children ? height : 0, fontScale, focus };
@@ -60,7 +70,7 @@ export function PromptDock({
   const chipped = waiting && !now.card;
   const beside = chipped && now.chip === "beside";
   const aside = waiting && !now.composer;
-  const covered = useDockCovered();
+  const above = !waiting || beside ? 0 : now.card ? null : height - composer + DOCK_GAP + asked;
 
   // Both wait a frame, for the next field to take over and for the room to follow the keyboard.
   function fieldGone() {
@@ -87,8 +97,7 @@ export function PromptDock({
       {waiting ? (
         <View
           pointerEvents="box-none"
-          // Beside the composer it is clear of the menu.
-          {...(beside ? {} : covered)}
+          onLayout={({ nativeEvent }) => setAsked(nativeEvent.layout.height)}
           onTouchStart={onUse}
           onFocus={() => {
             // Buttons take focus as well, from a hardware keyboard.
@@ -136,6 +145,7 @@ export function PromptDock({
             value={{
               took: (putAway) => setHolder({ focus: "composer", blur: putAway }),
               left: composerLeft,
+              above,
             }}
           >
             {hasStatusRoom(room, composer) ? status : null}
