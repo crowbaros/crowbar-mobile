@@ -106,7 +106,9 @@ export function New({ navigation }: Screen<"New">) {
   useAnnounced(refused);
   useAnnounced(live && operate ? place?.note?.text : undefined);
   useAnnounced(doubt);
-  const problem = [files.problem, place?.gone ? undefined : files.next].filter(Boolean).join(" ");
+  // What a refusal of other settings advised is not what sending this again would do.
+  const next = place?.gone || startsOnce ? undefined : files.next;
+  const problem = [files.problem, next].filter(Boolean).join(" ");
   useAnnounced(problem || undefined);
   useAnnounced(live && operate ? hint : undefined);
 

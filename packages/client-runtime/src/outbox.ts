@@ -726,9 +726,10 @@ export class Outbox {
     // The key stays, but the person may have come back to this by another way than the first time.
     const launch = { key: again?.key ?? newKey(), request, said };
     const before = drafts.get(mark);
-    /** This one went nowhere, so the row is what it was. */
+    /** This one went nowhere, so the row is what it was, but for what the person chose since. */
     const undo = () => {
-      this.savePlace(doubts.length ? { ...place, doubts } : place);
+      const doubted = again ? [...others, launch] : doubts;
+      this.savePlace(doubted.length ? { ...place, doubts: doubted } : place);
       this.machine.draft(mark, before ?? "");
     };
     this.show(key, { status: "sending" });
