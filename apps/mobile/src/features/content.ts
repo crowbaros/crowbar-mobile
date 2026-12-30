@@ -481,6 +481,7 @@ export function historyPager(
 ) {
   let generation = 0;
   let version: number | undefined;
+  let newestRead = false;
   let current: HistoryPage | undefined;
   let reads: readonly Read[] = [];
   function publish(page: Omit<HistoryPage, "reads">) {
@@ -492,6 +493,7 @@ export function historyPager(
     async resume(snapshotVersion: number, onScreen: readonly string[] = []) {
       if (version !== snapshotVersion) {
         version = snapshotVersion;
+        newestRead = false;
         reads = [];
         return this.load(undefined, onScreen);
       }
@@ -515,7 +517,10 @@ export function historyPager(
           if (request !== generation) return;
         }
         const next = await readPage(before);
-        if (request === generation) publish({ status: "ready", before: next });
+        if (request !== generation) return;
+        newestRead ||= before === undefined;
+        // A page from a gap doesn't make up for the newest one, which can still be asked for again.
+        publish(newestRead ? { status: "ready", before: next } : { status: "failed" });
       } catch {
         if (request === generation) publish({ status: "failed", before });
       }
