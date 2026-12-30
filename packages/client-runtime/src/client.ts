@@ -183,6 +183,7 @@ export class MachineClient {
   readonly tasks = new Tasks({
     live: () =>
       this.state.sync === "live" && this.state.registration.features.includes("delegation"),
+    reached: (cursor) => reached(this.state.cursor, cursor),
     request: (request) => this.request(request),
   });
   private state: MachineState;
@@ -814,6 +815,7 @@ export class MachineClient {
     if (event.type === "commands_changed") this.commands.changed(event.thread);
     if (event.type === "task") this.tasks.changed(event.thread, event.task, cursor.sequence);
     if (event.type === "threads") for (const id of event.removed) this.tasks.forget(id);
+    this.tasks.caughtUp();
     if (event.type === "threads") this.outbox.followThreads();
     if (this.target && reached(cursor, this.target)) this.live();
   }

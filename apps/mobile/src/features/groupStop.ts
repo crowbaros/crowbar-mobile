@@ -8,6 +8,11 @@ export interface GroupStop {
   readonly tasks: readonly string[];
   /** The waits of its threads that stand for their Claude Code jobs. Null when nobody knows. */
   readonly jobs: readonly Wait[] | null;
+  /**
+   * Threads below a finished task. Lever ends the work there that belongs to the group, and the host
+   * doesn't say which that is.
+   */
+  readonly unsure: ReadonlySet<string>;
 }
 
 export function groupStop(
@@ -18,37 +23,48 @@ export function groupStop(
   const active = attached.filter(isActive);
   const childrenOf = (tasks: readonly Task[]) =>
     tasks.flatMap(({ child }) => (child ? [child.thread] : []));
-  // Lever leaves the thread of a finished task alone, but not what still goes on below it.
-  const ends = new Set(childrenOf(active));
-  const visited = new Set(childrenOf(attached));
-  // A set also visits what is added on the way.
-  for (const id of visited)
-    for (const { id: below, delegation } of threads)
-      if (delegation?.thread === id && !delegation.independent) {
-        visited.add(below);
-        ends.add(below);
-      }
-  return {
-    tasks: active.map(({ id }) => id),
-    jobs: waits?.filter((wait) => wait.ends_session_jobs && ends.has(wait.thread)) ?? null,
+  const below = (roots: readonly string[]) => {
+    const found = new Set(roots);
+    // A set also visits what is added on the way.
+    for (const parent of found)
+      for (const { id, delegation } of threads)
+        if (delegation?.thread === parent && !delegation.independent) found.add(id);
+    return found;
   };
+  const ends = below(childrenOf(active));
+  // The own thread of a finished task is left alone.
+  const over = childrenOf(attached.filter((task) => !isActive(task)));
+  const unsure = new Set(
+    Array.from(below(over)).filter((id) => !over.includes(id) && !ends.has(id)),
+  );
+  const taken = (wait: Wait) =>
+    wait.ends_session_jobs && (ends.has(wait.thread) || unsure.has(wait.thread));
+  return { tasks: active.map(({ id }) => id), jobs: waits?.filter(taken) ?? null, unsure };
 }
 
 /** The words can be the same for other jobs, so they are only for reading. */
 const sameJobs = (a: Wait, b: Wait) => a.thread === b.thread && a.id === b.id && a.note === b.note;
 
 /** What to ask first, because it is more than the person has seen and agreed to. */
-export function groupQuestion(now: GroupStop, agreed: GroupStop): string | undefined {
+export function groupQuestion(
+  now: GroupStop,
+  agreed: Pick<GroupStop, "tasks" | "jobs">,
+): string | undefined {
   const more = now.tasks.some((id) => !agreed.tasks.includes(id));
   const unread = now.jobs === null && agreed.jobs !== null;
-  const jobs = now.jobs?.some((job) => !agreed.jobs?.some((known) => sameJobs(job, known)));
-  const words = now.jobs?.map((wait) => sessionJobs(wait) || wait.what).join("\n");
+  const isNew = now.jobs?.some((job) => !agreed.jobs?.some((known) => sameJobs(job, known)));
+  const words = (sure: boolean) =>
+    (now.jobs ?? [])
+      .filter((wait) => now.unsure.has(wait.thread) !== sure)
+      .map((wait) => sessionJobs(wait) || wait.what)
+      .join("\n");
   return (
     [
       more && `Its unfinished tasks are now ${now.tasks.length}.`,
       unread &&
         "Lever could not read what its threads wait for, so this can also end Claude Code jobs.",
-      jobs && `This also ends the Claude Code jobs of its threads:\n${words}`,
+      isNew && words(true) && `This also ends the Claude Code jobs of its threads:\n${words(true)}`,
+      isNew && words(false) && `These Claude Code jobs may end too:\n${words(false)}`,
     ]
       .filter(Boolean)
       .join("\n\n") || undefined

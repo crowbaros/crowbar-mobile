@@ -30,7 +30,7 @@ const GROUP = "group:";
 function stopGroup(
   machine: MachineClient,
   { thread, id }: { readonly thread: string; readonly id: string },
-  agreed: GroupStop,
+  agreed: Pick<GroupStop, "tasks" | "jobs">,
   mode: Appearance,
   onAgreed: () => void,
 ) {

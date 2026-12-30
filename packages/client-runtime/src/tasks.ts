@@ -1,4 +1,4 @@
-import type { Reply, Request, Task } from "@crowbar/contracts";
+import type { Cursor, Reply, Request, Task } from "@crowbar/contracts";
 
 export interface TaskGroup {
   readonly id: string;
@@ -23,6 +23,8 @@ interface Entry {
   shown: boolean;
   /** Groups whose every task a reply of this connection gave. */
   whole: ReadonlySet<string>;
+  /** The reply that gave them is ahead of the events, which can still tell of what a stop would end. */
+  ahead?: Cursor;
   readonly watches: Set<object>;
   /** The newest read. What comes in for any other is out of date. */
   reading?: object;
@@ -83,7 +85,12 @@ export class Tasks {
   private listeners = new Set<() => void>();
 
   constructor(
-    private readonly host: { live(): boolean; request(request: Request): Promise<Reply> },
+    private readonly host: {
+      live(): boolean;
+      /** Whether every event up to there has come. */
+      reached(cursor: Cursor): boolean;
+      request(request: Request): Promise<Reply>;
+    },
   ) {}
 
   subscribe = (listener: () => void) => {
@@ -100,11 +107,23 @@ export class Tasks {
   }
 
   /**
-   * Whether every task of the group is here. Lever makes a new group at once and then tells of its tasks
-   * one by one, so an event never says so.
+   * Whether every task of the group is here, and everything else that Lever knew by then. It makes a new
+   * group at once and then tells of its tasks one by one, so an event never says so.
    */
   isWhole(thread: string, group: string): boolean {
-    return Boolean(this.entries.get(thread)?.whole.has(group));
+    const entry = this.entries.get(thread);
+    return entry !== undefined && !entry.ahead && entry.whole.has(group);
+  }
+
+  /** Call after each event. */
+  caughtUp() {
+    let any = false;
+    for (const entry of this.entries.values()) {
+      if (!entry.ahead || !this.host.reached(entry.ahead)) continue;
+      entry.ahead = undefined;
+      any = true;
+    }
+    if (any) this.tell();
   }
 
   /** Every task that was read, or undefined before that. */
@@ -173,6 +192,7 @@ export class Tasks {
     for (const [thread, entry] of this.entries) {
       for (const [id, { task }] of entry.tasks) entry.tasks.set(id, { task, sequence: NEVER });
       entry.whole = new Set();
+      entry.ahead = undefined;
       if (entry.watches.size || entry.waiting.length) void this.run(thread, entry);
       else this.entries.delete(thread);
     }
@@ -238,6 +258,7 @@ export class Tasks {
     let read: Kept[] = [];
     let before: string | null = null;
     let first: bigint | undefined;
+    let last: Cursor | undefined;
     try {
       do {
         const reply = await this.host.request({ type: "tasks", thread, before });
@@ -247,6 +268,7 @@ export class Tasks {
           throw new Error("Invalid page of tasks.");
         const sequence = BigInt(reply.cursor.sequence);
         first ??= sequence;
+        last = reply.cursor;
         read = [...reply.tasks.map((task) => ({ task, sequence })).reverse(), ...read];
         before = reply.before;
       } while (before !== null);
@@ -259,6 +281,7 @@ export class Tasks {
       return this.tell();
     }
     this.commit(entry, read, first);
+    entry.ahead = this.host.reached(last) ? undefined : last;
     entry.reading = undefined;
     entry.status = "ready";
     this.settle(entry);

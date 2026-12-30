@@ -1037,12 +1037,23 @@ test("stopping a group asks first when that ends more than the person was shown"
   const done = givenTask({ id: "done", state: "done", child: { thread: "over", turn: "1" } });
   const own = [givenTask(), done];
   const shown = { tasks: ["d"], jobs: [] };
-  const ask = (waits: Wait[] | undefined, tasks = own, agreed: GroupStop = shown) =>
-    groupQuestion(groupStop({ threads, waits }, tasks), agreed);
+  const ask = (
+    waits: Wait[] | undefined,
+    tasks = own,
+    agreed: Pick<GroupStop, "tasks" | "jobs"> = shown,
+  ) => groupQuestion(groupStop({ threads, waits }, tasks), agreed);
   assert.equal(ask([]), undefined);
   assert.equal(ask([jobs("free"), jobs("elsewhere")]), undefined);
   assert.equal(ask([jobs("over")]), undefined, "a finished task's thread is left alone");
-  assert.match(ask([jobs("below-over")])!, /Watch the build/, "but not the work below it");
+  const below = ask([
+    jobs("t", "Stop ends all.\nSure"),
+    jobs("below-over", "Stop ends all.\nUnsure"),
+  ])!;
+  assert.match(
+    below,
+    /also ends[^]*:\nSure\n\n[^]*may end too:\nUnsure$/,
+    "the work below it can go",
+  );
   assert.match(ask([jobs("t")])!, /Watch the build/);
   assert.match(ask([jobs("below")])!, /Watch the build/);
   assert.match(ask(undefined)!, /could not read/);

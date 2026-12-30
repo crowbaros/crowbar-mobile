@@ -128,7 +128,7 @@ The gaps people reach for most:
 11. **Project actions:** Live output (it comes with the end of a run), an action's own folder, which copies fit an action, who started a run, its signal, and the name and command of a run whose action was removed. Nor can the app add or edit actions, or trust a copy's setup.
 12. **Project notes:** Keeping, editing and forgetting them, when one was first kept, and opening the file one names.
 
-13. **More about delegates and waits:** A group's purpose, and whether its report is pending or on hold. Why a delegate was chosen, what it may do, and **Resume**, **Send again** and **Make independent**. When a paired machine last reported, a list of those machines, and a way to stop or answer one task there. That a wait has come, and how often. Side threads carry no mark, so they are ordinary rows, and **Stop group** can’t warn of Claude Code jobs in one.
+13. **More about delegates and waits:** A group's purpose, and whether its report is pending or on hold. Which work below a finished task still belongs to its group, so **Stop group** can only say that jobs there may end. Why a delegate was chosen, what it may do, and **Resume**, **Send again** and **Make independent**. When a paired machine last reported, a list of those machines, and a way to stop or answer one task there. That a wait has come, and how often. Side threads carry no mark, so they are ordinary rows, and **Stop group** can’t warn of Claude Code jobs in one.
 
 ### What the pinned host offers and the app doesn't read yet
 

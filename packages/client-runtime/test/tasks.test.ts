@@ -426,3 +426,32 @@ test("a new group has no Stop until a read has given all of its tasks", async (t
   void endings.ask(group);
   assert.equal(host.pending()[0]?.request.type, "stop_group");
 });
+
+test("a group has no Stop while its reply is ahead of the events", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { host, tasks, waits, arrive } = await delegating(t, random(1), 1);
+  const { machine } = host;
+  const endings = new Endings(machine);
+  const { group: id } = tasks[0]!;
+  const group = { kind: "group", thread: "a", id } as const;
+  machine.tasks.watch("a");
+  host.lag();
+  waits.push(waitOf("jobs"));
+  host.emit({ type: "waits", waits: [...waits], removed: [] });
+  arrive(host.pending()[0]);
+  await flush();
+  // All tasks are here, and the jobs that would end with them are not.
+  assert.ok(machine.tasks.all("a")?.length);
+  assert.equal(machine.getState().snapshot.waits?.length, 0);
+  assert.equal(machine.tasks.isWhole("a", id), false);
+  void endings.ask(group);
+  assert.equal(host.pending().length, 0);
+  let known: number | undefined;
+  machine.tasks.subscribe(() => {
+    if (machine.tasks.isWhole("a", id)) known ??= machine.getState().snapshot.waits?.length;
+  });
+  host.catchUp();
+  assert.equal(known, 1, "the Stop comes together with what it has to ask about");
+  void endings.ask(group);
+  assert.equal(host.pending()[0]?.request.type, "stop_group");
+});
