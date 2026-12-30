@@ -1,0 +1,63 @@
+import type { ReactNode } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { spacing, useTheme } from "../../design/tokens";
+import { SFSymbol } from "./NativeControls";
+import { Copy, styles } from "./primitives";
+
+/**
+ * How a turn failed, and the ways on from there. No alert, because an old one that scrolls back in
+ * would be read out again. Details open below the buttons, so the one that opened them stays put.
+ */
+export function FailureCard({
+  tone,
+  summary,
+  notes,
+  actions,
+  children,
+}: {
+  readonly tone: "error" | "warn";
+  readonly summary: string;
+  readonly notes: readonly string[];
+  readonly actions?: ReactNode;
+  readonly children?: ReactNode;
+}) {
+  const theme = useTheme();
+  const failed = tone === "error";
+  return (
+    <View
+      style={[
+        styles.surface,
+        { backgroundColor: failed ? theme.bg.dangerSurface : theme.bg.warnSurface },
+      ]}
+    >
+      <View style={cardStyles.header}>
+        <View style={cardStyles.symbol}>
+          <SFSymbol
+            name={failed ? "exclamationmark.circle" : "exclamationmark.triangle"}
+            size={15}
+            weight="semibold"
+            tone={failed ? "danger" : "warn"}
+          />
+        </View>
+        <View style={cardStyles.text}>
+          <Text selectable style={[styles.note, { color: theme.text.primary }]}>
+            {summary}
+          </Text>
+          {notes.map((note) => (
+            <Copy key={note} kind="note">
+              {note}
+            </Copy>
+          ))}
+        </View>
+      </View>
+      {actions ? <View style={styles.row}>{actions}</View> : null}
+      {children}
+    </View>
+  );
+}
+
+const cardStyles = StyleSheet.create({
+  header: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
+  symbol: { paddingTop: 2 },
+  text: { flex: 1, gap: spacing.xs },
+});

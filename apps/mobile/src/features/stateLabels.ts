@@ -9,6 +9,7 @@ import type {
   State,
   Turn,
 } from "@crowbar/contracts";
+import type { QueueHold } from "./failure";
 
 /**
  * The one place that turns the protocol's states into words, tones and symbols. Each record names
@@ -39,7 +40,7 @@ export function stepState(state: StepState) {
 
 type TurnLabel = {
   readonly label: string;
-  readonly tone: "neutral" | "warn" | "error";
+  readonly tone: "neutral" | "warn";
   readonly icon?: string;
   /** Said when the host gives no reason. A state without one needs none. */
   readonly reason?: string;
@@ -56,7 +57,8 @@ const turnStates: Record<State, TurnLabel | null> = {
     tone: "warn",
     reason: "Lever or the Agent went away before this turn finished.",
   },
-  failed: { label: "Failed", tone: "error", reason: "Lever gave no reason." },
+  // The failure card says it.
+  failed: null,
 };
 
 /** How a turn stands. `text` is only set when there is more to say than the label. */
@@ -114,10 +116,9 @@ export function waitingCount(thread: string, turns: readonly Pick<Turn, "thread"
   return count;
 }
 
-/** Why messages still wait after the `newest` turn has ended, as far as the host says. */
-export function heldLabel(newest: State) {
-  if (newest === "interrupted" || newest === "failed")
-    return queuedStanding("queued", newest, newest)!.label;
+/** Why messages still wait although no turn runs, as far as the host says. */
+export function heldLabel(hold: QueueHold) {
+  if (hold !== "goes") return holds[hold];
   return "The last turn has ended, but Lever hasn’t sent these. Check the thread on your desktop.";
 }
 
@@ -125,24 +126,24 @@ export function commandsLabel(count: number) {
   return `${count} background ${count === 1 ? "command" : "commands"}`;
 }
 
+const holds: Record<Exclude<QueueHold, "goes">, string> = {
+  retry: "Waiting, because the last turn did not finish. Retry it or send another message.",
+  send: "Waiting, because the last turn did not finish. Send another message to go on.",
+  unsure: "Queued, but the last turn failed. If this does not start soon, send another message.",
+};
+
 /**
  * What became of a message left with `turn`, or null when it went on as its own turn or was taken
- * back. Whether a waiting one goes by itself depends on how the thread's `newest` turn ended.
+ * back. Without a `hold` a waiting one goes by itself.
  */
-export function queuedStanding(state: QueuedState, turn: State, newest: State): QueuedLabel | null {
+export function queuedStanding(
+  state: QueuedState,
+  turn: State,
+  hold?: QueueHold,
+): QueuedLabel | null {
   const standing = queuedStates[state];
   if (!standing) return null;
-  if (state === "queued" && newest === "interrupted")
-    return {
-      ...standing,
-      label: "Waiting, because the last turn did not finish. Send another message to go on.",
-    };
-  // Lever holds the queue after some failures and goes on after others, and v1 does not say which.
-  if (state === "queued" && newest === "failed")
-    return {
-      ...standing,
-      label: "Queued, but the last turn failed. If this does not start soon, send another message.",
-    };
+  if (state === "queued" && hold && hold !== "goes") return { ...standing, label: holds[hold] };
   if (state === "dropped" && turn === "stopped")
     return { ...standing, label: "Not sent. The turn was stopped." };
   return standing;

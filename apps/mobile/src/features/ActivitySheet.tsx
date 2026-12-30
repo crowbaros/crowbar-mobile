@@ -12,7 +12,7 @@ import {
   type SwipeAction,
 } from "../components/ui";
 import { spacing, useTheme } from "../design/tokens";
-import { useHost, useLatestTurn, useMachineValue } from "../layout/session";
+import { useHost, useMachineValue } from "../layout/session";
 import type { Screen } from "../router/routes";
 import { activityReader, type RunningCommand, type WaitingMessage } from "./activity";
 import { openingWords, telling } from "./content";
@@ -45,7 +45,6 @@ export function ActivitySheet({ route }: Screen<"Activity">) {
 function ThreadActivity({ thread }: { readonly thread: string }) {
   const [read] = useState(() => activityReader(thread));
   const { messages, commands } = useMachineValue((state) => read(state.snapshot.turns));
-  const newest = useLatestTurn(thread)?.state;
   const problem = useAccessProblem();
   const { stops, offered, live } = useStops();
 
@@ -55,13 +54,13 @@ function ThreadActivity({ thread }: { readonly thread: string }) {
   const waiting = messages.filter(({ item }) => item.state === "queued");
   // The Agent already has these, or is about to. They are no turns of their own to take back.
   const leaving = messages.filter(({ item }) => item.state !== "queued");
-  const held = useQueueHeld(thread);
+  const hold = useQueueHeld(thread);
 
   return (
     <Page>
       {problem ? <Notice tone="info" text={problem} /> : null}
       <MissedNotice thread={thread} />
-      {held && newest ? <Notice tone="info" text={heldLabel(newest)} /> : null}
+      {hold ? <Notice tone="info" text={heldLabel(hold)} /> : null}
       {waiting.length > 0 ? (
         <ListSection
           title={live ? "Queued messages" : "Last seen waiting"}
@@ -122,8 +121,7 @@ function MessageRow({
   const files = item.attachments?.length ?? 0;
   const attached = files > 0 ? `${files} ${files === 1 ? "attachment" : "attachments"}` : undefined;
   // What comes next is only known while live.
-  const standing =
-    waits || !live ? undefined : queuedStanding(item.state, "running", "running")?.label;
+  const standing = waits || !live ? undefined : queuedStanding(item.state, "running")?.label;
   const takeBack = { id: "take-back", label: "Take back", icon: "arrow.uturn.backward" };
   const actions: SwipeAction[] =
     offered && !underWay ? [{ ...takeBack, tone: "danger", onPress: ask }] : [];
