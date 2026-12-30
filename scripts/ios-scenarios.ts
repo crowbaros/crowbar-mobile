@@ -49,8 +49,7 @@ function main() {
 
   for (const scenario of selected) {
     try {
-      // A scenario that failed sideways would fail those after it too.
-      driver.standUpright();
+      driver.startClean();
       scenario.run(driver);
       console.log(`PASS ${scenario.id} — ${scenario.summary}`);
     } catch (error) {

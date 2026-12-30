@@ -24,8 +24,11 @@ export type ScenarioDriver = {
   readonly scrollTo: (selector: string) => void;
   readonly swipe: (x1: number, y1: number, x2: number, y2: number) => void;
   readonly rotate: (to: "portrait" | "landscape-left" | "landscape-right") => void;
-  /** Turns the device only if it is sideways, because each turn can meet XCTest's stall. */
-  readonly standUpright: () => void;
+  /**
+   * Clears what a scenario that failed can leave behind. A link doesn't close an alert. The device
+   * turns only if it is sideways, because each turn can meet XCTest's stall.
+   */
+  readonly startClean: () => void;
   readonly waitForText: (pattern: string, timeoutMs?: number) => void;
   readonly waitForSelector: (selector: string, timeoutMs?: number) => void;
   readonly waitForAbsent: (selector: string, timeoutMs?: number) => void;
@@ -182,6 +185,31 @@ function openAndVerifyPreview(
 ): Snapshot {
   driver.openScene(scene, theme, waitText ? { waitText } : undefined);
   return snapshotInPreview(driver, scene, theme);
+}
+
+/** Where the list isn't beside the thread, an upright iPad has a button that shows it. */
+function showThreads(driver: ScenarioDriver, scene: string, theme: "light" | "dark"): Snapshot {
+  const shown = snapshotInPreview(driver, scene, theme);
+  const toggle = shown.nodes.find((n) => n.ref && n.label === "Toggle sidebar");
+  if (!toggle?.ref || hasText(shown, /^(?:✓\s*)?Current$/)) return shown;
+  driver.press(toggle.ref);
+  driver.waitForSelector('role=button label="Archived"', 10_000);
+  return snapshotInPreview(driver, scene, theme);
+}
+
+/** iPhone Duo keeps the search field behind a button. */
+function threadSearch(driver: ScenarioDriver, list: Snapshot): string {
+  const isField = (n: SnapshotNode) =>
+    n.ref !== undefined &&
+    (isEditableNode(n) || n.kind === "search") &&
+    /Search threads/i.test(`${n.label} ${n.value}`);
+  const field = list.nodes.find(isField);
+  if (field?.ref) return field.ref;
+  driver.press(findRef(list, /^Search$/, (n) => n.kind === "button"));
+  driver.waitForText("Search threads", 10_000);
+  const opened = driver.snapshot().nodes.find(isField);
+  if (!opened?.ref) throw new Error("Expected a thread search field (threads-search)");
+  return opened.ref;
 }
 
 /** A short leftward swipe that reveals a row's actions, or a long one that performs the last. */
@@ -350,8 +378,12 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
       }
       run(["wait", "stable", "400", "10000"]);
     },
-    standUpright() {
+    startClean() {
       run(["open", APP_ID]);
+      if (!/^No alert/.test(run(["alert", "get"]))) {
+        run(["alert", "dismiss"]);
+        run(["wait", "stable", "400", "10000"]);
+      }
       const { width, height } = this.snapshot().viewport;
       if (width > height) this.rotate("portrait");
     },
@@ -403,7 +435,8 @@ export const scenarios: readonly Scenario[] = [
     id: "threads-filter",
     summary: "Switch between Current and Archived threads, and search them",
     run(driver) {
-      const before = openAndVerifyPreview(driver, "threads", "light", "Sample desktop");
+      openAndVerifyPreview(driver, "threads", "light", "Sample desktop");
+      const before = showThreads(driver, "threads", "light");
       assertCleanLayout(before, "threads-current");
       assertSelected(before, /Current/, "threads-current");
 
@@ -417,13 +450,7 @@ export const scenarios: readonly Scenario[] = [
       assertCleanLayout(restored, "threads-current-again");
       assertSelected(restored, /Current/, "threads-current-again");
 
-      const search = restored.nodes.find(
-        (n) => n.ref && isEditableNode(n) && /Search threads/i.test(`${n.label} ${n.value}`),
-      );
-      if (!search?.ref) {
-        throw new Error("Expected a thread search field (threads-search)");
-      }
-      driver.fill(search.ref, "wayfinder map");
+      driver.fill(threadSearch(driver, restored), "wayfinder map");
       driver.waitForAbsent('label="Field notes"', 10_000);
       const matched = snapshotInPreview(driver, "threads", "light");
       assertTextPresent(matched, /Choose a map style/, "threads-search-match");
@@ -449,6 +476,7 @@ export const scenarios: readonly Scenario[] = [
         (n) => n.editable === true || n.kind === "text-field",
       );
       driver.press(inputRef);
+      driver.waitForSelector("role=keyboard", 10_000);
       const focused = snapshotInPreview(driver, "composer", "dark");
       assertCleanLayout(focused, "composer-focused");
 
@@ -506,6 +534,7 @@ export const scenarios: readonly Scenario[] = [
         const filtered = snapshotInPreview(driver, "commands", theme);
         assertCleanLayout(filtered, "commands-filtered");
         driver.press(findRef(filtered, /^\$release-notes/, (n) => n.kind === "button"));
+        driver.waitForSelector('editable=true value="$release-notes"', 10_000);
         const picked = snapshotInPreview(driver, "commands", theme);
         assertEditableValue(picked, /^(Reply|\$release-notes.*)$/, /^\$release-notes $/, "picked");
         if (picked.nodes.some((n) => n.kind === "button" && /^[/$]/.test(n.label ?? ""))) {
@@ -638,6 +667,7 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForText("What do riders ask for most?", 10_000);
       driver.press(findRef(snapshotInPreview(driver, "questions", "light"), /^4 questions$/));
       driver.waitForSelector('label="Submit answers"', 10_000);
+      driver.waitForSelector('editable=true label="Your answer"', 10_000);
       const expanded = snapshotInPreview(driver, "questions", "light");
       assertCleanLayout(expanded, "collapse-expanded");
       assertDocked(expanded, /^Submit answers$/, "collapse-expanded");
@@ -917,7 +947,14 @@ export const scenarios: readonly Scenario[] = [
         );
       }
 
-      driver.press(findRef(initial, /^Back$/));
+      if (hasText(initial, /^Back$/)) driver.press(findRef(initial, /^Back$/));
+      else {
+        // Beside the list, only another thread takes this one off the screen.
+        const beside = showThreads(driver, "composer", "light");
+        driver.press(findRef(beside, /^Choose a map style/));
+        driver.waitForSelector('label="Submit answer"', 10_000);
+        showThreads(driver, "composer", "light");
+      }
       driver.waitForText("Wayfinder", 10_000);
       const listSnap = snapshotInPreview(driver, "composer", "light");
       assertCleanLayout(listSnap, "draft-list");
@@ -1256,6 +1293,46 @@ export const scenarios: readonly Scenario[] = [
     },
   },
   {
+    id: "quote-into-message",
+    summary: "Quote an answer, comment on it, and send both as one message",
+    run(driver) {
+      const comment = "Is this the slower walk?";
+      const passage = /^The next train leaves \*\*Central Station at 8:16\*\*/;
+      for (const theme of ["light", "dark"] as const) {
+        const initial = openAndVerifyPreview(driver, "thread", theme, "Quote answer, The next");
+        assertTextAbsent(initial, /^Quote, /, "quote-initial");
+        driver.press(findRef(initial, /^Quote answer, The next train/));
+        driver.waitForText("Add a comment", 10_000);
+        const quoted = snapshotInPreview(driver, "thread", theme);
+        assertCleanLayout(quoted, "quote-added");
+
+        driver.press(findRef(quoted, /^Quote, The next train.*, Add a comment$/));
+        driver.waitForText("Comment on this quote", 10_000);
+        const asked = driver.snapshot();
+        const field = asked.nodes.find((n) => n.ref && n.kind === "text-field");
+        if (!field?.ref) throw new Error("Expected a field for the comment (quote-asked)");
+        driver.fill(field.ref, comment);
+        driver.press(findRef(driver.snapshot(), /^Save$/));
+        driver.waitForAbsent('label="Save"', 10_000);
+        const commented = snapshotInPreview(driver, "thread", theme);
+        assertCleanLayout(commented, "quote-commented");
+        assertTextPresent(commented, /^Quote, The next train.*, Is this the slower/, "commented");
+
+        driver.press(findRef(commented, /^Send$/));
+        driver.waitForText("This reply stays in the preview", 10_000);
+        const sent = snapshotInPreview(driver, "thread", theme);
+        assertCleanLayout(sent, "quote-sent");
+        assertTextAbsent(sent, /^Remove /, "quote-sent-tray-empty");
+        assertTextAbsent(sent, /^> /, "quote-sent-without-marks");
+        const said = findNode(sent, /^Is this the slower walk\?$/, (n) => n.rect !== undefined);
+        const block = findNode(sent, passage, (n) => n.rect !== undefined);
+        if (block.rect!.y >= said.rect!.y || block.rect!.x <= said.rect!.x) {
+          throw new Error("Expected the passage set in above its comment (quote-sent)");
+        }
+      }
+    },
+  },
+  {
     id: "copy-whole-text",
     summary: "Copy a message and an answer the host cut, and be asked before only a part is copied",
     run(driver) {
@@ -1294,12 +1371,8 @@ export const scenarios: readonly Scenario[] = [
     summary: "Swipe to Archive, Undo it, archive again, then restore with a full swipe",
     run(driver) {
       const name = /Compare two walking routes/;
-      const initial = openAndVerifyPreview(
-        driver,
-        "threads",
-        "light",
-        "Compare two walking routes",
-      );
+      openAndVerifyPreview(driver, "threads", "light", "Sample desktop");
+      const initial = showThreads(driver, "threads", "light");
       assertCleanLayout(initial, "swipe-initial");
       const row = findNode(initial, name);
 

@@ -48,7 +48,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
   - `offline-and-reconnecting`: browsing offline state, choosing `Reconnect` from the navigation bar status, and waiting for `reconnecting` to return to `Live`.
   - `catalog-themes`: toggling `Light` and `Dark` in the Component Catalog.
 - Uses bounded accessibility-state waitsâ€”never fixed sleeps.
-- Every scenario starts upright. The runner turns the device only if it is sideways, so one that fails halfway through a turn can't fail those after it.
+- Every scenario starts upright and without an alert, so one that fails halfway can't fail those after it. The runner turns the device only if it is sideways.
 - **A turn that takes a minute is XCTest, not a frozen app.** UIKit's split view cancels animations as the device turns, Core Animation can report the start of one twice, and XCTest then waits for it to end, on that turn and often on later ones too. `rotate` waits this out and prints a warning, because an app that froze for as long and came back would look the same. To tell the two apart, `sample` the app meanwhile: when it is only XCTest, the main thread waits in its run loop (`mach_msg`), and not on a lock.
 
 ## Keep bar
