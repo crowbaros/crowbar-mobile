@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 import type { Reply } from "@crowbar/contracts";
-import { Deletions, type Deleted } from "../src/index.ts";
+import { AuthError, Deletions, type Deleted } from "../src/index.ts";
 import { desk, random } from "./desk.ts";
 
 const SEEDS = 600;
@@ -60,6 +60,13 @@ async function run(t: TestContext, seed: number) {
       item?.settle(host.lost());
     },
     refuse: () => next()?.settle(refused("Make the attached children independent first.")),
+    forbid: async () => {
+      const item = next();
+      item?.settle(new AuthError(403));
+      await flush();
+      const state = deletions.all().get(threadOf(item));
+      if (state?.status === "failed") assert.doesNotMatch(state.reason, /No answer/, at());
+    },
     slow: () => next()?.settle(refused("Lever is still deleting this thread.")),
     "wait for windows": () => {
       const item = next();

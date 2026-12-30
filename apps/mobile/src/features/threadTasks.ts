@@ -1,4 +1,4 @@
-import { RefusedError, type MachineClient } from "@crowbar/client-runtime";
+import { refusalOf, type MachineClient } from "@crowbar/client-runtime";
 import type { Thread } from "@crowbar/contracts";
 
 const UNCONFIRMED = "Could not confirm this. Check the thread before you try again.";
@@ -24,7 +24,7 @@ export function createThreadTasks(
     problems = next;
     for (const listener of listeners) listener();
   }
-  const reason = (error: unknown) => (error instanceof RefusedError ? error.message : UNCONFIRMED);
+  const reason = (error: unknown) => refusalOf(error) ?? UNCONFIRMED;
 
   machine.subscribe(() => {
     for (const [id, title] of titles) {

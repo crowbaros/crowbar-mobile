@@ -1,6 +1,6 @@
 import type { Request } from "@crowbar/contracts";
 import type { MachineClient } from "./client.ts";
-import { RefusedError } from "./errors.ts";
+import { refusalOf } from "./errors.ts";
 
 /** Where a thread is forked. With `before` the fork leaves that message out. */
 export type ForkPoint = Omit<Extract<Request, { type: "fork" }>, "type" | "key">;
@@ -112,9 +112,10 @@ export class Forks {
         return reply.thread;
       } catch (error) {
         if (this.entry !== entry) return null;
-        if (error instanceof RefusedError) {
+        const reason = refusalOf(error);
+        if (reason !== undefined) {
           this.entry = undefined;
-          this.show({ thread, status: "refused", reason: error.message });
+          this.show({ thread, status: "refused", reason });
           return null;
         }
         await this.machine.refresh();

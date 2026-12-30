@@ -50,7 +50,7 @@ import {
   type View,
 } from "./view.ts";
 
-export { RefusedError } from "./errors.ts";
+export { refusalOf, RefusedError } from "./errors.ts";
 
 export interface MachineState extends View {
   snapshotVersion: number;
@@ -765,7 +765,7 @@ export class MachineClient {
     if (sync !== "live") throw new Error("Wait for this machine to reconnect.");
     if (!registration.scopes.includes(requiredScope(request))) throw new AuthError(403);
     if (requiredFeatures(request).some((feature) => !registration.features.includes(feature)))
-      throw new Error("Update CrowbarOS on this machine to use this.");
+      throw new RefusedError("Update CrowbarOS on this machine to use this.");
     const generation = this.generation;
     const revision = this.revision;
     const staleHistory = () => request.type === "turns" && revision !== this.revision;

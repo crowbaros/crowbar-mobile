@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
-import { Forks, type ForkPoint } from "../src/index.ts";
+import { AuthError, Forks, type ForkPoint } from "../src/index.ts";
 import { desk, random } from "./desk.ts";
 
 const SEEDS = 600;
@@ -28,6 +28,8 @@ async function run(t: TestContext, seed: number) {
   const typed = new Set<string>();
   const given = new Set<string>();
   const seen = new Set<object>();
+  /** Keys that must not go out again. */
+  const spent = new Set<string>();
   let taps = 0;
 
   const next = () => host.pending()[0];
@@ -68,6 +70,12 @@ async function run(t: TestContext, seed: number) {
       item?.settle(host.lost());
     },
     refuse: () => next()?.settle({ type: "error", message: "Choose a saved message." }),
+    forbid: () => {
+      const item = next();
+      if (item?.request.type !== "fork") return;
+      spent.add(item.request.key);
+      item.settle(new AuthError(403));
+    },
     list: () => list([...made.values()].find(({ listed }) => !listed)),
     "change another thread": () => host.list("a"),
     type: () => {
@@ -82,7 +90,11 @@ async function run(t: TestContext, seed: number) {
   const names = [...Object.keys(actions), "fork", "answer", "answer", "connect"];
 
   function check() {
-    for (const item of host.pending()) seen.add(item);
+    for (const item of host.pending()) {
+      seen.add(item);
+      const key = item.request.type === "fork" ? item.request.key : "";
+      assert.ok(!spent.has(key), `A key that is spent went out again. ${at()}`);
+    }
     assert.ok(seen.size <= 3 * taps, `Sent too often. ${at()}`);
     assert.ok(keys <= taps, `Another key without another tap. ${at()}`);
     const { drafts, snapshot } = machine.getState();

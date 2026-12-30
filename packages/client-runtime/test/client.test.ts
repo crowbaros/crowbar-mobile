@@ -168,7 +168,7 @@ test("a request that needs a feature the host lacks never leaves the phone", asy
     { type: "unqueue" as const, thread: thread.id, queued: "q1" },
     { type: "send" as const, target, text: "Hi", uploads: ["u1"] },
   ])
-    await assert.rejects(machine.request(request), /Update CrowbarOS/);
+    await assert.rejects(machine.request(request), RefusedError, "so it is certain");
   assert.equal(requests.length, sent);
 });
 

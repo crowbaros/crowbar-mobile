@@ -1,6 +1,6 @@
 import type { Snapshot, Thread } from "@crowbar/contracts";
 import type { MachineClient } from "./client.ts";
-import { RefusedError } from "./errors.ts";
+import { refusalOf } from "./errors.ts";
 
 export type Deletion =
   /** Lever has the request, or it is on its way. While `slow`, Lever has said that it takes long. */
@@ -84,7 +84,8 @@ export class Deletions {
       if (reply.warning) this.done({ title: entry.title, warning: reply.warning });
     } catch (error) {
       if (this.entries.get(id) !== entry) return;
-      if (error instanceof RefusedError) return this.refused(entry, error.message);
+      const refusal = refusalOf(error);
+      if (refusal !== undefined) return this.refused(entry, refusal);
       // What the host has done by now shows in what it sends next.
       await this.machine.refresh();
       if (this.entries.get(id) === entry)
