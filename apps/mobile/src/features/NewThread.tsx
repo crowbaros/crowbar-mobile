@@ -49,7 +49,7 @@ export function New({ navigation }: Screen<"New">) {
     newThreadChoices(projects, instances, selection);
   // What was offered before keeps the chip in place while the choices arrive, and only then.
   const likely = newThreadChoices(projects, choicesLoading ? names : instances, selection);
-  const files = useAttachments("new");
+  const files = useAttachments("new", { thread: null, instance: instance?.id ?? null });
   // From the tap on, what the message is addressed with stays as it is.
   const sending = newThread === "sending";
   // Files can take minutes to go up, and the person can leave or go on writing meanwhile.

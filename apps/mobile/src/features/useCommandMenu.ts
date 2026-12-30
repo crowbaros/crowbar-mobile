@@ -118,7 +118,7 @@ export function useCommandMenu({
   }
 
   return {
-    note: usable && !staged.quotes ? commandNote(list?.commands ?? none, draft) : undefined,
+    note: usable ? commandNote(list?.commands ?? none, draft, staged) : undefined,
     completion: {
       menu:
         word && (rows.length > 0 || note)

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, FlatList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { readSelection, UnsupportedVersion } from "@crowbar/client-runtime";
@@ -60,12 +60,25 @@ export function useAccessProblem() {
   return live ? undefined : "Reconnect to your machine to change this.";
 }
 
+/** An upload can take minutes. A message without one is gone before this could be read. */
+function useUploadProblem(draft: string) {
+  const { outbox } = useAccess().machine;
+  const uploading = useSyncExternalStore(
+    outbox.subscribe,
+    () => outbox.get(draft)?.status === "uploading",
+  );
+  return uploading
+    ? "Your message’s files are still uploading. You can change this once it has gone out, or if you cancel sending."
+    : undefined;
+}
+
 function ThreadChoices({ thread }: { readonly thread: Thread }) {
   const { machine } = useAccess();
   const latest = useLatestTurn(thread.id);
   const choices = useChoices(thread.project, thread.id, true);
   const { changes, change } = useThreadChange(thread.id);
   const accessProblem = useAccessProblem();
+  const uploadProblem = useUploadProblem("thread:" + thread.id);
   const underWay = change?.status === "changing" ? change : null;
   const changing = underWay?.choice ?? null;
   const running = thread.working || latest?.state === "running";
@@ -80,7 +93,7 @@ function ThreadChoices({ thread }: { readonly thread: Thread }) {
         underWay?.step === "checking"
           ? changeUnderWay(choices.names, thread, underWay)
           : (accessProblem ??
-            (running ? "Lever can change this once the current turn ends." : undefined))
+            (running ? "Lever can change this once the current turn ends." : uploadProblem))
       }
       disabled={changing !== null || change?.status === "sending"}
       gone={choices.instances.length > 0 && Boolean(thread.instance)}
@@ -101,7 +114,8 @@ function NewThreadChoices() {
   const selection = readSelection(drafts);
   const project = projects.some((p) => p.id === selection.project) ? selection.project : null;
   const choices = useChoices(project, null, true);
-  const locked = useAccessProblem();
+  const accessProblem = useAccessProblem();
+  const uploadProblem = useUploadProblem("new");
   const inUse = newThreadUse(projects, choices.known, selection);
 
   return (
@@ -110,7 +124,7 @@ function NewThreadChoices() {
       inUse={inUse}
       changing={null}
       error=""
-      locked={locked}
+      locked={accessProblem ?? uploadProblem}
       disabled={sending}
       gone={choices.instances.length > 0 && selection.harness !== null}
       moveHint={(name) => `Choose a model to start with ${name}.`}

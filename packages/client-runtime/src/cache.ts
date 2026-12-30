@@ -1,6 +1,6 @@
 import { Cursor, Feature, Machine, Snapshot, V1Scopes, Turn } from "@crowbar/contracts";
 import type { Registration } from "./auth.ts";
-import { ordered, turnKey, type View } from "./view.ts";
+import { isUnderWay, ordered, turnKey, type View } from "./view.ts";
 
 export interface SQLite {
   run(sql: string, ...args: string[]): void;
@@ -14,7 +14,7 @@ function recent(turns: Turn[]) {
     .filter((turn) => {
       const count = kept.get(turn.thread) ?? 0;
       kept.set(turn.thread, count + 1);
-      return count < 20 || turn.state === "running";
+      return count < 20 || isUnderWay(turn);
     })
     .reverse();
 }

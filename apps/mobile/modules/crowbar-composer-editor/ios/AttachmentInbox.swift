@@ -83,8 +83,13 @@ final class AttachmentInbox {
     }
   }
 
-  /// Copies left by a run of the app that ended in between.
-  static func removeLeftovers() { try? FileManager.default.removeItem(at: incoming) }
+  /// Copies left by a run of the app that ended in between. UIKit keeps those of its document picker
+  /// in a folder of its own.
+  static func removeLeftovers() {
+    let picked = FileManager.default.temporaryDirectory.appendingPathComponent(
+      (Bundle.main.bundleIdentifier ?? "") + "-Inbox", isDirectory: true)
+    for folder in [incoming, picked] { try? FileManager.default.removeItem(at: folder) }
+  }
 
   func take(_ id: String, machine: String, room: AttachmentRoom) async -> [[String: Any]] {
     var images = room.images

@@ -119,7 +119,11 @@ export function insertion(text: string, { from, to }: Word, command: Command) {
 }
 
 /** What the draft's own command still takes, or why it would not run. */
-export function commandNote(commands: readonly Command[], draft: string): string | undefined {
+export function commandNote(
+  commands: readonly Command[],
+  draft: string,
+  { quotes }: Staged,
+): string | undefined {
   const head = /^\s*([/$]\S+)(\s?)/.exec(draft);
   if (!head) return undefined;
   const [start, name, space] = head;
@@ -127,6 +131,7 @@ export function commandNote(commands: readonly Command[], draft: string): string
   if (!command) return undefined;
   const rest = draft.slice(start.length).trim();
   const { kind, hint } = command;
+  if (quotes) return kind === "skill" ? undefined : `With a quote, ${name} goes out as plain text.`;
   if (rest && (kind === "compact" || kind === "context" || kind === "limits"))
     return `${name} works only as the whole message.`;
   if (rest && (kind === "planning" || kind === "speed"))

@@ -40,7 +40,7 @@ export function ThreadComposer({
   const key = "thread:" + id;
   const text = useMachineValue((state) => state.drafts.get(key) ?? "");
   const unsaved = useMachineValue((state) => state.unsavedDrafts.has(key));
-  const files = useAttachments(key, forgetError);
+  const files = useAttachments(key, { thread: id, instance: null }, forgetError);
   const current = instances.find((i) => i.id === thread.instance);
   const gone = instances.length > 0 && Boolean(thread.instance) && !current;
 

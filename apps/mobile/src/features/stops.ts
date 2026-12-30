@@ -8,9 +8,10 @@ import {
 import { announcePoliteHint } from "../layout/platform";
 import { useAccess, useMachineValue } from "../layout/session";
 import { openingWords } from "./content";
+import { ownWords } from "./messageParts";
 
 const named = (text: string) => {
-  const words = openingWords(text);
+  const words = openingWords(ownWords(text));
   return words ? `“${words}”` : "A message";
 };
 

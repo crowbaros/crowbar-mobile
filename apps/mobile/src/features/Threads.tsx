@@ -307,13 +307,13 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     }
   }, [machine, id, auto, live, focused, foreground, operate, thread?.unread, shouldMarkSeen]);
 
-  function stop(turn: string) {
+  function stop(turn: string, rest?: "rest") {
     engage();
     void run(
       async () => {
         await stops.stopThread(id, turn);
       },
-      "Could not confirm that the turn was stopped. Check the thread before you stop it again.",
+      `Could not confirm that ${rest ? "all work" : "the turn"} was stopped. Check the thread before you stop it again.`,
       "stop",
     );
   }

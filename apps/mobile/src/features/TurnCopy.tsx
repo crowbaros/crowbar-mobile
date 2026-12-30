@@ -5,6 +5,7 @@ import { clipboard, CopyControl, useCopy, type PendingCopy } from "../components
 import { useTheme } from "../design/tokens";
 import { openingWords, type TurnText } from "./content";
 import { useWholeText, type TurnRef } from "./disclosures";
+import { ownWords } from "./messageParts";
 
 /** Text to copy. It names its `source` when the host may have sent only the start of it. */
 export type CopySource =
@@ -48,7 +49,7 @@ export function useTextCopy(turn: TurnRef, source: CopySource, noun: "message" |
   }
 
   const title = `Copy ${noun}`;
-  const words = openingWords(source.text);
+  const words = openingWords(noun === "message" ? ownWords(source.text) : source.text);
   return {
     title,
     label: words ? `${title}, ${words}` : title,

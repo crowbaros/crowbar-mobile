@@ -5,6 +5,7 @@ import {
   MOST_IMAGES,
   stagedKey,
   type AttachmentSource,
+  type CommandPlace,
   type Staged,
 } from "@crowbar/client-runtime";
 import type { MenuItem, TrayItem } from "../components/ui";
@@ -55,11 +56,13 @@ export function sayBusy(title: string, mode: "Light" | "Dark") {
 /** What a draft carries besides its text, ready for the composer that shows it. */
 export function useAttachments(
   key: string,
+  /** Whose commands a draft can name. */
+  place: CommandPlace,
   /** The person adds something, so what failed before it is old news. */
   onAdd?: () => void,
 ) {
   const { machine, operate } = useAccess();
-  const { outbox } = machine;
+  const { outbox, commands } = machine;
   const { mode } = useTheme();
   const { closeInspectorAndRun } = useWorkspaceLayout();
   const supported = useMachineValue((state) => state.registration.features.includes("attachments"));
@@ -68,16 +71,22 @@ export function useAttachments(
   const outgoing = useSyncExternalStore(outbox.subscribe, () => outbox.get(key));
   const unconfirmed = useMachineValue(() => outbox.unconfirmed(key));
 
+  const held = useSyncExternalStore(commands.subscribe, () => outbox.heldBack(key, place));
+
   const status = outgoing?.status;
   const locked = status === "adding" || status === "uploading" || status === "sending";
-  const blocked = staged.length > 0 && !supported;
+  const unsupported = staged.length > 0 && !supported;
+  const problem = outgoing?.status === "problem" ? outgoing.message : undefined;
+  // What ended an upload says it already.
+  const reason = unsupported ? UNSUPPORTED : held === problem ? undefined : held;
   const under = status === "adding" ? "Adding…" : status === "uploading" ? "Uploading…" : undefined;
   const hint =
     outgoing?.status === "uploading"
       ? `${under} ${Math.floor((100 * outgoing.sent) / outgoing.total)}%`
-      : (under ?? (blocked ? UNSUPPORTED : undefined));
+      : (under ?? reason);
   // Without the share that is done, which would be said over and over.
   useAnnounced(under);
+  useAnnounced(under || unsupported ? undefined : reason);
 
   async function added(work: Promise<void>) {
     onAdd?.();
@@ -174,7 +183,7 @@ export function useAttachments(
     hint,
     /** The host may have what this draft says. It stays beside any other problem. */
     unconfirmed,
-    problem: outgoing?.status === "problem" ? outgoing.message : undefined,
-    blocked,
+    problem,
+    blocked: unsupported || held !== undefined,
   };
 }
