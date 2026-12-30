@@ -95,7 +95,8 @@ export function ThreadRow({
                 icon: (
                   <HarnessMark kind={details.mark?.kind} name={harness} size={14} tone="muted" />
                 ),
-                label: `on ${harness}`,
+                // The subtitle says it when it names the harness.
+                label: namesHarness ? undefined : `on ${harness}`,
               }
             : undefined
         }

@@ -1251,6 +1251,7 @@ export const scenarios: readonly Scenario[] = [
 
       driver.fill(findRef(taken, /^Reply$/, isEditableNode), "");
       const cleared = snapshotInPreview(driver, "timeline", "light");
+      assertTextAbsent(cleared, /^Now add the night buses/, "suggestion-cleared");
       assertTextAbsent(cleared, offer, "suggestion-stays-away");
     },
   },

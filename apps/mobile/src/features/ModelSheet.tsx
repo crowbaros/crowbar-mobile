@@ -281,7 +281,7 @@ function Choices({
         </View>
       </View>
       <ScrollView
-        style={{ flexGrow: 0, maxHeight: "50%" }}
+        style={{ flexGrow: 0, maxHeight: "60%" }}
         contentContainerStyle={{
           paddingHorizontal: spacing.lg,
           paddingTop: spacing.sm,

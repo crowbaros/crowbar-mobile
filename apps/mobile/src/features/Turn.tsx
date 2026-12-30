@@ -81,7 +81,7 @@ export function TurnView({
             />
           )}
         </UserMessage>
-        {sent ? <MessageNote spoken={`Sent at ${sent}`}>{sent}</MessageNote> : null}
+        {sent ? <MessageNote spoken={`Sent ${sent}`}>{sent}</MessageNote> : null}
       </View>
       {hasAgentContent && (
         <View

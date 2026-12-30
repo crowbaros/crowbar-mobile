@@ -171,7 +171,7 @@ export function ListRow({
   readonly title: string;
   readonly subtitle?: string;
   /** Goes before the subtitle, on its first line. */
-  readonly mark?: { readonly icon: ReactNode; readonly label: string };
+  readonly mark?: { readonly icon: ReactNode; readonly label?: string };
   /** The title is still being written. */
   readonly titling?: boolean;
   readonly meta?: ReactNode;

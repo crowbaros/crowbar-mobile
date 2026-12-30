@@ -83,7 +83,7 @@ function compactingThread() {
           state: "running",
           rows: [
             step("spring", "Compared January to June", "All departures match"),
-            compaction("now", "running", now - 42),
+            { ...compaction("now", "running", now - 42), at: 23 },
           ],
           details: turnDetails({ started: now - 754 }),
         },
