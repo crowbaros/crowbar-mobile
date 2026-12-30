@@ -7,6 +7,7 @@ import {
   Ticket,
   requiredScope,
   type ExchangeRequest,
+  type Feature,
   type PublicKey,
   type Scope,
 } from "@crowbar/contracts";
@@ -18,6 +19,8 @@ export type Registration = {
   name: string;
   origin: string;
   scopes: string[];
+  /** What this host and the app both know beyond plain v1. */
+  features: Feature[];
 };
 type Key = { handle: string; jwk: PublicKey };
 type Credentials = { origin: string; key: Key; session: Session };
@@ -165,6 +168,7 @@ export function parsePairing(input: Pairing): {
 }
 
 const scopes: Scope[] = ["lever:read", "lever:operate", "lever:secrets"];
+const features: Feature[] = ["commands", "diffs", "attachments"];
 const timeouts: Partial<Record<Request["type"], number>> = { choices: 25_000, read_image: 60_000 };
 const encode = (data: object) =>
   base64urlnopad.encode(new TextEncoder().encode(JSON.stringify(data)));
@@ -226,9 +230,11 @@ export class Auth {
     const jkt = await this.platform.digest(JSON.stringify({ crv: "P-256", kty: "EC", x, y }));
     if (jkt !== session.cnf.jkt || session.scopes.some((s) => !scopes.includes(s)))
       return invalid();
-    const data = await this.post(creds, "auth/negotiate", {
-      versions: ["v1"],
-      scopes,
+    const offer = { versions: ["v1"], scopes };
+    const data = await this.post(creds, "auth/negotiate", { ...offer, features }).catch((error) => {
+      // Hosts from before features refuse the field.
+      if (!(error instanceof AuthError) || error.status !== 400) throw error;
+      return this.post(creds, "auth/negotiate", offer);
     });
     const result = Capabilities.safeParse(data);
     if (!result.success) return invalid();
@@ -239,7 +245,13 @@ export class Auth {
       capabilities.scopes.some((s) => !session.scopes.includes(s))
     )
       throw new AuthError(403);
-    return { ...capabilities.machine, origin, scopes: capabilities.scopes };
+    const agreed = capabilities.features ?? [];
+    return {
+      ...capabilities.machine,
+      origin,
+      scopes: capabilities.scopes,
+      features: features.filter((feature) => agreed.includes(feature)),
+    };
   }
 
   async pair(

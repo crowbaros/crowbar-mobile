@@ -1,8 +1,10 @@
 import {
   Frame,
+  requiredFeature,
   requiredScope,
   type Cursor,
   type Changes,
+  type Feature,
   type Turn,
   type Reply,
   type Request,
@@ -129,6 +131,8 @@ export class MachineClient {
   private active = false;
   private removed = false;
   private offline: Turn[];
+  /** The features this view was read with. A resumed stream doesn't fill in what others add. */
+  private viewFeatures: readonly Feature[];
   private visible: MachineState;
   private indexed?: {
     readonly turns: readonly Turn[];
@@ -161,8 +165,9 @@ export class MachineClient {
     private readonly cache: Cache,
     private readonly auth: Connection,
   ) {
-    const { offline, ...view } = cache.load(registration.id);
+    const { offline, features, ...view } = cache.load(registration.id);
     this.offline = offline;
+    this.viewFeatures = features;
     this.state = {
       registration,
       transport: "offline",
@@ -323,6 +328,15 @@ export class MachineClient {
     if (restart) this.start();
   }
 
+  private featuresChanged() {
+    const { features } = this.state.registration;
+    const { viewFeatures } = this;
+    return (
+      features.length !== viewFeatures.length ||
+      features.some((feature) => !viewFeatures.includes(feature))
+    );
+  }
+
   private terminal() {
     return this.state.transport === "revoked" || this.state.transport === "unsupported";
   }
@@ -429,6 +443,7 @@ export class MachineClient {
       if (generation !== this.generation) return;
       this.cache.register(registration);
       this.update({ registration });
+      if (this.featuresChanged()) this.update({ cursor: null });
       const socket = await this.auth.socket(registration);
       socket.onerror = socket.onclose = () => this.fail(generation);
       if (generation !== this.generation) {
@@ -564,7 +579,13 @@ export class MachineClient {
     this.checkpoint = undefined;
     let cacheFailed = false;
     try {
-      this.cache.save(this.state.registration.id, cursor, snapshot, this.offline);
+      this.cache.save(
+        this.state.registration.id,
+        cursor,
+        snapshot,
+        this.offline,
+        this.viewFeatures,
+      );
     } catch {
       cacheFailed = true;
     }
@@ -609,7 +630,10 @@ export class MachineClient {
         snapshot = mergeTurns({ ...snapshot, turns: history }, snapshot.turns);
       }
       const current = new Set(snapshot.turns.map(turnKey));
-      const previous = mergeTurns({ ...snapshot, turns: this.offline }, this.state.snapshot.turns);
+      const previous = this.featuresChanged()
+        ? { turns: [] }
+        : mergeTurns({ ...snapshot, turns: this.offline }, this.state.snapshot.turns);
+      this.viewFeatures = this.state.registration.features;
       this.offline = previous.turns.filter(
         (turn) => turn.state !== "running" && ids.has(turn.thread) && !current.has(turnKey(turn)),
       );
@@ -651,7 +675,7 @@ export class MachineClient {
       this.offline = this.offline.filter((turn) => !event.removed.includes(turn.thread));
       for (const thread of event.removed) this.bridged.delete(thread);
     }
-    if (event.type === "answer_delta" || event.type === "turn" || event.type === "turn_changes") {
+    if (event.type !== "projects" && event.type !== "threads") {
       this.checkpoint ??= setTimeout(() => this.flush(), 350);
       this.update({
         snapshot,
@@ -670,6 +694,9 @@ export class MachineClient {
     const { sync, registration } = this.state;
     if (sync !== "live") throw new Error("Wait for this machine to reconnect.");
     if (!registration.scopes.includes(requiredScope(request))) throw new AuthError(403);
+    const feature = requiredFeature(request);
+    if (feature && !registration.features.includes(feature))
+      throw new Error("Update CrowbarOS on this machine to use this.");
     const generation = this.generation;
     const revision = this.revision;
     const staleHistory = () => request.type === "turns" && revision !== this.revision;

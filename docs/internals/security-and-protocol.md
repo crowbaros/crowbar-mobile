@@ -35,6 +35,14 @@ These rest on `patches/react-native-enriched-markdown@1.2.0.patch`, because upst
 
 **Never allow that package's install script.** It downloads tree-sitter grammars from npm by version with no hash to check them against, and they would be compiled into the app. Highlighting uses `@codemirror/legacy-modes` instead, pinned by the lockfile like any other dependency.
 
+## Host features
+
+Hosts update separately from the app, so each addition to `v1` is a named feature that both ends agree on whenever they connect (`Feature` in `packages/contracts`, the list the app reads in `packages/client-runtime/src/auth.ts`).
+
+- **Name a feature only once the decoder reads all of it.** The host then sends its fields and events, and our schemas are strict, so one unknown field ends the connection.
+- **`registration.features` decides whether a control exists.** Without the feature the control is absent, not disabled. `MachineClient.request` also refuses to send such a request.
+- **A saved view remembers the features it was read with.** When they change, its cursor is dropped and a fresh snapshot replaces it together with the saved turns, because a resumed stream never fills in the new fields of records it already sent.
+
 ## Preview build isolation
 
 - The scripted simulator preview (`apps/mobile/src/preview/`) is gated on `APP_VARIANT !== "production"` and `EXPO_PUBLIC_CROWBAR_PREVIEW === "1"`.
@@ -43,9 +51,9 @@ These rest on `patches/react-native-enriched-markdown@1.2.0.patch`, because upst
 
 ## Keeping v1 fixtures pinned to `crowbaros`
 
-CI compares the three files in `packages/contracts/fixtures/v1/` (`auth.json`, `lever.json`, `protocol.json`) byte-for-byte against a pinned `crowbaros` commit. When updating the protocol:
+CI compares every file in `packages/contracts/fixtures/v1/` byte-for-byte against a pinned `crowbaros` commit: `auth.json`, `lever.json` and `protocol.json` for plain `v1`, and one file per host feature the app reads. When updating the protocol:
 
-1. Copy all three JSON files from the same `crowbaros` commit under `libs/crowbar-protocol/fixtures/remote/v1/`.
+1. Copy all of them from the same `crowbaros` commit under `libs/crowbar-protocol/fixtures/remote/v1/`.
 2. Update the pinned commit SHA in both `.github/workflows/ci.yml` and `README.md` in the same PR.
 3. Update `packages/contracts/src/`, `packages/client-runtime/src/`, and `docs/internals/lever-parity.md` (moving resolved items out of _Known v1 protocol gaps_).
 4. Keep local hostnames, Tailscale addresses, device IDs, signing identities, and pairing grants out of Git and shared PR evidence.

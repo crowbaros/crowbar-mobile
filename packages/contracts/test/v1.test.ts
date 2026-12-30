@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { z } from "zod";
+import attachments from "../fixtures/v1/attachments.json" with { type: "json" };
 import auth from "../fixtures/v1/auth.json" with { type: "json" };
+import commands from "../fixtures/v1/commands.json" with { type: "json" };
+import diffs from "../fixtures/v1/diffs.json" with { type: "json" };
+import features from "../fixtures/v1/features.json" with { type: "json" };
 import lever from "../fixtures/v1/lever.json" with { type: "json" };
 import protocol from "../fixtures/v1/protocol.json" with { type: "json" };
 import {
@@ -30,6 +34,7 @@ import {
   TurnId,
   V1Scopes,
   compareThreads,
+  requiredFeature,
   requiredScope,
 } from "../src/index.ts";
 
@@ -57,9 +62,9 @@ test("every host example round-trips through its v1 schema", () => {
   });
   const operations = z.strictObject({
     requests: z.strictObject({
-      "lever:read": z.array(Request),
-      "lever:operate": z.array(Request),
-      "lever:secrets": z.array(Request),
+      "lever:read": z.array(Request).optional(),
+      "lever:operate": z.array(Request).optional(),
+      "lever:secrets": z.array(Request).optional(),
     }),
     replies: z.array(Reply),
     events: z.array(Event),
@@ -67,11 +72,20 @@ test("every host example round-trips through its v1 schema", () => {
 
   assert.deepEqual(authExamples.parse(auth), auth);
   assert.deepEqual(streams.parse(protocol), protocol);
-  assert.deepEqual(operations.parse(lever), lever);
-  for (const [scope, requests] of Object.entries(lever.requests)) {
-    for (const request of requests) {
-      assert.equal(requiredScope(Request.parse(request)), scope);
-      assert.equal(Request.safeParse({ ...request, surface: true }).success, false);
+  assert.deepEqual(
+    z.strictObject({ negotiate: Negotiate, capabilities: Capabilities }).parse(features),
+    features,
+  );
+  for (const [feature, examples] of Object.entries({ v1: lever, attachments, commands, diffs })) {
+    assert.deepEqual(operations.parse(examples), examples);
+    for (const [scope, requests] of Object.entries(examples.requests)) {
+      for (const example of requests) {
+        const request = Request.parse(example);
+        assert.equal(requiredScope(request), scope);
+        const plain = feature === "v1" || (request.type === "send" && !request.uploads);
+        assert.equal(requiredFeature(request), plain ? undefined : feature);
+        assert.equal(Request.safeParse({ ...example, surface: true }).success, false);
+      }
     }
   }
 });

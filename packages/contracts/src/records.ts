@@ -87,15 +87,35 @@ export const TextSource = z.discriminatedUnion("type", [
 export type TextSource = z.infer<typeof TextSource>;
 export const State = z.enum(["running", "done", "stopped", "failed", "interrupted"]);
 export type State = z.infer<typeof State>;
-export const Work = z.strictObject({ id: text, title: text, state: State, preview: text });
+export const Work = z.strictObject({
+  id: text,
+  title: text,
+  state: State,
+  preview: text,
+  /** It runs on beside the turn, so it can be stopped by itself. */
+  background: z.boolean().optional(),
+});
 export type Work = z.infer<typeof Work>;
 export const SubagentItem = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("message"), role: text, text }),
   z.strictObject({ type: z.literal("work"), work: Work }),
 ]);
 export type SubagentItem = z.infer<typeof SubagentItem>;
+/** A file sent with a message. A document cannot be read back. */
+export const Attachment = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("image"),
+    image: text,
+    name: optionalText,
+    width: count,
+    height: count,
+  }),
+  z.strictObject({ type: z.literal("document"), name: text, mime_type: text, bytes: count }),
+]);
+export type Attachment = z.infer<typeof Attachment>;
+const attachments = z.array(Attachment).optional();
 export const Row = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("steer"), at: count, text }),
+  z.strictObject({ type: z.literal("steer"), at: count, text, attachments }),
   z.strictObject({ type: z.literal("thought"), at: count, id: text, preview: text }),
   z.strictObject({ type: z.literal("work"), at: count, work: Work }),
   z.strictObject({
@@ -120,7 +140,7 @@ export const QueuedState = z.enum([
   "removed",
 ]);
 export type QueuedState = z.infer<typeof QueuedState>;
-export const Queued = z.strictObject({ id: text, text, state: QueuedState });
+export const Queued = z.strictObject({ id: text, text, state: QueuedState, attachments });
 export type Queued = z.infer<typeof Queued>;
 export const Changes = z.strictObject({
   files: count,
@@ -145,6 +165,7 @@ export const Turn = z.strictObject({
   cut: z.array(TextSource),
   images: z.array(text),
   changes: Changes.nullable().default(null),
+  attachments,
 });
 export type Turn = z.infer<typeof Turn>;
 

@@ -30,7 +30,13 @@ const thread: Thread = {
 
 function state(archived: boolean | undefined, { machine = "desk", snapshotVersion = 1 } = {}) {
   return {
-    registration: { id: machine, name: machine, origin: "https://example.org", scopes: [] },
+    registration: {
+      id: machine,
+      name: machine,
+      origin: "https://example.org",
+      scopes: [],
+      features: [],
+    },
     snapshotVersion,
     snapshot: {
       projects: [],

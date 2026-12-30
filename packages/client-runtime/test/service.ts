@@ -107,6 +107,21 @@ const person = createServer(async (socket) => {
           },
         });
         break;
+      case "waits":
+        write(socket, { reply: op, waits: [] });
+        break;
+      case "commands":
+        write(socket, {
+          reply: op,
+          thread: "t",
+          instance: "h",
+          commands: [{ name: "review", description: "Review the changes" }],
+        });
+        break;
+      case "unqueue":
+        actions.push(op);
+        write(socket, { reply: "ok" });
+        break;
       case "resume":
         write(socket, {
           reply: "resumed",
@@ -127,7 +142,7 @@ const person = createServer(async (socket) => {
         write(socket, { reply: "ok" });
         break;
       default:
-        throw new Error("Unexpected Lever operation");
+        throw new Error("Unexpected Lever operation: " + String(op));
     }
   }
 });
@@ -292,6 +307,23 @@ async function exercise(port: number, db: DatabaseSync) {
     assert.deepEqual(state().snapshot.threads[0].desktop_waiting, ["root_ask", "window_share"]);
     assert.equal((await machine.request({ type: "projects" })).type, "projects");
     assert.deepEqual(await auth.renew(registration), registration);
+    assert.deepEqual(registration.features, ["commands", "diffs", "attachments"]);
+    const listed = await machine.request({ type: "commands", thread: "t", instance: null });
+    assert(listed.type === "commands" && listed.commands.some(({ name }) => name === "review"));
+    await machine.request({ type: "unqueue", thread: "t", queued: "q" });
+    const begun = await machine.request({
+      type: "begin_upload",
+      kind: "document",
+      name: "note.txt",
+      bytes: 2,
+    });
+    assert(begun.type === "upload");
+    const { upload } = begun;
+    const part = { type: "append_upload" as const, upload, offset: 0, data_base64: "SGk=" };
+    const uploaded = { type: "upload", upload, received: 2 };
+    assert.deepEqual(await machine.request(part), uploaded);
+    assert.deepEqual(await machine.request(part), uploaded);
+    await machine.request({ type: "cancel_upload", upload });
     assert.equal(serve.sockets.length, 1);
     write(desktop, { event: "text", thread: "t", turn: 1, text: "B" });
     await waitFor("a streamed answer", () => answer() === "AB");
@@ -326,7 +358,7 @@ async function exercise(port: number, db: DatabaseSync) {
     machine.start();
     await waitFor("cursor replay", () => state().sync === "live" && answer() === "ABC");
     assert.equal(serve.frames[start], "event");
-    assert.deepEqual(actions, ["seen", "mark-unread", "answer-secret"]);
+    assert.deepEqual(actions, ["unqueue", "seen", "mark-unread", "answer-secret"]);
     machine.resume();
     await waitFor(
       "foreground snapshot",
@@ -360,7 +392,7 @@ async function exercise(port: number, db: DatabaseSync) {
     await waitFor("read-only reconnection", () => state().sync === "live");
     assert.equal((await machine.request({ type: "projects" })).type, "projects");
     await assert.rejects(machine.request({ type: "seen", thread: "t" }), { status: 403 });
-    assert.deepEqual(actions, ["seen", "mark-unread", "answer-secret"]);
+    assert.deepEqual(actions, ["unqueue", "seen", "mark-unread", "answer-secret"]);
   } finally {
     machine.stop();
     for (const socket of serve.sockets) socket.terminate();
@@ -379,7 +411,7 @@ async function run() {
     await control({ action: "enable" });
     await exercise(port, db);
     console.log(
-      "crowbar-remote passed pairing, streaming, Seen, private answer, offline cache, replay, foreground resync and revocation with simulated Serve and Lever.",
+      "crowbar-remote passed pairing, features, uploads, streaming, Seen, private answer, offline cache, replay, foreground resync and revocation with simulated Serve and Lever.",
     );
   } finally {
     if (service.pid && service.exitCode === null && !service.signalCode) {

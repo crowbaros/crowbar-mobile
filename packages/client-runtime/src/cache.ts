@@ -1,4 +1,4 @@
-import { Cursor, Machine, Snapshot, V1Scopes, Turn } from "@crowbar/contracts";
+import { Cursor, Feature, Machine, Snapshot, V1Scopes, Turn } from "@crowbar/contracts";
 import type { Registration } from "./auth.ts";
 import { ordered, turnKey, type View } from "./view.ts";
 
@@ -24,30 +24,34 @@ export class Cache {
     db.run(
       "CREATE TABLE IF NOT EXISTS machines (id TEXT PRIMARY KEY, name TEXT NOT NULL, origin TEXT NOT NULL, scopes TEXT NOT NULL, view TEXT)",
     );
+    const columns = db.all("PRAGMA table_info(machines)") as { name: string }[];
+    if (!columns.some(({ name }) => name === "features"))
+      db.run("ALTER TABLE machines ADD COLUMN features TEXT NOT NULL DEFAULT '[]'");
     db.run(
       "CREATE TABLE IF NOT EXISTS drafts (machine TEXT NOT NULL, key TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(machine, key))",
     );
   }
 
-  register({ id, name, origin, scopes }: Registration) {
+  register({ id, name, origin, scopes, features }: Registration) {
     this.db.run(
-      "INSERT INTO machines(id,name,origin,scopes) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,origin=excluded.origin,scopes=excluded.scopes",
+      "INSERT INTO machines(id,name,origin,scopes,features) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,origin=excluded.origin,scopes=excluded.scopes,features=excluded.features",
       id,
       name,
       origin,
       JSON.stringify(scopes),
+      JSON.stringify(features),
     );
   }
 
   list(): Registration[] {
-    const rows = this.db.all("SELECT id,name,origin,scopes FROM machines ORDER BY rowid") as Record<
-      string,
-      string
-    >[];
-    return rows.map(({ id, name, origin, scopes }) => ({
+    const rows = this.db.all(
+      "SELECT id,name,origin,scopes,features FROM machines ORDER BY rowid",
+    ) as Record<string, string>[];
+    return rows.map(({ id, name, origin, scopes, features }) => ({
       ...Machine.parse({ id, name }),
       origin,
       scopes: V1Scopes.parse(JSON.parse(scopes)),
+      features: Feature.array().parse(JSON.parse(features)),
     }));
   }
 
@@ -63,7 +67,7 @@ export class Cache {
     }
   }
 
-  load(id: string): View & { offline: Turn[] } {
+  load(id: string): View & { offline: Turn[]; features: Feature[] } {
     const [row] = this.db.all("SELECT view FROM machines WHERE id=?", id) as {
       view: string | null;
     }[];
@@ -73,6 +77,7 @@ export class Cache {
         return {
           cursor: Cursor.parse(view.cursor),
           offline: Turn.array().parse(view.offline ?? []),
+          features: Feature.array().parse(view.features ?? []),
           snapshot: ordered(Snapshot.parse(view.snapshot)),
         };
       } catch {
@@ -82,14 +87,23 @@ export class Cache {
     return {
       cursor: null,
       offline: [],
+      features: [],
       snapshot: { threads: [], projects: [], turns: [] },
     };
   }
 
-  save(id: string, cursor: Cursor, snapshot: Snapshot, offline: Turn[] = []) {
+  /** `features` are the ones the host sent this view with. */
+  save(
+    id: string,
+    cursor: Cursor,
+    snapshot: Snapshot,
+    offline: Turn[] = [],
+    features: readonly Feature[] = [],
+  ) {
     const refreshed = offline.length ? new Set(snapshot.turns.map(turnKey)) : undefined;
     const view = JSON.stringify({
       cursor,
+      features,
       offline: refreshed ? recent(offline.filter((turn) => !refreshed.has(turnKey(turn)))) : [],
       snapshot: { ...snapshot, turns: recent(snapshot.turns) },
     });

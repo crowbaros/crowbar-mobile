@@ -31,9 +31,9 @@ pnpm exec tsx scripts/check-ios-bundle.ts
 CI runs these checks on Linux. The bundle check verifies that production
 excludes simulator samples even with the preview flag set.
 
-CI also compares the three v1 fixtures with
-[CrowbarOS 993242fe40](https://github.com/crowbaros/crowbaros/tree/993242fe405ef1bc26e562c77cf6a2be14bf1d2c/libs/crowbar-protocol/fixtures/remote/v1).
-For a protocol update, copy the three JSON files from the same revision
+CI also compares the v1 fixtures and those of the features the app reads with
+[CrowbarOS 761d06e011](https://github.com/crowbaros/crowbaros/tree/761d06e0118d7719e78d5e59745db83fda5c9bc3/libs/crowbar-protocol/fixtures/remote/v1).
+For a protocol update, copy every JSON file from the same revision
 and update the pinned checkout in [CI](.github/workflows/ci.yml) and
 this link together.
 

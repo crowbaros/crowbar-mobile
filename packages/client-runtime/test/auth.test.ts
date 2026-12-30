@@ -105,6 +105,7 @@ test("pair, reopen, renew, request and upgrade sign each target with one key and
     ...machine,
     origin,
     scopes: session.scopes,
+    features: [],
   });
   const reopened = new Auth(platform);
   assert.deepEqual(await reopened.renew(registration), registration);
@@ -285,6 +286,34 @@ test("a refused reply is dropped with its connection, so its body stops arriving
   });
   assert.deepEqual(await post(origin + "/api/v1/lever/request", {}), { status: 503, text: "" });
   assert.ok(signal?.aborted);
+});
+
+test("features are the ones both ends know, and a host from before them still connects", async () => {
+  const { platform, auth, capabilities } = server();
+  const { post } = platform;
+  const offers: Record<string, unknown>[] = [];
+  let status = 200;
+  platform.post = async (url, headers, body) => {
+    if (url.endsWith("/negotiate")) {
+      const offer = JSON.parse(body!);
+      offers.push(offer);
+      if ("features" in offer && status !== 200) return { status, text: "" };
+    }
+    return post(url, headers, body);
+  };
+  Object.assign(capabilities, { features: ["details", "diffs", "commands"] });
+  const registration = await auth.pair(manual);
+  assert.deepEqual(registration.features, ["commands", "diffs"]);
+  status = 400;
+  Object.assign(capabilities, { features: undefined });
+  assert.deepEqual((await auth.renew(registration)).features, []);
+  assert.deepEqual(
+    offers.map((offer) => "features" in offer),
+    [true, true, false],
+  );
+  status = 503;
+  await assert.rejects(auth.renew(registration), { status: 503 });
+  assert.equal(offers.length, 4);
 });
 
 test("a negotiated unsupported version stops retries, including on foreground", async (t) => {
