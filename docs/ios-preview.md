@@ -16,26 +16,27 @@ pnpm ios:preview show stream dark
 
 Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-dev://preview/busy/dark/held`) lets a running turn say half of its text at once and then stand still, and gives `reconnecting` no answer. Tap Reply to raise the keyboard. Settings changes the app theme independently of the simulator’s appearance. The preview defaults to Light. Ctrl+C in the first terminal closes Metro and its tunnel.
 
-| Scene                                           | What to check                                                                                       |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `threads`, `empty`                              | Project groups, unread status, Current and Archived, an empty list                                  |
-| `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                                    |
-| `work`                                          | A long run of steps folded into one row, a failure in it, and long output that loads in pages       |
-| `commands`                                      | Commands and skills above the composer once you tap Reply, and picking one into the draft           |
-| `model`                                         | The sheet for harness, model, effort and mode, over its thread                                      |
-| `stream`                                        | Streaming text, steering, stopping and completion                                                   |
-| `markdown`, `markdown-stream`                   | Every Markdown element, code in several languages, refused links, and the same text while streaming |
-| `images`                                        | Turn images of many shapes, slow, failing and damaged ones, the full-screen viewer                  |
-| `outcomes`, `queued`                            | Turns that stopped, failed or were interrupted, queued messages, and copying text the host cut      |
-| `changes`, `changes-long`                       | Diffs of every kind, one that fails once, and as many changed lines as the host keeps for a turn    |
-| `busy`                                          | A long answer to read back in, with thoughts, a subagent, a steer and queued messages               |
-| `background`, `activity`, `background-held`     | Stopping a background command, one that won’t stop, taking back a message, a held queue             |
-| `full-access`                                   | A thread that runs commands without asking                                                          |
-| `permission`, `question`, `private`, `desktop`  | Decisions, custom answers, masked dummy input and desktop-only requests                             |
-| `prompts`, `questions`, `approval`              | Several requests at once, a long set of questions, and a long command in the middle of a turn       |
-| `private-retry`                                 | A private answer that fails once                                                                    |
-| `offline`, `reconnecting`, `error`, `read-only` | Cached turns, navigation bar status, Reconnect, Retry and restricted controls                       |
-| `settings`, `new`, `pair`, `catalog`            | Appearance, starting a local conversation, unpaired screen and the design-system Component Catalog  |
+| Scene                                           | What to check                                                                                         |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `threads`, `empty`                              | Project groups, unread status, Current and Archived, an empty list                                    |
+| `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                                      |
+| `work`                                          | A long run of steps folded into one row, a failure in it, and long output that loads in pages         |
+| `commands`                                      | Commands and skills above the composer once you tap Reply, and picking one into the draft             |
+| `model`                                         | The sheet for harness, model, effort and mode, over its thread                                        |
+| `stream`                                        | Streaming text, steering, stopping and completion                                                     |
+| `markdown`, `markdown-stream`                   | Every Markdown element, code in several languages, refused links, and the same text while streaming   |
+| `images`                                        | Turn images of many shapes, slow, failing and damaged ones, the full-screen viewer                    |
+| `attachments`                                   | Images, files and quotes in sent messages, and a draft with one of each whose first upload is refused |
+| `outcomes`, `queued`                            | Turns that stopped, failed or were interrupted, queued messages, and copying text the host cut        |
+| `changes`, `changes-long`                       | Diffs of every kind, one that fails once, and as many changed lines as the host keeps for a turn      |
+| `busy`                                          | A long answer to read back in, with thoughts, a subagent, a steer and queued messages                 |
+| `background`, `activity`, `background-held`     | Stopping a background command, one that won’t stop, taking back a message, a held queue               |
+| `full-access`                                   | A thread that runs commands without asking                                                            |
+| `permission`, `question`, `private`, `desktop`  | Decisions, custom answers, masked dummy input and desktop-only requests                               |
+| `prompts`, `questions`, `approval`              | Several requests at once, a long set of questions, and a long command in the middle of a turn         |
+| `private-retry`                                 | A private answer that fails once                                                                      |
+| `offline`, `reconnecting`, `error`, `read-only` | Cached turns, navigation bar status, Reconnect, Retry and restricted controls                         |
+| `settings`, `new`, `pair`, `catalog`            | Appearance, starting a local conversation, unpaired screen and the design-system Component Catalog    |
 
 ## Automated layout audit and scripted scenarios
 
