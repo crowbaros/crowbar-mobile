@@ -22,7 +22,7 @@ import {
   type Registration,
 } from "./auth.ts";
 import type { Cache } from "./cache.ts";
-import { CommandCatalog } from "./commands.ts";
+import { CommandCatalog, type CommandPlace } from "./commands.ts";
 import { RefusedError } from "./errors.ts";
 import {
   newThreadChoices,
@@ -226,6 +226,9 @@ export class MachineClient {
   private summaries = new Map<string, { sequence: string; summary: Changes }>();
   /** The newest read of each page, for others to join. */
   private reads = new Map<string, Promise<string | undefined>>();
+  /** What each harness runs, from the newest choices of this host's run. */
+  private programs = new Map<string, { kind: string | undefined; at: bigint; asked: number }>();
+  private asked = 0;
   /** Every read that is out. Each needs the summaries that came since it began. */
   private pages = new Set<Promise<string | undefined>>();
   readonly outbox: Outbox;
@@ -739,6 +742,7 @@ export class MachineClient {
       if (this.state.cursor?.epoch === cursor.epoch && !reached(cursor, this.state.cursor))
         return this.resync();
       this.invalidateReads();
+      if (this.state.cursor?.epoch !== cursor.epoch) this.programs.clear();
       this.probeId++;
       this.changed.clear();
       this.awaitingSnapshot = false;
@@ -885,6 +889,7 @@ export class MachineClient {
     const staleHistory = () => request.type === "turns" && revision !== this.revision;
     const copied = this.copiedBy(request);
     if (copied !== null) this.rememberCopy(copied);
+    const asked = ++this.asked;
     try {
       const reply = await this.auth.request(registration, request, signal);
       if (staleHistory()) throw new Error("History changed. Try again.");
@@ -894,6 +899,15 @@ export class MachineClient {
       if ("cursor" in reply && reply.cursor.epoch !== this.state.cursor?.epoch) {
         this.resync();
         throw new Error("The machine restarted. Try again once connected.");
+      }
+      if (reply.type === "choices") {
+        const at = BigInt(reply.cursor.sequence);
+        for (const { id, mark } of reply.instances) {
+          // Requests and replies can overtake each other, and an ID can get another program.
+          const known = this.programs.get(id);
+          if (!known || at > known.at || (at === known.at && asked > known.asked))
+            this.programs.set(id, { kind: mark?.kind, at, asked });
+        }
       }
       // While it is being made, the next request tells.
       if (copied !== null && reply.type !== "preparing") this.actions.copiesChanged(copied);
@@ -909,6 +923,14 @@ export class MachineClient {
         this.fail(generation, error);
       throw error;
     }
+  }
+
+  /** Such as `codex`. Undefined where the host has not said it, as for a harness that is off. */
+  programOf({ thread, instance }: CommandPlace): string | undefined {
+    const known = this.state.snapshot.threads.find(({ id }) => id === thread);
+    const harness = known ? known.instance : instance;
+    // The host can take a second to name the program of a harness that was just added.
+    return known?.details?.mark?.kind ?? (harness ? this.programs.get(harness)?.kind : undefined);
   }
 
   /** Joins a read of the same page that is under way, unless `anew` asks for what is true from now. */

@@ -299,7 +299,7 @@ type Attempt = {
 
 type Machine = Pick<
   MachineClient,
-  "request" | "getState" | "subscribe" | "draft" | "draftUnsaved" | "commands"
+  "request" | "getState" | "subscribe" | "draft" | "draftUnsaved" | "commands" | "programOf"
 >;
 
 /**
@@ -401,13 +401,14 @@ export class Outbox {
     this.end(attempt, refusal(taken));
   }
 
-  /** Why the draft can't go out with its files, by its text and whatever list is at hand. */
+  /** Why the draft can't go out with its files, by its text and what is known of the harness. */
   heldBack(key: string, place: CommandPlace): string | undefined {
     const staged = this.staged(key);
     // The host reads a message with a quote as prose.
     if (!staged.some(isFile) || !staged.every(isFile)) return undefined;
     const text = this.machine.getState().drafts.get(key) ?? "";
-    return heldBack(text, this.machine.commands.get(place)?.commands);
+    const { commands } = this.machine;
+    return heldBack(text, commands.get(place)?.commands, this.machine.programOf(place));
   }
 
   quote(key: string, passage: string): "added" | "busy" | "refused" {

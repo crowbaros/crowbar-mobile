@@ -2,7 +2,7 @@ import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { setImmediate as flush } from "node:timers/promises";
-import { Thread, type Reply, type Request } from "@crowbar/contracts";
+import { Thread, type Instance, type Reply, type Request } from "@crowbar/contracts";
 import lever from "../../contracts/fixtures/v1/lever.json" with { type: "json" };
 import { AuthError, Cache, Client, type Registration } from "../src/index.ts";
 import { sampleFile, sampleFiles } from "./files.ts";
@@ -19,6 +19,14 @@ const key = "thread:" + thread.id;
 const target = { type: "thread" as const, thread: thread.id };
 const epoch = "b".repeat(32);
 const refused = (message: string): Reply => ({ type: "error", message });
+const mark = (kind: string) => ({ kind, accent: "#123456" });
+const instances: Instance[] = ["codex", "claude-code"].map((kind) => ({
+  id: `my-${kind}`,
+  name: kind,
+  models: [],
+  modes: [],
+  mark: mark(kind),
+}));
 const unavailable = refused("This attachment is unavailable. Attach it again.");
 
 type Upload = { bytes: number; data: Buffer; claimed: boolean };
@@ -75,6 +83,8 @@ function sampleHost() {
           messages.push({ send: request, files: files as Buffer[] });
           return { type: "sent", thread: thread.id };
         }
+        case "choices":
+          return { type: "choices", cursor: { sequence: "0", epoch }, instances };
         default:
           return { type: "projects", cursor: { sequence: "0", epoch }, projects: [] };
       }
@@ -130,14 +140,14 @@ function setup(t: TestContext) {
     machine.stop();
     db.close();
   });
-  async function connect(threads = [thread]) {
+  async function connect(threads = [thread], run = epoch) {
     machine.stop();
     machine.start();
     await flush();
     socket.onopen?.();
     receive({
       type: "resync",
-      cursor: { sequence: "0", epoch },
+      cursor: { sequence: "0", epoch: run },
       snapshot: { projects: [], threads, turns: [] },
     });
     assert.equal(machine.getState().sync, "live");
@@ -276,6 +286,118 @@ test("a command typed while files go up is kept with them, and any other word le
     );
     assert.equal(files.kept.size, 0);
   }
+});
+
+test("without a loaded command list, /plan and /fast with other words keep their files in Codex and take them along elsewhere", async (t) => {
+  const { host, machine, outbox, connect, files } = setup(t);
+  const details = {
+    finished: false,
+    titling: false,
+    last_turn: null,
+    harness: null,
+    switches: null,
+    suggestion: null,
+  };
+  const on = (kind: string) => ({ ...thread, details: { ...details, mark: mark(kind) } });
+  await connect([on("codex")]);
+  await machine.request({ type: "choices", project: null, thread: null });
+  const fresh = (kind: string) => ({
+    type: "new" as const,
+    project: null,
+    instance: `my-${kind}`,
+    model: "quick",
+    effort: null,
+    mode: "default",
+  });
+  const sends = {
+    [key]: () => outbox.deliver(key, target),
+    new: (kind: string) => machine.sendNewThread(fresh(kind)),
+  };
+  for (const [draft, send] of Object.entries(sends)) {
+    for (const command of ["/plan", "/fast"]) {
+      await connect([on("codex")]);
+      host.requests.length = 0;
+      host.messages.length = 0;
+      files.batches.set("picked", [small]);
+      await outbox.add(draft, "picked");
+      const held = {
+        status: "problem",
+        message: `${command} can’t take attachments. Remove them first.`,
+      };
+      machine.draft(draft, `${command} the route card`);
+      await send("codex");
+      assert.deepEqual(outbox.get(draft), held);
+      assert.deepEqual(host.requests, [], "nothing goes up for a message that can't go");
+
+      machine.draft(draft, "Look at this");
+      host.during = async ({ type }) => {
+        if (type === "append_upload") machine.draft(draft, `${command} the route card`);
+      };
+      await send("codex");
+      host.during = async () => {};
+      assert.deepEqual(outbox.get(draft), held);
+      assert.equal(files.kept.size, 1);
+      assert.equal(host.messages.length, 0);
+
+      await connect([on("claude-code")]);
+      await send("claude-code");
+      assert.deepEqual(
+        host.messages.map(({ send: { text: sent }, files: { length } }) => [sent, length]),
+        [[`${command} the route card`, 1]],
+      );
+      assert.equal(files.kept.size, 0);
+    }
+  }
+});
+
+test("a harness that got another program under its ID goes by the newest choices, in whatever order they come", async (t) => {
+  const { host, machine, outbox, connect, attach } = setup(t);
+  // The host names a new harness in its choices before it does on a thread.
+  const listed = [{ ...thread, instance: "custom" }];
+  const existing = { thread: thread.id, instance: null };
+  const choices = { type: "choices", project: null, thread: null } as const;
+  await connect(listed);
+  await attach(small);
+  machine.draft(key, "/plan the route card");
+
+  /** Asks twice. The first answer comes last, and was given at `first` of the host's changes. */
+  async function read(first: [string, number], second: [string, number]) {
+    const waiting = [first, second].map(([kind, sequence]) => {
+      let open = () => {};
+      const gate = new Promise<void>((resolve) => (open = resolve));
+      return { kind, sequence, gate, open: () => open() };
+    });
+    let asked = 0;
+    host.before = async () => {
+      const { kind, sequence, gate } = waiting[asked++]!;
+      await gate;
+      host.refuse = () => ({
+        type: "choices",
+        cursor: { sequence: String(sequence), epoch },
+        instances: [{ id: "custom", name: "Custom", models: [], modes: [], mark: mark(kind) }],
+      });
+    };
+    const replies = [machine.request(choices), machine.request(choices)];
+    for (const at of [1, 0]) {
+      waiting[at]!.open();
+      await replies[at];
+    }
+    host.before = () => undefined;
+    host.refuse = () => undefined;
+  }
+
+  for (const [first, second, now] of [
+    [["claude-code", 0], ["codex", 0], "codex"],
+    [["codex", 1], ["claude-code", 2], "claude-code"],
+    [["codex", 4], ["claude-code", 3], "codex"],
+  ] as [[string, number], [string, number], string][]) {
+    await read(first, second);
+    for (const place of [existing, { thread: null, instance: "custom" }])
+      assert.equal(machine.programOf(place), now);
+    assert.equal(Boolean(outbox.heldBack(key, existing)), now === "codex");
+  }
+  await connect(listed, "c".repeat(32));
+  assert.equal(machine.programOf(existing), undefined, "the host started anew");
 });
 
 test("a plain message never needs the attachments feature, and what can't go is never left out of one", async (t) => {

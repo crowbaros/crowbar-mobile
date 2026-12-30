@@ -13,6 +13,7 @@ const codex = [command("planning", "plan"), command("speed", "fast")];
 /** Another harness can use the same names for something of its own. */
 const other = [command("slash", "plan"), command("slash", "fast"), command("slash", "compact")];
 const lists = [undefined, [], codex, other];
+const programs = [undefined, "codex", "claude-code"];
 
 /** The host at 761d06e011: `Extras::prepare`, `toggle` and `TypedSwitch::read`. */
 test("files hold back exactly what the host takes for one of its own commands", () => {
@@ -29,7 +30,11 @@ test("files hold back exactly what the host takes for one of its own commands", 
       ["\u3000", "\u0085"],
     ]) {
       for (const list of lists)
-        assert.ok(heldBack(before + text + after, list), JSON.stringify(before + text + after));
+        for (const program of programs)
+          assert.ok(
+            heldBack(before + text + after, list, program),
+            JSON.stringify(before + text + after),
+          );
     }
   }
   const prose = [
@@ -51,7 +56,9 @@ test("files hold back exactly what the host takes for one of its own commands", 
     ...["\ufeff/compact", "/plan\ufeffon"],
   ];
   for (const text of prose)
-    for (const list of lists) assert.equal(heldBack(text, list), undefined, JSON.stringify(text));
+    for (const list of lists)
+      for (const program of programs)
+        assert.equal(heldBack(text, list, program), undefined, JSON.stringify(text));
 });
 
 test("an argument that the host refuses is held only where the command is known to be Lever's own", () => {
@@ -63,6 +70,11 @@ test("an argument that the host refuses is held only where the command is known 
     "/FAST a b",
   ]) {
     assert.ok(heldBack(text, codex), text);
-    for (const list of [undefined, [], other]) assert.equal(heldBack(text, list), undefined, text);
+    assert.equal(heldBack(text, codex, "claude-code"), undefined, text);
+    for (const list of [undefined, [], other]) {
+      assert.ok(heldBack(text, list, "codex"), text);
+      for (const program of [undefined, "claude-code"])
+        assert.equal(heldBack(text, list, program), undefined, text);
+    }
   }
 });
