@@ -263,7 +263,6 @@ export function withoutScrollClipped(findings: readonly AuditFinding[], raw: Sna
 
 /** All that the keyboard covers, with the bar on top of the keys. */
 export function keyboardRect(snapshot: Snapshot): Rect | undefined {
-  if (snapshot.keyboard?.rect) return snapshot.keyboard.rect;
   const pieces = snapshot.nodes.flatMap((node) =>
     // Around its pieces is the keyboard's window, as large as the screen.
     node.rect &&
@@ -273,6 +272,7 @@ export function keyboardRect(snapshot: Snapshot): Rect | undefined {
       ? [node.rect]
       : [],
   );
+  if (snapshot.keyboard?.rect) pieces.push(snapshot.keyboard.rect);
   if (pieces.length === 0) return undefined;
   const x = Math.min(...pieces.map((r) => r.x));
   const y = Math.min(...pieces.map((r) => r.y));

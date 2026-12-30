@@ -7,6 +7,7 @@ import {
   diffCaptures,
   evaluateLayout,
   failedCapture,
+  keyboardRect,
   parseAuditEnvelope,
   parseSnapshotEnvelope,
   renderDiffReport,
@@ -264,6 +265,8 @@ test("only what is in the keyboard's own window is left out, and never a control
         .flatMap((c) => c.keys),
       ["keyboard:Behind", "keyboard:Send", "small-target:Behind", "small-target:Tiny"],
     );
+    const keys = { x: 0, y: 540, width: 393, height: 312 };
+    assert.equal(keyboardRect({ ...raw, keyboard: { rect: keys } })?.y, 496, "with its bar");
     const findings = [4, 5, 7].map((index): AuditFinding => {
       const { label, rect } = raw.nodes.find((node) => node.index === index)!;
       return { kind: "small-target", role: "button", label, rect } as AuditFinding;
