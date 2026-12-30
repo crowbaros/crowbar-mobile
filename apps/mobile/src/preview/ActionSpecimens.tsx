@@ -36,7 +36,7 @@ export function ActionSpecimens() {
       </View>
       <Notice tone="info" text="Deleting…" />
       <Notice
-        text="Could not confirm the fork."
+        text="No answer came for the sample fork."
         action={
           <>
             <Button title="Try again" variant="ghost" size="compact" onPress={ignore} />
