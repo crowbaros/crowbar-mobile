@@ -7,6 +7,17 @@ type SourceMap = { sources: string[] } | { sections: { map: SourceMap }[] };
 const PREVIEW = "apps/mobile/src/preview/";
 /** Shorter ones could be in the app or a library by chance. */
 const TELLING_LENGTH = 24;
+/**
+ * The app's own words, which the Component Catalog shows as well. Add one only after a look at where
+ * the app says it. Anything else that the samples say must not be in the bundle, wherever it came from.
+ */
+const SHARED = [
+  "Approve or cancel this request on your CrowbarOS machine.",
+  "Connect to load this diff.",
+  "Draft saved on this device",
+  "Never enter your CrowbarOS login or administrator password.",
+  "This compares the start and end of the turn.",
+];
 
 function files(map: SourceMap): string[] {
   if ("sources" in map) return map.sources;
@@ -17,6 +28,8 @@ function files(map: SourceMap): string[] {
 function tellingStrings(file: string): string[] {
   const found: string[] = [];
   const visit = (node: ts.Node) => {
+    // Their only strings are paths.
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
     if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) found.push(node.text);
     if (ts.isJsxText(node)) found.push(node.text.trim().replace(/\s*\n\s*/g, " "));
     ts.forEachChild(node, visit);
@@ -25,8 +38,8 @@ function tellingStrings(file: string): string[] {
   return found.filter((text) => text.length >= TELLING_LENGTH && /^[\n -~]+$/.test(text));
 }
 
-const bundles = globSync("apps/mobile/dist/_expo/static/js/ios/*.hbc");
-const sources = bundles.flatMap((file) => files(JSON.parse(readFileSync(`${file}.map`, "utf8"))));
+const paths = globSync("apps/mobile/dist/_expo/static/js/ios/*.hbc");
+const sources = paths.flatMap((file) => files(JSON.parse(readFileSync(`${file}.map`, "utf8"))));
 assert.ok(
   sources.some((name) => name.endsWith("/src/native/auth.ts")),
   "Expected the production iOS bundle with native pairing",
@@ -38,25 +51,23 @@ assert.deepEqual(
 );
 
 // The map names whole modules. The samples' own words also show what came in any other way.
-const isBundled = (text: string) => bundles.some((file) => readFileSync(file).includes(text));
-const shipped = globSync(["apps/mobile/src/**/*.{ts,tsx}", "packages/*/src/**/*.ts"])
-  .filter((file) => !file.startsWith(PREVIEW))
-  .flatMap(tellingStrings);
-assert.ok(shipped.some(isBundled), "Expected to find the app's own strings in the bundle");
-const samples = globSync(`${PREVIEW}*.{ts,tsx}`).map((file) => ({
-  file,
-  strings: tellingStrings(file).filter((text) => !shipped.some((own) => own.includes(text))),
-}));
-assert.ok(
-  samples.some(({ strings }) => strings.length > 0),
-  `Expected sample strings in ${PREVIEW}`,
+const bundles = paths.map((file) => readFileSync(file));
+const modules = globSync(`${PREVIEW}**/*.{ts,tsx}`);
+const samples = modules.flatMap((file) => tellingStrings(file).map((text) => ({ file, text })));
+const bundled = samples.filter(({ text }) => bundles.some((bundle) => bundle.includes(text)));
+// Finding them also shows that the search works.
+assert.deepEqual(
+  SHARED.filter((text) => !bundled.some((sample) => sample.text === text)),
+  [],
+  "These are no longer both in the app and in the samples, so take them off the list",
 );
 assert.deepEqual(
-  samples.flatMap(({ file, strings }) =>
-    strings.filter(isBundled).map((text) => `${file}: ${text.slice(0, 80)}`),
-  ),
+  bundled
+    .filter(({ text }) => !SHARED.includes(text))
+    .map(({ file, text }) => `${file}: ${text.slice(0, 80)}`),
   [],
   "The production bundle includes sample text",
 );
-const count = samples.reduce((sum, { strings }) => sum + strings.length, 0);
-console.log(`No preview code: none of ${samples.length} modules, none of ${count} sample strings.`);
+console.log(
+  `No preview code: none of ${modules.length} modules, and of ${samples.length} sample strings only the ${SHARED.length} that the app says itself.`,
+);
