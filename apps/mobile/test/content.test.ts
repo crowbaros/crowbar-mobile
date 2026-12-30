@@ -17,6 +17,7 @@ import {
   subagentItems,
   firstShown,
   openedFrom,
+  countFailures,
   currentStep,
   sourceKey,
   telling,
@@ -31,7 +32,9 @@ import {
 import { bubbleStart } from "../src/components/ui/bubbleStart";
 import { LINE_BREAK } from "../src/components/ui/composerForm";
 import { messageParts, ownWords } from "../src/features/messageParts";
+import { offeredSuggestion } from "../src/features/suggestion";
 import { composeMessage } from "../src/preview/attachments";
+import { threadDetails } from "../src/preview/details";
 import { turn as sampleTurn } from "../src/preview/fixtures";
 
 function thread(id: string, project: string | null, updated: string): Thread {
@@ -138,6 +141,50 @@ test("a thread shows its most pressing status, and a working one is not shown as
     "Unread",
   ]);
   assert.deepEqual(threadStatuses(idle, false), []);
+  const finished = { ...idle, unread: true, details: threadDetails({ finished: true }) };
+  assert.deepEqual(threadStatuses(finished, true), ["Finished", "Unread"]);
+  assert.deepEqual(threadStatuses({ ...finished, working: true }, true), ["Working", "Unread"]);
+});
+
+test("a suggestion shows only after the turn it follows, while nothing else could use the composer", () => {
+  const offer = {
+    thread: {
+      ...thread("a", null, "1"),
+      details: threadDetails({ suggestion: { turn: "4", text: "Run the tests" } }),
+    },
+    latest: { turn: "4", state: "done" as State },
+    ready: true,
+    drafted: false,
+  };
+  assert.equal(offeredSuggestion(offer), "Run the tests");
+  const secret = { type: "secret", reason: "Private answer", id: "x", fields: [] } as const;
+  const hidden: Partial<typeof offer>[] = [
+    { ready: false },
+    { drafted: true },
+    { latest: undefined },
+    { latest: { turn: "5", state: "done" } },
+    { latest: { turn: "4", state: "stopped" } },
+    { thread: { ...offer.thread, working: true } },
+    { thread: { ...offer.thread, archived: true } },
+    { thread: { ...offer.thread, pending: [{ ...secret, fields: [] }] } },
+    { thread: { ...offer.thread, desktop_waiting: ["root_ask"] } },
+    { thread: { ...offer.thread, details: undefined } as never },
+  ];
+  for (const change of hidden)
+    assert.equal(offeredSuggestion({ ...offer, ...change }), undefined, JSON.stringify(change));
+});
+
+test("work whose permission was refused is not counted as failed", () => {
+  const failed = { state: "failed" } as const;
+  assert.equal(
+    countFailures([
+      failed,
+      { ...failed, outcome: "allowed" },
+      { ...failed, outcome: "declined" },
+      { ...failed, outcome: "withdrawn" },
+    ]),
+    2,
+  );
 });
 
 test("a completed turn offers a reply even while the harness stays open", () => {
@@ -238,10 +285,13 @@ test("open rows keep their identity as text and other work arrive around them", 
   assert.equal(new Set(later).size, later.length);
 });
 
-test("consecutive work gathers into one burst that prose, a steer or a subagent ends", () => {
+test("consecutive work gathers into one burst that prose, a steer, a subagent or a compaction ends", () => {
   const agent: Row = { type: "subagent", at: 1, id: "s", title: "s", state: "done", items: [] };
   const steer: Row = { type: "steer", at: 1, text: "go" };
-  const rows = [running("a"), running("b"), running("c", 1), agent, running("d", 1), steer];
+  const rest = { type: "compaction", at: 1, state: "done", started: null, ended: null } as const;
+  const compaction: Row = { ...rest, id: "z" };
+  const before = [running("a"), running("b"), running("c", 1), agent, running("d", 1)];
+  const rows = [...before, compaction, running("f", 1), steer];
   const shape = turnParts({ answer: "xy", rows: [...rows, running("e", 1)] }).map((part) =>
     typeof part === "string"
       ? part
@@ -251,7 +301,7 @@ test("consecutive work gathers into one burst that prose, a steer or a subagent 
             item.type === "steps" ? item.steps.map((step) => step.title).join("") : item.row.id,
           ),
   );
-  assert.deepEqual(shape, [["ab"], "x", ["c", "s", "d"], "go", ["e"], "y"]);
+  assert.deepEqual(shape, [["ab"], "x", ["c", "s", "d", "z", "f"], "go", ["e"], "y"]);
 });
 
 test("a turn text is whole unless the host names it as cut, for every kind of source", () => {

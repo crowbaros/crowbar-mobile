@@ -92,28 +92,46 @@ export function mergeTurns(snapshot: Snapshot, incoming: Turn[]): Snapshot {
   return { ...snapshot, turns: Array.from(turns.values()).sort(compareTurns) };
 }
 
-/** Threads whose latest turn failed. v1 threads carry no failed state of their own. */
-export function failedThreads({ turns }: Snapshot): ReadonlySet<string> {
+/** Threads whose latest turn failed. A host without `details` says so only in the turn itself. */
+export function failedThreads({ threads, turns }: Snapshot): ReadonlySet<string> {
   const latest = new Map<string, Turn>();
   for (const turn of turns) {
     const current = latest.get(turn.thread);
     if (!current || compareTurns(turn, current) > 0) latest.set(turn.thread, turn);
   }
   return new Set(
-    Array.from(latest.values()).flatMap((turn) => (turn.state === "failed" ? [turn.thread] : [])),
+    threads.flatMap(({ id, details }) =>
+      (details ? details.last_turn : latest.get(id)?.state) === "failed" ? [id] : [],
+    ),
   );
 }
 
-/** Drops the start of every turn that is no longer running. */
-export function runningStarts<Start extends { readonly turn: string }>(
-  starts: ReadonlyMap<string, Start>,
+export interface RunStart {
+  readonly turn: string;
+  readonly at: number;
+}
+
+/**
+ * When the running turn of each thread started. A start that is known stays, so a clock never jumps
+ * from this device's time to the host's.
+ */
+export function runningStarts(
+  known: ReadonlyMap<string, RunStart>,
   { turns }: Snapshot,
-): ReadonlyMap<string, Start> {
-  const running = new Map(
-    turns.flatMap((row) => (row.state === "running" ? [[row.thread, row.turn] as const] : [])),
-  );
-  const kept = Array.from(starts).filter(([thread, { turn }]) => running.get(thread) === turn);
-  return kept.length === starts.size ? starts : new Map(kept);
+): ReadonlyMap<string, RunStart> {
+  const starts = new Map<string, RunStart>();
+  for (const { thread, turn, state, details } of turns) {
+    if (state !== "running") continue;
+    const old = known.get(thread);
+    const started = details?.started ?? null;
+    if (old?.turn === turn) starts.set(thread, old);
+    else if (started !== null) starts.set(thread, { turn, at: started * 1000 });
+    else starts.delete(thread);
+  }
+  const same =
+    starts.size === known.size &&
+    Array.from(starts).every(([thread, start]) => known.get(thread) === start);
+  return same ? known : starts;
 }
 
 export function apply(snapshot: Snapshot, event: Event): Snapshot | undefined {

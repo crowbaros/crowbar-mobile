@@ -41,6 +41,7 @@ import {
   ordered,
   reached,
   runningStarts,
+  type RunStart,
   turnKey,
   turnsByThread,
   type ThreadTurns,
@@ -61,15 +62,10 @@ export interface MachineState extends View {
   drafts: ReadonlyMap<string, string>;
   unsavedDrafts: ReadonlySet<string>;
   newThread: "idle" | "sending";
-  /** When this client saw a turn start live, keyed by thread. v1 sends no start times. */
+  /** When each thread's running turn started, by this device's clock if it saw that live. */
   runStarts: ReadonlyMap<string, RunStart>;
-  /** From the host's own turns only. Saved offline turns can predate a later success. */
+  /** From what the host said last. Saved offline turns can predate a later success. */
   failedThreads: ReadonlySet<string>;
-}
-
-export interface RunStart {
-  readonly turn: string;
-  readonly at: number;
 }
 
 type Connection = Pick<Auth, "request" | "renew" | "socket">;
@@ -216,7 +212,7 @@ export class MachineClient {
       drafts,
       unsavedDrafts: new Set<string>(),
       newThread: "idle",
-      runStarts: new Map(),
+      runStarts: runningStarts(new Map(), view.snapshot),
       failedThreads: failedThreads(view.snapshot),
     };
     this.visible = this.display();

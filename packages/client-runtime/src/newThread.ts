@@ -4,6 +4,8 @@ export interface NewThreadSelection {
   readonly model: string | null;
   readonly effort: string | null;
   readonly mode: string | null;
+  /** The IDs of those that are on. */
+  readonly switches: readonly string[];
 }
 
 export const newThreadText = "new";
@@ -23,10 +25,15 @@ export function readSelection(drafts: ReadonlyMap<string, string>): NewThreadSel
     model: id(saved.model),
     effort: id(saved.effort),
     mode: id(saved.mode),
+    switches: Array.isArray(saved.switches)
+      ? saved.switches.filter((value) => typeof value === "string")
+      : [],
   };
 }
 
-export function writeSelection({ project, harness, model, effort, mode }: NewThreadSelection) {
-  const chosen = [project, harness, model, effort, mode].some((value) => value !== null);
-  return chosen ? JSON.stringify({ project, harness, model, effort, mode }) : "";
+export function writeSelection(selection: NewThreadSelection) {
+  const { project, harness, model, effort, mode, switches } = selection;
+  const chosen =
+    switches.length > 0 || [project, harness, model, effort, mode].some((value) => value !== null);
+  return chosen ? JSON.stringify({ project, harness, model, effort, mode, switches }) : "";
 }
