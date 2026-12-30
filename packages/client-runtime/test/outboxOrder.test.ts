@@ -105,7 +105,7 @@ async function run(t: TestContext, seed: number) {
       const { transport } = app.machine.getState();
       // `MachineClient` trusts no answer that comes after its connection was replaced.
       if (transport === "online" && generation() === tap.connection)
-        Object.assign(tap, { refused: true, certain: true });
+        Object.assign(tap, { refused: true, certain: true, cancelled: archivedFor(tap.key) });
     }
     item.answer(handle(item));
   }
@@ -255,6 +255,11 @@ async function run(t: TestContext, seed: number) {
     noticeDeleted();
     noticeArchived();
   }
+  /** As far as the phone knows. */
+  function archivedFor(key: string) {
+    const { threads: known } = app.machine.getState().snapshot;
+    return known.some(({ id, archived }) => archived && "thread:" + id === key);
+  }
   /** What has not been asked for yet never will be. */
   function noticeArchived() {
     for (const { id, archived } of listed.values()) {
@@ -293,8 +298,7 @@ async function run(t: TestContext, seed: number) {
     assert.equal(outbox.unconfirmed(key), doubted.has(key), `Asked without a warning. ${at()}`);
     const tap: Tap = { key, cancelled: false, refused: false, sends: 0, certain: true };
     taps.set(key, tap);
-    const { threads: known } = machine.getState().snapshot;
-    if (known.some(({ id, archived }) => archived && "thread:" + id === key)) tap.cancelled = true;
+    tap.cancelled = archivedFor(key);
     const before = () =>
       pending
         .concat(done)
@@ -379,6 +383,20 @@ async function run(t: TestContext, seed: number) {
       copy.ended = true;
       copy.finish();
     }
+  }
+
+  function archive(id: string) {
+    const thread = listed.get(id);
+    if (!thread) return;
+    thread.archived = !thread.archived;
+    if (app.machine.getState().sync !== "live") return;
+    sequence++;
+    receive({
+      type: "event",
+      cursor: cursor(),
+      event: { type: "threads", threads: [{ ...thread }], removed: [] },
+    });
+    noticeArchived();
   }
 
   const actions: Record<string, () => void | Promise<unknown>> = {
@@ -492,18 +510,19 @@ async function run(t: TestContext, seed: number) {
       });
       noticeDeleted();
     },
-    archive: () => {
-      const thread = listed.get(one(threads)!);
-      if (!thread) return;
-      thread.archived = !thread.archived;
-      if (app.machine.getState().sync !== "live") return;
-      sequence++;
-      receive({
-        type: "event",
-        cursor: cursor(),
-        event: { type: "threads", threads: [{ ...thread }], removed: [] },
-      });
-      noticeArchived();
+    archive: () => archive(one(threads)!),
+    /** Without the archiving, the app would upload the file that expired and send again by itself. */
+    "archive as a file turns out to have expired": () => {
+      const item = one(
+        pending.filter(({ request, reply: known }) => {
+          return !known && request.type === "send" && request.target.type === "thread";
+        }),
+      );
+      if (item?.request.type !== "send" || !item.request.uploads?.length) return;
+      uploads.delete(one(item.request.uploads)!);
+      handle(item);
+      archive(item.tap!.key.slice(7));
+      settle(item, answer);
     },
     relaunch: async () => {
       if (pick(2)) return;
@@ -551,6 +570,9 @@ async function run(t: TestContext, seed: number) {
       );
       const same = files.every((id, index) => disk.kept.get(id)?.data === draft.files[index]);
       assert.ok(same && files.length === draft.files.length, `Files of ${key}. ${at()}`);
+      const asked = pending.some(({ request, tap }) => request.type === "send" && tap?.key === key);
+      if (archivedFor(key) && !asked && outbox.get(key)?.status !== "adding")
+        assert.ok(outbox.takesMore(key), `${key} goes on though archived. ${at()}`);
       if (exists(key) && outbox.takesMore(key))
         assert.equal(outbox.unconfirmed(key), doubted.has(key), `${key} is in doubt. ${at()}`);
     }

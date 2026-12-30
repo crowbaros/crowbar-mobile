@@ -455,6 +455,8 @@ export class Outbox {
       const certain = refusedByHost(error) ? new LocalError(rejected) : error;
       if (certain instanceof RefusedError || certain instanceof LocalError) {
         settleDoubt();
+        // While the message was out, it could not be ended for this.
+        this.endArchived(attempt);
         if (certain instanceof RefusedError) return certain;
         throw certain;
       }
@@ -534,13 +536,7 @@ export class Outbox {
    * until it is restored, so one whose files are still going up ends there, and its draft waits.
    */
   followThreads() {
-    for (const [key, attempt] of Array.from(this.attempts)) {
-      if (!this.thread(key)?.archived || attempt.asked || this.get(key)?.status === "adding")
-        continue;
-      attempt.controller.abort();
-      this.release(this.staged(key));
-      this.end(attempt, archived);
-    }
+    for (const attempt of Array.from(this.attempts.values())) this.endArchived(attempt);
     const keys = [...this.keysWith(suffix), ...this.attempts.keys()].filter((key) =>
       this.gone(key),
     );
@@ -555,6 +551,15 @@ export class Outbox {
       this.drop(staged.filter(isFile));
     }
     this.notify();
+  }
+
+  private endArchived(attempt: Attempt) {
+    const { key } = attempt;
+    if (!this.current(attempt) || !this.thread(key)?.archived) return;
+    if (attempt.asked || this.get(key)?.status === "adding") return;
+    attempt.controller.abort();
+    this.release(this.staged(key));
+    this.end(attempt, archived);
   }
 
   /** The machine is forgotten. Its files go with `keepMachines`, and late ones as they arrive. */
