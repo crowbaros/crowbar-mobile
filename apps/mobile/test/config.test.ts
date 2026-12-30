@@ -38,3 +38,19 @@ test("both build variants isolate their app identity, signing and pairing scheme
   }
   assert.equal(identifiers.size, 4);
 });
+
+test("no two modules have paths that differ only by case, which a Mac can't tell apart", () => {
+  const listed = execFileSync(
+    "git",
+    ["ls-files", "--cached", "--others", "--exclude-standard", "apps", "packages"],
+    { cwd: fileURLToPath(new URL("../../..", import.meta.url)), encoding: "utf8" },
+  );
+  const modules = listed.split("\n").filter((path) => /\.[cm]?[jt]sx?$/.test(path));
+  assert.ok(modules.length > 100);
+  // An import has no extension, so `Name.tsx` and `name.ts` are the same to it.
+  const byImport = modules.map((path) => path.replace(/\.\w+$/, "").toLowerCase());
+  assert.deepEqual(
+    modules.filter((_, i) => byImport.indexOf(byImport[i]!) !== byImport.lastIndexOf(byImport[i]!)),
+    [],
+  );
+});

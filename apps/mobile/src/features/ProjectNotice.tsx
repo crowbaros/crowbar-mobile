@@ -3,7 +3,7 @@ import type { ProjectNews } from "@crowbar/client-runtime";
 import { ActionToast, Button, Notice } from "../components/ui";
 import { useAnnounced } from "../layout/platform";
 import { useMachineValue } from "../layout/session";
-import { newsText, useProjectActions, useProjects } from "./projectActions";
+import { newsText, useProjectActions, useProjects } from "./projectRequests";
 import { undoTime } from "./undoTime";
 
 /** What went wrong with a project, or what it waits for. The newest one, as others follow it. */

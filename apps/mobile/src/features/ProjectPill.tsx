@@ -3,7 +3,7 @@ import { MenuPill, type MenuItem } from "../components/ui";
 import { useMachineValue } from "../layout/session";
 import { decodeOptionId, encodeOptionId, projectOrder } from "./content";
 import { openProjects } from "./firstMessage";
-import { useFocusedProject, useProjectActions } from "./projectActions";
+import { useFocusedProject, useProjectActions } from "./projectRequests";
 import { projectIcon } from "./projectMenu";
 
 const ALL = "all";

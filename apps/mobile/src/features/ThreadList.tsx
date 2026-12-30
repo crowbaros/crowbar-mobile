@@ -49,7 +49,7 @@ import {
   useOffersProjects,
   useProjectActions,
   useProjects,
-} from "./projectActions";
+} from "./projectRequests";
 import { projectChoiceOf } from "./projectMenu";
 import { ProjectNotice, ProjectToast } from "./ProjectNotice";
 import { ProjectPill } from "./ProjectPill";

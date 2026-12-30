@@ -5,7 +5,7 @@ import { useHost, useMachineValue, useSession } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import { autoSelectThread, closeAutoThread } from "../router/navigation";
 import type { Screen } from "../router/routes";
-import { useFocusedProject } from "./projectActions";
+import { useFocusedProject } from "./projectRequests";
 import { rootSelection, threadExit, type ExitReason } from "./threadOrder";
 
 export function useThreadExit() {

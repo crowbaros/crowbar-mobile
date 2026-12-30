@@ -22,7 +22,7 @@ import {
   useOffersProjects,
   useProjectActions,
   useProjects,
-} from "./projectActions";
+} from "./projectRequests";
 
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
 const within = (path: string, folder: string) => (path ? `${path}/${folder}` : folder);
