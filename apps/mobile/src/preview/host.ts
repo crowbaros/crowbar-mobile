@@ -538,6 +538,10 @@ class SampleHost {
     return { type: "commands", cursor: this.cursor(), commands, known, more: false };
   }
 
+  private instances() {
+    return this.scene === "thread-marks" ? [...harnesses, workCodex] : [...harnesses];
+  }
+
   private reply(request: Request): Reply {
     const cursor = this.cursor();
     switch (request.type) {
@@ -547,7 +551,7 @@ class SampleHost {
         return {
           type: "choices",
           cursor,
-          instances: [...harnesses, ...(this.scene === "thread-marks" ? [workCodex] : [])],
+          instances: this.instances(),
         };
       case "threads":
         return {
@@ -654,7 +658,7 @@ class SampleHost {
       case "set_switch": {
         if (item.working) return working;
         const { switch: id, on } = request;
-        const model = harnesses
+        const model = this.instances()
           .find((h) => h.id === item.instance)
           ?.models.find((m) => m.id === item.model);
         if (on && !model?.switches?.some((s) => s.id === id))
