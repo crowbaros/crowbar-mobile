@@ -29,7 +29,7 @@ interface Entry {
   state: RetryState;
 }
 
-/** Any change to the list of threads can cut a read off. */
+/** Any change to the list of threads can cut a read off. One that fails can also reconnect. */
 const MOST_READS = 3;
 const UNDER_WAY: RetryState = { status: "underWay" };
 const keyOf = ({ thread, turn }: RetryTarget) => JSON.stringify([thread, turn]);
@@ -148,7 +148,8 @@ export class Retries {
         this.entries.delete(keyOf(target));
         this.publish();
       } else if (step === "doubtful" || (step === "agreed" && agreedIn !== snapshotVersion))
-        void this.read(entry);
+        if (entry.failedReads < MOST_READS) void this.read(entry);
+        else this.conclude(entry, false);
     }
   }
 
@@ -161,10 +162,13 @@ export class Retries {
       () => false,
     );
     if (!this.holds(entry)) return;
-    if (this.machine.getState().sync !== "live" || (!read && ++entry.failedReads < MOST_READS)) {
-      entry.step = "doubtful";
-      return this.settle();
-    }
+    if (read && this.machine.getState().sync === "live") return this.conclude(entry, true);
+    if (!read) entry.failedReads++;
+    entry.step = "doubtful";
+    this.settle();
+  }
+
+  private conclude(entry: Entry, read: boolean) {
     if (!this.offer(entry.target)) this.entries.delete(keyOf(entry.target));
     else {
       const { refusal, agreedIn } = entry;

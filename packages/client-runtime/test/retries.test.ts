@@ -487,3 +487,25 @@ test("a lost retry stays under way while a restarted host leaves its turn out", 
   await flush();
   assert.deepEqual(retries.get(target), { status: "failed", failure: { cause: "unanswered" } });
 });
+
+test("a retry stops asking how things stand once its reads keep failing, though each failure reconnects", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { machine, host, retries } = await desk(t);
+  const target = { thread: "t", turn: "1" };
+  let reads = 0;
+  void retries.send(target, false);
+  for (let round = 0; round < 6; round++) {
+    for (const item of [...host.pending]) {
+      if (item.request.type === "turns") reads++;
+      host.lose(item, new AuthError(503));
+    }
+    await flush();
+    t.mock.timers.tick(1000);
+    await flush();
+    host.open();
+    await flush();
+    assert.equal(machine.getState().sync, "live");
+  }
+  assert.equal(reads, 3);
+  assert.deepEqual(retries.get(target), { status: "failed", failure: { cause: "unconfirmed" } });
+});
