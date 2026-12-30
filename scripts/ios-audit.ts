@@ -264,7 +264,7 @@ async function withDeviceSettings(
   const undo: Setting[] = [];
   const readTextSize = () =>
     parseTextSize(runAgentDevice(bin, ["settings", "text-size", "--json"], forwarded));
-  const readOrientation = () => orientationOf(takeSnapshot(bin, forwarded));
+  const readOrientation = () => orientationOf(takeSnapshot(bin, forwarded, { mayBeCut: true }));
   /** Trusts what the simulator says afterwards, not that the command went through. */
   function apply({ args, read, value }: Setting) {
     runAgentDevice(bin, args, forwarded);
