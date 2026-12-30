@@ -372,6 +372,13 @@ export class Outbox {
       this.fail(key, "This machine can’t take attachments. Remove them to send.");
       return "kept";
     }
+    if (target.type === "new" && target.switches && !registration.features.includes("details")) {
+      this.fail(
+        key,
+        "This machine can’t start a thread with these switches. Update CrowbarOS on it.",
+      );
+      return "kept";
+    }
     const held = this.heldBack(key, placeOf(target));
     if (held) {
       this.fail(key, held);

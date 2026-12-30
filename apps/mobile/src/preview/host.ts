@@ -109,7 +109,7 @@ function accepts(prompt: Prompt, request: Answer) {
   return answered.sort().join() === asked.join();
 }
 
-const features: Feature[] = ["details", "commands", "history", "diffs", "attachments"];
+const features: Feature[] = ["commands", "diffs", "attachments"];
 
 export function sampleClient(cache: Cache, scene: Scene, held = false) {
   const host = new SampleHost(scene, held);

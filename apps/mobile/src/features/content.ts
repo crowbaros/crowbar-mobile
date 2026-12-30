@@ -91,8 +91,14 @@ export function replyControls(latest?: Pick<Turn, "state" | "turn">) {
     : { field: "Reply", action: "Send", stopTurn: undefined };
 }
 
-export function interleave({ answer, rows }: Pick<Turn, "answer" | "rows">) {
-  const parts: (string | Row)[] = [];
+export function interleave<R extends Row>({
+  answer,
+  rows,
+}: {
+  readonly answer: string;
+  readonly rows: readonly R[];
+}) {
+  const parts: (string | R)[] = [];
   let bytes = 0;
   let at = 0;
   for (const row of rows) {
@@ -263,12 +269,14 @@ function rowStep(row: Extract<Row, { type: "work" | "thought" }>): Step {
 /** The turn in reading order, with everything the Agent did between two passages kept together. */
 export function turnParts(turn: Pick<Turn, "answer" | "rows">): TurnPart[] {
   const parts: TurnPart[] = [];
-  for (const part of interleave(turn)) {
+  const { answer } = turn;
+  // Not drawn yet, and a passage must not break where one is.
+  const rows = turn.rows.filter((row) => row.type !== "compaction");
+  for (const part of interleave({ answer, rows })) {
     if (typeof part === "string" || part.type === "steer") {
       parts.push(part);
       continue;
     }
-    if (part.type === "compaction") continue;
     const last = parts.at(-1);
     const open = typeof last === "object" && last.type === "activity" ? last : undefined;
     const items = open ? [...open.items] : [];
