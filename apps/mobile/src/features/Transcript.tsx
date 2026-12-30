@@ -272,6 +272,7 @@ function Turns({
   const note = useRef<ComponentRef<typeof View>>(null);
   const list = useRef<LegendListRef>(null);
   const scrolls = useRef(0);
+  const loaded = useRef(false);
   const header = useRef(0);
   /** What the dock and the keyboard cover at the bottom of the list, exactly as the list was told. */
   const covered = useRef(0);
@@ -375,8 +376,10 @@ function Turns({
 
   /** UIKit has already moved the turns, so this only brings the list's own arithmetic along. */
   function cover(height: number) {
+    const first = covered.current === 0;
     covered.current = height;
     list.current?.reportContentInset({ top: 0, bottom: height });
+    if (first && loaded.current && scrolls.current === 0) goToStart();
     showPosition();
   }
 
@@ -434,6 +437,18 @@ function Turns({
     if (measure()?.fits) goToEnd();
     else hold();
     load(atTop ? page.before : older);
+  }
+
+  /**
+   * Without what the dock covers, the list ends too early for a turn near its end. If it went there
+   * before the dock was in place, it rests on its end instead and follows that.
+   */
+  function goToStart() {
+    const index = match ? (measure()?.ids.indexOf(match.turn) ?? -1) : -1;
+    if (index < 0) return;
+    list.current?.cancelScroll();
+    void list.current?.scrollToIndex({ index, viewPosition: 0, animated: false });
+    goToMatch();
   }
 
   /** From the start of its turn, only to a part that would be out of sight there. */
@@ -576,7 +591,10 @@ function Turns({
               initialScrollIndex={
                 start === undefined ? undefined : { index: start, viewPosition: 0 }
               }
-              onLoad={goToMatch}
+              onLoad={() => {
+                loaded.current = true;
+                goToMatch();
+              }}
               maintainScrollAtEnd
               // Anything above zero pulls a short drag up straight back to the end.
               maintainScrollAtEndThreshold={0}
