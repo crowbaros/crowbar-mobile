@@ -20,7 +20,8 @@ export interface CommandList {
 interface Watch {
   readonly place: CommandPlace;
   readonly key: string;
-  readonly since: number;
+  /** When this menu began to wait for the list it has now. */
+  since: number;
   timer?: ReturnType<typeof setTimeout>;
 }
 
@@ -69,11 +70,16 @@ export class CommandCatalog {
     };
   }
 
-  /** Drops one thread's list, or all, with any answer still on its way. */
+  /**
+   * Drops one thread's list, or all, with any answer still on its way. What comes next is another
+   * harness's or another host's, which may still have to start, so an open menu waits for it anew.
+   */
   forget(thread?: string) {
     const only = thread === undefined ? undefined : keyOf({ thread, instance: null });
     for (const watch of this.watches) {
-      if (only === undefined || watch.key === only) clearTimeout(watch.timer);
+      if (only !== undefined && watch.key !== only) continue;
+      clearTimeout(watch.timer);
+      watch.since = Date.now();
     }
     if (only === undefined) {
       this.newest.clear();

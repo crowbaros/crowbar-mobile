@@ -925,6 +925,7 @@ test("a harness that never answers is asked for ten seconds, and only while the 
 });
 
 test("an answer for the harness a thread has left, or from before a resync, never fills its menu", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const { machine, auth, start } = setup(t);
   auth.renew = async (item) => ({ ...item, features: ["commands"] });
   const socket = await start();
@@ -956,10 +957,24 @@ test("an answer for the harness a thread has left, or from before a resync, neve
   await settle(3, "after");
   assert.deepEqual(names(), ["after"]);
 
-  close();
+  const starting = async (index: number) => {
+    waiting[index]!(lists([], false));
+    await flush();
+    return machine.commands.get(place)?.status;
+  };
+  t.mock.timers.tick(12_000);
   event(4, { type: "commands_changed", thread: thread.id });
+  assert.equal(await starting(4), "ready", "a list that only changed buys no more time");
+  event(5, { type: "threads", threads: [{ ...thread, instance: "third" }], removed: [] });
+  assert.equal(await starting(5), "asking", "another harness has ten seconds of its own");
+  t.mock.timers.tick(1000);
+  await settle(6, "third");
+  assert.deepEqual(names(), ["third"]);
+
+  close();
+  event(6, { type: "commands_changed", thread: thread.id });
   assert.equal(names(), undefined, "a closed menu drops what is out of date");
-  assert.equal(waiting.length, 4);
+  assert.equal(waiting.length, 7);
 });
 
 test("a caller giving up is not a lost connection, but revoked access still is", async (t) => {
