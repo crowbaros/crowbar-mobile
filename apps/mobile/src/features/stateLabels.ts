@@ -340,6 +340,8 @@ export function refusalLabel(steps: readonly Act[]) {
   );
 }
 
+export const compactionIcon = "arrow.down.right.and.arrow.up.left";
+
 /** The host turns a state it does not know into `interrupted`, so that one claims nothing. */
 export const compactionStates: Record<State, { readonly label: string; readonly tone?: "danger" }> =
   {

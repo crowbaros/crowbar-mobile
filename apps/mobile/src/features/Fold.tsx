@@ -30,6 +30,7 @@ import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
 import {
   commandsLabel,
+  compactionIcon,
   compactionStates,
   failureLabel,
   refusalLabel,
@@ -276,7 +277,7 @@ function Compaction({ row }: { readonly row: Extract<Activity, { type: "compacti
   const active = live && row.state === "running";
   return (
     <ActivityLine
-      icon="arrow.down.right.and.arrow.up.left"
+      icon={compactionIcon}
       title={label}
       tone={tone}
       active={active}

@@ -37,11 +37,13 @@ export function leastCard(fontScale: number) {
 export const hasStatusRoom = (room: number, composer: number) =>
   composer + DOCK_GAP + STATUS_HEIGHT <= room;
 
-/** A suggested message goes only where its two lines and a line of the composer both fit. */
+/**
+ * A suggested message goes only where a line of the conversation it is about stays in view, which it
+ * doesn't above a keyboard on a phone held sideways.
+ */
 export const hasSuggestionRoom = (room: number, fontScale: number) =>
   Math.max(CHIP_HEIGHT, 2 * CHIP_LINE * fontScale + 2 * CHIP_PADDING) +
-    DOCK_GAP +
-    leastText(fontScale) +
+    2 * (DOCK_GAP + leastText(fontScale)) +
     2 * spacing.md <=
   room;
 

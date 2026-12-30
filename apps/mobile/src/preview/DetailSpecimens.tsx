@@ -14,7 +14,7 @@ import {
   styles,
   SuggestionChip,
 } from "../components/ui";
-import { compactionStates } from "../features/stateLabels";
+import { compactionIcon, compactionStates } from "../features/stateLabels";
 
 const harnesses = [
   { kind: "codex", name: "Codex" },
@@ -50,7 +50,7 @@ export function DetailSpecimens({ since }: { readonly since: number }) {
           key="titling"
           title="Group the stops by the tram"
           titling
-          statusLabel="a title is being written"
+          statusLabel="Title on its way"
           subtitle="GPT-6.3 · now"
         />
         <ListRow
@@ -95,7 +95,7 @@ export function DetailSpecimens({ since }: { readonly since: number }) {
           return (
             <ActivityLine
               key={state}
-              icon="arrow.down.right.and.arrow.up.left"
+              icon={compactionIcon}
               title={compactionStates[state].label}
               tone={compactionStates[state].tone}
               active={running}
