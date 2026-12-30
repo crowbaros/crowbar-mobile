@@ -71,13 +71,14 @@ The gaps people reach for most:
 3. **Pinned threads:** The host can pin projects, but not threads.
 4. **What the Agent's images are:** `images` is a list of ids. With the `attachments` feature the host names the ones that came with a message, but still not which of the others were generated or viewed, or their names and sizes. So mobile sizes them by count alone (one large preview, or a strip) and reserves fixed space.
 5. **Steer or queue:** `send` has no field for it, so Lever decides whether it steers the running turn or waits behind it. The Send button's long-press menu therefore has no **Queue**. Lever decides for a message that already waits too, so there is no **Steer now**: taking it back and sending it again could put it behind the others, and a lost reply in between could lose it.
-6. **Naming a delegate or a file with `@`:** The host lists delegates (`delegate_targets`), but `send` has no field for one, and no request lists files. So `@` stays ordinary text in the composer.
+6. **Turns nobody typed:** The desktop leaves out the message of an automatic `/compact` and offers no suggestion after a turn that a wait or the harness started. No field says which turns those are, so mobile shows both.
+7. **Naming a delegate or a file with `@`:** The host lists delegates (`delegate_targets`), but `send` has no field for one, and no request lists files. So `@` stays ordinary text in the composer.
 
 ### What the pinned host offers and the app doesn't read yet
 
 These need no work in `crowbaros`. The app already negotiates `history` and `details` and has their schemas, so they lack only UI. The others also need both ([security-and-protocol.md](security-and-protocol.md) has the steps). The Wave 2 trackers hold the order.
 
 - **`history`:** Search in the text of messages and answers on the host (mobile searches titles, projects and models itself), and deleting, finishing, forking, retrying and retitling a thread.
-- **`details`:** Among others `last_turn`, the **failed state of idle threads**. Until the app reads it, **Failed** disappears after a host restart until the thread's turns are read again, because a restarted host sends no turns for idle threads. Never fill it in from saved offline turns, which can predate a later success. It also has a harness's switches, when turns began and ended, and why one failed.
+- **`details`:** Why a turn failed, and whether its message can be sent again. The app reads the rest. **Failed** in the list comes from `last_turn`, because a restarted host sends no turns for idle threads. Never fill it in from saved offline turns, which can predate a later success.
 - **`delegation`:** Tasks given to other threads, and waits. `withdraw_task` and `stop_group` already have schemas, but the app learns no task or group ID without this.
 - **`projects`:** Creating, pinning and archiving projects, their copies, actions and notes.
