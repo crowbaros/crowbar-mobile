@@ -3,7 +3,7 @@ import { Button, Copy, FailureCard, OutputText, OutputWell, styles } from "../co
 
 const nothing = () => {};
 const summary = "Not answered. Codex needs you to sign in.";
-const signIn = "On your desktop, open this thread in Lever and choose Sign in.";
+const signIn = "Sign in on the sample desktop to go on with this thread.";
 
 export function FailureSpecimens() {
   return (
@@ -44,8 +44,8 @@ export function FailureSpecimens() {
       />
       <FailureCard
         tone="error"
-        summary="The Agent could not complete this turn."
-        notes={["Choose access before retrying."]}
+        summary="Not answered. The sample Model went away."
+        notes={["This sample thread has no access yet."]}
         actions={
           <>
             <Button title="Retry" size="compact" disabled onPress={nothing} />
