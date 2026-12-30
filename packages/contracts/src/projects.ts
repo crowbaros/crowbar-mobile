@@ -22,7 +22,10 @@ export type Project = z.infer<typeof Project>;
 /** Chosen by the app. The same request with the same key does its work once. */
 export const Key = z.string().regex(/^[a-f0-9]{32}$/);
 export type Key = z.infer<typeof Key>;
-/** Where a new thread works. Without one it starts where its project says. */
+/**
+ * Where a new thread works. Without one it starts in the project's folder, which Lever refuses where
+ * `copy_by_default` is true.
+ */
 export const Place = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("folder") }),
   z.strictObject({ type: z.literal("copy"), id: text, key: Key }),

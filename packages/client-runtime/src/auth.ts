@@ -184,6 +184,34 @@ const features: Feature[] = [
   "attachments",
   "projects",
 ];
+/**
+ * The host gives Lever 20 seconds for these, and says `preparing` after 15. No answer by then is
+ * about Lever, not about the connection.
+ */
+export const patient: ReadonlySet<Request["type"]> = new Set([
+  "waits",
+  "end_wait",
+  "tasks",
+  "delegate_targets",
+  "task_evidence",
+  "project_start",
+  "project_copies",
+  "project_actions",
+  "project_notes",
+  "preview_project_archive",
+  "list_folders",
+  "open_project",
+  "create_project",
+  "make_project",
+  "update_project",
+  "archive_project",
+  "restore_project",
+  "remove_project",
+  "prepare_copy",
+  "cancel_copy",
+  "run_action",
+  "stop_action",
+]);
 const timeouts: Partial<Record<Request["type"], number>> = {
   choices: 25_000,
   read_image: 60_000,
@@ -339,7 +367,7 @@ export class Auth {
         creds,
         "lever/request",
         operation.data,
-        timeouts[operation.data.type],
+        timeouts[operation.data.type] ?? (patient.has(operation.data.type) ? 25_000 : undefined),
         signal,
       ),
     );

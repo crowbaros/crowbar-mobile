@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import test from "node:test";
-import { ProofHeader, ProofClaims, ExchangeProofClaims } from "@crowbar/contracts";
+import { ProofHeader, ProofClaims, ExchangeProofClaims, Request } from "@crowbar/contracts";
+import delegation from "../../contracts/fixtures/v1/delegation.json" with { type: "json" };
+import projects from "../../contracts/fixtures/v1/projects.json" with { type: "json" };
 import { Auth, AuthError, parsePairing, postTransport, RevokedError } from "../src/auth.ts";
 import { nodePlatform } from "./auth-node.ts";
 import { sampleFiles } from "./files.ts";
@@ -339,6 +341,23 @@ test("an attempt that a newer one replaced never offers less in its place", asyn
   };
   await assert.rejects(auth.renew(registration, attempt.signal));
   assert.equal(offers, 1);
+});
+
+test("the phone waits longer than the host does, so it hears that a copy is still being prepared", async () => {
+  const { platform, auth } = server();
+  const registration = await auth.pair(manual);
+  const { post } = platform;
+  const waited: (number | undefined)[] = [];
+  platform.post = async (url, headers, body, timeout) => {
+    if (url.endsWith("/lever/request")) waited.push(timeout);
+    return post(url, headers, body);
+  };
+  const requests = [projects, delegation].flatMap((examples) =>
+    Request.array().parse(Object.values(examples.requests).flat()),
+  );
+  for (const request of requests) await auth.request(registration, request);
+  assert.equal(waited.length, requests.length);
+  assert(waited.every((timeout) => timeout !== undefined && timeout > 20_000));
 });
 
 test("a negotiated unsupported version stops retries, including on foreground", async (t) => {

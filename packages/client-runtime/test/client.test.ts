@@ -8,7 +8,8 @@ import {
   Thread,
   Turn,
   type Cursor,
-  type Request,
+  Feature,
+  Request,
   type Snapshot,
 } from "@crowbar/contracts";
 import delegation from "../../contracts/fixtures/v1/delegation.json" with { type: "json" };
@@ -41,6 +42,7 @@ const snapshot: Snapshot = {
   threads: [thread],
   turns: [turn],
 };
+const allFeatures = [...Feature.options];
 const cursor = (sequence: number | bigint, epoch = "b".repeat(32)) => ({
   sequence: String(sequence),
   epoch,
@@ -905,7 +907,7 @@ test("a newer change summary overlays a turn still arriving in a history page", 
 
 test("a slow lookup, image, diff or upload leaves a working stream available for Stop", async (t) => {
   const { machine, auth, start } = setup(t);
-  auth.renew = async (item) => ({ ...item, features: ["commands", "diffs", "attachments"] });
+  auth.renew = async (item) => ({ ...item, features: allFeatures });
   const socket = await start();
   socket.receive(initial());
   auth.request = async (_, req) => {
@@ -918,6 +920,11 @@ test("a slow lookup, image, diff or upload leaves a working stream available for
     { type: "read_diff", thread: thread.id, turn: turn.turn, file: 0, path: "a", offset: 0 },
     { type: "commands", thread: thread.id, instance: null },
     { type: "append_upload", upload: "u", offset: 0, data_base64: "" },
+    ...[projects, delegation].flatMap(({ requests }) =>
+      Request.array()
+        .parse(Object.values(requests).flat())
+        .filter(({ type }) => type !== "send"),
+    ),
   ];
   for (const request of slow) {
     await assert.rejects(machine.request(request));
