@@ -491,6 +491,7 @@ function Turns({
     followSend() {
       const before = scrolls.current;
       return () => {
+        cutShort.current = false;
         // Already following, the list brings the new turn in by itself.
         const following = list.current?.getState().isFollowingEnd;
         if (scrolls.current === before && !following) goToEnd();
@@ -629,12 +630,7 @@ function Turns({
                 drawn.current = turnIds;
                 requestAnimationFrame(() => settle(lostTurns));
               }}
-              onScrollBeginDrag={() => {
-                cutShort.current = false;
-                scrolls.current += 1;
-                onScrolled();
-              }}
-              onScrollToTop={() => {
+              onUserScroll={() => {
                 cutShort.current = false;
                 scrolls.current += 1;
                 onScrolled();
