@@ -40,14 +40,15 @@ test("every line of a diff keeps its text, number and marker, however lines end 
   const endings = ["\n", "\r\n", "\r"];
   const kinds = [" ", "-", "+", "+", "-", " ", "+"];
   let diff = "";
-  const expected: { marker: string; number: number; source: string }[] = [];
+  const expected: { marker: string; number: number; source: string; whole: string }[] = [];
   for (const [hunk, start] of [10, 400].entries()) {
     diff += `@@ -${start},4 +${start + hunk},5 @@\n`;
     let [before, after] = [start, start + hunk];
     for (const [i, marker] of kinds.entries()) {
       const source = texts[(i + hunk) % texts.length];
-      diff += marker + source + endings[(i + hunk) % endings.length];
-      expected.push({ marker, number: marker === "-" ? before : after, source });
+      const whole = source + endings[(i + hunk) % endings.length];
+      diff += marker + whole;
+      expected.push({ marker, number: marker === "-" ? before : after, source, whole });
       if (marker !== "+") before++;
       if (marker !== "-") after++;
     }
@@ -72,7 +73,7 @@ test("every line of a diff keeps its text, number and marker, however lines end 
     const copied = copyLines(content, 0, content.rows.length - 1);
     const whole = expected.slice(0, Math.max(0, code.length - 1));
     assert.ok(
-      copied.startsWith(whole.map((line) => (both ? line.marker : "") + line.source).join("\n")),
+      copied.startsWith(whole.map((line) => (both ? line.marker : "") + line.whole).join("")),
       `cut at ${cut}`,
     );
   }
@@ -92,6 +93,14 @@ test("hidden characters that reorder or break text are drawn in code and names, 
       name: "report\ufffdtxt.js",
       folder: "s\ufffdc",
     });
+  }
+});
+
+test("copied lines keep the file's own line endings", () => {
+  for (const ending of ["\n", "\r\n", "\r"]) {
+    const diff = `@@ -1,2 +1,2 @@${"\n"}-a${ending}-b${ending}@@ -9 +9 @@${"\n"} c\n\\ No newline at end of file\n`;
+    const content = parseDiff(diff);
+    assert.equal(copyLines(content, 1, content.rows.length - 1), `a${ending}b${ending}c`);
   }
 });
 

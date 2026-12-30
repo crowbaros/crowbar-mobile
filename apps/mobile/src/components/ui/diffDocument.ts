@@ -241,7 +241,7 @@ export function encodeRows({ lines, rows }: DiffContent): string {
     .join("\n");
 }
 
-/** Whole lines as they are in the file. Markers are only kept where both sides are in the range. */
+/** Whole lines as they are in the file, with its line endings. Markers are only kept where both sides are in the range. */
 export function copyLines(content: DiffContent, firstRow: number, lastRow: number): string {
   const { source, lines, rows } = content;
   const first = rows[firstRow]?.line ?? 0;
@@ -251,8 +251,12 @@ export function copyLines(content: DiffContent, firstRow: number, lastRow: numbe
     .filter(({ kind }) => kind !== "hunk" && kind !== "note");
   const both = ["added", "deleted"].every((side) => copied.some(({ kind }) => kind === side));
   return copied
-    .map(({ kind, start, end }) => (both ? markers[kind] : "") + source.slice(start, end))
-    .join("\n");
+    .map(({ kind, start, end }, index) => {
+      const line = (both ? markers[kind] : "") + source.slice(start, end);
+      if (index === copied.length - 1) return line;
+      return line + (source.startsWith("\r\n", end) ? "\r\n" : source[end]);
+    })
+    .join("");
 }
 
 /** In the order of the colors that the native view gets. */
