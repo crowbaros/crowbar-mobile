@@ -30,7 +30,8 @@ export type DiffContent = {
   readonly deleted: number;
 };
 
-const HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+// Lever compares files of up to 16,384 lines. Longer numbers would lose digits, or not be numbers at all.
+const HEADER = /^@@ -(\d{1,9})(?:,(\d{1,9}))? \+(\d{1,9})(?:,(\d{1,9}))? @@/;
 const TAB_WIDTH = 4;
 /** One row is one bitmap, and a minified file can be a single line of 64 KB. */
 const ROW_LENGTH = 400;
@@ -178,11 +179,13 @@ export function parseDiff(source: string): DiffContent {
     const index = lines.length;
     if (kind === "hunk") {
       const header = HEADER.exec(source.slice(start, end));
-      if (!header) return;
-      next = { old: Number(header[1]), new: Number(header[3]) };
+      // Without a header that can be read, the lines below it have no numbers.
+      next = header && { old: Number(header[1]), new: Number(header[3]) };
       open = null;
+      // The host can cut a diff within its last header.
+      if (!header && end === source.length) return;
       lines.push({ kind, start: start + 1, end });
-      shown.push(hunkLabel(header));
+      shown.push(header ? hunkLabel(header) : visibleText(source.slice(start, end)));
       numbers.push(null);
       return;
     }

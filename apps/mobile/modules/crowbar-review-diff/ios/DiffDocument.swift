@@ -42,15 +42,16 @@ final class DiffDocument {
     var at = 0
     var largest = 0
 
-    /// Reads digits up to the next tab, and passes it.
+    /// Reads a number up to the next tab, and passes it. Gives nil for anything but a few digits.
     func field() -> Int? {
-      var value: Int?
-      while at < units.count, units[at] != 9 {
-        value = (value ?? 0) &* 10 &+ Int(units[at]) &- 48
-        at += 1
-      }
+      let start = at
+      while at < units.count, units[at] != 9 { at += 1 }
+      let digits = units[min(start, at)..<at]
       at += 1
-      return value
+      guard (1...9).contains(digits.count), digits.allSatisfy({ (48...57).contains($0) }) else {
+        return nil
+      }
+      return digits.reduce(0) { $0 * 10 + Int($1) - 48 }
     }
 
     while at < units.count {

@@ -104,6 +104,26 @@ test("copied lines keep the file's own line endings", () => {
   }
 });
 
+test("a header with numbers nobody can count to keeps its text and numbers no line", () => {
+  for (const number of ["9".repeat(10), "9".repeat(400)]) {
+    const header = `@@ -${number},2 +1,2 @@`;
+    const rows = drawn(`@@ -1 +1 @@\n a\n${header}\n-b\n+c\n`).filter(
+      ({ marker }) => marker !== "~",
+    );
+    assert.ok(header.startsWith(rows[2].text) && rows[2].text.length > 10);
+    assert.deepEqual(
+      rows.map(({ marker, number: shown }) => [marker, shown]),
+      [
+        ["@", null],
+        [" ", 1],
+        ["@", null],
+        ["-", null],
+        ["+", null],
+      ],
+    );
+  }
+});
+
 test("a change of line endings alone says so, and nothing else does", () => {
   const label = (...lines: string[]) => drawn("@@ -1,2 +1,2 @@\n" + lines.join(""))[0].text;
   const said = "Lines 1–2, only line endings changed";
