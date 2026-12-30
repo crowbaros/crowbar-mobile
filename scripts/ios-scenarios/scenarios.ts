@@ -37,6 +37,7 @@ export type ScenarioDriver = {
   readonly waitForText: (pattern: string, timeoutMs?: number) => void;
   readonly waitForSelector: (selector: string, timeoutMs?: number) => void;
   readonly waitForAbsent: (selector: string, timeoutMs?: number) => void;
+  /** Never put this into an error. If copying failed, it holds whatever was there before. */
   readonly clipboard: () => string;
 };
 
@@ -1394,9 +1395,8 @@ export const scenarios: readonly Scenario[] = [
           findRef(snapshotInPreview(driver, "thread", theme), /^Copy message, Is this the slower/),
         );
         driver.waitForAbsent('label="Copied"', 10_000);
-        const copied = driver.clipboard().trim();
-        if (copied !== message)
-          throw new Error(`Expected the whole quote and its comment to be sent, got "${copied}"`);
+        if (driver.clipboard().trim() !== message)
+          throw new Error("Expected the whole quote and its comment on the clipboard");
       }
     },
   },
