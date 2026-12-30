@@ -157,6 +157,32 @@ type TranscriptProps = {
   readonly onReadingBack: (away: boolean) => void;
 };
 
+const landingProblems = {
+  gone: { text: "That message is no longer available.", action: undefined },
+  away: { text: "Connect to open this message.", action: undefined },
+  left: { text: "This message can be opened now.", action: "Open" },
+  failed: { text: "Could not open this message.", action: "Try again" },
+};
+
+function LandingNotice({
+  problem,
+  onRetry,
+}: {
+  readonly problem: keyof typeof landingProblems;
+  readonly onRetry: () => void;
+}) {
+  const { text, action } = landingProblems[problem];
+  return (
+    <Notice
+      text={text}
+      tone={problem === "failed" ? "error" : "info"}
+      action={
+        action && <Button title={action} variant="secondary" size="compact" onPress={onRetry} />
+      }
+    />
+  );
+}
+
 /** A thread from its end, or from the turn of a match once that is here. */
 export function Transcript({
   match,
@@ -177,23 +203,7 @@ export function Transcript({
     );
   return (
     <>
-      {problem === "failed" ? (
-        <Notice
-          text="Could not open this message."
-          action={<Button title="Try again" variant="secondary" size="compact" onPress={retry} />}
-        />
-      ) : (
-        <Notice
-          tone="info"
-          text={
-            problem === "gone"
-              ? "That message is no longer available."
-              : problem === "away"
-                ? "Connect to open this message."
-                : ""
-          }
-        />
-      )}
+      {problem && <LandingNotice problem={problem} onRetry={retry} />}
       <Turns
         // Only a list that starts at a turn goes there without showing another place first.
         key={at?.key ?? "end"}
