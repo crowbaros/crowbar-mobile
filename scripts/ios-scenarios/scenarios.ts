@@ -309,7 +309,22 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
       ]);
     },
     rotate(to) {
-      run(["orientation", to]);
+      try {
+        run(["orientation", to]);
+      } catch (error) {
+        // XCTest can wait a minute after a turn, for an animation of UIKit's that it counts as
+        // running (docs/internals/testing.md), and other commands are refused meanwhile. A text
+        // wait outlasts that. An app that froze and came back looks the same, so say it happened.
+        if (!String(error).includes("main thread execution timed out")) throw error;
+        console.warn(
+          `Turning to ${to} timed out. Waiting it out. Usually this is XCTest and not the app. See "A turn that takes a minute" in docs/internals/testing.md.`,
+        );
+        run(["wait", "text", "crowbar-preview:", "45000"]);
+        // The driver checks this itself, but not after a timeout.
+        const { width, height } = this.snapshot().viewport;
+        if (width > height !== (to !== "portrait"))
+          throw new Error(`The device never turned to ${to}`);
+      }
       run(["wait", "stable", "400", "10000"]);
     },
     waitForText(pattern, timeoutMs = 10_000) {
@@ -760,6 +775,7 @@ export const scenarios: readonly Scenario[] = [
       }
       const start = openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
       const upright = start.viewport.width < start.viewport.height;
+      const home = upright ? "portrait" : "landscape-left";
       try {
         if (!upright) {
           turn("portrait");
@@ -780,9 +796,15 @@ export const scenarios: readonly Scenario[] = [
             throw new Error(`Expected a width of ${width}, not ${now} (${context})`);
           assertHeld(top, back, reading, context);
         }
-      } finally {
-        driver.rotate(upright ? "portrait" : "landscape-left");
+      } catch (error) {
+        try {
+          driver.rotate(home);
+        } catch (second) {
+          console.warn(`Could not turn back to ${home}: ${String(second)}`);
+        }
+        throw error;
       }
+      if (!upright) turn(home);
     },
   },
   {
