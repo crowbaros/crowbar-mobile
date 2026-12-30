@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { composeMessage } from "../../apps/mobile/src/preview/attachments.ts";
+import { history } from "../../apps/mobile/src/preview/fixtures.ts";
 import {
   assertPreviewSceneLoaded,
   evaluateLayout,
@@ -1348,6 +1350,8 @@ export const scenarios: readonly Scenario[] = [
     summary: "Quote an answer, comment on it, and send both as one message",
     run(driver) {
       const comment = "Is this the slower walk?";
+      const { answer } = history().at(-1)!;
+      const message = composeMessage([{ text: answer, comment }], "");
       const passage = /^The next train leaves \*\*Central Station at 8:16\*\*/;
       for (const theme of ["light", "dark"] as const) {
         const initial = openAndVerifyPreview(driver, "thread", theme, "Quote answer, The next");
@@ -1375,11 +1379,24 @@ export const scenarios: readonly Scenario[] = [
         assertCleanLayout(sent, "quote-sent");
         assertTextAbsent(sent, /^Remove /, "quote-sent-tray-empty");
         assertTextAbsent(sent, /^> /, "quote-sent-without-marks");
+        if (editableFieldValue(sent, /^Reply$/, "quote-sent") !== "")
+          throw new Error("Expected an empty composer (quote-sent)");
         const said = findNode(sent, /^Is this the slower walk\?$/, (n) => n.rect !== undefined);
         const block = findNode(sent, passage, (n) => n.rect !== undefined);
         if (block.rect!.y >= said.rect!.y || block.rect!.x <= said.rect!.x) {
           throw new Error("Expected the passage set in above its comment (quote-sent)");
         }
+        // The reply first, so that what an earlier run copied can't pass for this one's message.
+        driver.press(findRef(sent, /^Copy answer, This reply stays/));
+        driver.waitForAbsent('label="Copied"', 10_000);
+        if (driver.clipboard().trim() === message) throw new Error("Expected the reply first");
+        driver.press(
+          findRef(snapshotInPreview(driver, "thread", theme), /^Copy message, Is this the slower/),
+        );
+        driver.waitForAbsent('label="Copied"', 10_000);
+        const copied = driver.clipboard().trim();
+        if (copied !== message)
+          throw new Error(`Expected the whole quote and its comment to be sent, got "${copied}"`);
       }
     },
   },
