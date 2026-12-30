@@ -63,7 +63,7 @@ Read the matching doc before changing code in that area:
 | Package boundaries, ports & state lifecycle              | [architecture.md](docs/internals/architecture.md)                   |
 | Adaptive layout (iPhone/Duo/iPad) & navigation           | [layout-and-navigation.md](docs/internals/layout-and-navigation.md) |
 | Visual identity, semantic tokens & UI craft              | [design-and-ux.md](docs/internals/design-and-ux.md)                 |
-| Desktop Lever parity & known v1 protocol gaps            | [lever-parity.md](docs/internals/lever-parity.md)                   |
+| Desktop Lever parity & what is still missing             | [lever-parity.md](docs/internals/lever-parity.md)                   |
 | Deterministic testing, keep bar & simulator audits       | [testing.md](docs/internals/testing.md)                             |
 | Secrets, Secure Enclave, preview isolation & v1 fixtures | [security-and-protocol.md](docs/internals/security-and-protocol.md) |
 
