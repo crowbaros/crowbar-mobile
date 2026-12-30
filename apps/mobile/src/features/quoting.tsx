@@ -84,8 +84,8 @@ export function QuoteProvider({
   );
   const [reader] = useState(createReader);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- an answer still being read from the desktop must not reach the draft once this thread is left
-  useEffect(() => () => reader.drop(), [reader, watching, thread]);
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- an answer still being read from the desktop must not reach the draft once this thread is left, archived or out of reach
+  useEffect(() => () => reader.drop(), [reader, watching, thread, machine, quotable]);
 
   function quote(passage: string) {
     const result = machine.outbox.quote("thread:" + thread, passage);
