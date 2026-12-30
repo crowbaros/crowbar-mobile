@@ -6,6 +6,7 @@ import {
   type StartState,
 } from "@crowbar/client-runtime";
 import type { Branches, CopyStart } from "@crowbar/contracts";
+import { copyNames } from "./copyNames";
 
 /** As many branches as Lever lists at most. With so many, one that is missing can still be there. */
 const MOST_BRANCHES = 256;
@@ -164,11 +165,12 @@ export function placeRows(
 }
 
 export function savedCopyRows({ choice }: InEffect, copies: CopiesState | undefined): PlaceRow[] {
+  const names = copyNames(copies?.list ?? []);
   return (copies?.list ?? []).map((copy) => {
     const saved: PlaceChoice = { type: "copy", copy: { id: copy.id, branch: copy.branch } };
     return {
       id: `copy:${copy.id}`,
-      title: copy.branch ?? "Separate copy",
+      title: names.get(copy.id)!,
       subtitle: copy.unavailable ?? undefined,
       section: "Saved copies",
       selected: choice !== null && sameChoice(choice, saved),

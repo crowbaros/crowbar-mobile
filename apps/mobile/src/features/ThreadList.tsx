@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { AppState, Keyboard, SectionList, View } from "react-native";
+import { Keyboard, SectionList, View } from "react-native";
 import { HeaderHeightContext } from "@react-navigation/elements";
 import { useIsFocused } from "@react-navigation/native";
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
@@ -61,6 +61,7 @@ import { choiceOf } from "./threadMenu";
 import { ThreadRow } from "./ThreadRow";
 import { threadTitle } from "./threadTitle";
 import { undoTime } from "./undoTime";
+import { useNow } from "./useNow";
 
 type Row = Thread | MessageSection["data"][number];
 
@@ -251,7 +252,7 @@ export function ThreadListContent({
   const sections: (ThreadGroup | MessageSection)[] = [...found, ...messages.sections];
   const theme = useTheme();
   const { run, busy, error } = useAction();
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const nowMs = useNow();
   const [refreshing, setRefreshing] = useState(false);
   const { undo, latest: latestUndo, change: changeUndo } = useArchiveUndo(machine);
   const menuFor = useThreadMenu();
@@ -265,33 +266,6 @@ export function ThreadListContent({
   const pendingRestoreRef = useRef<number | null>(null);
   const viewportHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- refresh relative activity clock periodically while active and on foreground return
-  useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | null = null;
-    function start() {
-      if (timer !== null) return;
-      timer = setInterval(() => setNowMs(Date.now()), 60_000);
-    }
-    function stop() {
-      if (timer === null) return;
-      clearInterval(timer);
-      timer = null;
-    }
-    if (AppState.currentState === "active") start();
-    const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        setNowMs(Date.now());
-        start();
-      } else {
-        stop();
-      }
-    });
-    return () => {
-      stop();
-      sub.remove();
-    };
-  }, []);
 
   function tryRestoreList() {
     const target = pendingRestoreRef.current;
@@ -359,7 +333,8 @@ export function ThreadListContent({
 
   /** Both offers stand in the same place, and the newer one counts. */
   function selectProject(project: Project, item: string) {
-    if (projectChoiceOf(item).action !== "focus") changeUndo(null);
+    const { action } = projectChoiceOf(item);
+    if (action !== "focus" && action !== "open") changeUndo(null);
     projectActions.select(project, item);
   }
 

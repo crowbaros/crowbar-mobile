@@ -44,6 +44,8 @@ import { longThread } from "./longThread";
 import { SamplePlaces } from "./places";
 import { runAnswers, runThreads } from "./runs";
 import { manyProjects, SampleProjects } from "./projects";
+import { SampleRuns } from "./projectActions";
+import { notesPage } from "./projectNotes";
 import type { Scene } from "./scenes";
 import { searchSamples } from "./search";
 import { actionThreads, SampleActions } from "./threadActions";
@@ -221,6 +223,10 @@ class SampleHost {
     data: () => this.data,
     publish: (event) => this.publish(event),
   });
+  private projectRuns = new SampleRuns(
+    (event) => this.publish(event),
+    () => this.publish({ type: "projects", projects: this.data.projects }),
+  );
 
   constructor(
     private scene: Scene,
@@ -681,6 +687,14 @@ class SampleHost {
       case "prepare_copy":
       case "cancel_copy":
         return this.places.reply(request, cursor);
+      case "project_actions":
+        return { type: "project_actions", cursor, ...this.projectRuns.list(request.project) };
+      case "project_notes":
+        return { type: "project_notes", cursor, ...notesPage(request) };
+      case "run_action":
+        return this.projectRuns.run(request);
+      case "stop_action":
+        return this.projectRuns.stop(request.run);
     }
     if (!("thread" in request)) throw new Error("Unknown sample request");
     const item = this.data.threads.find((t) => t.id === request.thread);

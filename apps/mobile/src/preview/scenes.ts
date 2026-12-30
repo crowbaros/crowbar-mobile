@@ -32,6 +32,8 @@ export const scenes = [
   "thread-actions",
   "fork",
   "closing",
+  "project-actions",
+  "project-notes",
   "activity",
   "full-access",
   "permission",
@@ -106,6 +108,8 @@ export function previewRoutes(scene: Scene): Route[] {
     case "activity":
       return [list, thread("background"), { name: "Activity", params: { thread: "background" } }];
     case "composer":
+    case "project-actions":
+    case "project-notes":
     case "offline":
     case "read-only":
       return [list, thread("thread")];

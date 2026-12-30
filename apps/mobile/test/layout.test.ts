@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
-import type { MachineClient } from "@crowbar/client-runtime";
+import type { ActionRun, MachineClient } from "@crowbar/client-runtime";
 import type { ChangedFile, Reply, Request, Snapshot, Thread } from "@crowbar/contracts";
 import { createClipboard } from "../src/components/ui/clipboard.ts";
 import { menuRoom } from "../src/components/ui/dockArrangement.ts";
@@ -14,6 +14,14 @@ import {
   textRevision,
   type OutputItem,
 } from "../src/features/outputStore.ts";
+import { copyNames } from "../src/features/copyNames.ts";
+import {
+  chosenPlace,
+  headline,
+  paneAfter,
+  removedRuns,
+  runsInRow,
+} from "../src/features/paneRules.ts";
 import { followGone, unlessGone } from "../src/features/threadGone.ts";
 import { rootSelection, threadExit } from "../src/features/threadOrder.ts";
 import { createColumnChange } from "../src/layout/columnChange.ts";
@@ -1147,4 +1155,88 @@ test("a column change counts only when the user finished it", () => {
 
   swipe.willChange(true, true);
   assert.equal(swipe.didChange(true), false, "a late appearance cannot reopen what the app closed");
+});
+
+test("a project's pane never stays beside a thread of another project, nor for a project that is gone", () => {
+  const pane = { project: "a" };
+  const open = ["a", "b"];
+  assert.equal(paneAfter(pane, "a", "a", open), pane, "another thread of the same project");
+  assert.equal(paneAfter(pane, null, null, open), pane, "opened from the list, without a thread");
+  assert.equal(
+    paneAfter(pane, "b", "b", open),
+    pane,
+    "opened from the list, beside another's thread",
+  );
+  assert.equal(paneAfter(pane, "b", "a", open), pane, "its own thread is opened next");
+  for (const after of ["b", null]) assert.equal(paneAfter(pane, "a", after, open), null);
+  assert.equal(paneAfter(pane, "a", "a", ["b"]), null, "archived or removed");
+});
+
+test("an action has a place only once the person chose one, or while there is known to be just one", () => {
+  const copies = [{ id: "c1", branch: "lever/c1", unavailable: null }];
+  assert.equal(chosenPlace(undefined, [], true), null);
+  assert.equal(chosenPlace(undefined, [], false), undefined, "read before, or being read");
+  for (const now of [copies, undefined]) assert.equal(chosenPlace(undefined, now, true), undefined);
+  assert.equal(chosenPlace("c1", copies, false), "c1");
+  for (const now of [[], undefined])
+    assert.equal(chosenPlace("c1", now, true), undefined, "a copy that is gone is not the folder");
+  for (const now of [[], copies, undefined]) assert.equal(chosenPlace(null, now, false), null);
+});
+
+function actionRun(id: string, action: string, copy: string | null, status: string, mine = true) {
+  const run = { id, project: "p", action, copy, status, elapsed_ms: 0, exit_code: null };
+  return {
+    run,
+    mine,
+    seen: false,
+    lost: status === "lost",
+    stopping: false,
+    unsure: false,
+  } as ActionRun;
+}
+
+test("every run of this device has a row to be read in, whatever is chosen or was removed", () => {
+  const places = [null, "c1", "c2"];
+  const runs = ["test", "gone"].flatMap((action) =>
+    places.flatMap((copy) =>
+      ["failed", "succeeded", "running", "lost"].map((status) =>
+        actionRun(`${action} ${copy} ${status}`, action, copy, status),
+      ),
+    ),
+  );
+  for (const chosen of [undefined, ...places]) {
+    const row = runsInRow(runs, "test", chosen);
+    const removed = removedRuns(runs, [{ id: "test" }], undefined);
+    assert.equal(new Set([...row, ...removed]).size, runs.length);
+    if (chosen !== undefined)
+      assert.equal(row.find(({ run }) => run.status !== "running")!.run.copy, chosen);
+  }
+  const wrong = ({ run }: ActionRun) => run.status === "failed";
+  const row = runsInRow(runs, "test", null);
+  assert.ok(wrong(headline(row, wrong)!), "a failure that nobody has read of");
+  assert.equal(
+    headline(
+      row.map((item) => ({ ...item, seen: true })),
+      wrong,
+    )!.run.status,
+    "running",
+  );
+});
+
+test("no two copies in one list have the same name", () => {
+  const branch = null;
+  const copies = [
+    { id: "abcdef01", branch },
+    { id: "abcdef02", branch },
+    { id: "123456", branch },
+    { id: "9", branch: "main" },
+    { id: "8", branch: "Separate copy" },
+  ];
+  const names = [...copyNames(copies).values()];
+  assert.equal(new Set(names).size, copies.length);
+  assert.deepEqual(
+    [names[0], names[2], names[3]],
+    ["Separate copy · abcdef01", "Separate copy · 123456", "main"],
+  );
+  assert.deepEqual([...copyNames([{ id: "abc", branch }]).values()], ["Separate copy"]);
 });

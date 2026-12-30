@@ -22,6 +22,7 @@ import {
 import { matchTarget } from "../router/match";
 import { headerActions, headerMenu, sidebarToggle } from "../router/headerItems";
 import type { Screen } from "../router/routes";
+import { ActionNotice } from "./ActionNotice";
 import { useAutoSelect, useThreadExit } from "./autoSelect";
 import { Conversation } from "./Conversation";
 import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
@@ -31,13 +32,15 @@ import { useThreadActions, useThreadMenu } from "./threadActions";
 import { followGone, unlessGone } from "./threadGone";
 import { choiceOf } from "./threadMenu";
 import { useStartThread } from "./useStartThread";
+import { useProjectMenu } from "./useProjectMenu";
 
 export function Threads({ navigation, route }: Screen<"Threads">) {
   const { live, operate, transport } = useAccess();
   const drafted = useMachineValue((state) => hasDraft(state.drafts, "new"));
-  const startThread = useStartThread(() => openNewThread(navigation));
+  const { metrics, sidebarOpen, toggleSidebar, closeInspectorAndRun } = useWorkspaceLayout();
+  const newThread = () => closeInspectorAndRun(() => openNewThread(navigation));
+  const startThread = useStartThread(newThread);
   const { pending } = useAutoSelect({ navigation, route });
-  const { metrics, sidebarOpen, toggleSidebar } = useWorkspaceLayout();
   const insets = useSafeAreaInsets();
   const canStartNew = operate && transport !== "revoked";
   const newLabel = drafted ? "Continue new thread" : "New thread";
@@ -52,7 +55,7 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
             <ConnectionTitle
               title="Threads"
               barButtons={!metrics.showSidebar && canStartNew ? 2 : 1}
-              onSettings={() => openSettings(navigation)}
+              onSettings={() => closeInspectorAndRun(() => openSettings(navigation))}
             />
           ),
       ...sidebarToggle(metrics.canToggleSidebar ? toggleSidebar : undefined),
@@ -74,7 +77,7 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
                 id: "settings",
                 label: "Settings",
                 icon: "gearshape",
-                onPress: () => openSettings(navigation),
+                onPress: () => closeInspectorAndRun(() => openSettings(navigation)),
               },
             ],
       ),
@@ -88,6 +91,7 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
     canStartNew,
     newLabel,
     startThread,
+    closeInspectorAndRun,
   ]);
 
   useThreadSearchBar(navigation, !metrics.showSidebar);
@@ -133,8 +137,8 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
         selectThread(navigation, found.thread, matchTarget(found.turn, found))
       }
       forkOpener={() => (fork) => openForkFrom(navigation, fork)}
-      onNewThread={() => openNewThread(navigation)}
-      onAddProject={() => openAddProject(navigation)}
+      onNewThread={newThread}
+      onAddProject={() => closeInspectorAndRun(() => openAddProject(navigation))}
     />
   );
 }
@@ -167,6 +171,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   }
 
   const menuFor = useThreadMenu();
+  const { items: projectItems, choose: chooseProject } = useProjectMenu(thread?.project);
   const { confirmDelete, fork, finish, openOriginal, retitle } = useThreadActions();
   const reply = useMachineValue(() => knownReply(machine, id));
   const threadTitle = thread?.title ?? "";
@@ -218,10 +223,13 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       });
     }
 
-    const items = thread ? menuFor(thread, { place: "header", busy, reply }) : [];
+    const items = thread
+      ? [...projectItems, ...menuFor(thread, { place: "header", busy, reply })]
+      : [];
 
     function select(item: string) {
       if (!thread) return;
+      if (chooseProject(item)) return opened();
       const { action, reply: through, turns, finished } = choiceOf(item);
       if (action === "rename") rename();
       else if (action === "mark_unread") markUnread();
@@ -267,6 +275,8 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     busy,
     reply,
     menuFor,
+    projectItems,
+    chooseProject,
     confirmDelete,
     fork,
     finish,
@@ -312,6 +322,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         inFront={() => navigation.isFocused() && AppState.currentState === "active"}
         suppressSeenRef={suppressSeenRef}
         action={action}
+        notices={thread?.project ? <ActionNotice project={thread.project} /> : null}
         onEngage={engage}
         onInspect={setInspected}
         onOpenThread={(from, turn) => selectThread(navigation, from, matchTarget(turn))}

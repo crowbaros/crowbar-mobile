@@ -6,6 +6,7 @@ import type {
   Outcome,
   Queued,
   QueuedState,
+  RunStatus,
   State,
   Turn,
 } from "@crowbar/contracts";
@@ -353,3 +354,27 @@ export const compactionStates: Record<State, { readonly label: string; readonly 
     stopped: { label: "Compaction cancelled" },
     interrupted: { label: "Context compaction" },
   };
+
+/** A run belongs to the person, not the Agent. `wrong` is for one that needs a look. */
+export const runStates: Record<RunStatus, { readonly label: string; readonly wrong: boolean }> = {
+  starting: { label: "Starting", wrong: false },
+  running: { label: "Running", wrong: false },
+  succeeded: { label: "Succeeded", wrong: false },
+  failed: { label: "Failed", wrong: true },
+  stopped: { label: "Stopped", wrong: false },
+  timed_out: { label: "Timed out", wrong: true },
+};
+
+/** The host's words when it refuses a run for this, so that they read the same before it is asked. */
+export const actionChanged =
+  "This action or its project changed. Review it again before running it.";
+
+/** The desktop's kinds in its order. The protocol leaves them open. */
+export const noteKinds: Readonly<Record<string, string>> = {
+  decision: "Decisions",
+  fact: "Facts",
+  question: "Questions",
+  reference: "References",
+};
+
+export const otherNotes = "Other notes";

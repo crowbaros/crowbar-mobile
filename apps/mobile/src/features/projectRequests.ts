@@ -12,6 +12,7 @@ import { announcePoliteHint, promptForText } from "../layout/platform";
 import { useAccess, useHost, useMachineValue } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import { archiveLines, iconChoices, projectChoiceOf, validProjectName } from "./projectMenu";
+import { useProjectPane } from "./projectPane";
 
 const stores = new WeakMap<MachineClient, ProjectChanges>();
 
@@ -87,6 +88,7 @@ export function useProjectActions() {
   const { machine } = useHost();
   const { live, operate, transport } = useAccess();
   const { focus } = useFocusedProject();
+  const { open: openPane } = useProjectPane();
   const { mode } = useTheme();
   const changes = changesOf(machine);
   const appearance = { userInterfaceStyle: mode === "Dark" ? "dark" : "light" } as const;
@@ -171,6 +173,8 @@ export function useProjectActions() {
       const choice = projectChoiceOf(item);
       Keyboard.dismiss();
       switch (choice.action) {
+        case "open":
+          return openPane(project.id, choice.view);
         case "focus":
           return focus(choice.on ? project.id : null);
         case "pin":
