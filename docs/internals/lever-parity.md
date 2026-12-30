@@ -16,7 +16,7 @@ This describes where Wave 1 ends up, not what is built today.
 ### Thread list / Sidebar
 
 - Project-grouped **inset rows** showing title, concise secondary metadata (model, draft badge, relative activity), and quiet status markers for **Unread**, **Working/Streaming**, and **Needs you** (pending prompt or desktop wait).
-- **The harness's mark** stands before the metadata, always, where the desktop shows it only in a row's details. Two harnesses of one kind look alike, so their names come first in the metadata. The desktop tells them apart by accent color, which has a meaning of its own here. **Finished** is a quiet pill and hides **Failed**, as on the desktop.
+- **The harness's mark** stands before the metadata, always, where the desktop shows it only in a row's details. Two harnesses of one kind look alike, so their names come first in the metadata. The desktop tells them apart by accent color, which has a meaning of its own here. **Finished** is a quiet pill and hides **Failed**, as on the desktop. **Failed** comes from `last_turn`, never from saved offline turns, which can predate a later success.
 - **Current / Archived** filter via a native segmented control or header filter menu—not stacked toggle buttons.
 - Native **swipe actions** on rows for Archive/Restore and Mark unread.
 - Native navigation bar with a compact machine/connection status indicator (not a noisy text paragraph pushed into every page), Settings icon, and New Thread icon.

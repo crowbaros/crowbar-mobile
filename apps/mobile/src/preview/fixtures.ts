@@ -1,5 +1,4 @@
 import { Snapshot, type Row, type State, type Thread, type Turn } from "@crowbar/contracts";
-import { turnDetails } from "./details";
 import { importFiles } from "./diffs";
 import { threadDetails, turnDetails } from "./details";
 import { harnessDetails, harnesses } from "./harnesses";

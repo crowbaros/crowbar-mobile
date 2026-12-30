@@ -18,9 +18,7 @@ function ended(
 ): Turn {
   return sampleTurn("t", n, "Go on", "", {
     state,
-    ...(details && {
-      details: { started: null, ended: null, failure: null, retry: null, ...details },
-    }),
+    details: details && { started: null, ended: null, failure: null, retry: null, ...details },
   });
 }
 
