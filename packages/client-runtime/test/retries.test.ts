@@ -435,6 +435,23 @@ test("a refusal is shown only once a later read still has the offer", async (t) 
   assert.deepEqual(retries.get(target), { status: "failed", failure });
 });
 
+test("the host's question outlasts a new copy of its turn, but not a new warning", async (t) => {
+  const { machine, host, retries } = await desk(t);
+  const target = { thread: "t", turn: "2" };
+  host.begin();
+  host.fail(null, true);
+  while (host.deliver());
+  const answer = retries.send(target, false);
+  await answerAll(host);
+  assert.equal(await answer, "asks");
+  void machine.history("t");
+  await answerAll(host);
+  assert.equal(retries.asked(target), stillChecking);
+  host.compared("“Tests” ran in this turn.");
+  while (host.deliver());
+  assert.equal(retries.asked(target), undefined);
+});
+
 test("a lost retry stays under way while a restarted host leaves its turn out", async (t) => {
   const { host, retries, connect } = await desk(t);
   const target = { thread: "t", turn: "1" };

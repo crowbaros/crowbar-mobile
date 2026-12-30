@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { spacing, useTheme } from "../../design/tokens";
+import { Button } from "./Button";
 import { SFSymbol } from "./NativeControls";
 import { Copy, styles } from "./primitives";
 
@@ -13,13 +14,17 @@ export function FailureCard({
   summary,
   notes,
   actions,
-  children,
+  details,
 }: {
   readonly tone: "error" | "warn";
   readonly summary: string;
   readonly notes: readonly string[];
   readonly actions?: ReactNode;
-  readonly children?: ReactNode;
+  readonly details?: {
+    readonly open: boolean;
+    readonly onToggle: () => void;
+    readonly content: ReactNode;
+  };
 }) {
   const theme = useTheme();
   const failed = tone === "error";
@@ -51,7 +56,17 @@ export function FailureCard({
         </View>
       </View>
       {actions ? <View style={styles.row}>{actions}</View> : null}
-      {children}
+      {details ? (
+        <View style={cardStyles.toggle}>
+          <Button
+            title={details.open ? "Hide technical details" : "Show technical details"}
+            size="compact"
+            variant="ghost"
+            onPress={details.onToggle}
+          />
+        </View>
+      ) : null}
+      {details?.open ? details.content : null}
     </View>
   );
 }
@@ -60,4 +75,6 @@ const cardStyles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
   symbol: { paddingTop: 2 },
   text: { flex: 1, gap: spacing.xs },
+  // Its words line up with the symbol, and its height reaches into the space around it.
+  toggle: { alignSelf: "flex-start", marginLeft: -spacing.md, marginVertical: -spacing.sm },
 });

@@ -15,7 +15,8 @@ type Machine = Pick<MachineClient, "request" | "history" | "getState" | "subscri
 
 interface Entry {
   readonly target: RetryTarget;
-  readonly offer: Retry;
+  /** What the offer warned of when this was asked for. The host asks by itself without one. */
+  readonly warning: Retry["warning"];
   /**
    * `asked` waits for the host's answer, and `agreed` for the offer to end. `doubtful` needs a read,
    * because a refusal or a lost answer doesn't say how things stand. `reading` waits for it.
@@ -85,7 +86,8 @@ export class Retries {
       return "ended";
     if (this.get(target)?.status === "underWay") return "ended";
     const { thread, turn } = target;
-    const entry: Entry = { target, offer, step: "asked", failedReads: 0, state: UNDER_WAY };
+    const { warning } = offer;
+    const entry: Entry = { target, warning, step: "asked", failedReads: 0, state: UNDER_WAY };
     this.entries.set(keyOf(target), entry);
     this.publish();
     try {
@@ -133,11 +135,13 @@ export class Retries {
     }
     if (sync !== "live") return;
     for (const entry of this.entries.values()) {
-      const { target, offer, step, state, agreedIn } = entry;
+      const { target, warning, step, state, agreedIn } = entry;
       const listed = snapshot.threads.some(({ id }) => id === target.thread);
       const turn = this.find(target);
       const now = turn?.details?.retry;
-      const over = step === "over" && (!now || (state.status === "asks" && now !== offer));
+      // Once Lever has compared the files, its warning says more than what it asked before.
+      const outdated = state.status === "asks" && now?.warning !== warning;
+      const over = step === "over" && (!now || outdated);
       if (!listed || (turn && !now) || over) {
         this.entries.delete(keyOf(target));
         this.publish();

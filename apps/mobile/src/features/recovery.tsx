@@ -42,7 +42,7 @@ function retriesFor(machine: MachineClient) {
 
 type Recoveries = {
   readonly retries: Retries;
-  /** The turn whose question is on screen. */
+  /** The turn whose question is on screen, or comes up by itself if the host has one. */
   readonly asking: string | undefined;
   readonly retry: (target: TurnRef) => void;
   readonly chooseModel: () => void;
@@ -81,13 +81,16 @@ export function RecoveryProvider({
     if (!offer) return;
     const ask = retries.asked(target) ?? offer.warning;
     if (ask !== null && ask !== agreed) return question(target, ask);
+    // From the start, or the question would flash up in the card before it is on screen.
+    setAsking(target.turn);
     const follow = followSend();
     let outcome: Awaited<ReturnType<Retries["send"]>> | undefined;
     await changes.whileSending(thread, async () => {
       outcome = await retries.send(target, ask !== null);
     });
+    if (outcome === "asks" && inFront()) return void retry(target);
+    setAsking(undefined);
     if (outcome === "sent") follow?.();
-    else if (outcome === "asks" && inFront()) void retry(target);
   }
 
   function question(target: TurnRef, ask: string) {

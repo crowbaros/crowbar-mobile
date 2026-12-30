@@ -50,7 +50,7 @@ export function TurnFailure({
       summary={summary}
       notes={notes}
       actions={
-        retry || chooseModel || error ? (
+        retry || chooseModel ? (
           <>
             {retry ? (
               <Button
@@ -69,20 +69,13 @@ export function TurnFailure({
                 onPress={chooseModel.run}
               />
             ) : null}
-            {error ? (
-              <Button
-                title={expanded ? "Hide technical details" : "Show technical details"}
-                size="compact"
-                variant="ghost"
-                onPress={toggle}
-              />
-            ) : null}
           </>
         ) : undefined
       }
-    >
-      {error && expanded ? <RawError text={error} /> : null}
-    </FailureCard>
+      details={
+        error ? { open: expanded, onToggle: toggle, content: <RawError text={error} /> } : undefined
+      }
+    />
   );
 }
 
