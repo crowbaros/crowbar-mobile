@@ -264,6 +264,9 @@ function Turns({
     const index = match ? data.indexOf(match.turn) : -1;
     return index < 0 ? undefined : index;
   });
+  const revoked = useMachineValue(({ transport }) => transport === "revoked");
+  const [passage, setPassage] = useState(match?.passage);
+  if (revoked && passage) setPassage(undefined);
   const note = useRef<ComponentRef<typeof View>>(null);
   const list = useRef<LegendListRef>(null);
   const scrolls = useRef(0);
@@ -533,7 +536,7 @@ function Turns({
       >
         <GapsContext.Provider value={{ gaps, live, page, onLoad: loadMissing }}>
           <MatchContext.Provider
-            value={match ? { thread: id, turn: match.turn, passage: match.passage, note } : null}
+            value={match ? { thread: id, turn: match.turn, passage, note } : null}
           >
             <LegendList
               ref={list}
