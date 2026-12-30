@@ -20,6 +20,7 @@ import {
   type Registration,
 } from "./auth.ts";
 import type { Cache } from "./cache.ts";
+import { RefusedError } from "./errors.ts";
 import {
   newThreadChoices,
   newThreadText,
@@ -41,6 +42,8 @@ import {
   type ThreadTurns,
   type View,
 } from "./view.ts";
+
+export { RefusedError } from "./errors.ts";
 
 export interface MachineState extends View {
   snapshotVersion: number;
@@ -69,11 +72,16 @@ type Listener = () => void;
 const noTurns: ThreadTurns = { ids: [], byId: new Map() };
 type Timer = ReturnType<typeof setTimeout>;
 
-/** The host's own answer that it did not do this. After any other error nobody knows. */
-export class RefusedError extends Error {}
-
-/** Reads whose timeout says nothing about the connection. */
-const slow: ReadonlySet<Request["type"]> = new Set(["choices", "read_image"]);
+/** Requests whose timeout says nothing about the connection. */
+const slow: ReadonlySet<Request["type"]> = new Set([
+  "choices",
+  "read_image",
+  "read_diff",
+  "commands",
+  "begin_upload",
+  "append_upload",
+  "cancel_upload",
+]);
 
 export class Client {
   private machines = new Map<string, MachineClient>();

@@ -176,7 +176,13 @@ export function parsePairing(input: Pairing): {
 
 const scopes: Scope[] = ["lever:read", "lever:operate", "lever:secrets"];
 const features: Feature[] = ["commands", "diffs", "attachments"];
-const timeouts: Partial<Record<Request["type"], number>> = { choices: 25_000, read_image: 60_000 };
+const timeouts: Partial<Record<Request["type"], number>> = {
+  choices: 25_000,
+  read_image: 60_000,
+  read_diff: 25_000,
+  commands: 25_000,
+  send: 25_000,
+};
 const encode = (data: object) =>
   base64urlnopad.encode(new TextEncoder().encode(JSON.stringify(data)));
 const now = () => Math.floor(Date.now() / 1000);

@@ -1,6 +1,7 @@
 import { Client, RevokedError, type Cache, type Registration } from "@crowbar/client-runtime";
 import {
   type Event,
+  type Feature,
   type Frame,
   type Prompt,
   type QueuedState,
@@ -85,6 +86,8 @@ function accepts(prompt: Prompt, request: Answer) {
   return answered.sort().join() === asked.join();
 }
 
+const features: Feature[] = ["commands", "diffs", "attachments"];
+
 export function sampleClient(cache: Cache, scene: Scene, held = false) {
   const host = new SampleHost(scene, held);
   const client = new Client(cache, host);
@@ -95,9 +98,9 @@ export function sampleClient(cache: Cache, scene: Scene, held = false) {
       origin: "https://desktop.example.org",
       scopes:
         scene === "read-only" ? ["lever:read"] : ["lever:read", "lever:operate", "lever:secrets"],
-      features: [],
+      features,
     });
-    cache.save(machineId, host.cursor(), host.snapshot());
+    cache.save(machineId, host.cursor(), host.snapshot(), [], features);
     if (scene === "composer" || scene === "offline") cache.draft(machineId, "thread:thread", draft);
     if (scene === "offline") {
       const machine = client.machine(machineId);
