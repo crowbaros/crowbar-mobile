@@ -479,6 +479,8 @@ function Turns({
 
   const positionChanged = useEffectEvent(showPosition);
   const mounted = useEffectEvent(() => onPlace(match ? [match.turn] : []));
+  /** While a match is being read there is no list to take to its end. */
+  const unmounted = useEffectEvent(() => onReadingBack(false));
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- follow the list's own scroll position, which also changes as text streams in
   useLayoutEffect(() => {
@@ -488,7 +490,10 @@ function Turns({
       state?.listen("isFollowingEnd", positionChanged),
       state?.listen("totalSize", positionChanged),
     ];
-    return () => stops.forEach((stop) => stop?.());
+    return () => {
+      stops.forEach((stop) => stop?.());
+      unmounted();
+    };
   }, []);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tick the Taptic Engine as watched text arrives

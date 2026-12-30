@@ -65,12 +65,12 @@ export function useMessageResults(query: string, archived: boolean, threadsFound
     if (away) {
       const start = away === "offline" ? "Offline. " : "";
       if (!none) return `${start}These messages were found before.`;
+      const shown = threadsFound ? "Showing saved threads. " : "";
       // Only a search that got no answer yet is sent once there is a connection again.
-      if (found?.status === "ready")
-        return `${start}Showing saved threads. No messages were found before.`;
+      if (found?.status === "ready") return `${start}${shown}No messages were found before.`;
       return away === "revoked"
-        ? "Showing saved threads. Messages can’t be searched without access."
-        : `${start}Showing saved threads. Messages are searched once you reconnect.`;
+        ? `${shown}Messages can’t be searched without access.`
+        : `${start}${shown}Messages are searched once you reconnect.`;
     }
     if (over) return "No messages match.";
     return none && !found?.more && found?.status !== "failed" ? SEARCHING : undefined;
