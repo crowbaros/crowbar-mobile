@@ -374,6 +374,15 @@ test("two new projects of one name leave a lost answer unconfirmed, so nobody is
   assert.equal(late.changes.get().news?.project, "theirs");
   late.host.listProjects([...late.host.projects(), garden("ours")]);
   assert.equal(late.changes.get().news, undefined, "a second one takes the offer away");
+  late.host.machine.stop();
+
+  const unsure = await setup(t, ["a"]);
+  const open = unsure.changes.add({ type: "create_project", parent: "Projects", name: "garden" });
+  unsure.host.listProjects([...unsure.host.projects(), garden("theirs")]);
+  unsure.host.pending()[0]!.settle(unsure.host.lost());
+  assert.equal(await open, true);
+  unsure.host.drop();
+  assert.equal(unsure.changes.get().news, undefined, "a list that may be old proves nothing");
 });
 
 test("Undo of an archiving is offered only while that one stands", async (t) => {

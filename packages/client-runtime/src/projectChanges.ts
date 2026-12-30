@@ -375,7 +375,7 @@ export class ProjectChanges {
   private followNews(now: MachineState) {
     const { news } = this.state;
     const { guess } = this.told;
-    if (news?.type === "added" && guess && now.sync === "live") {
+    if (news?.type === "added" && guess) {
       if (this.appeared(guess)?.id !== news.project) this.forgetNews();
       return;
     }
