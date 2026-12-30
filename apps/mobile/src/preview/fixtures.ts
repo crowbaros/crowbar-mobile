@@ -292,8 +292,16 @@ export function samples() {
   last.changes = { files: 2, incomplete: false, with_others: 0 };
   return Snapshot.parse({
     projects: [
-      { id: "app", name: "Wayfinder" },
-      { id: "notes", name: "Field notes" },
+      {
+        id: "app",
+        name: "Wayfinder",
+        details: { icon: "pencil", pinned: true, archived: false },
+      },
+      {
+        id: "notes",
+        name: "Field notes",
+        details: { icon: "image", pinned: false, archived: false },
+      },
     ],
     threads: [
       thread("thread", "Next departure on the route card", {
