@@ -1,0 +1,177 @@
+import type { Retry, Turn } from "@crowbar/contracts";
+import type { MachineClient } from "./client.ts";
+import { RefusedError } from "./errors.ts";
+import type { StopFailure } from "./stops.ts";
+
+type RetryTarget = Pick<Turn, "thread" | "turn">;
+
+type RetryState =
+  | { readonly status: "underWay" }
+  /** Nothing was sent, because the host has a question first. */
+  | { readonly status: "asks"; readonly ask: string }
+  | { readonly status: "failed"; readonly failure: StopFailure };
+
+type Machine = Pick<MachineClient, "request" | "history" | "getState" | "subscribe">;
+
+interface Entry {
+  readonly target: RetryTarget;
+  readonly offer: Retry;
+  /**
+   * `asked` waits for the host's answer, and `agreed` for the offer to end. `doubtful` needs a read,
+   * because a refusal or a lost answer doesn't say how things stand. `reading` waits for it.
+   */
+  step: "asked" | "agreed" | "doubtful" | "reading" | "over";
+  refusal?: string;
+  /** The snapshot that was there as the host agreed. */
+  agreedIn?: number;
+  failedReads: number;
+  state: RetryState;
+}
+
+/** Any change to the list of threads can cut a read off. */
+const MOST_READS = 3;
+const UNDER_WAY: RetryState = { status: "underWay" };
+const keyOf = ({ thread, turn }: RetryTarget) => JSON.stringify([thread, turn]);
+
+/**
+ * Messages being sent again. The host takes one only while its turn has an offer, so the end of the
+ * offer ends an entry, whoever retried. A turn that is absent proves nothing: a host that has
+ * restarted leaves it out until the thread is read.
+ */
+export class Retries {
+  private entries = new Map<string, Entry>();
+  private listeners = new Set<() => void>();
+
+  constructor(
+    private readonly machine: Machine,
+    private readonly failed: (failure: StopFailure) => void = () => {},
+  ) {
+    machine.subscribe(() => this.settle());
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  get(target: RetryTarget): RetryState | undefined {
+    return this.entries.get(keyOf(target))?.state;
+  }
+
+  /** What the host offers at this moment. A saved turn can be older. */
+  offer(target: RetryTarget) {
+    return this.machine.getState().sync === "live" ? this.find(target)?.details?.retry : undefined;
+  }
+
+  /** What the host asked instead of sending the message. */
+  asked(target: RetryTarget) {
+    const state = this.get(target);
+    return state?.status === "asks" ? state.ask : undefined;
+  }
+
+  forget(target: RetryTarget) {
+    if (this.asked(target) === undefined) return;
+    this.entries.delete(keyOf(target));
+    this.publish();
+  }
+
+  /** `repeat` says that the person agreed to the question. Settles with the host's answer. */
+  async send(target: RetryTarget, repeat: boolean): Promise<"sent" | "asks" | "ended" | "failed"> {
+    const { scopes, features } = this.machine.getState().registration;
+    const offer = this.offer(target);
+    if (!offer || !scopes.includes("lever:operate") || !features.includes("history"))
+      return "ended";
+    if (this.get(target)?.status === "underWay") return "ended";
+    const { thread, turn } = target;
+    const entry: Entry = { target, offer, step: "asked", failedReads: 0, state: UNDER_WAY };
+    this.entries.set(keyOf(target), entry);
+    this.publish();
+    try {
+      const reply = await this.machine.request({ type: "retry", thread, turn, repeat });
+      if (reply.type === "confirm_retry") {
+        entry.step = "over";
+        entry.state = { status: "asks", ask: reply.ask };
+      } else if (reply.type === "sent" || reply.type === "queued") {
+        entry.step = "agreed";
+        entry.agreedIn = this.machine.getState().snapshotVersion;
+      } else entry.step = "doubtful";
+    } catch (error) {
+      entry.step = "doubtful";
+      if (error instanceof RefusedError) entry.refusal = error.message;
+    }
+    if (this.holds(entry)) this.publish();
+    this.settle();
+    if (entry.agreedIn !== undefined) return "sent";
+    if (!this.holds(entry)) return "ended";
+    return entry.state.status === "asks" ? "asks" : "failed";
+  }
+
+  private find({ thread, turn }: RetryTarget) {
+    return this.machine
+      .getState()
+      .snapshot.turns.find((row) => row.thread === thread && row.turn === turn);
+  }
+
+  /** False once it has ended or was asked for anew. */
+  private holds(entry: Entry) {
+    return this.entries.get(keyOf(entry.target)) === entry;
+  }
+
+  private publish() {
+    for (const listener of this.listeners) listener();
+  }
+
+  /** Runs for every machine state, so it does nothing while there is nothing to follow. */
+  private settle() {
+    if (!this.entries.size) return;
+    const { sync, transport, snapshot, snapshotVersion } = this.machine.getState();
+    if (transport === "revoked") {
+      this.entries.clear();
+      return this.publish();
+    }
+    if (sync !== "live") return;
+    for (const entry of this.entries.values()) {
+      const { target, offer, step, state, agreedIn } = entry;
+      const listed = snapshot.threads.some(({ id }) => id === target.thread);
+      const turn = this.find(target);
+      const now = turn?.details?.retry;
+      const over = step === "over" && (!now || (state.status === "asks" && now !== offer));
+      if (!listed || (turn && !now) || over) {
+        this.entries.delete(keyOf(target));
+        this.publish();
+      } else if (step === "doubtful" || (step === "agreed" && agreedIn !== snapshotVersion))
+        void this.read(entry);
+    }
+  }
+
+  private async read(entry: Entry) {
+    entry.step = "reading";
+    const { thread } = entry.target;
+    // The newest page, because the host looks for an offer anew only for that one.
+    const read = await this.machine.history(thread, undefined, true).then(
+      () => true,
+      () => false,
+    );
+    if (!this.holds(entry)) return;
+    if (this.machine.getState().sync !== "live" || (!read && ++entry.failedReads < MOST_READS)) {
+      entry.step = "doubtful";
+      return this.settle();
+    }
+    if (!this.offer(entry.target)) this.entries.delete(keyOf(entry.target));
+    else {
+      const { refusal, agreedIn } = entry;
+      const failure: StopFailure =
+        !read || agreedIn !== undefined
+          ? { cause: "unconfirmed" }
+          : refusal === undefined
+            ? { cause: "unanswered" }
+            : { cause: "refused", reason: refusal };
+      entry.step = "over";
+      entry.state = { status: "failed", failure };
+      this.failed(failure);
+    }
+    this.publish();
+  }
+}
