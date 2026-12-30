@@ -128,18 +128,18 @@ test("pages that don't add up to one diff fail their file at once and are never 
 });
 
 test("a closed pane stops its reads, and the oldest turn nobody watches is dropped first", async () => {
-  const { cache, asked, held, answer, statuses, watch } = setup();
+  const { cache, asked, held, answer, statuses, watch } = setup({ bytes: 10_000, requests: 2 });
   cache.connect();
   const stops = new Map<string, () => void>();
   for (const [index, turn] of ["1", "2", "3"].entries()) {
     stops.set(turn, await watch(turn, files("a")));
-    await answer(index, text(turn.repeat(60)));
+    await answer(index, text(turn.repeat(6000)));
   }
   assert.equal(held.size, 3, "a watched turn is never dropped");
   stops.get("2")!();
   stops.get("1")!();
   await flush();
-  assert.deepEqual([...held], ["3".repeat(60)]);
+  assert.deepEqual([...held], ["3".repeat(6000)]);
   assert.deepEqual([statuses("1"), statuses("3")], [[], ["ready"]]);
 
   const list = files("x", "y");
@@ -152,7 +152,7 @@ test("a closed pane stops its reads, and the oldest turn nobody watches is dropp
   await flush();
   assert.ok(asked[3].signal.aborted && asked[4].signal.aborted);
   await answer(3, text("late"));
-  assert.deepEqual([[...held], told], [["3".repeat(60)], 0]);
+  assert.deepEqual([[...held], told], [["3".repeat(6000)], 0]);
 
   await watch("3", files("a", "b"));
   assert.deepEqual([held.size, statuses("3")], [0, ["waiting", "waiting"]], "another list is new");
@@ -161,15 +161,16 @@ test("a closed pane stops its reads, and the oldest turn nobody watches is dropp
   assert.deepEqual([held.size, statuses("3")], [0, ["waiting", "waiting"]]);
 });
 
-test("a turn without a single text is remembered like any other", async () => {
+test("a turn whose files have no text is remembered like any other", async () => {
   const { cache, asked, answer, statuses, watch } = setup({ bytes: 4096, requests: 2 });
   cache.connect();
-  const list = files("a.png", "b.json");
+  const list = files("a.png", "b.json", "empty.txt");
   const leave = await watch("1", list);
   await answer(0, { type: "binary" });
   await answer(1, { type: "unavailable" });
+  await answer(2, text(""));
   leave();
   await flush();
   await watch("1", list);
-  assert.deepEqual([statuses("1"), asked.length], [["ready", "ready"], 2]);
+  assert.deepEqual([statuses("1"), asked.length], [["ready", "ready", "ready"], 3]);
 });
