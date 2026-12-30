@@ -27,7 +27,7 @@ async function run(t: TestContext, seed: number) {
   const made = new Map<string, { id: string; point: ForkPoint; listed: boolean }>();
   const typed = new Set<string>();
   const given = new Set<string>();
-  const seen = new Set<object>();
+  const seen = new Map<object, string>();
   /** Keys that must not go out again. */
   const spent = new Set<string>();
   let taps = 0;
@@ -95,8 +95,8 @@ async function run(t: TestContext, seed: number) {
 
   function check() {
     for (const item of host.pending()) {
-      seen.add(item);
       const key = item.request.type === "fork" ? item.request.key : "";
+      seen.set(item, key);
       assert.ok(!spent.has(key), `A key that is spent went out again. ${at()}`);
     }
     assert.ok(seen.size <= 3 * taps, `Sent too often. ${at()}`);
@@ -121,5 +121,20 @@ async function run(t: TestContext, seed: number) {
     await flush();
     check();
   }
+
+  steps.push("quiet");
+  await host.connect();
+  for (const _ of Array(3)) {
+    const item = next();
+    const fork = make(item);
+    list(fork);
+    if (fork) item!.settle({ type: "forked", thread: fork.id, left_copy: false });
+    await flush();
+    check();
+  }
+  const status = forks.get()?.status;
+  assert.ok(status !== "asked" && status !== "again", at());
+  const sends = [...seen.values()].filter((key) => key === `key-${keys}`).length;
+  if (status === "unconfirmed") assert.ok(sends >= 3, `Gave up after ${sends}. ${at()}`);
   machine.stop();
 }

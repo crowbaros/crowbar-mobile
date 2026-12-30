@@ -10,7 +10,7 @@ export type ForkState = {
   readonly thread: string;
 } & (
   | { readonly status: "asked" }
-  /** No answer came, so it is asked for again. */
+  /** No answer came, so it is asked for again, as soon as there is a connection. */
   | { readonly status: "again" }
   /** Still no answer. Lever may have made it, and `again` finds the same one. */
   | { readonly status: "unconfirmed" }
@@ -100,7 +100,10 @@ export class Forks {
     this.show({ thread, status: "asked" });
     for (let sends = 0; sends < MOST_SENDS; sends++) {
       if (sends) this.show({ thread, status: "again" });
-      if (this.machine.getState().sync !== "live") break;
+      while (this.machine.getState().sync !== "live") {
+        await this.connected(entry);
+        if (this.entry !== entry) return null;
+      }
       try {
         const reply = await this.machine.request({ type: "fork", ...entry.point, key: entry.key });
         if (reply.type !== "forked") throw new Error("Unexpected reply.");
@@ -126,6 +129,19 @@ export class Forks {
     }
     this.show({ thread, status: "unconfirmed" });
     return null;
+  }
+
+  /** Settles once live, however long that takes, or once `entry` is given up. */
+  private connected(entry: Entry) {
+    return new Promise<void>((resolve) => {
+      const settle = () => {
+        if (this.entry === entry && this.machine.getState().sync !== "live") return;
+        unsubscribe();
+        resolve();
+      };
+      const unsubscribe = this.machine.subscribe(settle);
+      settle();
+    });
   }
 
   private show(state: ForkState | undefined) {
