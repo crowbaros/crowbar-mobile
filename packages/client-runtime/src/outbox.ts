@@ -1,5 +1,5 @@
 import type { Quote, Reply, Request, Target, UploadKind } from "@crowbar/contracts";
-import { AuthError } from "./auth.ts";
+import { AuthError, InvalidError } from "./auth.ts";
 import type { MachineClient } from "./client.ts";
 import { RefusedError } from "./errors.ts";
 
@@ -58,12 +58,16 @@ export const MOST_DOCUMENTS = 6;
 const MESSAGE_BYTES = 64 * 1024 * 1024;
 const QUOTE_BYTES = 64 * 1024;
 const BODY_BYTES = 1024 * 1024;
+/** How long the host's names for uploads are. */
+const UPLOAD_ID = 50;
 const PART = 512 * 1024;
 const LEAST_PART = 64 * 1024;
 
 /** Set while Lever may have a message that this draft still holds. Saved, so a restart keeps it. */
 export const unconfirmedKey = (key: string) => key + ":unconfirmed";
 
+const rejected = "This machine did not take the message. Nothing was sent.";
+const tooLong = "This message is too long to send. Shorten it or remove a quote.";
 const lost = "The connection was lost. Nothing was sent. Send again once connected.";
 const lostUploading =
   "The connection was lost before everything was uploaded. Nothing was sent. Send again to go on.";
@@ -89,6 +93,35 @@ const inOrder = (items: readonly Staged[]) =>
  */
 const lines = (text: string) => text.replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, "\n");
 const size = (text: string) => new TextEncoder().encode(text).length;
+
+type Send = Extract<Request, { type: "send" }>;
+
+function compose(
+  target: Target,
+  text = "",
+  staged: readonly Staged[],
+  uploads: readonly string[],
+): Send {
+  const quotes = staged.flatMap((item) =>
+    item.kind === "quote" ? [{ text: item.text, comment: item.comment }] : [],
+  );
+  return {
+    type: "send",
+    target,
+    text,
+    // Even empty ones need a host that knows them.
+    ...(quotes.length && { quotes }),
+    ...(uploads.length && { uploads: [...uploads] }),
+  };
+}
+
+const tooLarge = (request: Send) => size(JSON.stringify(request)) > BODY_BYTES;
+
+/** The host turned the request itself down, so Lever never saw it. */
+const refusedByHost = (error: unknown) =>
+  error instanceof AuthError &&
+  !(error instanceof InvalidError) &&
+  [400, 401, 403].includes(error.status);
 
 function parse(raw: string): readonly Staged[] {
   let saved: unknown;
@@ -145,6 +178,7 @@ class LocalError extends Error {}
 
 /** One go at a message. It lives on one connection, so nothing goes out long after the tap. */
 type Attempt = {
+  readonly key: string;
   readonly controller: AbortController;
   connection?: number;
   /** Smaller after a part that was too slow for the host. */
@@ -246,7 +280,7 @@ export class Outbox {
       return;
     }
     if (added.length) this.write(key, [...this.staged(key), ...added]);
-    this.end(key, attempt, refusal(taken));
+    this.end(attempt, refusal(taken));
   }
 
   quote(key: string, passage: string): "added" | "busy" | "refused" {
@@ -298,48 +332,65 @@ export class Outbox {
     if (!attempt) return;
     attempt.controller.abort();
     this.release(this.staged(key));
-    this.end(key, attempt);
+    this.end(attempt);
   }
 
   /** Sends the draft as it is saved by the time its files are with the host. Never throws. */
   async deliver(key: string, target: Target): Promise<Delivery> {
     const staged = this.staged(key);
     const { drafts, registration } = this.machine.getState();
-    if (this.busy(key) || this.discarded) return "kept";
-    if (!drafts.get(key)?.trim() && !staged.length) return "kept";
+    if (this.busy(key) || this.discarded || !hasContent(drafts, key)) return "kept";
     if (staged.length && !registration.features.includes("attachments")) {
       this.fail(key, "This machine can’t take attachments. Remove them to send.");
       return "kept";
     }
     const files = staged.filter(isFile);
+    // Before minutes of uploading, and again after them, because the text can still grow.
+    const likely = files.map(() => "upload-".padEnd(UPLOAD_ID));
+    if (tooLarge(compose(target, drafts.get(key), staged, likely))) {
+      this.fail(key, tooLong);
+      return "kept";
+    }
     const attempt = this.begin(key, { status: "sending" });
-    for (let again = false; ; again = true) {
-      let result: Delivery | RefusedError;
-      try {
-        const uploads = await this.uploadAll(key, files, attempt);
-        result = await this.post(key, target, staged, uploads);
-        if (result instanceof RefusedError) {
-          if (!again && (await this.expired(files, attempt))) continue;
-          throw result;
+    try {
+      for (let again = false; ; again = true) {
+        const uploads = await this.uploadAll(files, attempt);
+        const result = await this.post(target, staged, uploads, attempt);
+        if (!(result instanceof RefusedError)) {
+          // Once sent, the attempt has ended with the draft.
+          this.end(attempt);
+          return result;
         }
-      } catch (error) {
-        const known = error instanceof RefusedError || error instanceof LocalError;
-        this.end(key, attempt, known ? error.message : files.length ? lostUploading : lost);
-        return "kept";
+        if (again || !(await this.expired(files, attempt))) throw result;
       }
-      if (typeof result === "string") this.end(key, attempt);
-      return result;
+    } catch (error) {
+      const known = error instanceof RefusedError || error instanceof LocalError;
+      this.end(attempt, known ? error.message : files.length ? lostUploading : lost);
+      return "kept";
     }
   }
 
+  /**
+   * Whether this attempt may go on at this very moment. A promise that has settled is acted on a
+   * little later, and by then the person can have cancelled or the connection can have gone.
+   */
+  private ready(attempt: Attempt) {
+    const { sync, liveGeneration } = this.machine.getState();
+    return this.current(attempt) && sync === "live" && liveGeneration === attempt.connection;
+  }
+
+  private current(attempt: Attempt) {
+    return !attempt.controller.signal.aborted && this.attempts.get(attempt.key) === attempt;
+  }
+
   /** Gives the host's name for each file, in order. Until it is done, nothing has been sent. */
-  private async uploadAll(key: string, files: readonly StagedFile[], attempt: Attempt) {
+  private async uploadAll(files: readonly StagedFile[], attempt: Attempt) {
     const total = files.reduce((sum, { bytes }) => sum + bytes, 0);
     const uploads: string[] = [];
     let before = 0;
     const progress = (received: number) => {
-      if (this.attempts.get(key) === attempt)
-        this.show(key, { status: "uploading", sent: before + received, total });
+      if (this.current(attempt))
+        this.show(attempt.key, { status: "uploading", sent: before + received, total });
     };
     for (const file of files) {
       progress(0);
@@ -350,52 +401,51 @@ export class Outbox {
     return uploads;
   }
 
-  /** Throws only while nothing has been sent, and returns a refusal, which is just as certain. */
+  /** Throws only when nothing was sent. A refusal, which it returns, is just as certain. */
   private async post(
-    key: string,
     target: Target,
     staged: readonly Staged[],
     uploads: readonly string[],
+    attempt: Attempt,
   ): Promise<Delivery | RefusedError> {
+    const { key } = attempt;
+    if (!this.ready(attempt)) throw new Error("No connection.");
     // Uploads can take minutes, and what was typed meanwhile belongs to the message too.
     const sent = this.machine.getState().drafts;
-    const text = sent.get(key) ?? "";
-    if (!text.trim() && !staged.length) return "kept";
-    const quotes = staged.flatMap((item) =>
-      item.kind === "quote" ? [{ text: item.text, comment: item.comment }] : [],
-    );
-    const request: Request = {
-      type: "send",
-      target,
-      text,
-      ...(quotes.length && { quotes }),
-      ...(uploads.length && { uploads: [...uploads] }),
-    };
-    if (size(JSON.stringify(request)) > BODY_BYTES)
-      throw new LocalError("This message is too long to send. Shorten it or remove a quote.");
+    if (!hasContent(sent, key)) return "kept";
+    const request = compose(target, sent.get(key), staged, uploads);
+    if (tooLarge(request)) throw new LocalError(tooLong);
     this.show(key, { status: "sending" });
     const doubted = sent.has(unconfirmedKey(key));
     // Before it goes, because the app can end while it is on its way.
     this.machine.draft(unconfirmedKey(key), "1");
+    /** This one did not arrive, which says nothing about one before it. */
+    const settleDoubt = () => {
+      if (!doubted) this.machine.draft(unconfirmedKey(key), "");
+    };
     const files = staged.filter(isFile);
     let thread: string;
     try {
+      // Last of all, because whoever heard of the two changes above can have ended this.
+      if (!this.ready(attempt)) throw new LocalError(files.length ? lostUploading : lost);
       const reply = await this.machine.request(request);
       if (reply.type !== "sent" && reply.type !== "queued") throw new Error("Unexpected reply.");
       if (target.type === "thread" && reply.thread !== target.thread)
         throw new Error("Unexpected thread.");
       ({ thread } = reply);
     } catch (error) {
-      if (error instanceof RefusedError) {
-        // This one did not arrive, which says nothing about one before it.
-        if (!doubted) this.machine.draft(unconfirmedKey(key), "");
-        return error;
+      const certain = refusedByHost(error) ? new LocalError(rejected) : error;
+      if (certain instanceof RefusedError || certain instanceof LocalError) {
+        settleDoubt();
+        if (certain instanceof RefusedError) return certain;
+        throw certain;
       }
       // The host never takes the same uploads twice, so another try starts them afresh.
       for (const file of files) this.uploads.delete(file.id);
       return "unknown";
     }
-    if (this.discarded) return { thread };
+    // Its thread or machine went while the answer was on its way, and everything here with it.
+    if (!this.current(attempt)) return { thread };
     this.attempts.delete(key);
     this.states.delete(key);
     this.settle(sent, key);
@@ -413,16 +463,22 @@ export class Outbox {
     let gone = 0;
     for (const { id } of files) {
       const upload = this.uploads.get(id);
-      if (upload === undefined) continue;
-      try {
-        await this.ask({ type: "append_upload", upload, offset: 0, data_base64: "" }, attempt);
-      } catch (error) {
-        if (!(error instanceof RefusedError)) throw error;
-        this.uploads.delete(id);
-        gone++;
-      }
+      if (upload !== undefined && (await this.probe(id, upload, attempt)) === null) gone++;
     }
     return gone > 0 && gone < files.length;
+  }
+
+  /** How much of a file the host has, or null when it no longer knows of it. */
+  private async probe(id: string, upload: string, attempt: Attempt): Promise<number | null> {
+    try {
+      // An empty part changes nothing.
+      const request = { type: "append_upload", upload, offset: 0, data_base64: "" } as const;
+      return (await this.ask(request, attempt)).received;
+    } catch (error) {
+      if (!(error instanceof RefusedError)) throw error;
+      if (this.uploads.get(id) === upload) this.uploads.delete(id);
+      return null;
+    }
   }
 
   /** The person changed the draft, so what stopped the last one no longer matters. */
@@ -515,14 +571,15 @@ export class Outbox {
   }
 
   private begin(key: string, state: Outgoing): Attempt {
-    const attempt = { controller: new AbortController(), part: PART };
+    const attempt = { key, controller: new AbortController(), part: PART };
     this.attempts.set(key, attempt);
     this.show(key, state);
     return attempt;
   }
 
   /** Later ends of an attempt that was given up change nothing. */
-  private end(key: string, attempt: Attempt, problem?: string) {
+  private end(attempt: Attempt, problem?: string) {
+    const { key } = attempt;
     if (this.attempts.get(key) !== attempt) return;
     this.attempts.delete(key);
     this.forgetEmpty(key);
@@ -534,10 +591,11 @@ export class Outbox {
   }
 
   private fail(key: string, message: string) {
-    if (!this.discarded) this.show(key, { status: "problem", message });
+    this.show(key, { status: "problem", message });
   }
 
   private show(key: string, state: Outgoing) {
+    if (this.discarded) return;
     this.states.set(key, state);
     this.notify();
   }
@@ -573,15 +631,20 @@ export class Outbox {
 
   /** An upload that is given up before its ID arrives is forgotten as soon as it does. */
   private async beginUpload(
-    { kind, name, bytes }: StagedFile,
+    file: StagedFile,
     attempt: Attempt,
-  ): Promise<{ readonly upload: string; readonly received: number }> {
+  ): Promise<Extract<Reply, { type: "upload" }>> {
     await this.connected(attempt);
+    if (!this.ready(attempt)) return this.beginUpload(file, attempt);
+    const { id, kind, name, bytes } = file;
     const { signal } = attempt.controller;
     const asked = this.machine.request({ type: "begin_upload", kind, name, bytes });
     asked.then(
       (reply) => {
-        if (signal.aborted && reply.type === "upload") this.forget(reply.upload);
+        if (reply.type !== "upload") return;
+        // At once, so a cancel right after this knows of it.
+        if (signal.aborted) this.forget(reply.upload);
+        else this.uploads.set(id, reply.upload);
       },
       () => {},
     );
@@ -596,28 +659,16 @@ export class Outbox {
     progress: (received: number) => void,
   ): Promise<string> {
     const known = this.uploads.get(file.id);
-    if (known !== undefined) {
-      try {
-        // An empty part changes nothing and says how far the host is.
-        const { received } = await this.ask(
-          { type: "append_upload", upload: known, offset: 0, data_base64: "" },
-          attempt,
-        );
-        return await this.fill(file, known, received, attempt, progress);
-      } catch (error) {
-        // Whatever it was refused for, only a fresh upload can still work.
-        if (!(error instanceof RefusedError)) throw error;
-        this.uploads.delete(file.id);
-      }
-    }
-    const { upload, received } = await this.beginUpload(file, attempt).catch(async (error) => {
+    const received = known === undefined ? null : await this.probe(file.id, known, attempt);
+    if (known !== undefined && received !== null)
+      return this.fill(file, known, received, attempt, progress);
+    const begun = await this.beginUpload(file, attempt).catch(async (error) => {
       // What was just cancelled may still take up the room this one needs.
       if (!(error instanceof RefusedError) || !this.releasing.size) throw error;
       await unlessAborted(Promise.all(this.releasing), attempt.controller.signal);
       return this.beginUpload(file, attempt);
     });
-    this.uploads.set(file.id, upload);
-    return this.fill(file, upload, received, attempt, progress);
+    return this.fill(file, begun.upload, begun.received, attempt, progress);
   }
 
   private async fill(
@@ -661,6 +712,7 @@ export class Outbox {
     attempt: Attempt,
   ): Promise<Extract<Reply, { type: "upload" }>> {
     await this.connected(attempt);
+    if (!this.ready(attempt)) return this.ask(request, attempt);
     const reply = await this.machine.request(request, attempt.controller.signal);
     if (reply.type !== "upload") throw new Error("Unexpected reply.");
     return reply;

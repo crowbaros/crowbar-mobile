@@ -299,7 +299,9 @@ export class MachineClient {
 
   async sendNewThread(target: Extract<Target, { type: "new" }>): Promise<string | null> {
     const { drafts, newThread } = this.state;
-    if (!hasContent(drafts, newThreadText) || this.removed || newThread === "sending") return null;
+    if (this.removed || newThread === "sending" || !hasContent(drafts, newThreadText)) return null;
+    // Such as while files are being added.
+    if (!this.outbox.takesMore(newThreadText)) return null;
     this.update({ newThread: "sending" });
     const result = await this.outbox.deliver(newThreadText, target);
     if (typeof result === "object") return result.thread;
