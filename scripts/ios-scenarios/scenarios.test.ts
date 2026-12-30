@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scenarios, type ScenarioDriver } from "./scenarios.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  createAgentDeviceDriver,
+  NotThePreviewError,
+  scenarios,
+  type ScenarioDriver,
+} from "./scenarios.ts";
 import { previewMarkerId, type Snapshot } from "../ios-audit/checks.ts";
 
 const BUNDLE = "org.crowbaros.crowbar.dev";
@@ -258,6 +266,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     waitForSelector() {},
     waitForAbsent() {},
     rotate: () => {},
+    startClean() {},
     clipboard: () => "",
   };
 
@@ -266,6 +275,8 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "composer-keyboard",
     "commands-autocomplete",
     "stream-stop",
+    "activity-take-back",
+    "activity-stop-one",
     "prompts-permission",
     "prompts-question",
     "prompts-collapse",
@@ -280,6 +291,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "thread-composer-menu",
     "thread-access-change",
     "composer-attachments",
+    "quote-into-message",
     "copy-whole-text",
     "threads-swipe-archive",
     "thread-rotate",
@@ -317,6 +329,7 @@ test("stream-stop fails if Stop disappears naturally without a stopped state", (
     waitForSelector() {},
     waitForAbsent() {},
     rotate: () => {},
+    startClean() {},
     clipboard: () => "",
   };
   const streamStop = scenarios.find((s) => s.id === "stream-stop")!;
@@ -340,6 +353,7 @@ test("scenarios refuse to press anything when preview scene marker is missing", 
     waitForSelector() {},
     waitForAbsent() {},
     rotate: () => {},
+    startClean() {},
     clipboard: () => "",
   };
   const permission = scenarios.find((s) => s.id === "prompts-permission")!;
@@ -368,11 +382,48 @@ test("scenarios refuse follow-up presses when preview marker disappears mid-flow
     waitForSelector() {},
     waitForAbsent() {},
     rotate: () => {},
+    startClean() {},
     clipboard: () => "",
   };
   const question = scenarios.find((s) => s.id === "prompts-question")!;
   assert.throws(() => question.run(disappearingMarkerDriver), /crowbar-preview:question:light/);
   assert.equal(pressed, 1);
+});
+
+test("thread-rotate stands the device upright again and keeps its first error", () => {
+  let side = "portrait";
+  const driver = {
+    openScene() {},
+    scroll() {},
+    rotate(to: string) {
+      side = to;
+    },
+    snapshot: () => inertSnapshot("thread", "light", side === "portrait"),
+  } as unknown as ScenarioDriver;
+  const rotate = scenarios.find((s) => s.id === "thread-rotate")!;
+  assert.throws(() => rotate.run(driver), /crowbar-preview:thread:light/);
+  assert.equal(side, "portrait");
+});
+
+test("an alert is closed only while the sample is up behind it", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crowbar-scenarios-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const calls = (withMarker: boolean) => {
+    const [bin, log, screen] = ["driver", "log", "screen"].map((name) => path.join(dir, name));
+    fs.writeFileSync(log!, "");
+    fs.writeFileSync(screen!, JSON.stringify(inertSnapshot("threads", "light", withMarker)));
+    fs.writeFileSync(
+      bin!,
+      `#!/bin/sh\necho "$*" >> '${log}'\ncase "$1 $2" in\n"alert get") echo "Discard draft?";;\nsnapshot*) cat '${screen}';;\nesac\n`,
+      { mode: 0o755 },
+    );
+    const driver = createAgentDeviceDriver(bin!, []);
+    if (withMarker) driver.startClean(true);
+    else assert.throws(() => driver.startClean(true), NotThePreviewError);
+    return fs.readFileSync(log!, "utf8");
+  };
+  assert.match(calls(true), /^alert dismiss$/m);
+  assert.doesNotMatch(calls(false), /alert/);
 });
 
 test("offline-and-reconnecting reconnects from the status menu and keeps the draft", () => {
@@ -489,6 +540,7 @@ test("offline-and-reconnecting reconnects from the status menu and keeps the dra
       waitForSelector() {},
       waitForAbsent() {},
       rotate: () => {},
+      startClean() {},
       clipboard: () => "",
     };
   };
@@ -529,6 +581,7 @@ function scriptedDriver(snapshots: Snapshot[]): ScenarioDriver {
     waitForSelector() {},
     waitForAbsent() {},
     rotate: () => {},
+    startClean() {},
     clipboard: () => "",
   };
 }

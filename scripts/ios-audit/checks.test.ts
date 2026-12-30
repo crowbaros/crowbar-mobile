@@ -20,6 +20,8 @@ import {
 } from "./checks.ts";
 
 const BUNDLE = "org.crowbaros.crowbar.dev";
+type Node = Snapshot["nodes"][number];
+type Rect = NonNullable<Node["rect"]>;
 
 function baseSnapshot(nodes: Snapshot["nodes"], keyboard?: Snapshot["keyboard"]): Snapshot {
   return {
@@ -278,6 +280,38 @@ test("only what is in the keyboard's own window is left out, and never a control
   }
 });
 
+test("the iPad's undo keys belong to the keyboard, and the same button in a bar of the app doesn't", () => {
+  const small = (role: string) =>
+    evaluateLayout(
+      baseSnapshot([
+        {
+          index: 0,
+          kind: "application",
+          label: "Crowbar Dev",
+          rect: { x: 0, y: 0, width: 393, height: 852 },
+        },
+        {
+          index: 1,
+          parentIndex: 0,
+          kind: "other",
+          role,
+          rect: { x: 0, y: 485, width: 185, height: 49 },
+        },
+        {
+          index: 2,
+          parentIndex: 1,
+          kind: "button",
+          label: "undo",
+          hittable: true,
+          rect: { x: 28, y: 485, width: 22, height: 49 },
+        },
+      ]),
+      BUNDLE,
+    ).flatMap((c) => (c.pass ? [] : c.keys));
+  assert.deepEqual(small("TUISystemInputAssistantView"), []);
+  assert.deepEqual(small("RCTViewComponentView"), ["small-target:undo"]);
+});
+
 test("in a native table, only a line of a diff may be smaller than what can be pressed", () => {
   const inTable = (height: number, identifier = "diff-line") =>
     evaluateLayout(
@@ -332,6 +366,60 @@ test("in a native table, only a line of a diff may be smaller than what can be p
       inTable(height, identifier).map((c) => c.name),
       ["interactive targets meet 44pt minimum"],
     );
+});
+
+test("a control past the side or the top of the screen is not excused by a list that is too large", () => {
+  const list = { x: -30, y: -30, width: 480, height: 700 };
+  const excused = (whole: Rect, shown: Rect) =>
+    withoutScrollClipped(
+      [{ kind: "small-target", role: "button", label: "Stop", rect: shown }],
+      baseSnapshot([
+        { index: 0, kind: "scroll-area", rect: list },
+        { index: 1, parentIndex: 0, kind: "button", label: "Stop", rect: whole },
+      ]),
+    ).clippedByScrolling.length;
+  const rect = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+  assert.equal(excused(rect(371, 300, 44, 44), rect(371, 300, 22, 44)), 0, "right");
+  assert.equal(excused(rect(-22, 300, 44, 44), rect(0, 300, 22, 44)), 0, "left");
+  assert.equal(excused(rect(100, -22, 44, 44), rect(100, 0, 44, 22)), 0, "top");
+});
+
+test("text that XCTest repeats inside a text view is left out only while that view stands for it", () => {
+  const inner = {
+    kind: "text-view",
+    hittable: true,
+    rect: { x: 26, y: 110, width: 180, height: 24 },
+  };
+  const outer = {
+    kind: "text-view",
+    hittable: true,
+    value: "First line\nSecond line",
+    rect: { x: 16, y: 100, width: 200, height: 44 },
+  };
+  const small = (around: Partial<Node>, within: Partial<Node>) =>
+    evaluateLayout(
+      baseSnapshot([
+        {
+          index: 0,
+          kind: "application",
+          label: "Crowbar Dev",
+          rect: { x: 0, y: 0, width: 393, height: 852 },
+        },
+        { ...outer, ...around, index: 1, parentIndex: 0 },
+        { ...inner, ...within, index: 2, parentIndex: 1 },
+      ]),
+      BUNDLE,
+    ).flatMap((c) => (c.pass ? [] : c.keys)).length;
+  const height = (value: number) => ({ rect: { ...outer.rect, height: value } });
+  assert.equal(small({}, {}), 0, "without a text of its own");
+  assert.equal(small({}, { label: outer.value }), 0, "with all of the text");
+  assert.equal(small({}, { label: "Second line" }), 0, "with one line of it");
+  assert.equal(small({}, { label: "Reply" }), 1, "with another text");
+  assert.equal(small({}, { kind: "link", label: "Second line" }), 1, "a link");
+  assert.equal(small({ rect: undefined }, {}), 1, "around it nothing to measure");
+  assert.equal(small({ hittable: false }, {}), 1, "around it nothing to press");
+  assert.equal(small({}, { rect: { ...inner.rect, x: 120 } }), 1, "sticking out");
+  assert.equal(small(height(34), {}), 1, "in a text view that is small itself");
 });
 
 test("diffCaptures compares stable keys with occurrence counts without coordinate churn", () => {
@@ -413,6 +501,7 @@ test("a small target is excused only where the edge of its scroll area hides the
   const cases = [
     ["Under the header", [124, 15], [95, 44], 1],
     ["Below the edge", [864, 10], [864, 44], 1],
+    ["In a sheet that goes on below the screen", [860, 14], [860, 44], 5],
     ["Small, and under the header", [124, 15], [111, 28], 1],
     ["Barely small, and all of it in sight", [300, 43.6], [300, 43.6], 1],
     ["Cut in the middle of the page", [300, 20], [300, 44], 1],
@@ -430,25 +519,27 @@ test("a small target is excused only where the edge of its scroll area hides the
     { ...findings[0]!, kind: "missing-name" },
     { ...findings[0]!, label: "Not in the snapshot" },
   ];
-  const { findings: counted, clippedByScrolling } = withoutScrollClipped(
-    [...findings, ...others],
-    baseSnapshot([
-      { index: 0, kind: "application", rect: { x: 0, y: 0, width: 402, height: 874 } },
-      { index: 1, parentIndex: 0, kind: "scroll-area", rect: page },
-      { index: 2, parentIndex: 1, kind: "other", rect: row },
-      { index: 3, parentIndex: 0, kind: "other", identifier: "prompt-footer", rect: footer },
-      { index: 4, parentIndex: 3, kind: "scroll-area", rect: footer },
-      ...cases.map(([label, , [y, height], parentIndex], i) => ({
-        index: i + 5,
-        parentIndex,
-        kind: "button",
-        label,
-        rect: { x: 16, y, width: 44, height },
-      })),
-    ]),
-  );
-  assert.deepEqual(clippedByScrolling, findings.slice(0, 2));
-  assert.deepEqual(counted, [...findings.slice(2), ...others]);
+  const nodes: Snapshot["nodes"] = [
+    { index: 0, kind: "application", rect: { x: 0, y: 0, width: 402, height: 874 } },
+    { index: 1, parentIndex: 0, kind: "scroll-area", rect: page },
+    { index: 2, parentIndex: 1, kind: "other", rect: row },
+    { index: 3, parentIndex: 0, kind: "other", identifier: "prompt-footer", rect: footer },
+    { index: 4, parentIndex: 3, kind: "scroll-area", rect: footer },
+    { index: 5, parentIndex: 0, kind: "scroll-area", rect: { ...page, height: 900 } },
+    ...cases.map(([label, , [y, height], parentIndex], i) => ({
+      index: i + 6,
+      parentIndex,
+      kind: "button",
+      label,
+      rect: { x: 16, y, width: 44, height },
+    })),
+  ];
+  const { findings: counted, clippedByScrolling } = withoutScrollClipped([...findings, ...others], {
+    ...baseSnapshot(nodes),
+    viewport: { width: 402, height: 874 },
+  });
+  assert.deepEqual(clippedByScrolling, findings.slice(0, 3));
+  assert.deepEqual(counted, [...findings.slice(3), ...others]);
 
   const capture = { screen: "stream", viewport: { width: 402, height: 874 }, checks: [] };
   const report = renderMarkdownReport([{ ...capture, findings: [], clippedByScrolling }]);

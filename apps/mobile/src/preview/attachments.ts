@@ -80,6 +80,7 @@ export function attachmentThread(): { thread: Thread; turns: Turn[] } {
         "Your notes call it Harbour East, so I used that on the map too.",
         {
           images: ["map", "transparent"],
+          changes: { files: 1, incomplete: false, with_others: 0 },
           rows: [
             {
               type: "steer",
@@ -92,6 +93,25 @@ export function attachmentThread(): { thread: Thread; turns: Turn[] } {
           ],
           attachments: [image("map", "Route map.png", 1200, 900)],
         },
+      ),
+    ],
+  };
+}
+
+const stops =
+  "Central Station\nLake Street\nUnion Square\nHarbour East\nMill Lane\nStation Road\nMarket Street\nRiverside\nHillside\nOld Town\nNorth Gate\nSouth Gate\nThe Docks\nThe Park\nThe Airport";
+
+/** A quote long enough to be shortened, with one line after it. */
+export function quoteThread(): { thread: Thread; turns: Turn[] } {
+  return {
+    thread: thread("quotes", "Check the list of stops", { updated: ago({ hours: 7 }) }),
+    turns: [
+      turn(
+        "quotes",
+        1,
+        composeMessage([{ text: stops, comment: "Is one missing?" }], ""),
+        // Long enough that all of the opened message is in sight above the composer.
+        "No. All fifteen are on the map.\n\nThe order is that of the blue line, from the center to the airport. Hillside and Old Town changed places in spring, and your list already has that.\n\nTwo of them share a platform with the red line. I marked both, so a rider can see where to change.",
       ),
     ],
   };

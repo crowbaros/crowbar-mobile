@@ -69,6 +69,12 @@ an item that you could not try as not tried.
       desktop offers there, and a tap puts one into the text. Shake to undo:
       the typed word is back. Try it with dictation and with a Japanese or
       Pinyin keyboard, where the list waits until the text is accepted.
+- [ ] With a Japanese, a Chinese and a Korean keyboard, send while a word is
+      still being composed. What you saw goes out, the composer is empty and
+      stays so, and the next word composes as usual.
+- [ ] Send, then shake to undo, and **keyboard** press Command-Z. Nothing that
+      was sent comes back into the composer. Use Crowbar for this, because
+      Crowbar Dev opens its own menu when shaken.
 - [ ] **keyboard** Type `/` and part of a name. Up and Down move through the
       list, Return and Tab insert, Escape closes it and keeps the draft, and
       Command-Z takes the insertion back. In a sentence Return keeps its

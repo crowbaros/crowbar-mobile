@@ -167,11 +167,14 @@ function ancestors(node: SnapshotNode, snapshot: Snapshot): SnapshotNode[] {
 
 const isKeyboard = ({ kind, type }: SnapshotNode) => kind === "keyboard" || type === "Keyboard";
 
+/** UIKit's class for the bar of undo keys and suggestions, which the iPad can list beside the keyboard. */
+const KEYBOARD_BAR = "TUISystemInputAssistantView";
+
 function isKeyboardKey(node: SnapshotNode, snapshot: Snapshot): boolean {
   if (node.keyboardOwned === true) return true;
   if (node.kind === "key" || node.type === "Key") return true;
   const within = [node, ...ancestors(node, snapshot)];
-  if (within.some(isKeyboard)) return true;
+  if (within.some((n) => isKeyboard(n) || n.role === KEYBOARD_BAR)) return true;
   // The bar on top of the keyboard is beside it, in what both have to themselves: a window, or in a
   // raw snapshot an application within the app.
   const own = within.find(
@@ -183,10 +186,28 @@ function isKeyboardKey(node: SnapshotNode, snapshot: Snapshot): boolean {
   );
 }
 
+const isTextView = ({ kind, type }: SnapshotNode) => kind === "text-view" || type === "TextView";
+
+/**
+ * XCTest reads the unfolded iPhone Duo, and lists the text in a text view, or each line of it, as
+ * another text view without the padding around it. Only if the one around it takes the press, can be
+ * measured and says the same is that all there is to measure.
+ */
+function repeatsTextView(node: SnapshotNode, snapshot: Snapshot): boolean {
+  if (!isTextView(node) || !node.rect) return false;
+  const around = ancestors(node, snapshot).find(isTextView);
+  const whole = around?.value ?? around?.label;
+  if (!whole || !around?.rect || around.hittable !== true) return false;
+  if (intersection(node.rect, around.rect) < area(node.rect)) return false;
+  const text = node.value ?? node.label;
+  return !text || text === whole || whole.split("\n").includes(text);
+}
+
 function isInteractiveCandidate(node: SnapshotNode, snapshot: Snapshot): boolean {
   const kind = node.kind ?? node.type ?? "";
   if (!node.rect || area(node.rect) <= 0) return false;
   if (isKeyboardKey(node, snapshot) || !appOwned(node, snapshot)) return false;
+  if (repeatsTextView(node, snapshot)) return false;
   if (node.editable === true || kind === "text-field") return true;
   if (kind === "cell" && node.identifier === DIFF_LINE) return false;
   return !NOT_CONTROLS.has(kind);
@@ -251,7 +272,8 @@ function shortSide(rect: Rect): number {
 /**
  * Sets apart the controls that are large enough but partly scrolled out of sight. The audit
  * measures what shows of a control, and a raw snapshot has its whole frame. Only if the edge of the
- * scroll area accounts for exactly that difference is it scrolling. Anything else still counts.
+ * scroll area accounts for exactly that difference is it scrolling. Anything else still counts. The
+ * scroll area of a sheet goes on below the screen, whose bottom then is the edge.
  */
 export function withoutScrollClipped(findings: readonly AuditFinding[], raw: Snapshot) {
   const clipped = findings.filter(({ kind, role, label, rect }) => {
@@ -262,7 +284,11 @@ export function withoutScrollClipped(findings: readonly AuditFinding[], raw: Sna
       if (node.kind !== role && !(role === "text-field" && node.editable === true)) return false;
       const scrollArea = scrollAreaAround(node, raw);
       if (!scrollArea) return false;
-      const shown = overlap(node.rect, scrollArea);
+      const inSight = {
+        ...scrollArea,
+        height: Math.min(scrollArea.height, raw.viewport.height - scrollArea.y),
+      };
+      const shown = overlap(node.rect, inSight);
       const whole = shortSide(node.rect);
       return whole >= MIN_TOUCH_PT - 0.5 && shortSide(shown) < whole - 0.5 && sameRect(shown, rect);
     });

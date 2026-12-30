@@ -32,7 +32,6 @@ export function MessageBubble({
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
   const mounted = expanded === false ? bubbleStart(parts, collapsedLines) : parts;
-  const plain = mounted.length === 1 && !mounted[0]!.quoted ? mounted[0] : undefined;
   const maxHeight =
     expanded === false
       ? collapsedLines * styles.body.lineHeight * fontScale + bubbleStyles.text.paddingTop
@@ -46,40 +45,21 @@ export function MessageBubble({
       ) : null}
       <View style={[bubbleStyles.bubble, { backgroundColor: theme.bg.surface }]}>
         <View style={{ maxHeight, overflow: "hidden" }}>
-          {plain ? (
-            <SelectableText
-              text={plain.text}
-              style={
-                expanded === undefined
-                  ? bubbleStyles.text
-                  : { ...bubbleStyles.text, paddingBottom: 0 }
-              }
-            />
-          ) : (
-            <View
-              style={[
-                bubbleStyles.parts,
-                { paddingBottom: expanded === undefined ? bubbleStyles.text.paddingBottom : 0 },
-              ]}
-            >
-              {mounted.map(({ quoted, text }, i) =>
-                quoted ? (
-                  <View
-                    // The parts of one message never change places.
-                    key={i}
-                    style={[bubbleStyles.quote, { borderLeftColor: theme.border.strong }]}
-                  >
-                    <SelectableText
-                      text={text}
-                      style={{ color: theme.text.muted, paddingHorizontal: spacing.md }}
-                    />
-                  </View>
-                ) : (
-                  <SelectableText key={i} text={text} style={{ paddingHorizontal: spacing.lg }} />
-                ),
-              )}
-            </View>
-          )}
+          {mounted.map(({ quoted, text }, i) => {
+            // The button below brings its own space. Beside a quote, one line needs its padding to be
+            // tall enough to press, and the bar to end where its text does.
+            const alone = expanded !== undefined && mounted.length === 1 && !quoted;
+            const spaced = alone ? { ...bubbleStyles.text, paddingBottom: 0 } : bubbleStyles.text;
+            return quoted ? (
+              // The parts of one message never change places.
+              <View key={i} style={bubbleStyles.quote}>
+                <View style={[bubbleStyles.bar, { backgroundColor: theme.border.strong }]} />
+                <SelectableText text={text} style={{ ...spaced, color: theme.text.muted }} />
+              </View>
+            ) : (
+              <SelectableText key={i} text={text} style={spaced} />
+            );
+          })}
           {expanded === false ? (
             <View
               pointerEvents="none"
@@ -155,8 +135,8 @@ const bubbleStyles = StyleSheet.create({
     paddingTop: spacing.sm + 2,
     paddingBottom: spacing.sm + 2,
   },
-  parts: { gap: spacing.sm, paddingTop: spacing.sm + 2 },
-  quote: { marginLeft: spacing.lg, marginRight: spacing.xs, borderLeftWidth: 3 },
+  quote: { marginLeft: spacing.lg - 1 },
+  bar: { position: "absolute", left: 1, top: spacing.sm, bottom: spacing.sm, width: 3 },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0 },
   more: { alignSelf: "flex-start", marginLeft: spacing.xs },
   note: {

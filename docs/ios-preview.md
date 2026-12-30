@@ -16,24 +16,28 @@ pnpm ios:preview show stream dark
 
 Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-dev://preview/busy/dark/held`) lets a running turn say half of its text at once and then stand still, and gives `reconnecting` no answer. Tap Reply to raise the keyboard. Settings changes the app theme independently of the simulator’s appearance. The preview defaults to Light. Ctrl+C in the first terminal closes Metro and its tunnel.
 
-| Scene                                           | What to check                                                                                       |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `threads`, `empty`                              | Project groups, unread status, Current and Archived, an empty list                                  |
-| `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                                    |
-| `model`                                         | The sheet for harness, model, effort and mode, over its thread                                      |
-| `stream`                                        | Streaming text, steering, stopping and completion                                                   |
-| `markdown`, `markdown-stream`                   | Every Markdown element, code in several languages, refused links, and the same text while streaming |
-| `images`                                        | Turn images of many shapes, slow, failing and damaged ones, the full-screen viewer                  |
-| `outcomes`, `queued`                            | Turns that stopped, failed or were interrupted, queued messages, and copying text the host cut      |
-| `changes`, `changes-long`                       | Diffs of every kind, one that fails once, and as many changed lines as the host keeps for a turn    |
-| `busy`                                          | A long answer to read back in, with thoughts, a subagent, a steer and queued messages               |
-| `background`, `activity`, `background-held`     | Stopping a background command, one that won’t stop, taking back a message, a held queue             |
-| `full-access`                                   | A thread that runs commands without asking                                                          |
-| `permission`, `question`, `private`, `desktop`  | Decisions, custom answers, masked dummy input and desktop-only requests                             |
-| `prompts`, `questions`, `approval`              | Several requests at once, a long set of questions, and a long command in the middle of a turn       |
-| `private-retry`                                 | A private answer that fails once                                                                    |
-| `offline`, `reconnecting`, `error`, `read-only` | Cached turns, navigation bar status, Reconnect, Retry and restricted controls                       |
-| `settings`, `new`, `pair`, `catalog`            | Appearance, starting a local conversation, unpaired screen and the design-system Component Catalog  |
+| Scene                                           | What to check                                                                                         |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `threads`, `empty`                              | Project groups, unread status, Current and Archived, an empty list                                    |
+| `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                                      |
+| `work`                                          | A long run of steps folded into one row, a failure in it, and long output that loads in pages         |
+| `commands`                                      | Commands and skills above the composer once you tap Reply, and picking one into the draft             |
+| `model`                                         | The sheet for harness, model, effort and mode, over its thread                                        |
+| `stream`                                        | Streaming text, steering, stopping and completion                                                     |
+| `markdown`, `markdown-stream`                   | Every Markdown element, code in several languages, refused links, and the same text while streaming   |
+| `images`                                        | Turn images of many shapes, slow, failing and damaged ones, the full-screen viewer                    |
+| `attachments`                                   | Images, files and quotes in sent messages, and a draft with one of each whose first upload is refused |
+| `quotes`                                        | A sent message whose long quote is shortened, with one line after it                                  |
+| `outcomes`, `queued`                            | Turns that stopped, failed or were interrupted, queued messages, and copying text the host cut        |
+| `changes`, `changes-long`                       | Diffs of every kind, one that fails once, and as many changed lines as the host keeps for a turn      |
+| `busy`                                          | A long answer to read back in, with thoughts, a subagent, a steer and queued messages                 |
+| `background`, `activity`, `background-held`     | Stopping a background command, one that won’t stop, taking back a message, a held queue               |
+| `full-access`                                   | A thread that runs commands without asking                                                            |
+| `permission`, `question`, `private`, `desktop`  | Decisions, custom answers, masked dummy input and desktop-only requests                               |
+| `prompts`, `questions`, `approval`              | Several requests at once, a long set of questions, and a long command in the middle of a turn         |
+| `private-retry`                                 | A private answer that fails once                                                                      |
+| `offline`, `reconnecting`, `error`, `read-only` | Cached turns, navigation bar status, Reconnect, Retry and restricted controls                         |
+| `settings`, `new`, `pair`, `catalog`            | Appearance, starting a local conversation, unpaired screen and the design-system Component Catalog    |
 
 ## Automated layout audit and scripted scenarios
 
@@ -46,14 +50,20 @@ pnpm ios:audit compare --before /tmp/crowbar-audit/before --after /tmp/crowbar-a
 pnpm ios:scenarios --agent-device "$AGENT_DEVICE" -- "${TARGET_ARGS[@]}"
 ```
 
+The scenarios turn the simulator upright and leave it so. `--list` names them, and `--case <id>` runs one.
+
 The audit verifies zero render errors, zero clipped fixed chrome, zero overlapping sibling controls, zero controls under system bars or the software keyboard, and 44pt minimum touch targets, generating `report.md` and annotated PNGs. `--scenes all` covers every scene. The sweep opens held samples, so a running turn is captured halfway, and a scene that can't be captured counts as a failure without ending the sweep. `--text-size` and `--orientation` go into the capture names. At the end, or after Ctrl+C, the simulator gets its text size back and is upright or sideways as before. After a portrait sweep, a simulator that was in `landscape-right` comes back in `landscape-left`, because `agent-device` can’t tell which of the two it was. A control that is large enough, but partly out of sight in its scroll area, is listed as `clipped by scrolling` and doesn't count. Never commit generated audit output.
 
 Some findings stay in the report and need no fix, because iOS draws or measures those controls that way and they work:
 
-- iPhone Duo: `Back` and `Search` in the system's bar at the right edge count as 38×38. Taps outside that frame, but on the drawn button, work.
-- Landscape: `Threads`, `New thread` and `Settings` above the sidebar count as covered. Taps on them work.
+- iPhone Duo, folded: `Back` and `Search` in the system's bar at the right edge count as 38×38. They are drawn larger, and taps outside that frame work. The scenarios allow for exactly this, the audit lists it.
+- iPhone Duo unfolded, and iPhone and iPad in landscape: `Threads`, `New thread` and `Settings` above the sidebar count as covered. Taps on them work.
 - Sheets: `elementDetection` without a name or a place is the text of the app behind the sheet.
-- The contrast of the system's search field, whose glass the audit can't see through, links within a sentence, which are as high as their line, and model names such as `GPT-6.3`, which are "not human-readable".
+- "Not human-readable" is said of names that are what they should be: model names such as `GPT-6.3`, and images named after their file, such as `Station.png`. The second can come without the name.
+- The contrast of the system's search field, whose glass the audit can't see through.
+- Links within a sentence, which are as high as their line.
+
+If most messages, code lines or `Toggle sidebar` turn up as findings at once, look at `warnings` in `snapshot --json`. After a very long screen such as `changes-long`, `agent-device` can give up its simulator reader until the app is relaunched (`circuit-disabled`), and XCTest, which it reads with instead, lists plain text as controls. Relaunch the app and repeat the sweep. The unfolded iPhone Duo is always read by XCTest, which can’t read `changes-long` at all: look at that one yourself.
 
 Use dummy text only. Samples are held in a separate in-memory database and reset on a new scene or reload. Sends and decisions are local simulations. Pairing is disabled. Use a [physical phone](verification.md) for Secure Enclave signing, camera scans and real network checks.
 

@@ -31,7 +31,10 @@ export function SentAttachments({
               thread={thread}
               turn={turn.turn}
               image={image}
-              label={name ?? (sent.length > 1 ? `Image ${index + 1} of ${sent.length}` : "Image")}
+              label={
+                name ??
+                (sent.length > 1 ? `Sent image ${index + 1} of ${sent.length}` : "Sent image")
+              }
               size={sent.length > 1 ? "strip" : "preview"}
               source={sources[index]!}
               onOpen={() => openImages({ thread, images, index, sources })}

@@ -33,18 +33,29 @@ Verify behavior at the lowest deterministic layer that catches real regressions�
   - `composer-keyboard` & `draft-persistence`: focusing the seeded draft with the composer resting on the software keyboard, and preserving drafts across thread navigation.
   - `commands-autocomplete`: filtering commands and skills between the bar and the composer, and picking one into the draft with the keyboard still up.
   - `stream-stop` & `stream-steer`: stopping a live streaming turn and steering an active turn in place from the docked composer.
+  - `activity-take-back` & `activity-stop-one`: taking back one queued message, and stopping one background command of a subagent, while the other message, the other commands, the subagent and the turn go on. The host can't stop a subagent itself.
   - `stream-read-back`: reading back while a turn streams, holding the reading position until it finishes, and returning via `Latest turn`.
   - `stream-earlier-turns`: paging back to the first turn while a turn streams, holding the reading position until it finishes.
   - `prompts-permission`, `prompts-question`, & `prompts-private`: answering permission, structured question, and masked dummy private prompts above the composer and confirming they clear without leaking values.
   - `prompts-collapse`, `prompts-queue`, & `prompts-private-retry`: collapsing prompts to read back without losing answers, stepping through several requests, and sending a private value again after a send that was not confirmed.
   - `thread-paging-and-disclosure`, `work-burst-and-paged-output` & `thread-composer-menu`: opening a work row's loaded text in the Inspector without a second request, folding a long burst with its failure visible, retrying a page of long output, paging `Earlier turns` twice with the visible turn held within 1pt, returning via `Latest turn`, and changing Effort, Mode and Model from the composer's sheet.
+  - `thread-rotate`: turning the device to each side and back, with the text's width and the reader's place kept.
+  - `turn-images`: loading an image that failed, and opening, paging and closing the full-screen viewer.
   - `changes-review`: going to a changed file's diff, loading one that failed, showing one kind of change, and copying a whole diff.
   - `thread-access-change`: sending nothing while a change of access is under way, and hearing of a refused one after the sheet has closed.
+  - `quote-into-message`: quoting an answer, commenting on it, and sending both as one message.
   - `composer-attachments`: removing an attachment, keeping the whole draft through a refused upload, sending it, and attaching photos.
   - `copy-whole-text`: copying a message and an answer the host cut, and being asked before only a part is copied.
   - `offline-and-reconnecting`: browsing offline state, choosing `Reconnect` from the navigation bar status, and waiting for `reconnecting` to return to `Live`.
   - `catalog-themes`: toggling `Light` and `Dark` in the Component Catalog.
+- **An iPhone, upright, runs them all.** Elsewhere some fail for reasons already known:
+  - Upright iPad: `stream-read-back`, `stream-earlier-turns` and `thread-paging-and-disclosure` need a thread longer than the screen, and theirs fits. `threads-swipe-archive` finds a gap of the app: a swipe on a row of the sidebar that lies over the thread opens that thread.
+  - Folded iPhone Duo: `thread-rotate` finds a gap of the app: turned back, the thread can stand two lines lower when the end of a long answer was at the top. `quote-into-message` can't type into the system's prompt there.
+  - Unfolded iPhone Duo: most fail, because only XCTest can read that screen, and it leaves out menus and scroll areas. Use `ios:audit` and your eyes there.
+  - iPhone Duo loses its simulated keyboard or touch now and then. `agent-device` then says "no usable keyboard HID service" or "the display size could not be read", and works again once the simulator has been restarted.
+- Leave the app's source alone while scenarios or an audit run, because Metro reloads the app in the middle of one. Don't launch the app on another simulator from the same Metro either: React Native's "Downloading…" window then covers the whole screen for half a second on all of them, and takes a tap meant for the app. Only development builds have it.
 - Uses bounded accessibility-state waits—never fixed sleeps.
+- Every scenario starts upright and without an alert, so one that fails halfway can't fail those after it. The runner turns the device only if it is sideways.
 - **A turn that takes a minute is XCTest, not a frozen app.** UIKit's split view cancels animations as the device turns, Core Animation can report the start of one twice, and XCTest then waits for it to end, on that turn and often on later ones too. `rotate` waits this out and prints a warning, because an app that froze for as long and came back would look the same. To tell the two apart, `sample` the app meanwhile: when it is only XCTest, the main thread waits in its run loop (`mach_msg`), and not on a lock.
 
 ## Keep bar

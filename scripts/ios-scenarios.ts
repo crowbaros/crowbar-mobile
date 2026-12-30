@@ -1,5 +1,9 @@
 import { parseArgs } from "node:util";
-import { createAgentDeviceDriver, scenarios } from "./ios-scenarios/scenarios.ts";
+import {
+  createAgentDeviceDriver,
+  NotThePreviewError,
+  scenarios,
+} from "./ios-scenarios/scenarios.ts";
 
 const usage = `pnpm ios:scenarios [--list] [--case <id>] [--agent-device <bin>] -- <agent-device target args...>
 
@@ -46,12 +50,19 @@ function main() {
 
   const driver = createAgentDeviceDriver(values["agent-device"]!, forwarded);
   let failures = 0;
+  // What ran before this is not known.
+  let afterFailure = true;
 
   for (const scenario of selected) {
     try {
+      const unclean = afterFailure;
+      afterFailure = true;
+      driver.startClean(unclean);
       scenario.run(driver);
+      afterFailure = false;
       console.log(`PASS ${scenario.id} — ${scenario.summary}`);
     } catch (error) {
+      if (error instanceof NotThePreviewError) throw error;
       failures++;
       const message = error instanceof Error ? error.message : String(error);
       console.error(`FAIL ${scenario.id} — ${message}`);

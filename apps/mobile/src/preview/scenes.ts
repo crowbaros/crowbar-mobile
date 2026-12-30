@@ -10,6 +10,7 @@ export const scenes = [
   "work",
   "images",
   "attachments",
+  "quotes",
   "outcomes",
   "queued",
   "commands",
@@ -88,6 +89,7 @@ export function previewRoutes(scene: Scene): Route[] {
     case "work":
     case "images":
     case "attachments":
+    case "quotes":
     case "outcomes":
     case "queued":
     case "commands":

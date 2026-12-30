@@ -62,6 +62,7 @@ const STEPS: Record<string, Steps> = {
     mayBeCut: true,
   },
   commands: { press: [/^Reply$/], until: "/compact" },
+  quotes: { press: [/^Show more$/], until: "Show less" },
 };
 const ORIENTATIONS: Record<string, string> = { portrait: "portrait", landscape: "landscape-left" };
 
@@ -167,7 +168,14 @@ async function captureScreen(input: {
 }
 
 function pressLabel(bin: string, forwarded: string[], label: RegExp) {
-  const node = takeSnapshot(bin, forwarded).nodes.find((n) => n.ref && label.test(n.label ?? ""));
+  const find = () =>
+    takeSnapshot(bin, forwarded).nodes.find((n) => n.ref && label.test(n.label ?? ""));
+  let node = find();
+  // A thread opens at its end, and at a large text size what is above that can be out of sight.
+  for (let scrolls = 0; !node && scrolls < 4; scrolls++) {
+    runAgentDevice(bin, ["scroll", "up", "0.3", "--settle"], forwarded);
+    node = find();
+  }
   if (!node?.ref) throw new Error(`Found nothing to press for ${label}.`);
   try {
     runAgentDevice(bin, ["press", `@${node.ref.replace(/^@/, "")}`, "--settle"], forwarded);

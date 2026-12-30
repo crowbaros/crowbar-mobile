@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { composeMessage } from "../../apps/mobile/src/preview/attachments.ts";
+import { history } from "../../apps/mobile/src/preview/fixtures.ts";
 import {
   assertPreviewSceneLoaded,
   evaluateLayout,
@@ -9,6 +11,9 @@ import {
 } from "../ios-audit/checks.ts";
 
 const APP_ID = "org.crowbaros.crowbar.dev";
+
+/** What is on the screen can be somebody's real app, with an alert that guards a draft. */
+export class NotThePreviewError extends Error {}
 
 export type ScenarioDriver = {
   readonly openScene: (
@@ -24,9 +29,15 @@ export type ScenarioDriver = {
   readonly scrollTo: (selector: string) => void;
   readonly swipe: (x1: number, y1: number, x2: number, y2: number) => void;
   readonly rotate: (to: "portrait" | "landscape-left" | "landscape-right") => void;
+  /**
+   * Stands the device upright, only if it is sideways, because each turn can meet XCTest's stall.
+   * After a failure it also closes an alert, which a link leaves open, once the sample is up behind it.
+   */
+  readonly startClean: (afterFailure: boolean) => void;
   readonly waitForText: (pattern: string, timeoutMs?: number) => void;
   readonly waitForSelector: (selector: string, timeoutMs?: number) => void;
   readonly waitForAbsent: (selector: string, timeoutMs?: number) => void;
+  /** Never put this into an error. If copying failed, it holds whatever was there before. */
   readonly clipboard: () => string;
 };
 
@@ -137,8 +148,38 @@ function assertSelected(snapshot: Snapshot, pattern: RegExp, context: string): v
   }
 }
 
+const FOLDED_DUO = { width: 466, height: 678 };
+/** From the right edge of that screen to the far side of a button in the system's bar. */
+const DUO_BAR_EDGE = 32;
+
+/**
+ * The folded iPhone Duo draws the system's buttons at its right edge 44pt large or more, but reports
+ * them as 38×38. `ios:audit` still lists them. Every other device, size, place and name counts as it is.
+ */
+function withDrawnBarButtons(snapshot: Snapshot): Snapshot {
+  const { width, height } = snapshot.viewport;
+  if (width !== FOLDED_DUO.width || height !== FOLDED_DUO.height) return snapshot;
+  const bars = new Set(snapshot.nodes.filter((n) => n.kind === "toolbar").map((n) => n.index));
+  return {
+    ...snapshot,
+    nodes: snapshot.nodes.map((node) => {
+      const { rect, label = "", parentIndex } = node;
+      if (!/^(Back|Search)$/.test(label) || !bars.has(parentIndex ?? -1)) return node;
+      if (!rect || Math.round(rect.width) !== 38 || Math.round(rect.height) !== 38) return node;
+      if (rect.x + rect.width < width - DUO_BAR_EDGE) return node;
+      return { ...node, rect: { x: rect.x - 3, y: rect.y - 3, width: 44, height: 44 } };
+    }),
+  };
+}
+
+/** The press has landed before the control shows it, so this waits, unlike `assertSelected`. */
+function chooseSegment(driver: ScenarioDriver, snapshot: Snapshot, name: string): void {
+  driver.press(findRef(snapshot, new RegExp(`^(?:✓\\s*)?${name}$`)));
+  driver.waitForSelector(`label="${name}" selected=true || label="✓ ${name}"`, 10_000);
+}
+
 function assertCleanLayout(snapshot: Snapshot, context: string): void {
-  const failures = evaluateLayout(snapshot, APP_ID).filter((c) => !c.pass);
+  const failures = evaluateLayout(withDrawnBarButtons(snapshot), APP_ID).filter((c) => !c.pass);
   if (failures.length > 0) {
     const detail = failures.map((f) => `${f.name}: ${f.detail}`).join("; ");
     throw new Error(`Layout check failed (${context}): ${detail}`);
@@ -163,6 +204,31 @@ function openAndVerifyPreview(
 ): Snapshot {
   driver.openScene(scene, theme, waitText ? { waitText } : undefined);
   return snapshotInPreview(driver, scene, theme);
+}
+
+/** Where the list isn't beside the thread, an upright iPad has a button that shows it. */
+function showThreads(driver: ScenarioDriver, scene: string, theme: "light" | "dark"): Snapshot {
+  const shown = snapshotInPreview(driver, scene, theme);
+  const toggle = shown.nodes.find((n) => n.ref && n.label === "Toggle sidebar");
+  if (!toggle?.ref || hasText(shown, /^(?:✓\s*)?Current$/)) return shown;
+  driver.press(toggle.ref);
+  driver.waitForSelector('role=button label="Archived"', 10_000);
+  return snapshotInPreview(driver, scene, theme);
+}
+
+/** iPhone Duo keeps the search field behind a button. */
+function threadSearch(driver: ScenarioDriver, list: Snapshot): string {
+  const isField = (n: SnapshotNode) =>
+    n.ref !== undefined &&
+    (isEditableNode(n) || n.kind === "search") &&
+    /Search threads/i.test(`${n.label} ${n.value}`);
+  const field = list.nodes.find(isField);
+  if (field?.ref) return field.ref;
+  driver.press(findRef(list, /^Search$/, (n) => n.kind === "button"));
+  driver.waitForText("Search threads", 10_000);
+  const opened = driver.snapshot().nodes.find(isField);
+  if (!opened?.ref) throw new Error("Expected a thread search field (threads-search)");
+  return opened.ref;
 }
 
 /** A short leftward swipe that reveals a row's actions, or a long one that performs the last. */
@@ -208,6 +274,24 @@ function areaAround(snapshot: Snapshot, pattern: RegExp, context: string) {
 }
 
 const widthAround = (...where: Parameters<typeof areaAround>) => areaAround(...where).width;
+
+/** Scrolls until this button is whole, and clear of the capsule above the composer. */
+function reachAbove(
+  driver: ScenarioDriver,
+  scene: string,
+  theme: "light" | "dark",
+  button: RegExp,
+  direction: "up" | "down",
+): Snapshot {
+  for (let scrolls = 0; scrolls < 8; scrolls++) {
+    const shown = snapshotInPreview(driver, scene, theme);
+    const row = shown.nodes.find((n) => n.kind === "button" && button.test(n.label ?? ""))?.rect;
+    if (row && row.height >= 44 && row.y + row.height <= topOf(shown, /^Working$/, scene))
+      return shown;
+    driver.scroll(direction, 0.2);
+  }
+  throw new Error(`Could not bring ${button} into reach (${scene})`);
+}
 
 /** Loads one page of Earlier turns from the top of the list, and checks `anchor` stays put. */
 function pageEarlierTurns(
@@ -331,6 +415,21 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
       }
       run(["wait", "stable", "400", "10000"]);
     },
+    startClean(afterFailure) {
+      if (afterFailure) {
+        // Closes a sheet, which the driver would take for an alert, and press a button of.
+        this.openScene("threads", "light");
+        const shown = this.snapshot();
+        try {
+          assertPreviewSceneLoaded(shown, "threads", "light");
+        } catch (error) {
+          throw new NotThePreviewError(String(error));
+        }
+        if (!/^No alert/.test(run(["alert", "get"]))) run(["alert", "dismiss"]);
+      } else run(["open", APP_ID]);
+      const { width, height } = this.snapshot().viewport;
+      if (width > height) this.rotate("portrait");
+    },
     waitForText(pattern, timeoutMs = 10_000) {
       run(["wait", "text", pattern, String(timeoutMs)], timeoutMs + 5000);
     },
@@ -379,33 +478,28 @@ export const scenarios: readonly Scenario[] = [
     id: "threads-filter",
     summary: "Switch between Current and Archived threads, and search them",
     run(driver) {
-      const before = openAndVerifyPreview(driver, "threads", "light", "Sample desktop");
+      openAndVerifyPreview(driver, "threads", "light", "Sample desktop");
+      const before = showThreads(driver, "threads", "light");
       assertCleanLayout(before, "threads-current");
       assertSelected(before, /Current/, "threads-current");
 
-      driver.press(findRef(before, /Archived/));
+      chooseSegment(driver, before, "Archived");
       const archived = snapshotInPreview(driver, "threads", "light");
       assertCleanLayout(archived, "threads-archived");
       assertSelected(archived, /Archived/, "threads-archived");
 
-      driver.press(findRef(archived, /Current/));
+      chooseSegment(driver, archived, "Current");
       const restored = snapshotInPreview(driver, "threads", "light");
       assertCleanLayout(restored, "threads-current-again");
       assertSelected(restored, /Current/, "threads-current-again");
 
-      const search = restored.nodes.find(
-        (n) => n.ref && isEditableNode(n) && /Search threads/i.test(`${n.label} ${n.value}`),
-      );
-      if (!search?.ref) {
-        throw new Error("Expected a thread search field (threads-search)");
-      }
-      driver.fill(search.ref, "wayfinder map");
+      driver.fill(threadSearch(driver, restored), "wayfinder map");
       driver.waitForAbsent('label="Field notes"', 10_000);
       const matched = snapshotInPreview(driver, "threads", "light");
       assertTextPresent(matched, /Choose a map style/, "threads-search-match");
       assertTextAbsent(matched, /Compare two walking routes/, "threads-search-match");
 
-      driver.press(findRef(matched, /Archived/));
+      chooseSegment(driver, matched, "Archived");
       driver.waitForText("No results", 10_000);
       const none = snapshotInPreview(driver, "threads", "light");
       assertSelected(none, /Archived/, "threads-search-no-results");
@@ -425,6 +519,7 @@ export const scenarios: readonly Scenario[] = [
         (n) => n.editable === true || n.kind === "text-field",
       );
       driver.press(inputRef);
+      driver.waitForSelector("role=keyboard", 10_000);
       const focused = snapshotInPreview(driver, "composer", "dark");
       assertCleanLayout(focused, "composer-focused");
 
@@ -482,6 +577,7 @@ export const scenarios: readonly Scenario[] = [
         const filtered = snapshotInPreview(driver, "commands", theme);
         assertCleanLayout(filtered, "commands-filtered");
         driver.press(findRef(filtered, /^\$release-notes/, (n) => n.kind === "button"));
+        driver.waitForSelector('editable=true value="$release-notes"', 10_000);
         const picked = snapshotInPreview(driver, "commands", theme);
         assertEditableValue(picked, /^(Reply|\$release-notes.*)$/, /^\$release-notes $/, "picked");
         if (picked.nodes.some((n) => n.kind === "button" && /^[/$]/.test(n.label ?? ""))) {
@@ -596,7 +692,7 @@ export const scenarios: readonly Scenario[] = [
       driver.fill(field(), "Show the way");
       const written = snapshotInPreview(driver, "questions", "light");
       assertEditableValue(written, /^Your answer$/, /Show the way/, "collapse-written");
-      // No layout check here, because the iPad keyboard has a narrow Undo key of its own.
+      assertCleanLayout(written, "collapse-written");
       const keyboard = keyboardRect(written);
       const submit = findNode(written, /^Submit answers$/);
       if (keyboard && (!submit.rect || submit.rect.y + submit.rect.height > keyboard.y + 1)) {
@@ -614,6 +710,7 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForText("What do riders ask for most?", 10_000);
       driver.press(findRef(snapshotInPreview(driver, "questions", "light"), /^4 questions$/));
       driver.waitForSelector('label="Submit answers"', 10_000);
+      driver.waitForSelector('editable=true label="Your answer"', 10_000);
       const expanded = snapshotInPreview(driver, "questions", "light");
       assertCleanLayout(expanded, "collapse-expanded");
       assertDocked(expanded, /^Submit answers$/, "collapse-expanded");
@@ -704,7 +801,7 @@ export const scenarios: readonly Scenario[] = [
       assertCleanLayout(light, "catalog-light");
       assertSelected(light, /^(?:✓\s*)?Light$/, "catalog-light");
 
-      driver.press(findRef(light, /^(?:✓\s*)?Dark$/));
+      chooseSegment(driver, light, "Dark");
       const toggled = snapshotInPreview(driver, "catalog", "light");
       assertCleanLayout(toggled, "catalog-toggled-dark");
       assertSelected(toggled, /^(?:✓\s*)?Dark$/, "catalog-toggled-dark");
@@ -732,6 +829,67 @@ export const scenarios: readonly Scenario[] = [
       );
       if (composerValue !== "" && !/^(?:Steer this turn|Reply)$/i.test(composerValue)) {
         throw new Error(`Expected composer input to clear after steering, got "${composerValue}"`);
+      }
+    },
+  },
+  {
+    id: "activity-take-back",
+    summary: "Take back one queued message, while the other one, the commands and the turn go on",
+    run(driver) {
+      const taken = /^Then add the new photos\./;
+      const other = /^After that, translate the guide into Spanish/;
+      for (const theme of ["light", "dark"] as const) {
+        const running = openAndVerifyPreview(driver, "background", theme, "Stop turn");
+        driver.press(findRef(running, /^2 messages queued, 3 background commands$/));
+        driver.waitForText("Queued messages", 10_000);
+        const listed = driver.snapshot();
+        assertCleanLayout(listed, "take-back-listed");
+        assertTextPresent(listed, other, "take-back-listed");
+
+        const row = findNode(listed, taken);
+        swipeRowLeft(driver, row, "reveal");
+        driver.waitForSelector('label="Take back"', 10_000);
+        driver.press(findRef(driver.snapshot(), /^Take back$/));
+        driver.waitForAbsent(rowSelector(row), 10_000);
+        const left = driver.snapshot();
+        assertCleanLayout(left, "take-back-left");
+        findNode(left, other);
+        findNode(left, /^Leave out the ferry stops\./);
+        assertTextAbsent(left, /could not|already/i, "take-back-left");
+
+        driver.press(findRef(left, /^Done$/));
+        driver.waitForAbsent('label="Done"', 10_000);
+        const after = snapshotInPreview(driver, "background", theme);
+        assertCleanLayout(after, "take-back-after");
+        assertTextPresent(after, /^1 message queued, 3 background commands$/, "take-back-after");
+        assertTextPresent(after, /^Working$/, "take-back-turn-runs-on");
+        assertTextPresent(after, /^Stop turn$/, "take-back-turn-runs-on");
+      }
+    },
+  },
+  {
+    id: "activity-stop-one",
+    summary: "Stop one of a subagent's background commands, while its other one and the turn go on",
+    run(driver) {
+      const stopped = "Stop command, Watching for broken links";
+      for (const theme of ["dark", "light"] as const) {
+        openAndVerifyPreview(driver, "background", theme, "Stop turn");
+        const row = /^Check every link, In progress/;
+        driver.press(findRef(reachAbove(driver, "background", theme, row, "up"), row));
+        const all = /^Stop 2 background commands$/;
+        const opened = reachAbove(driver, "background", theme, all, "down");
+        assertCleanLayout(opened, "stop-one-opened");
+        driver.press(findRef(opened, new RegExp(`^${stopped}$`)));
+        driver.waitForAbsent(`label="${stopped}"`, 10_000);
+        const after = snapshotInPreview(driver, "background", theme);
+        assertCleanLayout(after, "stop-one-after");
+        assertTextPresent(after, /^Watching for broken links, Stopped/, "stop-one-after");
+        assertTextPresent(after, /^Watching the lift status, In progress/, "stop-one-sibling");
+        assertTextPresent(after, /^Stop command, Watching the lift status$/, "stop-one-sibling");
+        assertTextPresent(after, /^Check every link, In progress/, "stop-one-subagent");
+        // The third one belongs to the turn itself, and can be out of sight on a small screen.
+        assertTextPresent(after, /^2 messages queued, 2 background commands$/, "stop-one-counts");
+        assertTextPresent(after, /^Stop turn$/, "stop-one-turn-runs-on");
       }
     },
   },
@@ -777,19 +935,12 @@ export const scenarios: readonly Scenario[] = [
         if (width > height !== (to !== "portrait")) throw new Error(`Expected ${to}`);
         return snapshot;
       }
-      const start = openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
-      const upright = start.viewport.width < start.viewport.height;
-      const home = upright ? "portrait" : "landscape-left";
+      openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
+      driver.scroll("up", 0.35);
+      const before = snapshotInPreview(driver, "thread", "light");
+      const top = topOf(before, reading, "rotate-before");
+      const width = widthAround(before, reading, "rotate-before");
       try {
-        if (!upright) {
-          turn("portrait");
-          // Opened sideways, the text could be too narrow already, and count as what is right.
-          openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
-        }
-        driver.scroll("up", 0.35);
-        const before = snapshotInPreview(driver, "thread", "light");
-        const top = topOf(before, reading, "rotate-before");
-        const width = widthAround(before, reading, "rotate-before");
         for (const side of ["landscape-left", "landscape-right"] as const) {
           turn(side);
           const back = turn("portrait");
@@ -802,13 +953,12 @@ export const scenarios: readonly Scenario[] = [
         }
       } catch (error) {
         try {
-          driver.rotate(home);
+          driver.rotate("portrait");
         } catch (second) {
-          console.warn(`Could not turn back to ${home}: ${String(second)}`);
+          console.warn(`Could not turn back upright: ${String(second)}`);
         }
         throw error;
       }
-      if (!upright) turn(home);
     },
   },
   {
@@ -850,7 +1000,14 @@ export const scenarios: readonly Scenario[] = [
         );
       }
 
-      driver.press(findRef(initial, /^Back$/));
+      if (hasText(initial, /^Back$/)) driver.press(findRef(initial, /^Back$/));
+      else {
+        // Beside the list, only another thread takes this one off the screen.
+        const beside = showThreads(driver, "composer", "light");
+        driver.press(findRef(beside, /^Choose a map style/));
+        driver.waitForSelector('label="Submit answer"', 10_000);
+        showThreads(driver, "composer", "light");
+      }
       driver.waitForText("Wayfinder", 10_000);
       const listSnap = snapshotInPreview(driver, "composer", "light");
       assertCleanLayout(listSnap, "draft-list");
@@ -978,10 +1135,10 @@ export const scenarios: readonly Scenario[] = [
       "Open a folded burst to its failure, then page long output in the Inspector with a retry",
     run(driver) {
       for (const theme of ["light", "dark"] as const) {
-        const folded = openAndVerifyPreview(driver, "work", theme, "26 steps");
-        assertCleanLayout(folded, "burst-folded");
-        assertTextPresent(folded, /^26 steps, 1 failed$/, "burst-failure-outside");
-        assertTextPresent(folded, /^Replaying New Year’s Eve, In progress/, "burst-current-step");
+        const resting = openAndVerifyPreview(driver, "work", theme, "26 steps");
+        assertCleanLayout(resting, "burst-resting");
+        assertTextPresent(resting, /^Replaying New Year’s Eve, In progress/, "burst-current-step");
+        const folded = reachAbove(driver, "work", theme, /^26 steps, 1 failed$/, "up");
         assertTextAbsent(folded, /Exported the platform list/, "burst-folded");
 
         driver.press(findRef(folded, /^26 steps/));
@@ -1047,6 +1204,7 @@ export const scenarios: readonly Scenario[] = [
       driver.press(findRef(browsed, /^Codex, in use$/));
       driver.waitForSelector('label="GPT-6.3 Mini"', 10_000);
       driver.press(findRef(driver.snapshot(), /^GPT-6.3 Mini$/));
+      driver.waitForSelector('label="GPT-6.3 Mini" selected=true', 10_000);
       const chosen = driver.snapshot();
       assertSelected(chosen, /^GPT-6.3 Mini$/, "composer-menu-model");
 
@@ -1189,6 +1347,60 @@ export const scenarios: readonly Scenario[] = [
     },
   },
   {
+    id: "quote-into-message",
+    summary: "Quote an answer, comment on it, and send both as one message",
+    run(driver) {
+      const comment = "Is this the slower walk?";
+      const { answer } = history().at(-1)!;
+      const message = composeMessage([{ text: answer, comment }], "");
+      const passage = /^The next train leaves \*\*Central Station at 8:16\*\*/;
+      for (const theme of ["light", "dark"] as const) {
+        const initial = openAndVerifyPreview(driver, "thread", theme, "Quote answer, The next");
+        assertTextAbsent(initial, /^Quote, /, "quote-initial");
+        driver.press(findRef(initial, /^Quote answer, The next train/));
+        driver.waitForText("Add a comment", 10_000);
+        const quoted = snapshotInPreview(driver, "thread", theme);
+        assertCleanLayout(quoted, "quote-added");
+
+        driver.press(findRef(quoted, /^Quote, The next train.*, Add a comment$/));
+        driver.waitForText("Comment on this quote", 10_000);
+        const asked = driver.snapshot();
+        const field = asked.nodes.find((n) => n.ref && n.kind === "text-field");
+        if (!field?.ref) throw new Error("Expected a field for the comment (quote-asked)");
+        driver.fill(field.ref, comment);
+        driver.press(findRef(driver.snapshot(), /^Save$/));
+        driver.waitForAbsent('label="Save"', 10_000);
+        const commented = snapshotInPreview(driver, "thread", theme);
+        assertCleanLayout(commented, "quote-commented");
+        assertTextPresent(commented, /^Quote, The next train.*, Is this the slower/, "commented");
+
+        driver.press(findRef(commented, /^Send$/));
+        driver.waitForText("This reply stays in the preview", 10_000);
+        const sent = snapshotInPreview(driver, "thread", theme);
+        assertCleanLayout(sent, "quote-sent");
+        assertTextAbsent(sent, /^Remove /, "quote-sent-tray-empty");
+        assertTextAbsent(sent, /^> /, "quote-sent-without-marks");
+        if (editableFieldValue(sent, /^Reply$/, "quote-sent") !== "")
+          throw new Error("Expected an empty composer (quote-sent)");
+        const said = findNode(sent, /^Is this the slower walk\?$/, (n) => n.rect !== undefined);
+        const block = findNode(sent, passage, (n) => n.rect !== undefined);
+        if (block.rect!.y >= said.rect!.y || block.rect!.x <= said.rect!.x) {
+          throw new Error("Expected the passage set in above its comment (quote-sent)");
+        }
+        // The reply first, so that what an earlier run copied can't pass for this one's message.
+        driver.press(findRef(sent, /^Copy answer, This reply stays/));
+        driver.waitForAbsent('label="Copied"', 10_000);
+        if (driver.clipboard().trim() === message) throw new Error("Expected the reply first");
+        driver.press(
+          findRef(snapshotInPreview(driver, "thread", theme), /^Copy message, Is this the slower/),
+        );
+        driver.waitForAbsent('label="Copied"', 10_000);
+        if (driver.clipboard().trim() !== message)
+          throw new Error("Expected the whole quote and its comment on the clipboard");
+      }
+    },
+  },
+  {
     id: "copy-whole-text",
     summary: "Copy a message and an answer the host cut, and be asked before only a part is copied",
     run(driver) {
@@ -1227,12 +1439,8 @@ export const scenarios: readonly Scenario[] = [
     summary: "Swipe to Archive, Undo it, archive again, then restore with a full swipe",
     run(driver) {
       const name = /Compare two walking routes/;
-      const initial = openAndVerifyPreview(
-        driver,
-        "threads",
-        "light",
-        "Compare two walking routes",
-      );
+      openAndVerifyPreview(driver, "threads", "light", "Sample desktop");
+      const initial = showThreads(driver, "threads", "light");
       assertCleanLayout(initial, "swipe-initial");
       const row = findNode(initial, name);
 
