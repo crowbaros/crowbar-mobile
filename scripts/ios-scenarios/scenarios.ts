@@ -309,7 +309,16 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
       ]);
     },
     rotate(to) {
-      run(["orientation", to]);
+      try {
+        run(["orientation", to]);
+      } catch (error) {
+        // The device has turned, but XCTest can wait a minute for the app to come to rest: UIKit's
+        // split view cancels animations as it turns, Core Animation can then report one's start
+        // twice, and XCTest counts that one as running until the app is relaunched. Other commands
+        // are refused meanwhile. A text wait outlasts that, and fails if the app is what is stuck.
+        if (!String(error).includes("main thread execution timed out")) throw error;
+        run(["wait", "text", "crowbar-preview:", "45000"]);
+      }
       run(["wait", "stable", "400", "10000"]);
     },
     waitForText(pattern, timeoutMs = 10_000) {
