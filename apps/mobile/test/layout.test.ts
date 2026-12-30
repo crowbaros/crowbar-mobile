@@ -488,8 +488,11 @@ test("an open thread is left once it is deleted, and never while it is still on 
   let opened = 0;
   const openNew = unlessGone(machine, "new", () => opened++);
   const openListed = unlessGone(machine, "b", () => opened++);
+  const openBrief = unlessGone(machine, "brief", () => opened++);
+  show("live", "a", "brief");
   show("live", "a");
   openListed();
+  openBrief();
   assert.equal(opened, 0, "deleted while something closed first");
   openNew();
   assert.equal(opened, 1, "the list may not have a new one yet");

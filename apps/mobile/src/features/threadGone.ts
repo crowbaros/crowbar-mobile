@@ -1,11 +1,20 @@
 import type { MachineClient } from "@crowbar/client-runtime";
 import type { Snapshot } from "@crowbar/contracts";
 
-/** Something can keep a new thread from opening at once, and meanwhile it can be deleted. */
-export function unlessGone(machine: Pick<MachineClient, "getState">, id: string, open: () => void) {
+/** Something can keep a new thread from opening at once, and meanwhile it can be listed and deleted. */
+export function unlessGone(
+  machine: Pick<MachineClient, "getState" | "subscribe">,
+  id: string,
+  open: () => void,
+) {
   const lists = () => machine.getState().snapshot.threads.some((thread) => thread.id === id);
-  const listed = lists();
+  let listed = lists();
+  const stop = machine.subscribe(() => {
+    listed ||= lists();
+    if (listed) stop();
+  });
   return () => {
+    stop();
     if (!listed || lists()) open();
   };
 }
