@@ -178,11 +178,11 @@ export class MachineClient {
     cursor: () => this.state.cursor,
     request: (request: Request) => this.request(request),
   };
-  /** Projects this app asked for a copy of, or sent into one of, since it started. */
+  /** Projects this app had to do with a copy of since it started, as its draft then tells too. */
   private readonly copied = new Set<string>();
   readonly actions = new ProjectActions({
     ...this.projects,
-    mayHaveCopy: (project) => this.mayHaveCopy(project),
+    mayHaveCopy: (project) => this.copied.has(project),
   });
   readonly notes = new ProjectNotes(this.projects);
   readonly tasks = new Tasks({
@@ -257,6 +257,8 @@ export class MachineClient {
     };
     this.visible = this.display();
     this.outbox = new Outbox(this, registration.id, files, (sent, key) => this.settle(sent, key));
+    // Before the outbox tidies up what an empty draft left.
+    this.rememberCopy();
     this.outbox.adopt();
   }
 
@@ -319,6 +321,7 @@ export class MachineClient {
     else drafts.delete(key);
     this.pendingDrafts.add(key);
     this.saveDrafts(drafts, this.state.newThread);
+    if (key === newThreadPlace) this.rememberCopy();
     this.outbox.edited(key);
   }
 
@@ -851,12 +854,16 @@ export class MachineClient {
    * Lever can finish a copy after a refusal, a cancel or a lost answer, and lists none that it still
    * makes. So once this app had to do with one, a list without any proves nothing.
    */
-  private mayHaveCopy(project: string) {
+  private rememberCopy(project = this.copyInDraft()) {
+    if (project === null) return;
+    this.copied.add(project);
+    this.actions.copyAsked(project);
+  }
+
+  private copyInDraft(): string | null {
     const place = readPlace(this.state.drafts);
-    return (
-      this.copied.has(project) ||
-      (place?.project === project && Boolean(place.copying || place.doubts))
-    );
+    if (!place) return null;
+    return place.choice.type === "copy" || place.copying || place.doubts ? place.project : null;
   }
 
   /** The project whose copies this request can change. */
@@ -877,10 +884,7 @@ export class MachineClient {
     const revision = this.revision;
     const staleHistory = () => request.type === "turns" && revision !== this.revision;
     const copied = this.copiedBy(request);
-    if (copied !== null) {
-      this.copied.add(copied);
-      this.actions.copyAsked(copied);
-    }
+    if (copied !== null) this.rememberCopy(copied);
     try {
       const reply = await this.auth.request(registration, request, signal);
       if (staleHistory()) throw new Error("History changed. Try again.");

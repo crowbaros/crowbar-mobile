@@ -22,7 +22,12 @@ export interface Pending {
  * A real client on a host with one project. Requests wait until the test settles them, and events
  * until it delivers them, so an answer can come before what it tells of, and after.
  */
-export async function projectDesk(t: TestContext, arrived: (request: Request) => void = () => {}) {
+export async function projectDesk(
+  t: TestContext,
+  arrived: (request: Request) => void = () => {},
+  /** Drafts from before this start of the app. */
+  saved: Readonly<Record<string, string>> = {},
+) {
   const db = new DatabaseSync(":memory:");
   const cache = new Cache({
     run: (sql, ...args) => {
@@ -31,6 +36,7 @@ export async function projectDesk(t: TestContext, arrived: (request: Request) =>
     all: (sql, ...args) => db.prepare(sql).all(...args),
   });
   cache.register(registration);
+  for (const [key, text] of Object.entries(saved)) cache.draft(registration.id, key, text);
   let started = 1;
   let log: Event[] = [];
   let open = true;

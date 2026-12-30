@@ -426,8 +426,8 @@ const RUN: ProjectRun = {
   cut: false,
 };
 
-async function garden(t: TestContext) {
-  const host = await projectDesk(t);
+async function garden(t: TestContext, saved?: Readonly<Record<string, string>>) {
+  const host = await projectDesk(t, undefined, saved);
   const { actions } = host.machine;
   const find = (type: Request["type"]) =>
     host
@@ -636,6 +636,36 @@ test("a first message into a saved copy ends what was known of none, whatever it
     assert.equal(state().copiesCurrent, false);
     machine.stop();
   }
+});
+
+test("a draft that names a copy counts from the start, and also once it is gone", async (t) => {
+  const copy = { type: "copy", copy: { id: "c1", branch: null } } as const;
+  const none = async ({
+    actions,
+    answerList,
+    copies,
+    state,
+  }: Awaited<ReturnType<typeof garden>>) => {
+    actions.watch("p");
+    await answerList();
+    await copies();
+    return state().copiesCurrent;
+  };
+  const copying = { key: "1".repeat(32), at: 0 };
+  for (const [place, known] of [
+    [{ choice: { type: "new_copy", start: { type: "current" } }, copying }, false],
+    [{ choice: copy }, false],
+    [{ choice: { type: "folder" } }, true],
+  ] as const) {
+    const host = await garden(t, { "new:place": JSON.stringify({ project: "p", ...place }) });
+    host.machine.draft("new:place", "");
+    assert.equal(await none(host), known);
+    host.machine.stop();
+  }
+  const host = await garden(t);
+  assert.equal(await none(host), true);
+  host.machine.chooseNewPlace("p", copy);
+  assert.equal(host.state().copiesCurrent, false, "chosen from a newer list than this one");
 });
 
 test("what nobody looks at is read one after another, and without its copies", async () => {
