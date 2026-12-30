@@ -24,14 +24,14 @@ function untilLetter(text: string, most: number) {
   if (text.length <= most) return text;
   let end = most;
   while (
-    end > most - 100 &&
+    end > Math.max(0, most - 100) &&
     (splitsPair(text, end) ||
       splitsFlag(text, end) ||
       GOES_ON.test(text.slice(end, end + 2)) ||
       text[end - 1] === "\u200d")
   )
     end--;
-  return text.slice(0, splitsPair(text, end) ? end - 1 : end);
+  return text.slice(0, end > 0 && splitsPair(text, end) ? end - 1 : end);
 }
 
 /**

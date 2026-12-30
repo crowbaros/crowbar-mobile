@@ -594,6 +594,14 @@ test("a cut never goes through a letter or an emoji", () => {
       assert.equal(letters, letter.repeat(letters.length / letter.length), `${letter} ${before}`);
     }
   }
+  for (const first of ["\u200d", "\u0301".repeat(200), "\u{1f3fb}", "\udc00"]) {
+    const parts = [
+      { quoted: true, text: "a".repeat(1999) },
+      { quoted: false, text: first + "c".repeat(70_000) },
+    ];
+    const mounted = bubbleStart(parts, 10).reduce((sum, { text }) => sum + text.length, 0);
+    assert.ok(mounted <= 2000, `little room left before ${JSON.stringify(first)}: ${mounted}`);
+  }
 });
 
 test("an image that came with a message is not shown again as the Agent's", () => {
