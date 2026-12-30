@@ -1,0 +1,312 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
+import type { ArchiveScope, Project, Reply } from "@crowbar/contracts";
+import {
+  AuthError,
+  FolderBrowser,
+  ProjectChanges,
+  type ArchiveReview,
+  type ProjectNews,
+} from "../src/index.ts";
+import { desk, random } from "./desk.ts";
+
+const SEEDS = 500;
+const refused = (message: string): Reply => ({ type: "error", message });
+const WAITING = refused("Waiting on desktop");
+const nothing: ArchiveScope = {
+  threads: 0,
+  attached: 0,
+  working: 0,
+  requests: 0,
+  queued: 0,
+  waits: 0,
+  schedules: 0,
+  session_jobs: 0,
+  actions: 0,
+  reports: 0,
+  windows: 0,
+  working_titles: [],
+  attached_titles: [],
+};
+const project = (id: string, details: Partial<Project["details"]> = {}): Project => ({
+  id,
+  name: id,
+  details: { icon: "folder", pinned: false, archived: false, ...details },
+});
+
+async function setup(t: TestContext, ids: readonly string[]) {
+  const host = await desk(t, []);
+  host.listProjects(ids.map((id) => project(id)));
+  const changes = new ProjectChanges(host.machine);
+  const said: ProjectNews[] = [];
+  changes.subscribe(() => {
+    const { news } = changes.get();
+    if (news && said.at(-1) !== news) said.push(news);
+  });
+  return { host, changes, said };
+}
+
+/** What the host does with a request, whatever becomes of its answer. */
+function apply(projects: readonly Project[], { request }: { request: object }): Project[] {
+  const asked = request as { type: string; project: string } & Record<string, unknown>;
+  if (asked.type === "remove_project") return projects.filter(({ id }) => id !== asked.project);
+  return projects.map((item) => {
+    if (item.id !== asked.project) return item;
+    const details = { ...item.details! };
+    if (asked.type === "archive_project") details.archived = true;
+    if (asked.type === "restore_project") details.archived = false;
+    if (typeof asked.pinned === "boolean") details.pinned = asked.pinned;
+    if (typeof asked.icon === "string") details.icon = asked.icon;
+    return { ...item, details };
+  });
+}
+
+test("each confirmed change goes out once, and an answer, a loss or the list settles it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (let seed = 1; seed <= SEEDS; seed++) await run(t, seed);
+});
+
+async function run(t: TestContext, seed: number) {
+  const pick = random(seed);
+  const ids = ["a", "b"];
+  const { host, changes, said } = await setup(t, ids);
+  const { machine } = host;
+  const steps: string[] = [];
+  const at = () => `seed ${seed}: ${steps.join(", ")}`;
+  const seen = new Set<object>();
+  const reviews: ArchiveReview[] = [];
+  const revisions = new Set<string>();
+  let confirmed = 0;
+  let revision = 0;
+
+  const some = () => ids[pick(ids.length)]!;
+  const next = () => {
+    const items = host.pending();
+    return items[pick(items.length || 1)];
+  };
+  const reply = (item: NonNullable<ReturnType<typeof next>>): Reply => {
+    const { request } = item;
+    if (request.type === "preview_project_archive") {
+      const cursor = machine.getState().cursor!;
+      return { type: "archive_preview", cursor, revision: `r${++revision}`, scope: nothing };
+    }
+    if (request.type === "update_project")
+      return { type: "project_saved", project: request.project };
+    return { type: "ok" };
+  };
+  const actions: Record<string, () => unknown> = {
+    pin: () => {
+      confirmed++;
+      void changes.change(some(), { type: "update", pinned: pick(2) === 0 });
+    },
+    restore: () => {
+      confirmed++;
+      void changes.change(some(), { type: "restore" });
+    },
+    remove: () => {
+      confirmed++;
+      void changes.change(some(), { type: "remove" });
+    },
+    review: () => {
+      confirmed++;
+      void changes.review(some()).then((review) => review && reviews.push(review));
+    },
+    archive: () => {
+      const review = reviews.splice(pick(reviews.length || 1), 1)[0];
+      if (!review) return;
+      confirmed++;
+      revisions.add(review.revision);
+      void changes.archive(review);
+    },
+    "do, then answer": () => {
+      const item = next();
+      if (!item) return;
+      const answer = reply(item);
+      host.listProjects(apply(host.projects(), item));
+      item.settle(answer);
+    },
+    "answer, then do": async () => {
+      const item = next();
+      item?.settle(reply(item));
+      await flush();
+      if (item) host.listProjects(apply(host.projects(), item));
+    },
+    lose: () => {
+      const item = next();
+      if (item && pick(2)) host.listProjects(apply(host.projects(), item));
+      item?.settle(host.lost());
+    },
+    refuse: () => next()?.settle(refused("This project changed. Review it again.")),
+    forbid: () => next()?.settle(new AuthError(403)),
+    wait: () => {
+      const item = next();
+      if (item?.request.type === "archive_project") item.settle(WAITING);
+    },
+    "change elsewhere": () =>
+      host.listProjects(
+        apply(host.projects(), {
+          request: {
+            type: ["archive_project", "restore_project", "update_project", "remove_project"][
+              pick(4)
+            ],
+            project: some(),
+            pinned: pick(2) === 0,
+          },
+        }),
+      ),
+    dismiss: () => changes.forget(some()),
+    drop: host.drop,
+    connect: host.connect,
+  };
+  const names = [...Object.keys(actions), "connect", "do, then answer", "review"];
+
+  function check() {
+    for (const item of host.pending()) {
+      seen.add(item);
+      if (item.request.type === "archive_project")
+        assert.ok(revisions.has(item.request.revision), `Archived unasked. ${at()}`);
+    }
+    assert.ok(seen.size <= confirmed, `Asked again by itself. ${at()}`);
+    assert.ok(said.length <= confirmed, `Said twice. ${at()}`);
+  }
+  for (let step = 0; step < 25; step++) {
+    const name = names[pick(names.length)]!;
+    steps.push(name);
+    await actions[name]!();
+    await flush();
+    check();
+  }
+  steps.push("quiet");
+  await host.connect();
+  for (const item of host.pending()) item.settle(host.lost());
+  await flush();
+  await host.connect();
+  await flush();
+  check();
+  for (const [id, { status }] of changes.get().standings) {
+    assert.ok(status === "failed" || status === "waiting", `${id} is ${status}. ${at()}`);
+    assert.ok(
+      host.projects().some((item) => item.id === id),
+      `${id} is gone and still followed. ${at()}`,
+    );
+  }
+  await host.revoke();
+  assert.equal(machine.getState().transport, "revoked");
+  assert.deepEqual([changes.get().standings.size, changes.get().news], [0, undefined], at());
+  machine.stop();
+}
+
+test("a lost answer is told by the list, and a later list takes the notice away", async (t) => {
+  const { host, changes, said } = await setup(t, ["a", "b"]);
+  const archived = changes.archive({ project: "a", name: "a", revision: "r", scope: nothing });
+  const [item] = host.pending();
+  item!.settle(host.lost());
+  await archived;
+  assert.equal(changes.get().standings.get("a")?.status, "failed");
+  assert.equal(said.length, 0);
+  host.listProjects(apply(host.projects(), item!));
+  assert.equal(changes.get().standings.size, 0);
+
+  const removed = changes.change("b", { type: "remove" });
+  const [remove] = host.pending();
+  host.listProjects(apply(host.projects(), remove!));
+  remove!.settle(host.lost());
+  await removed;
+  assert.deepEqual(
+    said.map(({ type, project: id }) => [type, id]),
+    [["removed", "b"]],
+  );
+});
+
+test("an undo that beats the archived list waits for the host, not for the old list", async (t) => {
+  const { host, changes, said } = await setup(t, ["a"]);
+  const archived = changes.archive({ project: "a", name: "a", revision: "r", scope: nothing });
+  const [archive] = host.pending();
+  archive!.settle({ type: "ok" });
+  await archived;
+  const undone = changes.change("a", { type: "restore" });
+  host.list("t");
+  void changes.change("a", { type: "remove" });
+  assert.equal(host.pending().length, 1, "one thing at a time");
+  assert.equal(changes.get().standings.get("a")?.status, "changing");
+  const [restore] = host.pending();
+  host.listProjects(apply(host.projects(), archive!));
+  assert.equal(said.length, 1, "the list shows the archiving, not yet its undo");
+  host.listProjects(apply(host.projects(), restore!));
+  restore!.settle({ type: "ok" });
+  await undone;
+  assert.deepEqual(
+    said.map(({ type }) => type),
+    ["archived", "restored"],
+  );
+});
+
+test("a wait for windows ends with the archiving, with a thread that was kept, or with the connection", async (t) => {
+  for (const end of ["archived", "kept", "connected anew"]) {
+    const { host, changes, said } = await setup(t, ["a"]);
+    host.list("t", { project: "a" });
+    const asked = changes.archive({ project: "a", name: "a", revision: "r", scope: nothing });
+    const [item] = host.pending();
+    item!.settle(WAITING);
+    await asked;
+    host.list("t", { project: "a", closing: true });
+    assert.equal(changes.get().standings.get("a")?.status, "waiting", end);
+    if (end === "connected anew") {
+      host.drop();
+      await host.connect();
+    } else {
+      host.list("t", { project: "a" });
+      if (end === "archived") host.listProjects(apply(host.projects(), item!));
+    }
+    assert.equal(changes.get().standings.size, 0, end);
+    assert.equal(said.length, end === "archived" ? 1 : 0, end);
+    host.machine.stop();
+  }
+});
+
+test("a new project whose answer is lost counts once listed, and is never asked for again", async (t) => {
+  for (const made of [true, false]) {
+    const { host, changes, said } = await setup(t, ["a"]);
+    const added = changes.add({ type: "create_project", parent: "Projects", name: "garden" });
+    void changes.add({ type: "open_project", path: "x", project: null });
+    assert.equal(host.pending().length, 1, "one at a time");
+    if (made) host.listProjects([...host.projects(), { ...project("7"), name: "garden" }]);
+    host.pending()[0]!.settle(host.lost());
+    assert.equal(await added, made);
+    assert.equal(host.pending().length, 0);
+    assert.deepEqual(
+      said.map(({ type, project: id }) => [type, id]),
+      made ? [["added", "7"]] : [],
+    );
+    assert.equal(changes.get().adding?.status, made ? undefined : "failed");
+    host.listProjects([...host.projects(), { ...project("8"), name: "garden" }]);
+    assert.equal(changes.get().adding, undefined);
+    host.machine.stop();
+  }
+});
+
+test("a late answer about another folder never replaces the one shown", async (t) => {
+  const { host } = await setup(t, []);
+  const browser = new FolderBrowser(host.machine);
+  const cursor = host.machine.getState().cursor!;
+  const folders = (path: string): Reply => ({
+    type: "folders",
+    cursor,
+    path,
+    folders: [],
+    repository: false,
+    more: false,
+  });
+  const started = browser.start();
+  host.pending()[0]!.settle(refused("Choose a folder in your home that is not hidden."));
+  await flush();
+  const [home] = host.pending();
+  assert.deepEqual(home!.request, { type: "list_folders", path: "" });
+  const gone = browser.go("Photos");
+  host.pending()[1]!.settle(folders("Photos"));
+  await gone;
+  home!.settle(folders(""));
+  await started;
+  assert.deepEqual([browser.get().status, browser.get().path], ["ready", "Photos"]);
+});

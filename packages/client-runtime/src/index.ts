@@ -4,9 +4,20 @@ export * from "./client.ts";
 export type { CommandList, CommandPlace } from "./commands.ts";
 export { Deletions, type Deleted, type Deletion } from "./deletions.ts";
 export { DiffCache, type FileDiffState } from "./diffs.ts";
+export { FolderBrowser, type FolderView } from "./folders.ts";
 export { Forks, type ForkPoint } from "./forks.ts";
 export { ImageCache, type ImageState, type ImageStore } from "./images.ts";
 export { readSelection, type NewThreadSelection } from "./newThread.ts";
+export {
+  ProjectChanges,
+  type AddProject,
+  type Adding,
+  type ArchiveReview,
+  type ProjectChange,
+  type ProjectNews,
+  type ProjectsState,
+  type ProjectStanding,
+} from "./projectChanges.ts";
 export { MessageSearch, type SearchState } from "./search.ts";
 export { Retries } from "./retries.ts";
 export { canStop, Stops, type StopFailure, type StopSurprise, type StopTarget } from "./stops.ts";

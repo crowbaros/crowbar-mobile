@@ -4,6 +4,8 @@ import { RefusedError } from "./errors.ts";
 export interface SearchState {
   /** Trimmed. Empty without a search. */
   readonly text: string;
+  /** The one project it looks in, or null for all of them. */
+  readonly project: string | null;
   /** `waiting`: asked once the machine is live again. */
   readonly status: "idle" | "waiting" | "searching" | "ready" | "failed" | "too_long";
   readonly pages: readonly (readonly SearchMatch[])[];
@@ -12,7 +14,7 @@ export interface SearchState {
   readonly problem?: string;
 }
 
-const IDLE: SearchState = { text: "", status: "idle", pages: [], more: false };
+const IDLE: SearchState = { text: "", project: null, status: "idle", pages: [], more: false };
 const TYPING_MS = 300;
 /** The host has two places for searches of all devices, and one given up here keeps its own a while. */
 const AGAIN_MS = 1000;
@@ -46,10 +48,10 @@ export class MessageSearch {
     };
   };
 
-  /** For every change of the text, and with `now` for the keyboard's Search key. */
-  ask(input: string, now = false) {
+  /** For every change of the text or project, and with `now` for the keyboard's Search key. */
+  ask(input: string, now = false, project: string | null = null) {
     const text = input.trim();
-    if (text === this.state.text) {
+    if (text === this.state.text && (!text || project === this.state.project)) {
       if (now && !this.out) this.again();
       return;
     }
@@ -58,9 +60,9 @@ export class MessageSearch {
     this.owed = undefined;
     if (!text) return this.set(IDLE);
     if (new TextEncoder().encode(text).length > MOST_BYTES)
-      return this.set({ ...IDLE, text, status: "too_long" });
+      return this.set({ ...IDLE, text, project, status: "too_long" });
     this.owed = null;
-    this.set({ ...IDLE, text, status: this.host.live() ? "searching" : "waiting" });
+    this.set({ ...IDLE, text, project, status: this.host.live() ? "searching" : "waiting" });
     if (now) this.again();
     else this.timer = setTimeout(() => this.again(), TYPING_MS);
   }
@@ -94,13 +96,13 @@ export class MessageSearch {
 
   /** Forgets what was found, but not what was asked: without access, or on a host that can't search. */
   drop() {
-    const { text, status } = this.state;
+    const { text, project, status } = this.state;
     if (!text || status === "too_long") return;
     this.halt();
     this.next = null;
     this.owed = null;
     if (status !== "waiting" || this.state.pages.length > 0)
-      this.set({ ...IDLE, text, status: "waiting" });
+      this.set({ ...IDLE, text, project, status: "waiting" });
   }
 
   private again() {
@@ -123,8 +125,8 @@ export class MessageSearch {
     const out = new AbortController();
     this.out = out;
     this.set({ ...this.state, status: "searching", problem: undefined });
-    const { text } = this.state;
-    this.host.request({ type: "search", text, project: null, cursor }, out.signal).then(
+    const { text, project } = this.state;
+    this.host.request({ type: "search", text, project, cursor }, out.signal).then(
       (reply) => {
         if (this.out !== out) return;
         this.out = undefined;
@@ -133,7 +135,7 @@ export class MessageSearch {
         this.owed = undefined;
         this.next = next;
         const pages = cursor ? [...this.state.pages, matches] : [matches];
-        this.set({ text, status: "ready", pages, more: next !== null });
+        this.set({ text, project, status: "ready", pages, more: next !== null });
       },
       (error: unknown) => {
         if (this.out !== out) return;

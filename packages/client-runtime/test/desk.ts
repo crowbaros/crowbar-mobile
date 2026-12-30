@@ -1,9 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
-import { Thread, type Reply, type Request } from "@crowbar/contracts";
+import { Thread, type Project, type Reply, type Request } from "@crowbar/contracts";
 import lever from "../../contracts/fixtures/v1/lever.json" with { type: "json" };
-import { AuthError, Cache, Client, type Registration } from "../src/index.ts";
+import { AuthError, Cache, Client, RevokedError, type Registration } from "../src/index.ts";
 import { sampleFiles } from "./files.ts";
 
 const registration: Registration = {
@@ -11,7 +11,7 @@ const registration: Registration = {
   name: "Desk",
   origin: "https://example.org",
   scopes: ["lever:read", "lever:operate"],
-  features: ["history"],
+  features: ["history", "projects"],
 };
 const listed = Thread.parse(lever.replies.find((r) => r.type === "threads")!.threads![0]);
 
@@ -39,8 +39,10 @@ export async function desk(t: TestContext, ids: readonly string[]) {
   });
   cache.register(registration);
   const threads = new Map(ids.map((id) => [id, entry(id)]));
+  let projects: readonly Project[] = [];
   let pending: Pending[] = [];
   let sequence = 0;
+  let revoked = false;
   let socket: {
     onopen?: () => void;
     onclose?: () => void;
@@ -49,19 +51,30 @@ export async function desk(t: TestContext, ids: readonly string[]) {
     close: () => void;
   };
 
-  type Shown = { readonly closing?: boolean; readonly working?: boolean };
-  function entry(id: string, { closing = false, working = false }: Shown = {}): Thread {
-    return { ...listed, id, title: id, working, history: { turns: 3, closing, fork_of: null } };
+  type Shown = {
+    readonly closing?: boolean;
+    readonly working?: boolean;
+    readonly project?: string;
+  };
+  function entry(
+    id: string,
+    { closing = false, working = false, project = undefined }: Shown = {},
+  ): Thread {
+    const history = { turns: 3, closing, fork_of: null };
+    return { ...listed, id, title: id, working, history, ...(project && { project }) };
   }
   const cursor = () => ({ epoch: "b".repeat(32), sequence: String(sequence) });
   const receive = (frame: object) => socket.onmessage?.({ data: JSON.stringify(frame) });
   const auth = {
     pair: async () => registration,
     forget: async () => {},
-    renew: async (item: Registration) => item,
+    renew: async (item: Registration) => {
+      if (revoked) throw new RevokedError();
+      return item;
+    },
     request: (_: Registration, request: Request) =>
       request.type === "projects"
-        ? Promise.resolve<Reply>({ type: "projects", cursor: cursor(), projects: [] })
+        ? Promise.resolve<Reply>({ type: "projects", cursor: cursor(), projects: [...projects] })
         : new Promise<Reply>((resolve, reject) => {
             const item: Pending = {
               request,
@@ -77,7 +90,7 @@ export async function desk(t: TestContext, ids: readonly string[]) {
       socket = {
         // Always afresh, as from a host that no longer has what this client missed.
         send() {
-          const snapshot = { projects: [], threads: [...threads.values()], turns: [] };
+          const snapshot = { projects, threads: [...threads.values()], turns: [] };
           receive({ type: "resync", cursor: cursor(), snapshot });
         },
         close() {},
@@ -98,14 +111,12 @@ export async function desk(t: TestContext, ids: readonly string[]) {
     socket.onopen?.();
     await flush();
   }
-  function publish(changed: Thread[], removed: string[]) {
+  function send(event: object) {
     sequence++;
-    receive({
-      type: "event",
-      cursor: cursor(),
-      event: { type: "threads", threads: changed, removed },
-    });
+    receive({ type: "event", cursor: cursor(), event });
   }
+  const publish = (changed: Thread[], removed: string[]) =>
+    send({ type: "threads", threads: changed, removed });
   await connect();
   return {
     machine,
@@ -115,6 +126,17 @@ export async function desk(t: TestContext, ids: readonly string[]) {
     pending: () => pending,
     lost: () => new AuthError(0),
     drop: () => socket.onclose?.(),
+    async revoke() {
+      revoked = true;
+      socket.onclose?.();
+      machine.reconnect();
+      await flush();
+    },
+    projects: () => projects,
+    listProjects(next: readonly Project[]) {
+      projects = next;
+      send({ type: "projects", projects });
+    },
     list(id: string, shown?: Shown) {
       threads.set(id, entry(id, shown));
       publish([threads.get(id)!], []);

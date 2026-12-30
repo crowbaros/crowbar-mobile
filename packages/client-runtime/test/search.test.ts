@@ -21,9 +21,9 @@ function setup() {
       return new Promise((resolve, reject) => asked.push({ ...request, signal, resolve, reject }));
     },
   });
-  const found = (text: string, turn = "1"): SearchMatch => ({
+  const found = (text: string, project: string | null, turn = "1"): SearchMatch => ({
     thread: "t",
-    project: null,
+    project,
     turn,
     part: { type: "message" },
     offset: 0,
@@ -35,8 +35,9 @@ function setup() {
     shown: () => search.getState().pages.flat(),
     turns: () => search.getState().pages.map((page) => page.map(({ turn }) => turn)),
     async answer(index: number, turns: string[], next: SearchCursor | null = null) {
-      const { text, resolve } = asked[index]!;
-      resolve({ type: "search_results", matches: turns.map((turn) => found(text, turn)), next });
+      const { text, project, resolve } = asked[index]!;
+      const matches = turns.map((turn) => found(text, project, turn));
+      resolve({ type: "search_results", matches, next });
       await flush();
     },
     async refuse(index: number, error: Error) {
@@ -54,7 +55,7 @@ function setup() {
   };
 }
 
-test("whatever order typing, answers, refusals and lost connections come in, every match belongs to the text", async (t) => {
+test("whatever order typing, answers, refusals and lost connections come in, every match belongs to the text and project", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let seed = 46;
   const pick = (count: number) => (seed = (seed * 48271) % 2147483647) % count;
@@ -67,8 +68,11 @@ test("whatever order typing, answers, refusals and lost connections come in, eve
       // An answer that is out of date arrives as often as the one that counts.
       const index = open[pick(open.length || 1)];
       const act = pick(9);
-      if (act < 3) search.ask(["", "a", "ab", "b"][pick(4)]!, pick(3) === 0);
-      else if (act === 3) t.mock.timers.tick(1000);
+      if (act < 3) {
+        const [asks, within] = [["", "a", "ab", "b"][pick(4)]!, [null, "p"][pick(2)]!];
+        search.ask(asks, pick(3) === 0, within);
+        if (asks) assert.equal(search.getState().project, within);
+      } else if (act === 3) t.mock.timers.tick(1000);
       else if (act === 4) drop();
       else if (act === 5) connect();
       else if (act === 6) search.loadMore();
@@ -77,8 +81,8 @@ test("whatever order typing, answers, refusals and lost connections come in, eve
         if (act === 7) await answer(index, ["1"], pick(2) ? { record: "5", part: 0 } : null);
         else await refuse(index, pick(2) ? new RefusedError("Busy") : new Error("lost"));
       }
-      const { text } = search.getState();
-      assert.ok(shown().every(({ excerpt }) => excerpt === text));
+      const { text, project } = search.getState();
+      assert.ok(shown().every((match) => match.excerpt === text && match.project === project));
       assert.ok(asked.filter((item, i) => !settled.has(i) && !item.signal.aborted).length <= 1);
       answered += shown().length;
     }
