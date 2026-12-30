@@ -294,6 +294,7 @@ class SampleHost {
 
   private publish(sent: Event) {
     this.sequence++;
+    if (sent.type === "threads") for (const id of sent.removed) this.stopStream(id);
     const event =
       sent.type === "threads"
         ? { ...sent, threads: sent.threads.map((item) => this.actions.record(item)) }

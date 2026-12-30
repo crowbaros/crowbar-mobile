@@ -1,4 +1,5 @@
 import type { Event, Reply, Request, Thread, Turn } from "@crowbar/contracts";
+import { interleave } from "../features/content";
 import { ago, history, sampleOutputs, step, thread, turn } from "./fixtures";
 
 const ok: Reply = { type: "ok" };
@@ -172,12 +173,21 @@ export class SampleActions {
     for (const row of own.filter(({ turn: n }) => BigInt(n) <= BigInt(at))) {
       const details = row.details && { ...row.details, retry: null };
       if (row.turn !== at || part.type === "reply") turns.push({ ...row, thread: id, details });
-      else if (!before)
+      else if (!before || part.type === "steer") {
+        // A follow-up keeps what the Agent had said and done before it.
+        const steers = row.rows.filter(({ type }) => type === "steer");
+        const steer = part.type === "steer" ? steers[part.index] : undefined;
+        const parts = interleave(row);
+        const upTo = steer ? parts.slice(0, parts.indexOf(steer)) : [];
+        const rows = upTo.filter((each) => typeof each !== "string");
         turns.push({
           ...row,
-          ...{ thread: id, answer: "", rows: [], state: "done", error: null },
+          ...{ thread: id, state: "done", error: null },
+          answer: upTo.filter((each) => typeof each === "string").join(""),
+          rows: steer && !before ? [...rows, steer] : rows,
           details: details && { ...details, ended: null, failure: null },
         });
+      }
     }
     const { title, project, instance, model, effort, mode } = source;
     const item = thread(id, `Fork · ${title}`, {
