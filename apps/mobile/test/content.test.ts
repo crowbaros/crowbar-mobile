@@ -517,6 +517,22 @@ test("a quoted passage reads back line for line, and a message without one is un
     assert.deepEqual(messageParts(text), [{ quoted: false, text }]);
 });
 
+test("a message of nothing but short quotes makes few parts and loses no line", () => {
+  const lines = "> a\nb\n".repeat(64 * 128).trimEnd();
+  const parts = messageParts(lines);
+  assert.ok(parts.length <= 50, String(parts.length));
+  const [first, second] = parts;
+  assert.deepEqual(
+    [first, second],
+    [
+      { quoted: true, text: "a" },
+      { quoted: false, text: "b" },
+    ],
+  );
+  const shown = parts.flatMap(({ text }) => text.split("\n")).map((line) => line.replace("> ", ""));
+  assert.equal(shown.join(""), "ab".repeat(64 * 128));
+});
+
 test("an image that came with a message is not shown again as the Agent's", () => {
   const image = (id: string) =>
     ({ type: "image", image: id, name: null, width: 1, height: 1 }) as const;

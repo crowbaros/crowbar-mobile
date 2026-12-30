@@ -31,6 +31,8 @@ export function MessageBubble({
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
   const plain = parts.length === 1 && !parts[0]!.quoted ? parts[0] : undefined;
+  // Every part takes a line or more, so later ones could not show and would only cost memory.
+  const mounted = expanded === false ? parts.slice(0, collapsedLines) : parts;
   const maxHeight =
     expanded === false
       ? collapsedLines * styles.body.lineHeight * fontScale + bubbleStyles.text.paddingTop
@@ -60,7 +62,7 @@ export function MessageBubble({
                 { paddingBottom: expanded === undefined ? bubbleStyles.text.paddingBottom : 0 },
               ]}
             >
-              {parts.map(({ quoted, text }, i) =>
+              {mounted.map(({ quoted, text }, i) =>
                 quoted ? (
                   <View
                     // The parts of one message never change places.

@@ -6,6 +6,9 @@ const FENCE = /^ {0,3}(?:(`{3,})([^`]*)|(~{3,})(.*))$/;
 /** Everything Markdown ends a line at, so a quote never seems to go on where it does not. */
 const LINE_END = /\r\n?|\n/;
 
+/** Each is a text view of its own, and any text can come in here. A person quotes far less often. */
+const MOST_PARTS = 50;
+
 /** What the person wrote themselves, or the passage when they only quoted one. */
 export function ownWords(message: string) {
   const parts = messageParts(message);
@@ -24,12 +27,14 @@ function trimmed(lines: readonly string[]) {
 
 /**
  * Undoes how the host writes quotes into a message: every line of a passage after `> `, and an empty
- * one as `>`. A message without any comes back exactly as it is.
+ * one as `>`. A message without any comes back exactly as it is. What is left after many of them stays
+ * as it was written, in one part.
  */
 export function messageParts(message: string): readonly MessagePart[] {
   const parts: { quoted: boolean; lines: string[] }[] = [];
   let fence = "";
-  for (const line of message.split(LINE_END)) {
+  const all = message.split(LINE_END);
+  for (const [i, line] of all.entries()) {
     const quoted = fence === "" && (line === ">" || line.startsWith("> "));
     if (!quoted) {
       const [, ticks, info, tildes, note] = FENCE.exec(line) ?? [];
@@ -41,7 +46,11 @@ export function messageParts(message: string): readonly MessagePart[] {
     const last = parts.at(-1);
     const text = quoted ? line.slice(2) : line;
     if (last?.quoted === quoted) last.lines.push(text);
-    else parts.push({ quoted, lines: [text] });
+    else if (parts.length < MOST_PARTS - 1) parts.push({ quoted, lines: [text] });
+    else {
+      parts.push({ quoted: false, lines: all.slice(i) });
+      break;
+    }
   }
   if (!parts.some(({ quoted }) => quoted)) return [{ quoted: false, text: message }];
   return parts.flatMap(({ quoted, lines }): MessagePart[] => {
