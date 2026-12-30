@@ -4,7 +4,7 @@ import { setImmediate as flush } from "node:timers/promises";
 import type { MachineClient } from "@crowbar/client-runtime";
 import type { ChangedFile, Reply, Request, Snapshot, Thread } from "@crowbar/contracts";
 import { createClipboard } from "../src/components/ui/clipboard.ts";
-import { DOCK_GAP, menuHeight } from "../src/components/ui/dockArrangement.ts";
+import { menuRoom } from "../src/components/ui/dockArrangement.ts";
 import { createExpansion } from "../src/features/expansion.ts";
 import {
   createOutputStore,
@@ -368,10 +368,11 @@ test("the command menu fits between the composer and the bar, or stays away", ()
   for (const fontScale of [0.8, 1, 1.4, 3.1]) {
     for (let room = 40; room <= 900; room += 5) {
       for (const composer of [52, 104, 180]) {
-        const height = menuHeight({ room, composer, fontScale });
-        if (height === 0) continue;
-        assert.ok(height + composer + 2 * DOCK_GAP <= room);
-        assert.ok(height >= 44 && height >= 40 * fontScale, "at least one whole row");
+        const place = menuRoom({ room, composer, fontScale });
+        if (!place) continue;
+        const { height, gap, tight } = place;
+        assert.ok(gap > 0 && height + gap + composer <= room);
+        assert.ok(height >= 44 && height >= (tight ? 22 : 40) * fontScale, "a whole row");
       }
     }
   }

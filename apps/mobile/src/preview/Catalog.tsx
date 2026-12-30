@@ -86,6 +86,7 @@ const commandMenus = [
     busy: true,
     highlighted: "/review",
   },
+  { items: [{ ...commandRow, hint: "branch" }], note: undefined, busy: false, tight: true },
   { items: [], note: "Loading commands…", busy: true },
   { items: [], note: "Could not load commands. Type / again to retry.", busy: false },
 ];
@@ -814,13 +815,15 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               </Copy>
               {commandMenus.map((menu) => (
                 <View
-                  key={menu.note}
-                  style={{ height: menu.items.length ? 180 : 60, justifyContent: "flex-end" }}
+                  key={menu.note ?? "tight"}
+                  style={{ height: menu.highlighted ? 180 : 60, justifyContent: "flex-end" }}
                 >
                   <View>
                     <ComposerMenu
                       menu={{ ...menu, word: "", keys: [] }}
                       height={180}
+                      gap={0}
+                      tight={menu.tight ?? false}
                       onPick={() => {}}
                       onClose={() => {}}
                     />

@@ -28,7 +28,7 @@ import {
   formInRoom,
   type ComposerForm,
 } from "./composerForm";
-import { menuHeight } from "./dockArrangement";
+import { menuRoom } from "./dockArrangement";
 import { GlassSurface } from "./Glass";
 import { hasNativeUI } from "./NativeControls";
 import { Notice } from "./primitives";
@@ -136,8 +136,8 @@ export function ComposerBar({
   const input = useRef<ComposerInputHandle>(null);
   const { cover } = useContext(DockCoverContext);
   const [height, setHeight] = useState(0);
-  const menuRoom = height > 0 ? menuHeight({ room: dockRoom, composer: height, fontScale }) : 0;
-  const menu = menuRoom > 0 ? completion?.menu : undefined;
+  const place = height > 0 ? menuRoom({ room: dockRoom, composer: height, fontScale }) : null;
+  const menu = place && completion?.menu;
   const open = Boolean(menu);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tell the dock, which lays out what the menu lies over
@@ -302,10 +302,10 @@ export function ComposerBar({
             <ComposerAction state={action} onAction={onAction} />
           </View>
         </Capsule>
-        {menu && completion ? (
+        {menu && place && completion ? (
           <ComposerMenu
             menu={menu}
-            height={menuRoom}
+            {...place}
             onPick={(id) => apply(completion.onPick(id))}
             onClose={completion.onClose}
           />

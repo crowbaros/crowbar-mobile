@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import type { MenuKey } from "./ComposerInput";
-import { DOCK_GAP } from "./dockArrangement";
+import { MENU_INSET } from "./dockArrangement";
 import { GlassSurface } from "./Glass";
 
 interface ComposerMenuItem {
@@ -58,7 +58,10 @@ function createRowKeeper() {
     reveal(id: string) {
       const row = rows.get(id);
       if (!row || (row.y >= offset && row.y + row.height <= offset + viewport)) return;
-      const y = Math.max(0, row.y < offset ? row.y - INSET : row.y + row.height + INSET - viewport);
+      const y = Math.max(
+        0,
+        row.y < offset ? row.y - MENU_INSET : row.y + row.height + MENU_INSET - viewport,
+      );
       scroller?.scrollTo({ y, animated: false });
     },
   };
@@ -71,11 +74,17 @@ function createRowKeeper() {
 export function ComposerMenu({
   menu: { word, items, note, busy, highlighted },
   height,
+  gap,
+  tight,
   onPick,
   onClose,
 }: {
   readonly menu: ComposerMenuState;
   readonly height: number;
+  /** To what is below it. */
+  readonly gap: number;
+  /** One line for each row. */
+  readonly tight: boolean;
   readonly onPick: (id: string) => void;
   readonly onClose: () => void;
 }) {
@@ -100,7 +109,7 @@ export function ComposerMenu({
       pointerEvents="box-none"
       accessibilityLabel="Commands"
       onAccessibilityEscape={onClose}
-      style={menuStyles.place}
+      style={[menuStyles.place, { paddingBottom: gap }]}
     >
       <GlassSurface style={{ ...menuStyles.glass, maxHeight: height }}>
         <View style={menuStyles.clip}>
@@ -108,7 +117,7 @@ export function ComposerMenu({
             <ScrollView
               ref={attach}
               style={menuStyles.list}
-              contentContainerStyle={menuStyles.rows}
+              contentContainerStyle={!tight && menuStyles.rows}
               bounces={false}
               scrollsToTop={false}
               keyboardShouldPersistTaps="always"
@@ -127,14 +136,18 @@ export function ComposerMenu({
                   onPress={() => onPick(id)}
                   style={({ pressed }) => [
                     menuStyles.row,
+                    tight && menuStyles.tightRow,
                     (pressed || id === highlighted) && { backgroundColor: theme.glass.edge },
                   ]}
                 >
-                  <Text numberOfLines={3} style={[menuStyles.title, { color }]}>
+                  <Text numberOfLines={tight ? 1 : 3} style={[menuStyles.title, { color }]}>
                     {title}
                     {hint ? <Text style={menuStyles.hint}>{"  " + hint}</Text> : null}
+                    {detail && tight ? (
+                      <Text style={menuStyles.detail}>{"  " + detail}</Text>
+                    ) : null}
                   </Text>
-                  {detail ? (
+                  {detail && !tight ? (
                     <Text
                       numberOfLines={fontScale >= 1.4 ? 2 : 1}
                       style={[menuStyles.detail, { color }]}
@@ -167,16 +180,12 @@ export function ComposerMenu({
   );
 }
 
-/** Around the rows, so that a highlight follows the curve of the glass. */
-const INSET = 6;
-
 const menuStyles = StyleSheet.create({
   place: {
     position: "absolute",
     left: 0,
     right: 0,
     bottom: "100%",
-    paddingBottom: DOCK_GAP,
   },
   glass: {
     borderRadius: radius.xl,
@@ -193,15 +202,19 @@ const menuStyles = StyleSheet.create({
     flexShrink: 1,
   },
   rows: {
-    padding: INSET,
+    padding: MENU_INSET,
   },
   row: {
     minHeight: 44,
     justifyContent: "center",
-    paddingHorizontal: spacing.lg - INSET,
+    paddingHorizontal: spacing.lg - MENU_INSET,
     paddingVertical: 6,
-    borderRadius: radius.xl - INSET,
+    borderRadius: radius.xl - MENU_INSET,
     borderCurve: "continuous",
+  },
+  tightRow: {
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.xl,
   },
   title: {
     ...typography.label,

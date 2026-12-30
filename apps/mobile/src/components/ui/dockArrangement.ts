@@ -37,11 +37,15 @@ export const hasStatusRoom = (room: number, composer: number) =>
 /** About six rows. More would hide the conversation that a command is about. */
 const MENU_MOST = 336;
 
-/** One row with its two lines. */
-const leastMenu = (fontScale: number) => Math.max(44, 40 * fontScale + 12);
+/** Around the rows of the menu, so that a highlight follows the curve of the glass. */
+export const MENU_INSET = 6;
 
-/** What the menu may take between the composer and the bar, or 0 when not even one row fits. */
-export function menuHeight({
+/**
+ * What the menu may take between the composer and the bar, and its gap to the composer. Above a
+ * keyboard on a phone held sideways only `tight` rows fit, with one line each and hardly a gap. When
+ * not even one of those does, there is no menu.
+ */
+export function menuRoom({
   room,
   composer,
   fontScale,
@@ -51,8 +55,13 @@ export function menuHeight({
   readonly composer: number;
   readonly fontScale: number;
 }) {
-  const left = room - composer - 2 * DOCK_GAP;
-  return left < leastMenu(fontScale) ? 0 : Math.min(left, MENU_MOST);
+  const left = room - composer;
+  const height = Math.min(left - 2 * DOCK_GAP, MENU_MOST);
+  if (height >= 40 * fontScale + 12 + 2 * MENU_INSET)
+    return { height, gap: DOCK_GAP, tight: false };
+  const most = left - spacing.xs;
+  if (most < Math.max(44, 22 * fontScale + 12)) return null;
+  return { height: most, gap: spacing.xs, tight: true };
 }
 
 /** Up to this height the dock may take all the room there is, as it must above a keyboard. */
