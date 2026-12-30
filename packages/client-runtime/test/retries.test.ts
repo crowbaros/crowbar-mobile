@@ -50,6 +50,7 @@ class Host {
   /** Lever hasn't compared the files of the newest turn yet, and asks before it repeats that turn. */
   checking = false;
   full = false;
+  archived = false;
   /** How often each turn was sent again. */
   repeated = new Map<string, number>();
   /** A host that has restarted knows an idle thread's turns only once they were read. */
@@ -146,6 +147,15 @@ class Host {
     if (removed.length) this.publish({ type: "threads", threads: [], removed });
   }
 
+  private listed(id: string) {
+    return { ...listed, id, archived: id === "t" && this.archived };
+  }
+
+  archiveOrRestore() {
+    this.archived = !this.archived;
+    this.publish({ type: "threads", threads: [this.listed("t")], removed: [] });
+  }
+
   restart() {
     this.close();
     this.epoch++;
@@ -157,7 +167,7 @@ class Host {
   private snapshot() {
     return {
       projects: [],
-      threads: ["t", ...this.others].map((id) => ({ ...listed, id })),
+      threads: ["t", ...this.others].map((id) => this.listed(id)),
       turns: structuredClone(this.known ? [this.newest] : []),
     };
   }
@@ -171,6 +181,7 @@ class Host {
     if (request.type !== "retry") throw new Error(`Unexpected ${request.type}`);
     const offer = this.offered();
     if (request.turn !== this.newest.turn || !offer) return { type: "error", message: gone };
+    if (this.archived) return { type: "error", message: "Restore this thread before sending." };
     if (this.full) return { type: "error", message: "The disk is full." };
     const ask = offer.warning ?? (this.checking ? stillChecking : null);
     if (ask !== null && !request.repeat) return { type: "confirm_retry", ask };
@@ -363,6 +374,7 @@ async function run(t: TestContext, seed: number) {
     "the disk fills up or empties": () => {
       host.full = !host.full;
     },
+    "archive or restore": () => host.archiveOrRestore(),
     "delete another thread": () => host.deleteOther(),
     "read the thread": () => void machine.history("t").catch(() => {}),
     disconnect: () => host.close(),
@@ -389,9 +401,14 @@ async function run(t: TestContext, seed: number) {
     for (const [turn, times] of host.repeated)
       assert.equal(times, 1, `Turn ${turn} was sent ${times} times. ${at()}`);
     assert.deepEqual(unfounded, [], at());
-    const { sync, transport } = machine.getState();
+    const { sync, transport, snapshot } = machine.getState();
+    const archived = snapshot.threads.some((thread) => thread.id === "t" && thread.archived);
     for (const turn of host.turns) {
       const state = retries.get(turn);
+      if (sync === "live" && archived) {
+        assert.equal(state, undefined, `Kept for an archived thread. ${at()}`);
+        assert.equal(retries.offer(turn), undefined, `Offered while archived. ${at()}`);
+      }
       if (transport === "revoked") assert.equal(state, undefined, at());
       if (sync === "live" && !retries.offer(turn))
         assert.ok(!state || state.status === "underWay", `Said without an offer. ${at()}`);

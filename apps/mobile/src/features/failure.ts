@@ -112,6 +112,24 @@ export function recoveryFor({
   return { retry, chooseModel, notes };
 }
 
+type Machine = Pick<MachineClient, "getState" | "threadTurns">;
+
+/** Whether Retry can be pressed at this moment, whatever was on screen when a touch began. */
+export function canRetryNow(machine: Machine, { thread, turn }: Pick<Turn, "thread" | "turn">) {
+  const state = machine.getState();
+  const found = machine.threadTurns(thread).byId.get(turn);
+  if (!found) return false;
+  const { retry } = recoveryFor({
+    turn: found,
+    thread: state.snapshot.threads.find(({ id }) => id === thread),
+    access: state,
+    newest: false,
+    live: state.sync === "live",
+    busy: false,
+  });
+  return retry?.disabled === false;
+}
+
 /** After these the next message would fail in the same way, so Lever keeps what waits. */
 const holding: ReadonlySet<Cause> = new Set([
   "unreachable",
@@ -146,10 +164,7 @@ export function queueHold(
   return isCurrent(turn) ? "goes" : "unsure";
 }
 
-export function threadQueueHold(
-  machine: Pick<MachineClient, "getState" | "threadTurns">,
-  thread: string,
-): QueueHold | undefined {
+export function threadQueueHold(machine: Machine, thread: string): QueueHold | undefined {
   const state = machine.getState();
   const { snapshot } = state;
   return queueHold(

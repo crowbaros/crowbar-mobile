@@ -63,7 +63,8 @@ export class Retries {
 
   /** What the host offers at this moment. A saved turn can be older. */
   offer(target: RetryTarget) {
-    return this.machine.getState().sync === "live" ? this.find(target)?.details?.retry : undefined;
+    if (this.machine.getState().sync !== "live" || !this.takes(target)) return undefined;
+    return this.find(target)?.details?.retry;
   }
 
   /** What the host asked instead of sending the message. */
@@ -112,6 +113,13 @@ export class Retries {
     return this.holds(entry) ? "failed" : "ended";
   }
 
+  /** An archived thread keeps its offers, but the host refuses them. */
+  private takes({ thread }: RetryTarget) {
+    return this.machine
+      .getState()
+      .snapshot.threads.some(({ id, archived }) => id === thread && !archived);
+  }
+
   private find({ thread, turn }: RetryTarget) {
     return this.machine
       .getState()
@@ -130,7 +138,7 @@ export class Retries {
   /** Runs for every machine state, so it does nothing while there is nothing to follow. */
   private settle() {
     if (!this.entries.size) return;
-    const { sync, transport, snapshot, snapshotVersion } = this.machine.getState();
+    const { sync, transport, snapshotVersion } = this.machine.getState();
     if (transport === "revoked") {
       this.entries.clear();
       return this.publish();
@@ -138,13 +146,12 @@ export class Retries {
     if (sync !== "live") return;
     for (const entry of this.entries.values()) {
       const { target, warning, step, state, agreedIn } = entry;
-      const listed = snapshot.threads.some(({ id }) => id === target.thread);
       const turn = this.find(target);
       const now = turn?.details?.retry;
       // Once Lever has compared the files, its warning says more than what it asked before.
       const outdated = state.status === "asks" && now?.warning !== warning;
       const over = step === "over" && (!now || outdated);
-      if (!listed || (turn && !now) || over) {
+      if (!this.takes(target) || (turn && !now) || over) {
         this.entries.delete(keyOf(target));
         this.publish();
       } else if (step === "doubtful" || (step === "agreed" && agreedIn !== snapshotVersion))

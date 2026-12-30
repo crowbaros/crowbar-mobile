@@ -7,7 +7,7 @@ import { announcePoliteHint } from "../layout/platform";
 import { useAccess, useLatestTurn, useMachineValue } from "../layout/session";
 import { useThreadChange } from "./choices";
 import type { TurnRef } from "./disclosures";
-import { recoveryFor } from "./failure";
+import { canRetryNow, recoveryFor } from "./failure";
 
 export type Recovery = {
   readonly retry?: {
@@ -65,10 +65,10 @@ type Way = {
 
 /** What is true now counts, also when the question is answered. */
 async function retryTurn(target: TurnRef, way: Way, agreed?: string) {
-  const { retries, changes, inFront, onEngage, followSend, setAsking } = way;
+  const { machine, retries, changes, inFront, onEngage, followSend, setAsking } = way;
   onEngage();
   const offer = retries.offer(target);
-  if (!offer) return setAsking(undefined);
+  if (!offer || !canRetryNow(machine, target)) return setAsking(undefined);
   const ask = retries.asked(target) ?? offer.warning;
   // From the start, or a question of the host's would flash up in the card before it is on screen.
   setAsking(target.turn);
