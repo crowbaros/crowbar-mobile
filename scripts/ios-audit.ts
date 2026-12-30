@@ -54,13 +54,13 @@ const STEPS: Record<string, Steps> = {
   changes: {
     press: [/^8 changed files/, /^Open in inspector$/],
     until: "Line 1, import",
-    sheet: { title: "8 changed files", control: "Close inspector" },
+    sheet: { title: "8 changed files", shows: "Close inspector" },
   },
   "changes-long": {
     press: [/^4 changed files/, /^Open in inspector$/],
     until: "Line 1, stop(1",
     mayBeCut: true,
-    sheet: { title: "4 changed files", control: "Close inspector" },
+    sheet: { title: "4 changed files", shows: "Close inspector" },
   },
   commands: { press: [/^Reply$/], until: "/compact" },
 };
@@ -170,7 +170,16 @@ async function captureScreen(input: {
 function pressLabel(bin: string, forwarded: string[], label: RegExp) {
   const node = takeSnapshot(bin, forwarded).nodes.find((n) => n.ref && label.test(n.label ?? ""));
   if (!node?.ref) throw new Error(`Found nothing to press for ${label}.`);
-  runAgentDevice(bin, ["press", `@${node.ref.replace(/^@/, "")}`, "--settle"], forwarded);
+  try {
+    runAgentDevice(bin, ["press", `@${node.ref.replace(/^@/, "")}`, "--settle"], forwarded);
+  } catch (error) {
+    if (!node.rect) throw error;
+    // On an iPad on its side, it takes the bar at the top for something that covers the whole screen. If this is
+    // covered after all, what it opens doesn't come, and the scene fails.
+    const { x, y, width, height } = node.rect;
+    const center = [x + width / 2, y + height / 2].map((at) => String(Math.round(at)));
+    runAgentDevice(bin, ["press", ...center, "--settle"], forwarded);
+  }
 }
 
 function assertShows(snapshot: Snapshot, start: string) {
