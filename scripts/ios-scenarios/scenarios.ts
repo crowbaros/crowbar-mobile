@@ -1175,6 +1175,7 @@ export const scenarios: readonly Scenario[] = [
       driver.press(findRef(browsed, /^Codex, in use$/));
       driver.waitForSelector('label="GPT-6.3 Mini"', 10_000);
       driver.press(findRef(driver.snapshot(), /^GPT-6.3 Mini$/));
+      driver.waitForSelector('label="GPT-6.3 Mini" selected=true', 10_000);
       const chosen = driver.snapshot();
       assertSelected(chosen, /^GPT-6.3 Mini$/, "composer-menu-model");
 
