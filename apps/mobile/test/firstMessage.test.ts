@@ -6,6 +6,7 @@ import {
   newThreadTarget,
 } from "../src/features/firstMessage";
 import {
+  applyChoice,
   chipState,
   choiceSelection,
   newThreadUse,
@@ -179,6 +180,13 @@ test("a switch that nobody read is neither on nor off, and one its model lacks c
     shownSwitches(offered, { ...inUse, switches }).map(({ id, on }) => [id, on]);
   assert.deepEqual(states(null), [["fast", null]]);
   assert.deepEqual(states({}), [["fast", false]]);
+  for (const instance of ["h", "h2"]) {
+    const moved = applyChoice(
+      { ...inUse, switches: null },
+      { type: "model", instance, model: "m2" },
+    );
+    assert.equal(moved.switches, null, "a move to another model reads nothing");
+  }
   const mixed = { fast: false, deep_think: true, old: false };
   assert.deepEqual(states(mixed), [
     ["fast", false],

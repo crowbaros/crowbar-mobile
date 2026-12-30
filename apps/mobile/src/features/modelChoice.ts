@@ -46,9 +46,10 @@ export function applyChoice(inUse: InUse, choice: Choice | null): InUse {
   switch (choice?.type) {
     case "model": {
       const { instance, model } = choice;
+      const switches = inUse.switches && {};
       if (instance !== inUse.instance)
-        return { instance, model, effort: null, mode: null, switches: {} };
-      return model === inUse.model ? inUse : { ...inUse, model, switches: {} };
+        return { instance, model, effort: null, mode: null, switches };
+      return model === inUse.model ? inUse : { ...inUse, model, switches };
     }
     case "effort":
       return { ...inUse, effort: choice.effort };
