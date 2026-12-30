@@ -130,6 +130,12 @@ async function run(t: TestContext, seed: number) {
         if (!uploads.get(request.upload)?.claimed) uploads.delete(request.upload);
         return { type: "ok" };
       case "send": {
+        const { target } = request;
+        // Lever's own answer, and like any of those it uses the files up.
+        if (target.type === "thread" && listed.get(target.thread)?.archived) {
+          for (const upload of request.uploads ?? []) uploads.delete(upload);
+          return { type: "error", message: "Restore this thread before sending a message." };
+        }
         const held = (request.uploads ?? []).map((id) => uploads.get(id));
         if (held.some((upload) => !upload || upload.claimed)) return unavailable;
         for (const upload of held) upload!.claimed = true;
@@ -143,7 +149,6 @@ async function run(t: TestContext, seed: number) {
           { ...expected, files: expected!.files.map((data) => data.toString("base64")) },
           at(),
         );
-        const { target } = request;
         return { type: "sent", thread: target.type === "thread" ? target.thread : "made" };
       }
       default:
@@ -248,6 +253,14 @@ async function run(t: TestContext, seed: number) {
       snapshot: { projects: [], threads: [...listed.values()], turns: [] },
     });
     noticeDeleted();
+    noticeArchived();
+  }
+  /** What has not been asked for yet never will be. */
+  function noticeArchived() {
+    for (const { id, archived } of listed.values()) {
+      const tap = taps.get("thread:" + id);
+      if (archived && tap && !tap.result && tap.certain) tap.cancelled = true;
+    }
   }
   async function connect() {
     if (app.machine.getState().transport === "revoked") await app.client.pair("");
@@ -280,6 +293,8 @@ async function run(t: TestContext, seed: number) {
     assert.equal(outbox.unconfirmed(key), doubted.has(key), `Asked without a warning. ${at()}`);
     const tap: Tap = { key, cancelled: false, refused: false, sends: 0, certain: true };
     taps.set(key, tap);
+    const { threads: known } = machine.getState().snapshot;
+    if (known.some(({ id, archived }) => archived && "thread:" + id === key)) tap.cancelled = true;
     const before = () =>
       pending
         .concat(done)
@@ -356,9 +371,8 @@ async function run(t: TestContext, seed: number) {
     for (const tap of taps.values()) {
       if (tap.result) continue;
       tap.result = "over";
-      // With the request on its way, the host may have it by now.
-      if (pending.concat(done).some((item) => item.tap === tap && item.reply?.type !== "error"))
-        doubted.add(tap.key);
+      // Whatever the host has made of the request, the app has not heard.
+      if (!tap.certain) doubted.add(tap.key);
     }
     picking.clear();
     for (const copy of [...copying.values()]) {
@@ -480,7 +494,16 @@ async function run(t: TestContext, seed: number) {
     },
     archive: () => {
       const thread = listed.get(one(threads)!);
-      if (thread) thread.archived = !thread.archived;
+      if (!thread) return;
+      thread.archived = !thread.archived;
+      if (app.machine.getState().sync !== "live") return;
+      sequence++;
+      receive({
+        type: "event",
+        cursor: cursor(),
+        event: { type: "threads", threads: [{ ...thread }], removed: [] },
+      });
+      noticeArchived();
     },
     relaunch: async () => {
       if (pick(2)) return;

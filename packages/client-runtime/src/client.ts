@@ -682,7 +682,7 @@ export class MachineClient {
       }
       this.save(snapshot, cursor, this.state.snapshotVersion + (unchanged ? 0 : 1));
       this.live(true);
-      this.outbox.keepThreads();
+      this.outbox.followThreads();
       return;
     }
     if (this.awaitingSnapshot) return;
@@ -730,7 +730,7 @@ export class MachineClient {
     } else this.save(snapshot, cursor);
     if (event.type === "threads") this.followCommands(threads, event);
     if (event.type === "commands_changed") this.commands.changed(event.thread);
-    if (event.type === "threads" && event.removed.length) this.outbox.keepThreads();
+    if (event.type === "threads") this.outbox.followThreads();
     if (this.target && reached(cursor, this.target)) this.live();
   }
 

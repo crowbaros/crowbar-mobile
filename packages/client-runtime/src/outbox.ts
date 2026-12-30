@@ -71,6 +71,7 @@ const doubt = ":unconfirmed";
 export const unconfirmedKey = (key: string) => key + doubt;
 
 const rejected = "This machine did not take the message. Nothing was sent.";
+const archived = "This thread was archived before the message went out. Nothing was sent.";
 const tooLong = "This message is too long to send. Shorten it or remove a quote.";
 const lost = "The connection was lost. Nothing was sent. Send again once connected.";
 const lostUploading =
@@ -187,6 +188,8 @@ type Attempt = {
   connection?: number;
   /** Smaller after a part that was too slow for the host. */
   part: number;
+  /** The message itself is on its way, so nothing can call it back. */
+  asked: boolean;
 };
 
 type Machine = Pick<MachineClient, "request" | "getState" | "subscribe" | "draft">;
@@ -263,8 +266,11 @@ export class Outbox {
 
   /** A picker can stay open for longer than the thread it was opened for. */
   private gone(key: string) {
-    const { threads } = this.machine.getState().snapshot;
-    return key.startsWith(threadKey) && !threads.some(({ id }) => threadKey + id === key);
+    return key.startsWith(threadKey) && !this.thread(key);
+  }
+
+  private thread(key: string) {
+    return this.machine.getState().snapshot.threads.find(({ id }) => threadKey + id === key);
   }
 
   /** Stages what a picker, the clipboard or a drop left in `batch`. */
@@ -348,6 +354,10 @@ export class Outbox {
     if (this.busy(key) || this.discarded || !hasContent(drafts, key)) return "kept";
     if (staged.length && !registration.features.includes("attachments")) {
       this.fail(key, "This machine can’t take attachments. Remove them to send.");
+      return "kept";
+    }
+    if (this.thread(key)?.archived) {
+      this.fail(key, archived);
       return "kept";
     }
     const files = staged.filter(isFile);
@@ -434,12 +444,14 @@ export class Outbox {
     try {
       // Last of all, because whoever heard of the two changes above can have ended this.
       if (!this.ready(attempt)) throw new LocalError(files.length ? lostUploading : lost);
+      attempt.asked = true;
       const reply = await this.machine.request(request);
       if (reply.type !== "sent" && reply.type !== "queued") throw new Error("Unexpected reply.");
       if (target.type === "thread" && reply.thread !== target.thread)
         throw new Error("Unexpected thread.");
       ({ thread } = reply);
     } catch (error) {
+      attempt.asked = false;
       const certain = refusedByHost(error) ? new LocalError(rejected) : error;
       if (certain instanceof RefusedError || certain instanceof LocalError) {
         settleDoubt();
@@ -518,9 +530,17 @@ export class Outbox {
 
   /**
    * Deletes what waits for threads the host no longer has, so nobody could reach it any more. An
-   * archived thread still counts: Lever lists it, and every snapshot has it.
+   * archived thread still counts: Lever lists it, and every snapshot has it. But it takes no message
+   * until it is restored, so one whose files are still going up ends there, and its draft waits.
    */
-  keepThreads() {
+  followThreads() {
+    for (const [key, attempt] of Array.from(this.attempts)) {
+      if (!this.thread(key)?.archived || attempt.asked || this.get(key)?.status === "adding")
+        continue;
+      attempt.controller.abort();
+      this.release(this.staged(key));
+      this.end(attempt, archived);
+    }
     const keys = [...this.keysWith(suffix), ...this.attempts.keys()].filter((key) =>
       this.gone(key),
     );
@@ -583,7 +603,7 @@ export class Outbox {
   }
 
   private begin(key: string, state: Outgoing): Attempt {
-    const attempt = { key, controller: new AbortController(), part: PART };
+    const attempt = { key, controller: new AbortController(), part: PART, asked: false };
     this.attempts.set(key, attempt);
     this.show(key, state);
     return attempt;
