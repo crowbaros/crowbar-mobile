@@ -50,12 +50,14 @@ export function searchSamples(
       });
     })
     .sort((a, b) => Number(b.place.record) - Number(a.place.record) || a.place.part - b.place.part);
-  const start = cursor
-    ? found.findIndex(({ place }) => place.record === cursor.record && place.part === cursor.part)
-    : 0;
+  const left = found.filter(({ place: { record, part } }) => {
+    if (!cursor) return true;
+    if (record === cursor.record) return part >= cursor.part;
+    return Number(record) < Number(cursor.record);
+  });
   return {
     type: "search_results",
-    matches: found.slice(start, start + PAGE).map(({ match }) => match),
-    next: found[start + PAGE]?.place ?? null,
+    matches: left.slice(0, PAGE).map(({ match }) => match),
+    next: left[PAGE]?.place ?? null,
   };
 }
