@@ -613,4 +613,10 @@ test("a copy of the default branch isn't used for another default branch", async
   assert.equal((await send({}, "origin/main"))?.type, "send");
   await answer("This model is unavailable.");
   assert.equal((await send({}, "origin/stable"))?.type, "prepare_copy");
+  await answer(copy);
+  await answer("This model is unavailable.");
+  assert.equal((await send())?.type, "prepare_copy", "nobody knows the branch now");
+  await answer(copy);
+  await answer("This model is unavailable.");
+  assert.equal((await send({}, "origin/main"))?.type, "prepare_copy", "nor what it was made from");
 });

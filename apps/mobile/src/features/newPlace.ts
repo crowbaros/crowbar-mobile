@@ -54,9 +54,9 @@ export function placeInEffect(
   const start = known?.start;
   const choice = own?.choice ?? (start?.copy_by_default ? CURRENT_WORK : null);
   const inFolder = choice ? choice.type === "folder" : start !== undefined;
-  // With a message in doubt its copy stays, wherever the default branch has gone since.
+  // Only a message in doubt keeps its copy, wherever the default branch has gone since.
   const { doubts, copying } = own ?? {};
-  const remote = doubts ? copying?.from : (start?.branches?.remote_default ?? copying?.from);
+  const remote = doubts ? copying?.from : start?.branches?.remote_default;
   const label = !choice
     ? inFolder
       ? "Project folder"

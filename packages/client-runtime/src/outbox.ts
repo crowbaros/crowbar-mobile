@@ -593,8 +593,10 @@ export class Outbox {
     if (this.inDoubt(known).length) return known;
     const { copying } = known;
     const lasts = copying && Math.abs(Date.now() - copying.at) < COPY_LASTS;
-    const moved = from !== undefined && copying?.from !== undefined && copying.from !== from;
-    return lasts && !moved ? { project, choice, copying } : this.startOver(project, choice);
+    // Without both names nobody can say that it is still the branch the person sees.
+    const remote = choice.type === "new_copy" && choice.start.type === "remote_default";
+    const same = !remote || (from !== undefined && copying?.from === from);
+    return lasts && same ? { project, choice, copying } : this.startOver(project, choice);
   }
 
   /** Gives up the copy, and with it the keys that could still find what is in doubt. */
