@@ -10,6 +10,9 @@ import {
 
 const APP_ID = "org.crowbaros.crowbar.dev";
 
+/** What is on the screen can be somebody's real app, with an alert that guards a draft. */
+export class NotThePreviewError extends Error {}
+
 export type ScenarioDriver = {
   readonly openScene: (
     scene: string,
@@ -26,7 +29,7 @@ export type ScenarioDriver = {
   readonly rotate: (to: "portrait" | "landscape-left" | "landscape-right") => void;
   /**
    * Stands the device upright, only if it is sideways, because each turn can meet XCTest's stall.
-   * After a failure it also closes an alert, which a link leaves open.
+   * After a failure it also closes an alert, which a link leaves open, once the sample is up behind it.
    */
   readonly startClean: (afterFailure: boolean) => void;
   readonly waitForText: (pattern: string, timeoutMs?: number) => void;
@@ -406,6 +409,12 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
       if (afterFailure) {
         // Closes a sheet, which the driver would take for an alert, and press a button of.
         this.openScene("threads", "light");
+        const shown = this.snapshot();
+        try {
+          assertPreviewSceneLoaded(shown, "threads", "light");
+        } catch (error) {
+          throw new NotThePreviewError(String(error));
+        }
         if (!/^No alert/.test(run(["alert", "get"]))) run(["alert", "dismiss"]);
       } else run(["open", APP_ID]);
       const { width, height } = this.snapshot().viewport;

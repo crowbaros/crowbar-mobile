@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scenarios, type ScenarioDriver } from "./scenarios.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  createAgentDeviceDriver,
+  NotThePreviewError,
+  scenarios,
+  type ScenarioDriver,
+} from "./scenarios.ts";
 import { previewMarkerId, type Snapshot } from "../ios-audit/checks.ts";
 
 const BUNDLE = "org.crowbaros.crowbar.dev";
@@ -380,6 +388,27 @@ test("scenarios refuse follow-up presses when preview marker disappears mid-flow
   const question = scenarios.find((s) => s.id === "prompts-question")!;
   assert.throws(() => question.run(disappearingMarkerDriver), /crowbar-preview:question:light/);
   assert.equal(pressed, 1);
+});
+
+test("an alert is closed only while the sample is up behind it", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crowbar-scenarios-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const calls = (withMarker: boolean) => {
+    const [bin, log, screen] = ["driver", "log", "screen"].map((name) => path.join(dir, name));
+    fs.writeFileSync(log!, "");
+    fs.writeFileSync(screen!, JSON.stringify(inertSnapshot("threads", "light", withMarker)));
+    fs.writeFileSync(
+      bin!,
+      `#!/bin/sh\necho "$*" >> '${log}'\ncase "$1 $2" in\n"alert get") echo "Discard draft?";;\nsnapshot*) cat '${screen}';;\nesac\n`,
+      { mode: 0o755 },
+    );
+    const driver = createAgentDeviceDriver(bin!, []);
+    if (withMarker) driver.startClean(true);
+    else assert.throws(() => driver.startClean(true), NotThePreviewError);
+    return fs.readFileSync(log!, "utf8");
+  };
+  assert.match(calls(true), /^alert dismiss$/m);
+  assert.doesNotMatch(calls(false), /alert/);
 });
 
 test("offline-and-reconnecting reconnects from the status menu and keeps the draft", () => {
