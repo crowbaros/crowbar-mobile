@@ -14,6 +14,7 @@ import {
 } from "@crowbar/contracts";
 import {
   AuthError,
+  patient,
   RevokedError,
   UnsupportedVersion,
   type Auth,
@@ -76,6 +77,7 @@ type Timer = ReturnType<typeof setTimeout>;
 
 /** Requests whose timeout says nothing about the connection. */
 const slow: ReadonlySet<Request["type"]> = new Set([
+  ...patient,
   "choices",
   "read_image",
   "read_diff",

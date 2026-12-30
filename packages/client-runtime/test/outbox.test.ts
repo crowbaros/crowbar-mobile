@@ -292,7 +292,7 @@ test("a plain message never needs the attachments feature, and what can't go is 
   assert.deepEqual(host.messages[0]!.send, { type: "send", target, text: "Hello" });
 });
 
-test("a new thread whose switches the host can't take uploads nothing and isn't called uncertain", async (t) => {
+test("a new thread whose switches or place the host can't take uploads nothing and isn't called uncertain", async (t) => {
   const { host, files, machine, outbox, connect } = setup(t);
   await connect();
   files.batches.set("picked", [small]);
@@ -305,13 +305,14 @@ test("a new thread whose switches the host can't take uploads nothing and isn't 
     model: "m",
     effort: null,
     mode: "ask",
-    switches: { fast: true },
   };
   const before = host.requests.length;
-  assert.equal(await outbox.deliver("new", start), "kept");
-  assert.equal(host.requests.length, before);
-  assert.equal(outbox.get("new")?.status, "problem");
-  assert.equal(machine.getState().drafts.has("new:unconfirmed"), false);
+  for (const more of [{ switches: { fast: true } }, { place: { type: "folder" as const } }]) {
+    assert.equal(await outbox.deliver("new", { ...start, ...more }), "kept");
+    assert.equal(host.requests.length, before);
+    assert.equal(outbox.get("new")?.status, "problem");
+    assert.equal(machine.getState().drafts.has("new:unconfirmed"), false);
+  }
 });
 
 test("only files that a draft of a known machine names stay on this device", async (t) => {

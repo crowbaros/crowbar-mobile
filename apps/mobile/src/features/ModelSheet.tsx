@@ -20,6 +20,7 @@ import { useAccess, useLatestTurn, useMachineValue } from "../layout/session";
 import type { Screen } from "../router/routes";
 import { useChoices, useThreadChange } from "./choices";
 import { decodeOptionId, encodeOptionId, NULL_MENU_ID } from "./content";
+import { openProjects } from "./firstMessage";
 import {
   applyChoice,
   changeProblem,
@@ -114,7 +115,7 @@ function ThreadChoices({ thread }: { readonly thread: Thread }) {
 function NewThreadChoices() {
   const { machine } = useAccess();
   const drafts = useMachineValue((state) => state.drafts);
-  const projects = useMachineValue((state) => state.snapshot.projects);
+  const projects = openProjects(useMachineValue((state) => state.snapshot.projects));
   const sending = useMachineValue((state) => state.newThread === "sending");
   const selection = readSelection(drafts);
   const project = projects.some((p) => p.id === selection.project) ? selection.project : null;

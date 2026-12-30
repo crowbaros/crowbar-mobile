@@ -171,7 +171,9 @@ export const streamedMarkdown = [prose, code].join("\n\n");
 export function markdownSample(streaming: boolean) {
   const item = thread("markdown", "Write the station guide", { working: streaming });
   return Snapshot.parse({
-    projects: [{ id: "app", name: "Wayfinder" }],
+    projects: [
+      { id: "app", name: "Wayfinder", details: { icon: "pencil", pinned: true, archived: false } },
+    ],
     threads: [item],
     turns: streaming
       ? [turn("markdown", 1, "Write the station guide.", "", { state: "running" })]

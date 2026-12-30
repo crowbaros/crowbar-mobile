@@ -87,7 +87,7 @@ The gaps people reach for most:
 
 ### What the pinned host offers and the app doesn't read yet
 
-These need no work in `crowbaros`. The app negotiates neither feature yet and lacks most of their schemas ([security-and-protocol.md](security-and-protocol.md) has the steps). The Wave 2 trackers hold the order.
+These need no work in `crowbaros`. The app negotiates both features and has their schemas, but no screen uses them yet. The Wave 2 trackers hold the order.
 
-- **`delegation`:** Tasks given to other threads, and waits. `withdraw_task` and `stop_group` already have schemas, but the app learns no task or group ID without this.
-- **`projects`:** Creating, pinning and archiving projects, their copies, actions and notes.
+- **`delegation`:** Tasks given to other threads, and waits.
+- **`projects`:** Creating, pinning and archiving projects, their copies, actions and notes. Archived projects are only left out where a new thread picks its project.

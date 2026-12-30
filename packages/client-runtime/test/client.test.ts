@@ -8,10 +8,13 @@ import {
   Thread,
   Turn,
   type Cursor,
-  type Request,
+  Feature,
+  Request,
   type Snapshot,
 } from "@crowbar/contracts";
+import delegation from "../../contracts/fixtures/v1/delegation.json" with { type: "json" };
 import lever from "../../contracts/fixtures/v1/lever.json" with { type: "json" };
+import projects from "../../contracts/fixtures/v1/projects.json" with { type: "json" };
 import {
   AuthError,
   Cache,
@@ -39,6 +42,7 @@ const snapshot: Snapshot = {
   threads: [thread],
   turns: [turn],
 };
+const allFeatures = [...Feature.options];
 const cursor = (sequence: number | bigint, epoch = "b".repeat(32)) => ({
   sequence: String(sequence),
   epoch,
@@ -170,6 +174,31 @@ test("a request that needs a feature the host lacks never leaves the phone", asy
   ])
     await assert.rejects(machine.request(request), RefusedError, "so it is certain");
   assert.equal(requests.length, sent);
+});
+
+test("waits follow their events and are saved, and events about other lists leave the view alone", async (t) => {
+  const { client, cache, machine, start } = setup(t);
+  const socket = await start();
+  // Lever could not read them.
+  socket.receive(initial());
+  const [once, jobs] = delegation.replies.find(({ type }) => type === "waits")!.waits!;
+  let sequence = 0;
+  const publish = (event: object) =>
+    socket.receive({ type: "event", cursor: cursor(++sequence), event });
+  const waits = () => machine.getState().snapshot.waits;
+  assert.equal(waits(), undefined, "not the same as none");
+  publish({ type: "waits", waits: [once, jobs], removed: [] });
+  publish({ type: "waits", waits: [{ ...jobs, held: "stop" }], removed: [once.id] });
+  const left = [{ ...jobs, held: "stop" }];
+  assert.deepEqual(waits(), left);
+  const { snapshot: before } = machine.getState();
+  for (const event of [...delegation.events, ...projects.events])
+    if (["task", "notes_changed", "project_run"].includes(event.type)) publish(event);
+  assert.equal(machine.getState().snapshot, before);
+  assert.equal(machine.getState().sync, "live");
+  assert.deepEqual(machine.getState().cursor, cursor(sequence));
+  machine.stop();
+  assert.deepEqual(cache.load(client.list()[0].id).snapshot.waits, left);
 });
 
 test("a cache from before features keeps its machines and drafts", (t) => {
@@ -878,7 +907,7 @@ test("a newer change summary overlays a turn still arriving in a history page", 
 
 test("a slow lookup, image, diff or upload leaves a working stream available for Stop", async (t) => {
   const { machine, auth, start } = setup(t);
-  auth.renew = async (item) => ({ ...item, features: ["commands", "diffs", "attachments"] });
+  auth.renew = async (item) => ({ ...item, features: allFeatures });
   const socket = await start();
   socket.receive(initial());
   auth.request = async (_, req) => {
@@ -891,6 +920,11 @@ test("a slow lookup, image, diff or upload leaves a working stream available for
     { type: "read_diff", thread: thread.id, turn: turn.turn, file: 0, path: "a", offset: 0 },
     { type: "commands", thread: thread.id, instance: null },
     { type: "append_upload", upload: "u", offset: 0, data_base64: "" },
+    ...[projects, delegation].flatMap(({ requests }) =>
+      Request.array()
+        .parse(Object.values(requests).flat())
+        .filter(({ type }) => type !== "send"),
+    ),
   ];
   for (const request of slow) {
     await assert.rejects(machine.request(request));

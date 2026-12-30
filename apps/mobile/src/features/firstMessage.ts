@@ -2,12 +2,17 @@ import type { NewThreadSelection } from "@crowbar/client-runtime";
 import type { Instance, Snapshot, Switches, Target } from "@crowbar/contracts";
 import { newThreadMode } from "./content";
 
+/** Those that take new threads. The host also lists archived ones. */
+export function openProjects(projects: Snapshot["projects"]) {
+  return projects.filter(({ details }) => !details?.archived);
+}
+
 export function newThreadChoices(
   projects: Snapshot["projects"],
   instances: readonly Instance[],
   saved: NewThreadSelection,
 ) {
-  const project = projects.find((p) => p.id === saved.project);
+  const project = openProjects(projects).find((p) => p.id === saved.project);
   const projectGone = saved.project !== null && !project;
   const instance =
     saved.harness === null ? instances[0] : instances.find((i) => i.id === saved.harness);

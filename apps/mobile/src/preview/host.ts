@@ -139,7 +139,15 @@ function accepts(prompt: Prompt, request: Answer) {
   return answered.sort().join() === asked.join();
 }
 
-const features: Feature[] = ["details", "commands", "history", "diffs", "attachments"];
+const features: Feature[] = [
+  "details",
+  "commands",
+  "history",
+  "delegation",
+  "diffs",
+  "attachments",
+  "projects",
+];
 
 export function sampleClient(cache: Cache, scene: Scene, held = false) {
   const host = new SampleHost(scene, held);
@@ -240,6 +248,7 @@ class SampleHost {
       projects,
       threads: threads.map((item) => this.actions.record(item)),
       turns: threads.flatMap((t) => turns.filter((row) => row.thread === t.id).slice(-pageSize)),
+      waits: this.data.waits ?? [],
     };
   }
 

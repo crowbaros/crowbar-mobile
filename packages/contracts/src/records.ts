@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { SortKey, TurnId } from "./core.ts";
+import { ThreadParent, Wait } from "./delegation.ts";
+import { Project } from "./projects.ts";
 
 const text = z.string();
 const optionalText = text.nullable();
@@ -7,8 +9,6 @@ const count = z.uint32();
 /** Unix seconds. */
 const time = z.int().nullable();
 
-export const Project = z.strictObject({ id: text, name: text });
-export type Project = z.infer<typeof Project>;
 export const Choice = z.strictObject({ id: text, label: text });
 export type Choice = z.infer<typeof Choice>;
 /** A setting of a Model that is on or off, apart from its effort. */
@@ -112,6 +112,8 @@ export const Thread = z.strictObject({
   desktop_waiting: z.array(DesktopWait),
   details: ThreadDetails.optional(),
   history: ThreadHistory.optional(),
+  /** Only on a thread that another one gave its work. */
+  delegation: ThreadParent.optional(),
 });
 export type Thread = z.infer<typeof Thread>;
 
@@ -274,5 +276,7 @@ export const Snapshot = z.strictObject({
   projects: z.array(Project),
   threads: z.array(Thread),
   turns: z.array(Turn),
+  /** Absent when Lever could not read them, which says nothing about them. */
+  waits: z.array(Wait).optional(),
 });
 export type Snapshot = z.infer<typeof Snapshot>;

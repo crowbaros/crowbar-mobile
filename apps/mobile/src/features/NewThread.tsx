@@ -24,13 +24,13 @@ import { useAttachments } from "./attachments";
 import { useChoices } from "./choices";
 import { CANCEL, cancelAction } from "./composerAction";
 import { decodeOptionId, encodeOptionId, NULL_MENU_ID } from "./content";
-import { newThreadChoices, newThreadTarget, turnedOn } from "./firstMessage";
+import { newThreadChoices, newThreadTarget, openProjects, turnedOn } from "./firstMessage";
 import { chipState } from "./modelChoice";
 import { useCommandMenu } from "./useCommandMenu";
 
 export function New({ navigation }: Screen<"New">) {
   const { machine, live, operate } = useAccess();
-  const projects = useMachineValue((state) => state.snapshot.projects);
+  const projects = openProjects(useMachineValue((state) => state.snapshot.projects));
   const drafts = useMachineValue((state) => state.drafts);
   const newThread = useMachineValue((state) => state.newThread);
   const { metrics, sidebarOpen, toggleSidebar, closeInspectorAndRun } = useWorkspaceLayout();

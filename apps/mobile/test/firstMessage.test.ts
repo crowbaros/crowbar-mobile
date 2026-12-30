@@ -69,9 +69,12 @@ test("restored choices the host no longer offers wait for a new choice instead o
   assert.equal(harnessGone.instance, undefined);
   assert.match(harnessGone.hint, /choose a harness/i);
 
-  const projectGone = newThreadChoices([], [harness], saved);
-  assert.equal(projectGone.projectGone, true);
-  assert.match(projectGone.hint, /choose a project/i);
+  const details = { icon: "folder", pinned: false, archived: true };
+  for (const listed of [[], [{ ...projects[0], details }]]) {
+    const projectGone = newThreadChoices(listed, [harness], saved);
+    assert.equal(projectGone.projectGone, true);
+    assert.match(projectGone.hint, /choose a project/i);
+  }
 
   assert.equal(newThreadChoices(projects, [], saved).harnessGone, false);
 });
