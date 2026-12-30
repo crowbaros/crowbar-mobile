@@ -328,13 +328,16 @@ test("only files that a draft of a known machine names stay on this device", asy
   assert.deepEqual(restored.staged(key), [kept]);
   assert.equal(restored.get(key)?.status, "problem");
 
+  machine.draft(key, "Hello");
+  machine.draft(key + ":unconfirmed", "1");
+  machine.draft("new", "Kept");
   receive({
     type: "event",
     cursor: { sequence: "1", epoch },
     event: { type: "threads", threads: [], removed: [thread.id] },
   });
   assert.equal(files.kept.size, 0);
-  assert.equal(cache.drafts(registration.id).has(key + ":staged"), false);
+  assert.deepEqual([...cache.drafts(registration.id).keys()], ["new"], "a deleted thread's draft");
 
   await attach(small);
   files.batches.set("late", [large]);

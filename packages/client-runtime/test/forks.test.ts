@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
+import { Forks, type ForkPoint } from "../src/index.ts";
+import { desk, random } from "./desk.ts";
+
+const SEEDS = 600;
+const points: ForkPoint[] = [
+  { thread: "a", turn: "2", part: { type: "message" }, before: true },
+  { thread: "a", turn: "3", part: { type: "reply" }, before: false },
+];
+
+test("lost answers never make a second fork, and its text waits for the list and never replaces a draft", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (let seed = 1; seed <= SEEDS; seed++) await run(t, seed);
+});
+
+async function run(t: TestContext, seed: number) {
+  const pick = random(seed);
+  const host = await desk(t, ["a"]);
+  const { machine } = host;
+  let keys = 0;
+  const forks = new Forks(machine, () => `key-${++keys}`);
+  const steps: string[] = [];
+  const at = () => `seed ${seed}: ${steps.join(", ")}`;
+  /** The host's forks by key, and which of them the list has. */
+  const made = new Map<string, { id: string; point: ForkPoint; listed: boolean }>();
+  const typed = new Set<string>();
+  const given = new Set<string>();
+  const seen = new Set<object>();
+  let taps = 0;
+
+  const next = () => host.pending()[0];
+  function make(item: ReturnType<typeof next>) {
+    if (item?.request.type !== "fork") return undefined;
+    const { key, type: _, ...point } = item.request;
+    const known = made.get(key);
+    if (known) assert.deepEqual(known.point, point, `One key for two forks. ${at()}`);
+    const fork = known ?? { id: `fork-${made.size}`, point, listed: false };
+    made.set(key, fork);
+    return fork;
+  }
+  function list(fork: { id: string; listed: boolean } | undefined) {
+    if (!fork || fork.listed) return;
+    fork.listed = true;
+    host.list(fork.id);
+  }
+  const tap = async (asked: Promise<string | null>) => {
+    taps++;
+    const fork = await asked;
+    if (fork) given.add(fork);
+  };
+  const actions: Record<string, () => unknown> = {
+    fork: () => {
+      const point = points[pick(points.length)]!;
+      void tap(forks.ask(point, point.before ? "Edited" : ""));
+    },
+    "try again": () => void tap(forks.again()),
+    answer: () => {
+      const item = next();
+      const fork = make(item);
+      if (pick(2)) list(fork);
+      if (fork) item!.settle({ type: "forked", thread: fork.id, left_copy: false });
+    },
+    lose: () => {
+      const item = next();
+      if (pick(2)) list(make(item));
+      item?.settle(host.lost());
+    },
+    refuse: () => next()?.settle({ type: "error", message: "Choose a saved message." }),
+    list: () => list([...made.values()].find(({ listed }) => !listed)),
+    "change another thread": () => host.list("a"),
+    type: () => {
+      const fork = [...made.values()].find(({ id, listed }) => listed && !typed.has(id));
+      if (!fork) return;
+      typed.add(fork.id);
+      machine.draft("thread:" + fork.id, "My own words");
+    },
+    drop: host.drop,
+    connect: host.connect,
+  };
+  const names = [...Object.keys(actions), "fork", "answer", "answer", "connect"];
+
+  function check() {
+    for (const item of host.pending()) seen.add(item);
+    assert.ok(seen.size <= 3 * taps, `Sent too often. ${at()}`);
+    assert.ok(keys <= taps, `Another key without another tap. ${at()}`);
+    const { drafts, snapshot } = machine.getState();
+    for (const { id, point, listed } of made.values()) {
+      const draft = drafts.get("thread:" + id);
+      if (typed.has(id)) assert.equal(draft, "My own words", at());
+      else if (draft !== undefined) assert.ok(point.before && listed, at());
+      if (given.has(id) && point.before && !typed.has(id))
+        assert.equal(
+          draft === "Edited",
+          snapshot.threads.some((row) => row.id === id),
+          at(),
+        );
+    }
+  }
+  for (let step = 0; step < 25; step++) {
+    const name = names[pick(names.length)]!;
+    steps.push(name);
+    await actions[name]!();
+    await flush();
+    check();
+  }
+  machine.stop();
+}

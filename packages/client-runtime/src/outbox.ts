@@ -567,17 +567,22 @@ export class Outbox {
    */
   followThreads() {
     for (const attempt of Array.from(this.attempts.values())) this.endArchived(attempt);
-    const keys = [...this.keysWith(suffix), ...this.attempts.keys()].filter((key) =>
-      this.gone(key),
+    const { drafts } = this.machine.getState();
+    const drafted = Array.from(drafts.keys(), (key) =>
+      [suffix, doubt].reduce(
+        (name, end) => (name.endsWith(end) ? name.slice(0, -end.length) : name),
+        key,
+      ),
     );
+    const keys = [...drafted, ...this.attempts.keys()].filter((key) => this.gone(key));
     if (keys.length === 0) return;
     for (const key of new Set(keys)) {
       this.attempts.get(key)?.controller.abort();
       this.attempts.delete(key);
       this.states.delete(key);
       const staged = this.staged(key);
-      if (!staged.length) continue;
-      this.write(key, []);
+      for (const name of [key, stagedKey(key), unconfirmedKey(key)])
+        if (this.machine.getState().drafts.has(name)) this.machine.draft(name, "");
       this.drop(staged.filter(isFile));
     }
     this.notify();
