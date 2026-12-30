@@ -24,6 +24,7 @@ import {
   renderDiffReport,
   renderMarkdownReport,
   wasCaptured,
+  withoutKeyboard,
   withoutScrollClipped,
   type AuditCapture,
   type ScreenDiff,
@@ -113,7 +114,7 @@ async function captureScreen(input: {
   const raw = takeSnapshot(input.bin, input.forwarded, "--raw");
   // It must not have become something else in the meantime, such as offline.
   input.expect(raw);
-  const { findings, clippedByScrolling } = withoutScrollClipped(found, raw);
+  const { findings, clippedByScrolling } = withoutScrollClipped(withoutKeyboard(found, raw), raw);
   const capture: AuditCapture = {
     screen: input.screen,
     viewport: snapshot.viewport,

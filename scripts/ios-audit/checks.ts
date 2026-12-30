@@ -161,10 +161,18 @@ function ancestors(node: SnapshotNode, snapshot: Snapshot): SnapshotNode[] {
   return chain;
 }
 
+const isKeyboard = ({ kind, type }: SnapshotNode) => kind === "keyboard" || type === "Keyboard";
+
 function isKeyboardKey(node: SnapshotNode, snapshot: Snapshot): boolean {
   if (node.keyboardOwned === true) return true;
   if (node.kind === "key" || node.type === "Key") return true;
-  return ancestors(node, snapshot).some((p) => p.kind === "keyboard" || p.type === "Keyboard");
+  const within = [node, ...ancestors(node, snapshot)];
+  if (within.some(isKeyboard)) return true;
+  // The bar on top of the keyboard is beside it, in the window that both have to themselves.
+  const ownWindow = within.find((p) => p.kind === "window");
+  return snapshot.nodes.some(
+    (other) => isKeyboard(other) && ownWindow && ancestors(other, snapshot).includes(ownWindow),
+  );
 }
 
 function isInteractiveCandidate(node: SnapshotNode, snapshot: Snapshot): boolean {
@@ -203,6 +211,21 @@ function isUndersizedDueToScrollClip(node: SnapshotNode, snapshot: Snapshot): bo
   if (heightShort && !touchesVerticalEdge) return false;
   if (widthShort && !touchesHorizontalEdge) return false;
   return heightShort || widthShort;
+}
+
+/** Leaves out iOS's own keyboard. A control of the app under it is `evaluateLayout`'s to find. */
+export function withoutKeyboard(findings: readonly AuditFinding[], raw: Snapshot) {
+  const keyboard = raw.nodes.find(isKeyboard);
+  if (!keyboard) return [...findings];
+  // With the bar on top of the keys. Around that is only the keyboard's window, as large as the screen.
+  const whole = ancestors(keyboard, raw)
+    .map(({ rect }) => rect)
+    .filter((rect) => rect && rect.height < raw.viewport.height * 0.9)
+    .at(-1);
+  const own = whole ?? keyboard.rect;
+  return findings.filter(
+    ({ rect }) => !rect || !own || intersection(rect, own) < area(rect) * 0.98,
+  );
 }
 
 function sameRect(a: Rect, b: Rect): boolean {
