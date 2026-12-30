@@ -175,7 +175,15 @@ export function parsePairing(input: Pairing): {
 }
 
 const scopes: Scope[] = ["lever:read", "lever:operate", "lever:secrets"];
-const features: Feature[] = ["details", "commands", "history", "diffs", "attachments"];
+const features: Feature[] = [
+  "details",
+  "commands",
+  "history",
+  "delegation",
+  "diffs",
+  "attachments",
+  "projects",
+];
 const timeouts: Partial<Record<Request["type"], number>> = {
   choices: 25_000,
   read_image: 60_000,

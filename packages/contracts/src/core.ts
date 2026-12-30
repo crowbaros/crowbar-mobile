@@ -64,6 +64,9 @@ const unsigned = z
   );
 export const TurnId = unsigned;
 export type TurnId = z.infer<typeof TurnId>;
+/** Names a group of tasks to page back from, and never a turn. */
+export const TaskPage = unsigned;
+export type TaskPage = z.infer<typeof TaskPage>;
 export const Cursor = z.strictObject({ epoch: MachineId, sequence: unsigned });
 export type Cursor = z.infer<typeof Cursor>;
 export const Resume = z.strictObject({ after: Cursor.nullable().default(null) });

@@ -4,11 +4,13 @@ import { z } from "zod";
 import attachments from "../fixtures/v1/attachments.json" with { type: "json" };
 import auth from "../fixtures/v1/auth.json" with { type: "json" };
 import commands from "../fixtures/v1/commands.json" with { type: "json" };
+import delegation from "../fixtures/v1/delegation.json" with { type: "json" };
 import details from "../fixtures/v1/details.json" with { type: "json" };
 import diffs from "../fixtures/v1/diffs.json" with { type: "json" };
 import features from "../fixtures/v1/features.json" with { type: "json" };
 import history from "../fixtures/v1/history.json" with { type: "json" };
 import lever from "../fixtures/v1/lever.json" with { type: "json" };
+import projects from "../fixtures/v1/projects.json" with { type: "json" };
 import protocol from "../fixtures/v1/protocol.json" with { type: "json" };
 import {
   Capabilities,
@@ -78,7 +80,16 @@ test("every host example round-trips through its v1 schema", () => {
     z.strictObject({ negotiate: Negotiate, capabilities: Capabilities }).parse(features),
     features,
   );
-  const groups = { v1: lever, attachments, commands, details, diffs, history };
+  const groups = {
+    v1: lever,
+    attachments,
+    commands,
+    delegation,
+    details,
+    diffs,
+    history,
+    projects,
+  };
   for (const [feature, examples] of Object.entries(groups)) {
     assert.deepEqual(operations.parse(examples), examples);
     for (const [scope, requests] of Object.entries(examples.requests)) {
@@ -87,7 +98,10 @@ test("every host example round-trips through its v1 schema", () => {
         assert.equal(requiredScope(request), scope);
         const plain =
           feature === "v1" ||
-          (request.type === "send" && !request.uploads && !("switches" in request.target));
+          (request.type === "send" &&
+            !request.uploads &&
+            !("switches" in request.target) &&
+            !("place" in request.target));
         assert.deepEqual(requiredFeatures(request), plain ? [] : [feature]);
         assert.equal(Request.safeParse({ ...example, surface: true }).success, false);
       }
@@ -167,6 +181,7 @@ test("machine identity, cursors and snapshots reject malformed or positional rec
 test("only the v1 allowlist can cross the request boundary", () => {
   for (const invalid of [
     { type: "archive_project", project: "p" },
+    { type: "prepare_copy", project: "p", key: "k", start: { type: "current" } },
     { type: "answer_root", thread: "t", answer: "yes" },
     { type: "answer_share", thread: "t", request: "r", answer: "once" },
     { type: "send", target: { type: "thread", thread: "t", shares: [] }, text: "Hi" },

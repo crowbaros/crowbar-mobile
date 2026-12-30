@@ -27,7 +27,7 @@ jobs:
           sparse-checkout: libs/crowbar-protocol/fixtures/remote/v1
       - name: Match host v1 fixtures
         run: |
-          for file in auth lever protocol features details history diffs attachments commands; do
+          for file in auth lever protocol features details history diffs attachments commands projects delegation; do
             cmp "host/libs/crowbar-protocol/fixtures/remote/v1/$file.json" "packages/contracts/fixtures/v1/$file.json"
           done
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38

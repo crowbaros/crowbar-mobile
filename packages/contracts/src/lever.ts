@@ -1,10 +1,22 @@
 import { z } from "zod";
-import { Cursor, SortKey, TurnId, type Feature, type Scope } from "./core.ts";
+import { Cursor, SortKey, TaskPage, TurnId, type Feature, type Scope } from "./core.ts";
+import { DelegateTarget, Places, Task, TaskEvidence, Wait } from "./delegation.ts";
+import {
+  ArchiveScope,
+  Branches,
+  CopyStart,
+  Key,
+  Place,
+  Project,
+  ProjectAction,
+  ProjectCopy,
+  ProjectNote,
+  ProjectRun,
+} from "./projects.ts";
 import {
   ChangedFile,
   Changes,
   Instance,
-  Project,
   QueuedState,
   Snapshot,
   Switches,
@@ -34,6 +46,7 @@ export const Target = z.discriminatedUnion("type", [
     mode: text,
     /** Every switch that is not named starts off. */
     switches: Switches.optional(),
+    place: Place.optional(),
   }),
 ]);
 export type Target = z.infer<typeof Target>;
@@ -154,6 +167,57 @@ export const Request = z.discriminatedUnion("type", [
   }),
   /** `repeat` says that the person read `confirm_retry` and chose to go on. */
   z.strictObject({ type: z.literal("retry"), thread, turn, repeat: z.boolean() }),
+  z.strictObject({ type: z.literal("waits") }),
+  z.strictObject({ type: z.literal("end_wait"), thread, wait: text }),
+  /** Also starts the `task` events of this thread. */
+  z.strictObject({ type: z.literal("tasks"), thread, before: TaskPage.nullable() }),
+  z.strictObject({ type: z.literal("delegate_targets"), thread }),
+  /** Takes the delegate's own thread. */
+  z.strictObject({ type: z.literal("task_evidence"), thread }),
+  z.strictObject({ type: z.literal("project_start"), project: text }),
+  z.strictObject({ type: z.literal("project_copies"), project: text, before: text.nullable() }),
+  z.strictObject({ type: z.literal("project_actions"), project: text }),
+  z.strictObject({
+    type: z.literal("project_notes"),
+    project: text,
+    search: text.nullable(),
+    before: text.nullable(),
+  }),
+  z.strictObject({ type: z.literal("preview_project_archive"), project: text }),
+  /** A path starts at the person's home, which is the empty one. */
+  z.strictObject({ type: z.literal("list_folders"), path: text }),
+  /** With a `project` the folder is added to that one. */
+  z.strictObject({ type: z.literal("open_project"), path: text, project }),
+  z.strictObject({ type: z.literal("create_project"), parent: text, name: text }),
+  z.strictObject({ type: z.literal("make_project"), thread, name: text }),
+  /** Null leaves a field as it is. */
+  z.strictObject({
+    type: z.literal("update_project"),
+    project: text,
+    name: text.nullable(),
+    pinned: z.boolean().nullable(),
+    icon: text.nullable(),
+  }),
+  /** `revision` is the one the person was shown the preview of. */
+  z.strictObject({ type: z.literal("archive_project"), project: text, revision: text }),
+  z.strictObject({ type: z.literal("restore_project"), project: text }),
+  z.strictObject({ type: z.literal("remove_project"), project: text }),
+  z.strictObject({
+    type: z.literal("prepare_copy"),
+    project: text,
+    key: Key,
+    start: CopyStart,
+  }),
+  z.strictObject({ type: z.literal("cancel_copy"), project: text, key: Key }),
+  /** `revision` is the one the person saw the command at. */
+  z.strictObject({
+    type: z.literal("run_action"),
+    project: text,
+    action: text,
+    revision: text,
+    copy: text.nullable(),
+  }),
+  z.strictObject({ type: z.literal("stop_action"), run: text }),
 ]);
 export type Request = z.infer<typeof Request>;
 
@@ -192,6 +256,28 @@ const scopes = {
   finish: "lever:operate",
   fork: "lever:operate",
   retry: "lever:operate",
+  waits: "lever:read",
+  end_wait: "lever:operate",
+  tasks: "lever:read",
+  delegate_targets: "lever:read",
+  task_evidence: "lever:read",
+  project_start: "lever:read",
+  project_copies: "lever:read",
+  project_actions: "lever:read",
+  project_notes: "lever:read",
+  preview_project_archive: "lever:read",
+  list_folders: "lever:operate",
+  open_project: "lever:operate",
+  create_project: "lever:operate",
+  make_project: "lever:operate",
+  update_project: "lever:operate",
+  archive_project: "lever:operate",
+  restore_project: "lever:operate",
+  remove_project: "lever:operate",
+  prepare_copy: "lever:operate",
+  cancel_copy: "lever:operate",
+  run_action: "lever:operate",
+  stop_action: "lever:operate",
 } satisfies Record<Request["type"], Scope>;
 
 export function requiredScope(request: Request): Scope {
@@ -215,6 +301,28 @@ const features: Partial<Record<Request["type"], Feature>> = {
   finish: "history",
   fork: "history",
   retry: "history",
+  waits: "delegation",
+  end_wait: "delegation",
+  tasks: "delegation",
+  delegate_targets: "delegation",
+  task_evidence: "delegation",
+  project_start: "projects",
+  project_copies: "projects",
+  project_actions: "projects",
+  project_notes: "projects",
+  preview_project_archive: "projects",
+  list_folders: "projects",
+  open_project: "projects",
+  create_project: "projects",
+  make_project: "projects",
+  update_project: "projects",
+  archive_project: "projects",
+  restore_project: "projects",
+  remove_project: "projects",
+  prepare_copy: "projects",
+  cancel_copy: "projects",
+  run_action: "projects",
+  stop_action: "projects",
 };
 
 /** What the host must have agreed to before it accepts this request. */
@@ -226,6 +334,7 @@ export function requiredFeatures(request: Request): Feature[] {
   const { quotes, uploads, target } = request;
   return [
     ...(target.type === "new" && target.switches ? (["details"] as const) : []),
+    ...(target.type === "new" && target.place ? (["projects"] as const) : []),
     ...(quotes || uploads ? (["attachments"] as const) : []),
   ];
 }
@@ -295,6 +404,82 @@ export const Reply = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("forked"), thread, left_copy: z.boolean() }),
   /** Nothing was sent yet. */
   z.strictObject({ type: z.literal("confirm_retry"), ask: text }),
+  z.strictObject({ type: z.literal("waits"), cursor, waits: z.array(Wait) }),
+  z.strictObject({
+    type: z.literal("tasks"),
+    cursor,
+    thread,
+    /** Newest group first. */
+    tasks: z.array(Task),
+    before: TaskPage.nullable(),
+  }),
+  z.strictObject({
+    type: z.literal("delegate_targets"),
+    cursor,
+    thread,
+    /** Null when Lever could not count them. */
+    places: Places.nullable(),
+    targets: z.array(DelegateTarget),
+  }),
+  z.strictObject({
+    type: z.literal("task_evidence"),
+    cursor,
+    thread,
+    /** Null when there is nothing to compare. */
+    evidence: TaskEvidence.nullable(),
+  }),
+  z.strictObject({
+    type: z.literal("project_start"),
+    cursor,
+    /** Lever refuses a new thread here without a `place`. */
+    copy_by_default: z.boolean(),
+    /** Null when the folder is not the root of a Git repository. */
+    branches: Branches.nullable(),
+    /** Names of actions the desktop offers to run in a new copy. */
+    setup: z.array(text),
+    /** Who else can change files in the folder now. */
+    notice: text.nullable(),
+  }),
+  z.strictObject({
+    type: z.literal("project_copies"),
+    cursor,
+    copies: z.array(ProjectCopy),
+    before: text.nullable(),
+  }),
+  z.strictObject({
+    type: z.literal("project_actions"),
+    cursor,
+    revision: text,
+    actions: z.array(ProjectAction),
+    runs: z.array(ProjectRun),
+  }),
+  z.strictObject({
+    type: z.literal("project_notes"),
+    cursor,
+    notes: z.array(ProjectNote),
+    total: z.uint32(),
+    before: text.nullable(),
+  }),
+  z.strictObject({
+    type: z.literal("archive_preview"),
+    cursor,
+    revision: text,
+    scope: ArchiveScope,
+  }),
+  z.strictObject({
+    type: z.literal("folders"),
+    path: text,
+    folders: z.array(text),
+    /** The root of a Git repository. */
+    repository: z.boolean(),
+    /** There may be folders that are not listed. */
+    more: z.boolean(),
+  }),
+  z.strictObject({ type: z.literal("project_saved"), project: text }),
+  z.strictObject({ type: z.literal("copy"), copy: ProjectCopy }),
+  /** The work goes on. The same request with the same key says how it went. */
+  z.strictObject({ type: z.literal("preparing") }),
+  z.strictObject({ type: z.literal("run"), run: text }),
 ]);
 export type Reply = z.infer<typeof Reply>;
 
@@ -305,6 +490,10 @@ export const Event = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("answer_delta"), thread, turn, text }),
   z.strictObject({ type: z.literal("turn_changes"), thread, turn, summary }),
   z.strictObject({ type: z.literal("commands_changed"), thread }),
+  z.strictObject({ type: z.literal("waits"), waits: z.array(Wait), removed: z.array(text) }),
+  z.strictObject({ type: z.literal("task"), thread, task: Task }),
+  z.strictObject({ type: z.literal("notes_changed"), project: text }),
+  z.strictObject({ type: z.literal("project_run"), run: ProjectRun }),
 ]);
 export type Event = z.infer<typeof Event>;
 

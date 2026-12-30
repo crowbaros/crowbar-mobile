@@ -302,9 +302,9 @@ test("features are the ones both ends know, and a host from before them still co
     }
     return post(url, headers, body);
   };
-  Object.assign(capabilities, { features: ["delegation", "history", "diffs", "commands"] });
+  Object.assign(capabilities, { features: ["projects", "history", "diffs", "commands"] });
   const registration = await auth.pair(manual);
-  assert.deepEqual(registration.features, ["commands", "history", "diffs"]);
+  assert.deepEqual(registration.features, ["commands", "history", "diffs", "projects"]);
   status = 400;
   Object.assign(capabilities, { features: undefined });
   assert.deepEqual((await auth.renew(registration)).features, []);

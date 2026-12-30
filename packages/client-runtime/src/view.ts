@@ -20,7 +20,7 @@ export function compareTurns(a: Turn, b: Turn) {
 
 export function ordered(snapshot: Snapshot): Snapshot {
   return {
-    projects: snapshot.projects,
+    ...snapshot,
     threads: [...snapshot.threads].sort(compareThreads),
     turns: [...snapshot.turns].sort(compareTurns),
   };
@@ -149,7 +149,18 @@ export function apply(snapshot: Snapshot, event: Event): Snapshot | undefined {
         turns: snapshot.turns.filter((turn) => !removed.has(turn.thread)),
       };
     }
+    case "waits": {
+      // After waits that could not be read, the first event has them all.
+      const listed = event.waits.map(({ id }) => id);
+      const gone = new Set([...event.removed, ...listed]);
+      const kept = (snapshot.waits ?? []).filter(({ id }) => !gone.has(id));
+      return { ...snapshot, waits: [...kept, ...event.waits] };
+    }
+    // No record of the snapshot changes.
     case "commands_changed":
+    case "task":
+    case "notes_changed":
+    case "project_run":
       return snapshot;
     case "turn":
       return mergeTurns(snapshot, [event.turn]);

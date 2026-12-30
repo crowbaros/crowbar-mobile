@@ -63,6 +63,7 @@ async function control(command: object) {
 let desktop: Socket;
 const actions: string[] = [];
 let switches: object = {};
+const wait = { wait: "w", thread: "t", on: "time", what: "In an hour", set: 1 };
 const messages: { text: string; files: Buffer[] }[] = [];
 const secret = "integration-only-private-answer";
 const person = createServer(async (socket) => {
@@ -112,7 +113,13 @@ const person = createServer(async (socket) => {
         });
         break;
       case "waits":
-        write(socket, { reply: op, waits: [] });
+        write(socket, { reply: op, waits: [wait] });
+        break;
+      case "end-wait":
+        assert.equal(rest.wait, "w");
+        actions.push(op);
+        write(socket, { event: "wait", state: "ended", wait, why: "ended" });
+        write(socket, { reply: "ok" });
         break;
       case "commands":
         write(socket, {
@@ -338,9 +345,18 @@ async function exercise(port: number, db: DatabaseSync) {
       "details",
       "commands",
       "history",
+      "delegation",
       "diffs",
       "attachments",
+      "projects",
     ]);
+    assert.deepEqual(state().snapshot.projects, [
+      { id: "p", name: "Project", details: { icon: "folder", pinned: false, archived: false } },
+    ]);
+    assert.deepEqual(
+      state().snapshot.waits?.map(({ id, what }) => [id, what]),
+      [["w", "In an hour"]],
+    );
     assert.equal(state().snapshot.threads[0].details?.last_turn, "running");
     assert.equal(state().snapshot.threads[0].history?.closing, false);
     assert.equal(state().snapshot.turns[0].details?.started, 1);
@@ -369,6 +385,8 @@ async function exercise(port: number, db: DatabaseSync) {
     const listed = await machine.request({ type: "commands", thread: "t", instance: null });
     assert(listed.type === "commands" && listed.commands.some(({ name }) => name === "review"));
     await machine.request({ type: "unqueue", thread: "t", queued: "q" });
+    await machine.request({ type: "end_wait", thread: "t", wait: "w" });
+    await waitFor("an ended wait", () => state().snapshot.waits?.length === 0);
     const begun = await machine.request({
       type: "begin_upload",
       kind: "document",
@@ -434,7 +452,14 @@ async function exercise(port: number, db: DatabaseSync) {
     machine.start();
     await waitFor("cursor replay", () => state().sync === "live" && answer() === "ABC");
     assert.equal(serve.frames[start], "event");
-    assert.deepEqual(actions, ["set-switch", "unqueue", "seen", "mark-unread", "answer-secret"]);
+    assert.deepEqual(actions, [
+      "set-switch",
+      "unqueue",
+      "end-wait",
+      "seen",
+      "mark-unread",
+      "answer-secret",
+    ]);
     machine.resume();
     await waitFor(
       "foreground snapshot",
@@ -468,7 +493,14 @@ async function exercise(port: number, db: DatabaseSync) {
     await waitFor("read-only reconnection", () => state().sync === "live");
     assert.equal((await machine.request({ type: "projects" })).type, "projects");
     await assert.rejects(machine.request({ type: "seen", thread: "t" }), { status: 403 });
-    assert.deepEqual(actions, ["set-switch", "unqueue", "seen", "mark-unread", "answer-secret"]);
+    assert.deepEqual(actions, [
+      "set-switch",
+      "unqueue",
+      "end-wait",
+      "seen",
+      "mark-unread",
+      "answer-secret",
+    ]);
   } finally {
     machine.stop();
     for (const socket of serve.sockets) socket.terminate();
