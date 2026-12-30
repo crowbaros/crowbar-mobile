@@ -1209,11 +1209,14 @@ test("every run of this device has a row to be read in, whatever is chosen or wa
   );
   for (const chosen of [undefined, ...places]) {
     const row = runsInRow(runs, "test", chosen);
-    const removed = removedRuns(runs, [{ id: "test" }], undefined);
+    const removed = removedRuns(runs, [{ id: "test" }], undefined, []);
     assert.equal(new Set([...row, ...removed]).size, runs.length);
     if (chosen !== undefined)
       assert.equal(row.find(({ run }) => run.status !== "running")!.run.copy, chosen);
   }
+  const other = actionRun("other", "gone", null, "failed", false);
+  assert.deepEqual(removedRuns([other], [], undefined, []), []);
+  assert.deepEqual(removedRuns([other], [], undefined, [{ maybe: "other" }]), [other]);
   const wrong = ({ run }: ActionRun) => run.status === "failed";
   const row = runsInRow(runs, "test", null);
   assert.ok(wrong(headline(row, wrong)!), "a failure that nobody has read of");

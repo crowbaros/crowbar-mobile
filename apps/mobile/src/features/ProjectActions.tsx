@@ -88,7 +88,7 @@ export function ProjectActions({
     />
   );
   const failed = live && status === "failed";
-  const removed = removedRuns(runs, actions ?? [], pane.action?.id);
+  const removed = removedRuns(runs, actions ?? [], pane.action?.id, state.asks);
 
   const stray = strayAsks(state.asks, actions ?? [], pane.action);
 
@@ -288,7 +288,8 @@ function Review({
   const named = copies.length > 0 || asks.some(({ copy }) => copy !== null);
 
   function reviewAgain() {
-    for (const { id: ask, copy } of asks) if (copy === place) store.putAwayAsk(project, ask);
+    for (const item of asks)
+      if (item.copy === place && item.ask.status === "refused") store.putAwayAsk(project, item.id);
     change({ action: { id, command, revision } });
   }
 

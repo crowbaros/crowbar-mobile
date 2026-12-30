@@ -31,7 +31,7 @@ export interface ActionRun {
   readonly mine: boolean;
   /** The words for how it ended were on screen, or put away. */
   readonly seen: boolean;
-  /** It was at work before the host started anew, and the host has not named it since. */
+  /** It was at work when events could go missing, and the host has not named it since. */
   readonly unsure: boolean;
   readonly stopping: boolean;
   readonly stopProblem?: string;
@@ -379,14 +379,17 @@ export class ProjectActions {
     }
   }
 
-  /** Only this host, since it started, can tell that a run goes on. */
-  private doubted({ state, heard }: Entry) {
-    const epoch = this.host.cursor()?.epoch;
-    return state.runs.map((item) =>
-      isAtWork(item) && !item.unsure && heard.get(item.run.id)?.epoch !== epoch
-        ? { ...item, unsure: true }
-        : item,
-    );
+  /** A run can have ended unheard while events could go missing, or as the host started anew. */
+  private isDoubtful(entry: Entry, { epoch, gaps }: Pick<Heard, "epoch" | "gaps">) {
+    return epoch !== this.host.cursor()?.epoch || gaps !== entry.gaps;
+  }
+
+  private doubted(entry: Entry) {
+    return entry.state.runs.map((item) => {
+      const heard = entry.heard.get(item.run.id);
+      const doubtful = isAtWork(item) && !item.unsure && heard && this.isDoubtful(entry, heard);
+      return doubtful ? { ...item, unsure: true } : item;
+    });
   }
 
   /** Without access, or on a host without actions. */
@@ -449,7 +452,7 @@ export class ProjectActions {
     };
     if (!held) entry.known.set(id, entry.reads);
     entry.heard.set(id, held?.heard ?? { epoch, gaps });
-    const unsure = !ENDED.has(run.status) && epoch !== this.host.cursor()?.epoch;
+    const unsure = !ENDED.has(run.status) && this.isDoubtful(entry, ask);
     const item = { ...this.item(entry, run), mine: true, as, unsure };
     const { runs } = entry.state;
     // It can have ended by now, and another one after it.

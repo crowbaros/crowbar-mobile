@@ -610,7 +610,8 @@ test("how a run of this device ended stays until it was read, whatever came afte
 });
 
 test("a run is said to go on only once this host has said so", async (t) => {
-  const { actions, state, ask, tell, answerList, connect, restart, settled } = await garden(t);
+  const { actions, state, ask, tell, answerList, connect, restart, settled, machine, deliver } =
+    await garden(t);
   await ask({ type: "run", run: "own" });
   tell({ id: "own" });
   assert.deepEqual(
@@ -621,6 +622,13 @@ test("a run is said to go on only once this host has said so", async (t) => {
   await connect();
   assert.ok(state().runs[0]!.unsure);
   tell({ id: "own", elapsed_ms: 9 });
+  assert.ok(!state().runs[0]!.unsure);
+  // The same host, but a snapshot in place of the events: its end can have been among them.
+  void machine.refresh();
+  deliver();
+  await settled();
+  assert.ok(state().runs[0]!.unsure);
+  await answerList(TEST, [{ id: "own" }]);
   assert.ok(!state().runs[0]!.unsure);
   restart();
   await connect();
@@ -717,6 +725,45 @@ test("what was asked of a project still counts when it was archived and restored
   answer("own");
   await settled();
   assert.deepEqual(runs(), ["own starting Test"]);
+  host.list(false);
+  host.deliver();
+  await ask(undefined, "c1");
+  assert.equal(sent(), 0, "an archived project runs nothing");
+});
+
+test("a run that was heard of before the first list has no name if something changed since", async (t) => {
+  const host = await projectDesk(t);
+  const { actions } = host.machine;
+  const run = { action: "test", copy: null, status: "running", elapsed_ms: 0, exit_code: null };
+  const rest = { diagnostic: null, stdout: "", stderr: "", cut: false } as const;
+  host.publish({
+    type: "project_run",
+    run: { id: "r1", project: "p", ...run, ...rest } as ProjectRun,
+  });
+  host.list(true);
+  host.deliver();
+  actions.watch("p");
+  host.pending()[0]!.settle({
+    type: "project_actions",
+    cursor: host.cursor(),
+    revision: "r",
+    actions: [{ id: "test", copy_setup: false, ...TEST }],
+    runs: [{ id: "r1", project: "p", ...run, ...rest } as ProjectRun],
+  });
+  await host.settled();
+  assert.equal(actions.get("p").runs[0]!.as, null);
+});
+
+test("an answer that comes after events went missing is looked up, also with the pane closed", async (t) => {
+  const { state, ask, answer, answerList, machine, deliver, settled } = await garden(t);
+  await ask();
+  void machine.refresh();
+  deliver();
+  await settled();
+  answer("own");
+  await settled();
+  await answerList(TEST, [{ id: "own", status: "failed" }]);
+  assert.deepEqual([state().runs[0]!.run.status, state().runs[0]!.seen], ["failed", false]);
 });
 
 test("an ask says what it was for, also after the action was changed and asked for again", async (t) => {

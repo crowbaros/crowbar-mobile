@@ -104,15 +104,19 @@ export function headline(
   return runs.find((item) => wrong(item) && !item.seen) ?? runs[0];
 }
 
-/** Runs whose action is gone have a row each, if they are at work, of this device or being read. */
+/** Runs whose action is gone have a row each if they are at work, being read, or perhaps this device's. */
 export function removedRuns(
   runs: readonly ActionRun[],
   actions: readonly { readonly id: string }[],
   opened: string | undefined,
+  asks: readonly Pick<ActionAsk, "maybe">[],
 ) {
   return runs.filter(
     (item) =>
       !actions.some(({ id }) => id === item.run.action) &&
-      (isAtWork(item) || item.mine || item.run.id === opened),
+      (isAtWork(item) ||
+        item.mine ||
+        item.run.id === opened ||
+        asks.some(({ maybe }) => maybe === item.run.id)),
   );
 }
