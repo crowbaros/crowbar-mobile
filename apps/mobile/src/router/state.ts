@@ -8,7 +8,7 @@ type RouteEntry = {
 
 type RouteState = { readonly routes?: readonly RouteEntry[] } | undefined;
 
-const MODAL_ROUTES = new Set(["Settings", "Pair", "Model"]);
+const MODAL_ROUTES = new Set(["Settings", "Pair", "Model", "Activity"]);
 
 function threadId(entry: RouteEntry | undefined): string | null {
   if (entry?.name !== "Thread") return null;

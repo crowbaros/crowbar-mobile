@@ -2,6 +2,7 @@ import {
   compareThreads,
   type Cursor,
   type Event,
+  type QueuedState,
   type Snapshot,
   type Turn,
 } from "@crowbar/contracts";
@@ -52,6 +53,26 @@ export function turnsByThread(
       const same = old?.length === ids.length && old.every((id, i) => id === ids[i]);
       return [thread, { ids: same ? old : ids, byId }];
     }),
+  );
+}
+
+const onTheWay = new Set<QueuedState>(["queued", "steering", "confirming", "going"]);
+
+/**
+ * Something of the turn still runs or waits, by the rule the host has for it. Its snapshots hold all
+ * such turns, so in a saved one that a snapshot lacks, that has ended.
+ */
+export function isUnderWay({ state, queued, rows }: Turn) {
+  return (
+    state === "running" ||
+    queued.some((item) => onTheWay.has(item.state)) ||
+    rows.some((row) =>
+      row.type === "work"
+        ? row.work.state === "running"
+        : row.type === "subagent" &&
+          (row.state === "running" ||
+            row.items.some((item) => item.type === "work" && item.work.state === "running")),
+    )
   );
 }
 

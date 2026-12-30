@@ -8,5 +8,7 @@ export type Routes = {
   New: undefined;
   /** Model, effort and access of a thread, or of the next new one. */
   Model: { thread: string | null };
+  /** Queued messages and background commands of a thread. */
+  Activity: { thread: string };
 };
 export type Screen<Name extends keyof Routes> = NativeStackScreenProps<Routes, Name>;

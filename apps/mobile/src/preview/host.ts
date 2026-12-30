@@ -11,6 +11,7 @@ import {
   type State,
   type Thread,
   type Turn,
+  type Work,
 } from "@crowbar/contracts";
 import { sampleCommands } from "./commands";
 import {
@@ -38,6 +39,11 @@ const choicesDelay = 300;
 const commandsDelay = 200;
 /** Long enough to leave the sheet and try to send while a change is on its way. */
 const slowChange = 15_000;
+/** Long enough to see that a stop was asked for, and that its command ends some time later. */
+const stopDelay = 600;
+const stopping = 1500;
+/** Lever leaves this on a command that only its harness could have stopped. */
+const gaveUp = "The harness hasn’t stopped this command. Stop the thread to end all its work.";
 const imageDelay = (image: string) => (image === "slow" ? 8000 : 400);
 const ok: Reply = { type: "ok" };
 const refused = (message: string): Reply => ({ type: "error", message });
@@ -49,18 +55,29 @@ const sampleReply =
 const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] }>> = {
   ...sceneThreads,
   ...runThreads,
+  activity: runThreads.background,
 };
 const noChanges = { files: 0, incomplete: false, with_others: 0 };
 
 const settled = new Set<QueuedState>(["sent", "dropped", "removed", "uncertain"]);
 
+function worksOf(row: Row): Work[] {
+  if (row.type === "work") return [row.work];
+  if (row.type !== "subagent") return [];
+  return row.items.flatMap((item) => (item.type === "work" ? [item.work] : []));
+}
+
+function endWork(work: Work, state: State) {
+  work.state = state;
+  delete work.background;
+}
+
+/** What runs in the background goes on after its turn. */
 function settle(row: Row, state: State) {
-  if (row.type === "work" && row.work.state === "running") row.work.state = state;
-  if (row.type !== "subagent" || row.state !== "running") return;
-  row.state = state;
-  for (const item of row.items) {
-    if (item.type === "work" && item.work.state === "running") item.work.state = state;
+  for (const work of worksOf(row)) {
+    if (work.state === "running" && !work.background) endWork(work, state);
   }
+  if (row.type === "subagent" && row.state === "running") row.state = state;
 }
 
 function ticks(text: string) {
@@ -133,6 +150,7 @@ class SampleHost {
   private refusedChange = false;
   private failedImages = new Set<string>();
   private commandReads = new Map<string, number>();
+  private stopsAsked = new Set<string>();
 
   constructor(
     private scene: Scene,
@@ -284,21 +302,33 @@ class SampleHost {
     }
     for (const open of row.rows) settle(open, state);
     row.state = state;
-    const waiting = this.data.turns.filter(
-      (behind) =>
-        behind.thread === item.id && behind.queued.some((queued) => queued.state === "queued"),
-    );
-    if (state === "stopped") {
-      for (const behind of waiting) {
-        for (const queued of behind.queued) {
-          if (queued.state === "queued") queued.state = "dropped";
-        }
-        if (behind !== row) this.publish({ type: "turn", turn: behind });
-      }
-    }
+    if (state === "stopped") this.stopRest(item);
     this.publish({ type: "turn", turn: row });
     this.update(item, { working: false, pending: [] });
-    if (state === "done" && waiting[0]) this.sendNext(item, waiting[0]);
+    const [behind] = this.waitingIn(item);
+    if (state === "done" && behind) this.sendNext(item, behind);
+  }
+
+  private waitingIn({ id }: Thread) {
+    return this.data.turns.filter(
+      ({ thread, queued }) => thread === id && queued.some(({ state }) => state === "queued"),
+    );
+  }
+
+  /** A stop also drops what waits in the thread, and its background commands end a while later. */
+  private stopRest(item: Thread) {
+    for (const row of this.waitingIn(item)) {
+      for (const queued of row.queued) if (queued.state === "queued") queued.state = "dropped";
+      this.publish({ type: "turn", turn: row });
+    }
+    setTimeout(() => {
+      for (const row of this.data.turns.filter(({ thread }) => thread === item.id)) {
+        const works = row.rows.flatMap(worksOf).filter(({ background }) => background);
+        if (!works.length) continue;
+        for (const work of works) endWork(work, "stopped");
+        this.publish({ type: "turn", turn: row });
+      }
+    }, stopping);
   }
 
   /** The oldest waiting message goes out alone. The others stay with the turn they were left with. */
@@ -355,6 +385,33 @@ class SampleHost {
     return { type: "sent", thread: item.id };
   }
 
+  private unqueue(turns: readonly Turn[], id: string): Reply {
+    const row = turns.find(({ queued }) =>
+      queued.some((item) => item.id === id && item.state === "queued"),
+    );
+    if (!row) return refused("That message no longer waits.");
+    row.queued = row.queued.filter((item) => item.id !== id);
+    this.publish({ type: "turn", turn: row });
+    return ok;
+  }
+
+  private stopCommand(turns: readonly Turn[], id: string): Reply {
+    const find = (row: Turn) =>
+      row.rows.flatMap(worksOf).find((work) => work.id === id && work.background);
+    const row = turns.find(find);
+    if (!row || this.stopsAsked.has(id))
+      return refused("That command has stopped or is already stopping.");
+    this.stopsAsked.add(id);
+    setTimeout(() => {
+      const work = find(row);
+      if (!work) return;
+      if (id === "lifts-watch") work.preview = gaveUp;
+      else endWork(work, "stopped");
+      this.publish({ type: "turn", turn: row });
+    }, stopping);
+    return ok;
+  }
+
   /** Numbers every read from the start, so a scenario can tell loaded text from a second request. */
   private readText({ source, offset }: Extract<Request, { type: "read_text" }>) {
     const id = "id" in source ? source.id : source.type;
@@ -379,6 +436,9 @@ class SampleHost {
     }
     if (request.type === "read_image") {
       await new Promise((resolve) => setTimeout(resolve, imageDelay(request.image)));
+    }
+    if (request.type === "unqueue" || request.type === "stop_command") {
+      await new Promise((resolve) => setTimeout(resolve, stopDelay));
     }
     if (request.type === "set_mode" && request.thread === "full-access") {
       if (request.mode === "workspace-write") {
@@ -482,10 +542,21 @@ class SampleHost {
         break;
       }
       case "stop": {
-        const current = turns.find((t) => t.turn === request.turn && t.state === "running");
-        if (current) this.finish(item, current, "stopped");
+        const current = turns.at(-1);
+        const named = turns.find(({ turn }) => turn === request.turn);
+        // A stop of an older turn asks only that turn's commands, and nothing is dropped.
+        if (named && named !== current)
+          for (const { id, background } of named.rows.flatMap(worksOf))
+            if (background) this.stopCommand([named], id);
+        if (!current || named !== current) break;
+        if (current.state === "running") this.finish(item, current, "stopped");
+        else this.stopRest(item);
         break;
       }
+      case "unqueue":
+        return this.unqueue(turns, request.queued);
+      case "stop_command":
+        return this.stopCommand(turns, request.work);
       case "seen":
       case "mark_unread":
         this.update(item, { unread: request.type === "mark_unread" });

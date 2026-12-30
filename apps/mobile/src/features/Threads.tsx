@@ -16,6 +16,7 @@ import {
 import { Inspector, useWorkspaceLayout } from "../layout/workspace";
 import {
   leaveThread,
+  openActivity,
   openModelSheet,
   openNewThread,
   openSettings,
@@ -26,9 +27,11 @@ import type { Screen } from "../router/routes";
 import { useAutoSelect, useThreadExit } from "./autoSelect";
 import { seenForOpenThread } from "./content";
 import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
+import { MissedNotice } from "./MissedNotice";
 import { Prompts } from "./Prompts";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
 import { RunCapsule } from "./RunCapsule";
+import { useStops } from "./stops";
 import { ThreadComposer } from "./ThreadComposer";
 import { Transcript, type TranscriptHandle } from "./Transcript";
 
@@ -136,6 +139,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const theme = useTheme();
   const thread = useMachineValue((state) => state.snapshot.threads.find((t) => t.id === id));
   const latest = useLatestTurn(id);
+  const { stops } = useStops();
   const action = useAction();
   const { run, busy, error } = action;
   const transcript = useRef<TranscriptHandle>(null);
@@ -305,15 +309,16 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     engage();
     void run(
       async () => {
-        await machine.request({
-          type: "stop",
-          thread: id,
-          turn,
-        });
+        await stops.stopThread(id, turn);
       },
       undefined,
       "stop",
     );
+  }
+
+  function showActivity() {
+    engage();
+    closeInspectorAndRun(() => openActivity(navigation, id));
   }
 
   const asked = Boolean(thread && (thread.pending.length || thread.desktop_waiting.length));
@@ -331,6 +336,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       </Inspector>
       <StorageNotice />
       <Notice text={visibleSeenError} />
+      <MissedNotice thread={id} dismissible />
       <Transcript
         key={id}
         ref={transcript}
@@ -348,10 +354,12 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           onEngage={engage}
           status={
             <RunCapsule
+              key={id}
               thread={id}
               latest={latest}
               action={action}
               onStop={showComposer ? stop : undefined}
+              onActivity={showActivity}
               onLatest={readingBack ? () => transcript.current?.goToEnd() : undefined}
               belowPrompt={asked}
             />

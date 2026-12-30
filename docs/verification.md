@@ -86,6 +86,12 @@ an item that you could not try as not tried.
       a turn that the app saw start. Its Stop works too. Queue two messages
       on the desktop and check the count. The capsule goes when the last
       queued turn ends.
+- [ ] Ask for something that leaves two commands running in the background,
+      and queue two messages. Open the counts on the capsule. Stop one
+      command: it says **Stopping…** until it ends, and the other one and the
+      turn go on. Take back one message while the desktop watches: the other
+      still goes out. When the turn ends, the capsule stays for the command
+      that still runs, and its Stop ends it.
 - [ ] Scroll up while text streams. The page stays where you read, and the
       button for the latest turn appears. Tap it: the page follows again.
       Load earlier turns during a turn without losing your place.

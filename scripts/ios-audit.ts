@@ -36,8 +36,9 @@ const APP_ID = "org.crowbaros.crowbar.dev";
 const VALID_THEMES = new Set(["light", "dark"]);
 /** A sheet hides the app behind it, and the preview's marker with it. */
 const SHEETS: Record<string, Sheet> = {
-  settings: { title: "Settings", control: "Sample desktop, https://desktop.example.org" },
-  model: { title: "Model and access", control: "Codex, in use" },
+  settings: { title: "Settings", shows: "Sample desktop, https://desktop.example.org" },
+  model: { title: "Model and access", shows: "Codex, in use" },
+  activity: { title: "Activity", shows: "Queued messages" },
 };
 /** What a link can't do. The scene has to be up before these and still be up after them. */
 const STEPS: Record<string, { readonly press: readonly RegExp[]; readonly until: string }> = {
@@ -174,7 +175,7 @@ async function captureScene(input: {
       assertPreviewSceneLoaded(takeSnapshot(bin, forwarded), "threads", theme, true);
     }
     show(scene);
-    if (sheet) runAgentDevice(bin, ["wait", "text", sheet.control, "10000"], forwarded);
+    if (sheet) runAgentDevice(bin, ["wait", "text", sheet.shows, "10000"], forwarded);
     if (steps) {
       assertPreviewSceneLoaded(takeSnapshot(bin, forwarded), scene, theme, true);
       for (const label of steps.press) pressLabel(bin, forwarded, label);

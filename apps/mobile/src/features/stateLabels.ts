@@ -112,6 +112,17 @@ export function waitingCount(thread: string, turns: readonly Pick<Turn, "thread"
   return count;
 }
 
+/** Why messages still wait after the `newest` turn has ended, as far as the host says. */
+export function heldLabel(newest: State) {
+  if (newest === "interrupted" || newest === "failed")
+    return queuedStanding("queued", newest, newest)!.label;
+  return "The last turn has ended, but Lever hasn’t sent these. Check the thread on your desktop.";
+}
+
+export function commandsLabel(count: number) {
+  return `${count} background ${count === 1 ? "command" : "commands"}`;
+}
+
 /**
  * What became of a message left with `turn`, or null when it went on as its own turn or was taken
  * back. Whether a waiting one goes by itself depends on how the thread's `newest` turn ended.

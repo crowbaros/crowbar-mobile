@@ -227,7 +227,10 @@ export function ListRow({
           {title}
         </Text>
         {subtitle ? (
-          <Text style={[listStyles.rowSubtitle, { color: theme.text.muted }]} numberOfLines={2}>
+          <Text
+            style={[listStyles.rowSubtitle, { color: theme.text.muted }]}
+            numberOfLines={stackDetail ? 4 : 2}
+          >
             {subtitle}
           </Text>
         ) : null}

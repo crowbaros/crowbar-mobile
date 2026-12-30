@@ -1,4 +1,4 @@
-import type { Prompt, Thread, Turn } from "@crowbar/contracts";
+import type { Prompt, Thread, Turn, Work } from "@crowbar/contracts";
 import { ago, claude, sampleOutputs, step, thread, turn } from "./fixtures";
 
 const checkCommand = `pnpm timetable check \\
@@ -312,6 +312,108 @@ function busyThread() {
   };
 }
 
+/** Messages that wait and commands that run beside a turn, two of them in a subagent. */
+function backgroundThread() {
+  const aside = (id: string, title: string, preview: string): Work => ({
+    id,
+    title,
+    state: "running",
+    preview,
+    background: true,
+  });
+  return {
+    thread: thread("background", "Preview the walking guide", {
+      ...claude,
+      updated: ago({ minutes: 2 }),
+      working: true,
+    }),
+    turns: [
+      turn(
+        "background",
+        1,
+        "Can I look at the guide before it is printed?",
+        "Yes. I can serve it from this machine while I work on the printed version.",
+      ),
+      turn(
+        "background",
+        2,
+        "Do that, and check every link meanwhile.",
+        "The guide is up, and I’m building the printed version beside it.",
+        {
+          state: "running",
+          rows: [
+            {
+              type: "work",
+              at: 0,
+              work: aside(
+                "guide-server",
+                "Serving the guide on port 8000",
+                "GET /guide 200\nGET /guide/map.svg 200",
+              ),
+            },
+            step("guide-build", "Building the printed version", "Page 3 of 8", "running"),
+            {
+              type: "subagent",
+              at: 0,
+              id: "guide-checks",
+              title: "Check every link",
+              state: "running",
+              items: [
+                {
+                  type: "message",
+                  role: "prompt",
+                  text: "Follow each link in the guide and watch the lift status while you do.",
+                },
+                {
+                  type: "work",
+                  work: aside("links-watch", "Watching for broken links", "41 of 96 checked"),
+                },
+                {
+                  type: "work",
+                  work: aside("lifts-watch", "Watching the lift status", "All lifts work"),
+                },
+              ],
+            },
+          ],
+          queued: [
+            {
+              id: "background-steer",
+              text: "Leave out the ferry stops.",
+              state: "steering",
+            },
+            { id: "background-photos", text: "Then add the new photos.", state: "queued" },
+            {
+              id: "background-spanish",
+              text: "After that, translate the guide into Spanish and keep the station names as they are on the signs.",
+              state: "queued",
+            },
+          ],
+        },
+      ),
+    ],
+  };
+}
+
+/** A turn that failed with a command still running and two messages waiting behind it. */
+function backgroundHeldThread() {
+  const { thread: item, turns } = backgroundThread();
+  const id = "background-held";
+  return {
+    thread: { ...item, id, title: "Print the walking guide", working: false },
+    turns: turns.map((row): Turn => {
+      if (row.state !== "running") return { ...row, thread: id };
+      return {
+        ...row,
+        thread: id,
+        state: "failed",
+        error: "The printer ran out of paper.",
+        rows: row.rows.slice(0, 1),
+        queued: row.queued.filter(({ state }) => state === "queued"),
+      };
+    }),
+  };
+}
+
 /** Threads that are busy, waiting for an answer or set up unusually, each with its own scene. */
 export const runThreads = {
   prompts: promptsThread,
@@ -320,6 +422,8 @@ export const runThreads = {
   "private-retry": privateRetryThread,
   "full-access": fullAccessThread,
   busy: busyThread,
+  background: backgroundThread,
+  "background-held": backgroundHeldThread,
 } satisfies Record<string, () => { thread: Thread; turns: Turn[] }>;
 
 const guideStops = [

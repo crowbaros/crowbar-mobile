@@ -1191,6 +1191,78 @@ test("a thread keeps its saved turns through a new snapshot until its newest pag
   assert.deepEqual(shown(), [12]);
 });
 
+test("what ran or waited in a saved turn is over once a new snapshot lacks it", async (t) => {
+  const done = (n: number, change: Partial<Turn> = {}): Turn => ({
+    ...turn,
+    turn: String(n),
+    state: "done",
+    rows: [],
+    queued: [],
+    ...change,
+  });
+  const work = {
+    id: "w",
+    title: "Server",
+    state: "running",
+    preview: "",
+    background: true,
+  } as const;
+  const underWay: Partial<Turn>[] = [
+    { queued: [{ id: "q", text: "Next", state: "queued" }] },
+    { rows: [{ type: "work", at: 0, work }] },
+    {
+      rows: [
+        {
+          type: "subagent",
+          at: 0,
+          id: "s",
+          title: "Checks",
+          state: "done",
+          items: [{ type: "work", work }],
+        },
+      ],
+    },
+  ];
+  for (const change of underWay) {
+    const { start, machine, auth } = setup(t);
+    const socket = await start();
+    socket.receive(initial(0, { ...snapshot, turns: [done(1, change), done(2)] }));
+    socket.receive(initial(1, { ...snapshot, turns: [done(2)] }));
+    auth.request = async () => ({
+      type: "turns",
+      cursor: cursor(1),
+      turns: [done(2)],
+      more: true,
+    });
+    assert.equal(await machine.history(thread.id), "2", "the older turn is read again");
+    assert.deepEqual(machine.threadTurns(thread.id).ids, ["2"]);
+    assert.deepEqual(machine.getState().snapshot.turns, [done(2)]);
+  }
+});
+
+test("a page that is still out keeps the changes that came meanwhile, whatever a later read of it does", async (t) => {
+  const { start, machine, auth } = setup(t);
+  const socket = await start();
+  const older: Turn = { ...turn, turn: "1", state: "done", changes: null };
+  const newest: Turn = { ...turn, turn: "2" };
+  socket.receive(initial(0, { ...snapshot, turns: [newest] }));
+  const pages: ((reply: Reply) => void)[] = [];
+  auth.request = () => new Promise<Reply>((resolve) => pages.push(resolve));
+  const first = machine.history(thread.id, "3");
+  const second = machine.history(thread.id, "3", true);
+  const summary = { files: 3, incomplete: false, with_others: 1 };
+  socket.receive({
+    type: "event",
+    cursor: cursor(1),
+    event: { type: "turn_changes", thread: thread.id, turn: "1", summary },
+  });
+  pages[1]!({ type: "error", message: "Unavailable" });
+  await assert.rejects(second, RefusedError);
+  pages[0]!({ type: "turns", cursor: cursor(0), turns: [older, newest], more: false });
+  await first;
+  assert.deepEqual(machine.getState().snapshot.turns[0]!.changes, summary);
+});
+
 test("history returns the page boundary even if an older active turn is already in the snapshot", async (t) => {
   const { start, machine, auth } = setup(t);
   const socket = await start();

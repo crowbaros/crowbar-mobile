@@ -35,6 +35,7 @@ import { SidebarSearch, ThreadListContent } from "../features/ThreadList";
 import { Threads, Thread } from "../features/Threads";
 import { useThreadExit } from "../features/autoSelect";
 import { New } from "../features/NewThread";
+import { ActivitySheet } from "../features/ActivitySheet";
 import { ModelSheet } from "../features/ModelSheet";
 import { DisclosureProvider } from "../features/disclosures";
 import {
@@ -376,6 +377,22 @@ export function Workspace({
                         layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
                         options={({ navigation: sheet }) => ({
                           ...sheetRoute({ title: "Model and access", detents: [0.7, 1] }),
+                          headerRight: () => (
+                            <IconButton
+                              icon="checkmark"
+                              accessibilityLabel="Done"
+                              inSheet
+                              onPress={() => sheet.goBack()}
+                            />
+                          ),
+                        })}
+                      />
+                      <Stack.Screen
+                        name="Activity"
+                        component={ActivitySheet}
+                        layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
+                        options={({ navigation: sheet }) => ({
+                          ...sheetRoute({ title: "Activity", detents: [0.7, 1] }),
                           headerRight: () => (
                             <IconButton
                               icon="checkmark"

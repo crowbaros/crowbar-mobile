@@ -415,8 +415,8 @@ test("a scene that could not be captured fails the report and every comparison",
   assert.deepEqual(diffCaptures(failed, good).fixed, ["layout:not-captured"]);
 });
 
-test("a sheet scene needs the sheet itself, with a control that only a loaded one has", () => {
-  const sheet = { title: "Settings", control: "Sample desktop" };
+test("a sheet scene needs the sheet itself, with something that only a loaded one has", () => {
+  const sheet = { title: "Settings", shows: "Sample desktop" };
   const screen = (identifier: string, label: string) =>
     baseSnapshot([
       { index: 0, kind: "application", label: "Crowbar Dev" },
