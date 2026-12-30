@@ -1807,7 +1807,8 @@ export const scenarios: readonly Scenario[] = [
       chooseFrom(driver, /^More for reply, All 400 names/, /^Branch from here$/);
       driver.waitForText("From turn 3", 10_000);
       driver.press(findRef(driver.snapshot(), /^From turn 3 · Find a calmer walk/));
-      driver.waitForAbsent('label="From turn 3 · Find a calmer walk to the station"', 10_000);
+      // Only the original goes on after that turn.
+      driver.waitForText("Put the quiet walk first", 10_000);
       const at = snapshotInPreview(driver, "thread-actions", "light");
       assertCleanLayout(at, "fork-original-turn");
       assertTextPresent(at, /^More for message, Rewrite these/, "fork-original-turn");
