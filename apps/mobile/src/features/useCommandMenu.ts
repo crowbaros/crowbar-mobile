@@ -26,10 +26,12 @@ function menuNote(list: CommandList | undefined, word: Word, found: number) {
     if (list?.status === "asking") return "Looking for more commands…";
     return list?.more ? "Only the first 1,024 commands are listed." : undefined;
   }
-  // In a sentence, or once a name is typed, it is more likely not a command at all.
-  if (word.sigil !== "/" || !word.alone || word.query || word.tail) return undefined;
+  if (word.sigil !== "/" || !word.alone) return undefined;
+  // Also with a name typed, because rows that were there may have gone with this.
   if (list?.status === "failed")
     return list.problem ?? "Could not load commands. Type / again to retry.";
+  // A name that nothing matches is more likely not a command at all.
+  if (word.query || word.tail) return undefined;
   return list?.status === "ready" ? "This harness has no commands." : "Loading commands…";
 }
 

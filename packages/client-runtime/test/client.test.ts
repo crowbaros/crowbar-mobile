@@ -971,10 +971,20 @@ test("an answer for the harness a thread has left, or from before a resync, neve
   await settle(6, "third");
   assert.deepEqual(names(), ["third"]);
 
-  close();
   event(6, { type: "commands_changed", thread: thread.id });
+  waiting[7]!({ type: "ok" });
+  await flush();
+  const { status, commands } = machine.commands.get(place)!;
+  assert.deepEqual(
+    [status, commands],
+    ["failed", []],
+    "an outdated list never passes for a new one",
+  );
+
+  close();
+  event(7, { type: "commands_changed", thread: thread.id });
   assert.equal(names(), undefined, "a closed menu drops what is out of date");
-  assert.equal(waiting.length, 7);
+  assert.equal(waiting.length, 8);
 });
 
 test("a caller giving up is not a lost connection, but revoked access still is", async (t) => {

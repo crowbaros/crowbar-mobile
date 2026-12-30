@@ -127,12 +127,9 @@ export class CommandCatalog {
       })
       .catch((error: unknown) => {
         if (!current()) return;
-        const before = this.lists.get(key);
-        if (error instanceof RefusedError) {
-          const problem = error.message;
-          this.set(key, { commands: [], more: false, status: "failed", problem });
-        } else if (before?.commands.length) this.set(key, { ...before, status: "ready" });
-        else this.set(key, { commands: [], more: false, status: "failed" });
+        // Nobody knows whether an earlier list still holds, so it doesn't stay up as if it did.
+        const problem = error instanceof RefusedError ? error.message : undefined;
+        this.set(key, { commands: [], more: false, status: "failed", problem });
       });
   }
 
