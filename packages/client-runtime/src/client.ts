@@ -72,7 +72,7 @@ type Listener = () => void;
 const noTurns: ThreadTurns = { ids: [], byId: new Map() };
 type Timer = ReturnType<typeof setTimeout>;
 
-/** Reads whose timeout says nothing about the connection. */
+/** Requests whose timeout says nothing about the connection. */
 const slow: ReadonlySet<Request["type"]> = new Set([
   "choices",
   "read_image",
