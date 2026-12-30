@@ -10,6 +10,7 @@ import {
   type Row,
   type State,
   type Thread,
+  type ThreadDetails,
   type Turn,
   type Work,
 } from "@crowbar/contracts";
@@ -23,8 +24,19 @@ import {
   sampleFiles,
   SampleUploads,
 } from "./attachments";
-import { directions, draft, sampleOutputs, samples, sceneThreads, thread, turn } from "./fixtures";
-import { afterMove, chooseAccess, harnesses } from "./harnesses";
+import { threadDetails, turnDetails } from "./details";
+import { detailThreads, markThreads } from "./detailThreads";
+import {
+  dateTurns,
+  directions,
+  draft,
+  sampleOutputs,
+  samples,
+  sceneThreads,
+  thread,
+  turn,
+} from "./fixtures";
+import { afterMove, chooseAccess, harnessDetails, harnesses, workCodex } from "./harnesses";
 import { sampleImages } from "./images";
 import { markdownSample, streamedMarkdown } from "./markdown";
 import { runAnswers, runThreads } from "./runs";
@@ -56,6 +68,7 @@ const sampleReply =
   "This reply stays in the preview. Open the sample again to reset the conversation.";
 const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] }>> = {
   ...sceneThreads,
+  ...detailThreads,
   ...runThreads,
   activity: runThreads.background,
   attachments: attachmentThread,
@@ -76,12 +89,16 @@ function endWork(work: Work, state: State) {
   delete work.background;
 }
 
+const seconds = () => Math.floor(Date.now() / 1000);
+
 /** What runs in the background goes on after its turn. */
 function settle(row: Row, state: State) {
   for (const work of worksOf(row)) {
     if (work.state === "running" && !work.background) endWork(work, state);
   }
   if (row.type === "subagent" && row.state === "running") row.state = state;
+  if (row.type === "compaction" && row.state === "running")
+    Object.assign(row, { state, ended: seconds() });
 }
 
 function ticks(text: string) {
@@ -109,7 +126,7 @@ function accepts(prompt: Prompt, request: Answer) {
   return answered.sort().join() === asked.join();
 }
 
-const features: Feature[] = ["commands", "diffs", "attachments"];
+const features: Feature[] = ["details", "commands", "history", "diffs", "attachments"];
 
 export function sampleClient(cache: Cache, scene: Scene, held = false) {
   const host = new SampleHost(scene, held);
@@ -176,6 +193,16 @@ class SampleHost {
       this.data.threads.push(sample.thread);
       this.data.turns.push(...sample.turns);
     }
+    if (scene === "thread-marks") {
+      const { threads, turns } = markThreads();
+      this.data.threads.push(...threads);
+      this.data.turns.push(...turns);
+    }
+    for (const item of this.data.threads)
+      dateTurns(
+        item,
+        this.data.turns.filter((row) => row.thread === item.id),
+      );
     for (const [id, text] of Object.entries(runAnswers)) this.remaining.set(id, ticks(text));
   }
 
@@ -255,7 +282,12 @@ class SampleHost {
     this.publish({ type: "threads", threads: [item], removed: [] });
   }
 
-  /** Starts a turn while the list is live, which is the only way the client learns a start time. */
+  /** What changes in a thread's details, if it has any. */
+  private detail(item: Thread, change: Partial<ThreadDetails>) {
+    return item.details && { details: { ...item.details, ...change } };
+  }
+
+  /** Starts a turn while the list is live, so that a clock begins as the list is looked at. */
   private startRun() {
     const running = this.data.turns.find(
       (row) => row.thread === "stream" && row.state === "running",
@@ -263,9 +295,11 @@ class SampleHost {
     if (this.scene !== "threads" || !running || this.restarted) return;
     this.restarted = true;
     running.state = "done";
+    running.details = turnDetails({ ...running.details, ended: seconds() });
     this.publish({ type: "turn", turn: running });
     const next = turn("stream", Number(running.turn) + 1, "Compare both walks in the rain.", "", {
       state: "running",
+      details: turnDetails({ started: seconds() }),
     });
     this.data.turns.push(next);
     this.publish({ type: "turn", turn: next });
@@ -310,9 +344,10 @@ class SampleHost {
     }
     for (const open of row.rows) settle(open, state);
     row.state = state;
+    if (row.details) row.details = { ...row.details, ended: seconds() };
     if (state === "stopped") this.stopRest(item);
     this.publish({ type: "turn", turn: row });
-    this.update(item, { working: false, pending: [] });
+    this.update(item, { working: false, pending: [], ...this.detail(item, { last_turn: state }) });
     const [behind] = this.waitingIn(item);
     if (state === "done" && behind) this.sendNext(item, behind);
   }
@@ -350,15 +385,20 @@ class SampleHost {
     this.streamAnswer(item, this.respond(item, next.text, { answer: "", state: "running" }));
   }
 
-  private touch(item: Thread) {
-    const updated = String(Math.floor(Date.now() / 1000));
-    this.update(item, { updated, order: String(this.sequence) });
+  private touch(item: Thread, change: Partial<Thread> = {}) {
+    this.update(item, { updated: String(seconds()), order: String(this.sequence), ...change });
   }
 
   private respond(item: Thread, message: string, change?: Partial<Turn>) {
-    this.touch(item);
+    const running = change?.state === "running";
+    const last_turn = running ? ("running" as const) : ("done" as const);
+    this.touch(item, this.detail(item, { last_turn, suggestion: null, finished: false }));
     const count = this.data.turns.filter((t) => t.thread === item.id).length;
-    const row = turn(item.id, count + 1, message, sampleReply, change);
+    const started = seconds();
+    const row = turn(item.id, count + 1, message, sampleReply, {
+      details: turnDetails({ started, ended: running ? null : started }),
+      ...change,
+    });
     this.data.turns.push(row);
     this.publish({ type: "turn", turn: row });
     return row;
@@ -375,6 +415,10 @@ class SampleHost {
             model: target.model,
             mode: target.mode,
             effort: target.effort,
+            details: threadDetails({
+              ...harnessDetails(target.instance),
+              switches: { ...target.switches },
+            }),
           })
         : this.data.threads.find((t) => t.id === target.thread);
     if (!item || item.archived) throw new Error("Unavailable sample thread");
@@ -500,7 +544,11 @@ class SampleHost {
       case "projects":
         return { type: "projects", cursor, projects: this.data.projects };
       case "choices":
-        return { type: "choices", cursor, instances: [...harnesses] };
+        return {
+          type: "choices",
+          cursor,
+          instances: [...harnesses, ...(this.scene === "thread-marks" ? [workCodex] : [])],
+        };
       case "threads":
         return {
           type: "threads",
@@ -603,6 +651,18 @@ class SampleHost {
         if (item.working) return working;
         this.update(item, { effort: request.effort });
         break;
+      case "set_switch": {
+        if (item.working) return working;
+        const { switch: id, on } = request;
+        const model = harnesses
+          .find((h) => h.id === item.instance)
+          ?.models.find((m) => m.id === item.model);
+        if (on && !model?.switches?.some((s) => s.id === id))
+          return refused("This model does not have that switch.");
+        const switches = { ...item.details?.switches, [id]: on };
+        this.update(item, { ...this.detail(item, { switches }) });
+        break;
+      }
       case "set_mode":
         if (item.working) return working;
         this.update(item, { mode: request.mode });
@@ -610,7 +670,13 @@ class SampleHost {
       case "set_model": {
         if (item.working) return working;
         const { instance, model } = request;
-        this.update(item, { instance, model, ...afterMove(item, instance, model) });
+        const same = instance === item.instance && model === item.model;
+        this.update(item, {
+          instance,
+          model,
+          ...afterMove(item, instance, model),
+          ...this.detail(item, { ...harnessDetails(instance), ...(!same && { switches: {} }) }),
+        });
         break;
       }
     }

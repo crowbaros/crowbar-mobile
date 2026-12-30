@@ -1,4 +1,4 @@
-import type { Instance, Model, Thread } from "@crowbar/contracts";
+import type { Instance, Model, Switch, Thread } from "@crowbar/contracts";
 
 const levels = {
   low: "Low",
@@ -9,8 +9,38 @@ const levels = {
 };
 type Level = keyof typeof levels;
 
-function model(id: string, name: string, efforts: readonly Level[] = []): Model {
-  return { id, name, efforts: efforts.map((level) => ({ id: level, label: levels[level] })) };
+const codexFast = {
+  id: "fast",
+  label: "Fast",
+  description: "Faster replies that can use more credits.",
+};
+const claudeSwitches = [
+  {
+    id: "fast",
+    label: "Fast",
+    description:
+      "Faster replies that use credits at a higher rate, even when your plan has usage left.",
+  },
+  {
+    id: "ultracode",
+    label: "Ultracode",
+    description: "Can start many subagents on each task and use many more tokens.",
+  },
+];
+
+/** With `null` for its switches, Lever has not read them. */
+function model(
+  id: string,
+  name: string,
+  efforts: readonly Level[] = [],
+  switches: readonly Switch[] | null = [],
+): Model {
+  return {
+    id,
+    name,
+    efforts: efforts.map((level) => ({ id: level, label: levels[level] })),
+    ...(switches && { switches: [...switches] }),
+  };
 }
 
 /** Lever's own mode IDs and names. Codex has its own set, where full access is `unrestricted`. */
@@ -33,8 +63,9 @@ export const harnesses: readonly Instance[] = [
   {
     id: "codex",
     name: "Codex",
+    mark: { kind: "codex", accent: "#7A9CFF" },
     models: [
-      model("gpt-6.3", "GPT-6.3", ["low", "medium", "high", "xhigh"]),
+      model("gpt-6.3", "GPT-6.3", ["low", "medium", "high", "xhigh"], [codexFast]),
       model("gpt-6.3-mini", "GPT-6.3 Mini", ["medium", "high"]),
     ],
     modes: modes("read-only", "workspace-write", "unrestricted"),
@@ -42,8 +73,9 @@ export const harnesses: readonly Instance[] = [
   {
     id: "claude-code",
     name: "Claude Code",
+    mark: { kind: "claude-code", accent: "#D97757" },
     models: [
-      model("claude-opus-5-5", "Claude Opus 5.5", ["low", "medium", "high", "max"]),
+      model("claude-opus-5-5", "Claude Opus 5.5", ["low", "medium", "high", "max"], claudeSwitches),
       model("claude-sonnet-5-5", "Claude Sonnet 5.5", ["low", "medium", "high"]),
       model("claude-haiku-4-5", "Claude Haiku 4.5"),
     ],
@@ -52,6 +84,7 @@ export const harnesses: readonly Instance[] = [
   {
     id: "opencode",
     name: "OpenCode",
+    mark: { kind: "opencode", accent: "#A0A0A0" },
     models: [
       model("sample/harbour", "Harbour"),
       model("sample/harbour-mini", "Harbour Mini"),
@@ -66,17 +99,27 @@ export const harnesses: readonly Instance[] = [
       model("sample/orchard-3", "Orchard 3", ["low", "medium", "high", "max"]),
       model("sample/quarry", "Quarry"),
       model("sample/quarry-coder", "Quarry Coder", ["medium", "high"]),
-      model("sample/tidewater", "Tidewater"),
+      model("sample/tidewater", "Tidewater", [], null),
     ],
     modes: modes("ask-first", "full-access", "plan"),
   },
   {
     id: "local",
     name: "Local agent",
+    mark: { kind: "acp", accent: "#49D7E8" },
     models: [model("local/coder-14b", "Coder 14B")],
     modes: modes("ask-first", "plan"),
   },
 ];
+
+/** A second harness of the same kind. Only one scene has it, as it changes how every Codex row reads. */
+export const workCodex: Instance = { ...harnesses[0]!, id: "codex-work", name: "Codex Work" };
+
+/** What a thread says of its harness. */
+export function harnessDetails(instance: string | null) {
+  const found = [...harnesses, workCodex].find(({ id }) => id === instance);
+  return { harness: found?.name ?? null, mark: found?.mark ?? null };
+}
 
 /** Lever refuses messages to a thread in this mode. Codex counts access its own way, so a move to or from it ends here. */
 export const chooseAccess = "choose-access";

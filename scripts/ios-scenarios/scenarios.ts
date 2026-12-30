@@ -1175,7 +1175,7 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "thread-composer-menu",
-    summary: "Change Effort, Mode and Model from the composer's sheet while it stays open",
+    summary: "Change Effort, a switch, Mode and Model from the composer's sheet",
     run(driver) {
       const chip = /^Model and access, /;
       const initial = openAndVerifyPreview(driver, "thread", "dark", "Model and access");
@@ -1191,10 +1191,25 @@ export const scenarios: readonly Scenario[] = [
       driver.press(findRef(driver.snapshot(), /^Medium$/));
       driver.waitForSelector('label="Effort, Medium"', 10_000);
 
+      driver.press(findRef(driver.snapshot(), /^Fast$/));
+      driver.waitForAbsent('label="Fast, changing"', 10_000);
+
       driver.press(findRef(driver.snapshot(), /^Mode, Workspace write$/));
       driver.waitForSelector('label="Full access"', 10_000);
       driver.press(findRef(driver.snapshot(), /^Full access$/));
       driver.waitForSelector('label="Mode, Full access"', 10_000);
+
+      driver.press(findRef(driver.snapshot(), /^Done$/));
+      driver.waitForAbsent('label="Done"', 10_000);
+      const fast = snapshotInPreview(driver, "thread", "dark");
+      assertCleanLayout(fast, "composer-menu-switched");
+      assertTextPresent(
+        fast,
+        /^Model and access, Codex, GPT-6.3, Medium, Fast, Full access$/,
+        "composer-menu-switched",
+      );
+      driver.press(findRef(fast, chip));
+      driver.waitForSelector('label="Effort, Medium"', 10_000);
 
       driver.press(findRef(driver.snapshot(), /^Claude Code$/));
       driver.waitForText("Choose a model to move this thread to Claude Code", 10_000);
@@ -1217,6 +1232,26 @@ export const scenarios: readonly Scenario[] = [
         /^Model and access, Codex, GPT-6.3 Mini, Medium, Full access$/,
         "composer-menu-updated",
       );
+    },
+  },
+  {
+    id: "suggestion-take",
+    summary: "Put a suggested message into the composer, where it waits to be sent and stays away",
+    run(driver) {
+      const offer = /^Insert suggested message: Now add the night buses/;
+      const offered = openAndVerifyPreview(driver, "timeline", "light", "Model and access");
+      assertCleanLayout(offered, "suggestion-offered");
+      driver.press(findRef(offered, offer));
+      driver.waitForAbsent('label="Dismiss suggestion"', 10_000);
+
+      const taken = snapshotInPreview(driver, "timeline", "light");
+      assertCleanLayout(taken, "suggestion-taken");
+      assertEditableValue(taken, /^Reply$/, /^Now add the night buses/, "suggestion-taken");
+      assertTextAbsent(taken, /This reply stays in the preview/, "suggestion-not-sent");
+
+      driver.fill(findRef(taken, /^Reply$/, isEditableNode), "");
+      const cleared = snapshotInPreview(driver, "timeline", "light");
+      assertTextAbsent(cleared, offer, "suggestion-stays-away");
     },
   },
   {
