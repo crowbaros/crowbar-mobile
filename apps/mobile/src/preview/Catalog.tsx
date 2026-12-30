@@ -208,7 +208,15 @@ function openSampleFiles(): ReviewFile[] {
 }
 
 function ReviewSpecimen() {
-  const [files, setFiles] = useState(openSampleFiles);
+  const [opened] = useState(openSampleFiles);
+  const [files, setFiles] = useState(opened);
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- let go of the documents that the native module holds for this specimen
+  useEffect(
+    () => () => {
+      for (const { document } of opened) if (document) diffDocuments.release(document);
+    },
+    [opened],
+  );
   return (
     <View style={{ height: 420 }}>
       <ReviewDiff
