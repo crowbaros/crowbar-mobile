@@ -174,7 +174,10 @@ export class MachineClient {
   private probeId = 0;
   private changed = new Map<string, string>();
   private summaries = new Map<string, { sequence: string; summary: Changes }>();
+  /** The newest read of each page, for others to join. */
   private reads = new Map<string, Promise<string | undefined>>();
+  /** Every read that is out. Each needs the summaries that came since it began. */
+  private pages = new Set<Promise<string | undefined>>();
 
   constructor(
     registration: Registration,
@@ -405,6 +408,7 @@ export class MachineClient {
   private invalidateReads() {
     this.revision++;
     this.reads.clear();
+    this.pages.clear();
     this.summaries.clear();
   }
 
@@ -682,7 +686,7 @@ export class MachineClient {
         this.offline = this.offline.map((row) =>
           row.thread === thread && row.turn === turn ? { ...row, changes: event.summary } : row,
         );
-        if (this.reads.size)
+        if (this.pages.size)
           this.summaries.set(key, {
             sequence: cursor.sequence,
             summary: event.summary,
@@ -768,9 +772,11 @@ export class MachineClient {
     if (active && !anew) return active;
     const read = this.page(thread, before).finally(() => {
       if (this.reads.get(key) === read) this.reads.delete(key);
-      if (!this.reads.size) this.summaries.clear();
+      this.pages.delete(read);
+      if (!this.pages.size) this.summaries.clear();
     });
     this.reads.set(key, read);
+    this.pages.add(read);
     return read;
   }
 
