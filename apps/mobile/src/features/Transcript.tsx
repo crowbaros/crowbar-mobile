@@ -262,14 +262,17 @@ function Turns({
   /** The newest page closes most gaps, and says which there are. */
   const starting = loading && page.before === undefined;
   const data = [TOP, ...(starting ? turnIds : rows)];
-  const [start] = useState(() => (match ? data.indexOf(match.turn) : undefined));
+  const [start] = useState(() => {
+    const index = match ? data.indexOf(match.turn) : -1;
+    return index < 0 ? undefined : index;
+  });
   const note = useRef<ComponentRef<typeof View>>(null);
   const list = useRef<LegendListRef>(null);
   const scrolls = useRef(0);
   const header = useRef(0);
   /** What the dock and the keyboard cover at the bottom of the list, exactly as the list was told. */
   const covered = useRef(0);
-  const [followsEnd, setFollowsEnd] = useState(!match);
+  const [followsEnd, setFollowsEnd] = useState(start === undefined);
   const held = useRef<Hold | null>(null);
   const width = useRef(0);
   const drawn = useRef(turnIds);

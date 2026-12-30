@@ -7,10 +7,9 @@ import { turnAfter } from "./turnGaps";
 type Problem = "gone" | "failed" | "left";
 
 /**
- * Brings the turn of a match here before the transcript is shown at it. `at` is the match that the
- * transcript has gone to. It stays that, so nothing that comes in later goes there again. `next` is
- * the turn it is about to go to. That waits while the newest page is `starting`, because the page
- * drops saved turns, and puts others below a match that until then looks like the end.
+ * Brings the turn of a match here before the transcript is shown at it. `at` is the match that was
+ * gone to, until another is opened. `next` is the turn still to go to. That waits while the newest
+ * page is `starting`: it drops saved turns, and a match with none below it would look like the end.
  */
 export function useLanding(
   thread: string,
@@ -55,7 +54,7 @@ export function useLanding(
   }, [machine, thread, wanted, snapshotVersion]);
 
   return {
-    at,
+    at: open ? undefined : at,
     next: next?.turn,
     reading: next !== undefined && !away,
     problem: !open
