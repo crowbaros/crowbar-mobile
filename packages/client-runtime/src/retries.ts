@@ -104,12 +104,13 @@ export class Retries {
       entry.step = "doubtful";
       if (error instanceof RefusedError) entry.refusal = error.message;
     }
+    const answered = this.holds(entry);
     // First, or a question that a new warning has overtaken would flash up.
     this.settle();
     if (this.holds(entry)) this.publish();
     if (entry.agreedIn !== undefined) return "sent";
-    // That warning is then what to ask, so the entry's end doesn't matter.
-    if (entry.state.status === "asks") return this.offer(target) ? "asks" : "ended";
+    // That warning is then what to ask, so it doesn't matter that the entry ended just now.
+    if (entry.state.status === "asks") return answered && this.offer(target) ? "asks" : "ended";
     return this.holds(entry) ? "failed" : "ended";
   }
 
