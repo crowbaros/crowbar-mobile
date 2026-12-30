@@ -34,6 +34,8 @@ type Entry<Document> = {
 const WAITING = { status: "waiting" } as const;
 const FAILED = { status: "failed" } as const;
 const NONE: readonly never[] = [];
+/** Lets a file without text count towards the limit too, so what is known of it is kept and still bounded. */
+const RECORD_BYTES = 1024;
 const encoder = new TextEncoder();
 /** In UTF-8, as the host counts. It keeps 64 KB of a file's diff, so this leaves it room to keep more. */
 const MAX_BYTES = 256 * 1024;
@@ -209,7 +211,10 @@ export class DiffCache<Document> {
           status: "ready",
           diff: { type: "text", document, truncated: diff.truncated },
         };
-      } else state = { status: "ready", diff };
+      } else {
+        entry.bytes += RECORD_BYTES;
+        state = { status: "ready", diff };
+      }
     } catch (error) {
       if (signal.aborted) return;
       refused = error instanceof RefusedError;

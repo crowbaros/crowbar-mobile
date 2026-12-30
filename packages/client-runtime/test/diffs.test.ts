@@ -160,3 +160,16 @@ test("a closed pane stops its reads, and the oldest turn nobody watches is dropp
   cache.clear();
   assert.deepEqual([held.size, statuses("3")], [0, ["waiting", "waiting"]]);
 });
+
+test("a turn without a single text is remembered like any other", async () => {
+  const { cache, asked, answer, statuses, watch } = setup({ bytes: 4096, requests: 2 });
+  cache.connect();
+  const list = files("a.png", "b.json");
+  const leave = await watch("1", list);
+  await answer(0, { type: "binary" });
+  await answer(1, { type: "unavailable" });
+  leave();
+  await flush();
+  await watch("1", list);
+  assert.deepEqual([statuses("1"), asked.length], [["ready", "ready"], 2]);
+});
