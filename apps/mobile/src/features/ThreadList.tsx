@@ -395,7 +395,12 @@ export function ThreadListContent({
       tone: "neutral",
       onPress: () => toggleArchived(thread, !thread.archived),
     });
-    return { swipe, menu: menuFor(thread, { place: "row", busy }) };
+    const menu = menuFor(thread, { place: "row", busy });
+    const usable = menu.filter((item) => !item.disabled).map(({ id }) => id);
+    // Open original stays possible where nothing can be changed, so a swipe is offered only while its
+    // menu item is. A row that is off as a whole keeps its swipe actions, so that they slide shut.
+    const offered = usable.length ? swipe.filter(({ id }) => usable.includes(id)) : swipe;
+    return { swipe: offered, menu, disabled: !usable.length };
   }
 
   /** Undo of an archiving would also call the deletion off. */
@@ -500,9 +505,7 @@ export function ThreadListContent({
                   }}
                 />
               );
-            const { swipe, menu } = threadActions(item);
-            const deletion = deletions.get(item.id);
-            const deleting = deletion?.status === "deleting";
+            const { swipe, menu, disabled } = threadActions(item);
             return (
               <GroupedItemFrame first={index === 0} last={index === section.data.length - 1}>
                 <ThreadRow
@@ -512,14 +515,14 @@ export function ThreadListContent({
                   now={nowMs}
                   startedAt={runStarts.get(item.id)?.at}
                   live={live}
-                  deleting={deleting}
+                  deleting={deletions.get(item.id)?.status === "deleting"}
                   namesHarness={sharedMarks.has(item.details?.mark?.kind ?? "")}
                   inSidebar={inSidebar}
                   selected={selectedThreadId === item.id}
                   swipe={swipe}
                   menu={menu}
                   onMenuSelect={(id) => selectMenu(item, id)}
-                  disabled={!canOperate || busy || (deleting && !deletion.slow)}
+                  disabled={disabled}
                   onPress={() => onSelectThread(item.id)}
                 />
               </GroupedItemFrame>
