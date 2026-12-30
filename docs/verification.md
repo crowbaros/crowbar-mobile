@@ -58,6 +58,15 @@ an item that you could not try as not tried.
       a new line. While an input method is composing, Return only accepts
       its text.
 
+- [ ] Type `/` in a thread, and `$` in a sentence. The list names what the
+      desktop offers there, and a tap puts one into the text. Shake to undo:
+      the typed word is back. Try it with dictation and with a Japanese or
+      Pinyin keyboard, where the list waits until the text is accepted.
+- [ ] **keyboard** Type `/` and part of a name. Up and Down move through the
+      list, Return and Tab insert, Escape closes it and keeps the draft, and
+      Command-Z takes the insertion back. In a sentence Return keeps its
+      usual meaning until you use the arrows.
+
 ### Model and access
 
 - [ ] Open the sheet from the composer. Change effort, model and mode, and
@@ -108,7 +117,9 @@ an item that you could not try as not tried.
 
 - [ ] With VoiceOver, open a thread, write and send a message, change the
       model, answer a request, and stop a turn. Every control has a name
-      (the composer’s button is **Send**, **Steer** or **Stop**), a request
+      (the composer’s button is **Send**, **Steer** or **Stop**), typing `/`
+      says how many commands match, the two-finger scrub closes the list and
+      not the thread, from the text as well as from a row, a request
       that comes alone is announced once, and focus is never lost.
 - [ ] Use the largest accessibility text size with the keyboard up. Send
       and the buttons of a request stay whole and in reach. A request may

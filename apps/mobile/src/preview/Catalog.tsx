@@ -14,6 +14,7 @@ import {
   ActionToast,
   Button,
   ComposerBar,
+  ComposerMenu,
   ConnectionIndicator,
   Copy,
   CopyControl,
@@ -72,6 +73,22 @@ const disabledSegmentOptions = [
   { value: "all" as const, label: "All" },
   { value: "unread" as const, label: "Unread" },
   { value: "drafts" as const, label: "Drafts" },
+];
+
+const commandRow = { id: "/review", title: "/review", detail: "Review the changes on a branch" };
+const commandMenus = [
+  {
+    items: [
+      { ...commandRow, hint: "branch" },
+      { id: "$walks", title: "$walk-times", detail: "Work out walks between platforms" },
+    ],
+    note: "Looking for more commands…",
+    busy: true,
+    highlighted: "/review",
+  },
+  { items: [{ ...commandRow, hint: "branch" }], note: undefined, busy: false, tight: true },
+  { items: [], note: "Loading commands…", busy: true },
+  { items: [], note: "Could not load commands. Type / again to retry.", busy: false },
 ];
 
 const imageStatuses = ["loading", "offline", "failed", "unsupported"] as const;
@@ -790,6 +807,28 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 onAction={() => {}}
                 onSubmit={() => {}}
               />
+            </View>
+
+            <View style={styles.group}>
+              <Copy kind="label" accessibilityRole="header">
+                Command menu
+              </Copy>
+              {commandMenus.map((menu) => (
+                <View
+                  key={menu.note ?? "tight"}
+                  style={{ height: menu.highlighted ? 180 : 60, justifyContent: "flex-end" }}
+                >
+                  <View>
+                    <ComposerMenu
+                      menu={{ ...menu, word: "", keys: [] }}
+                      height={180}
+                      gap={0}
+                      tight={menu.tight ?? false}
+                      onPick={() => {}}
+                    />
+                  </View>
+                </View>
+              ))}
             </View>
 
             <View style={styles.group}>

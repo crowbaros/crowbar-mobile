@@ -7,10 +7,12 @@ import {
   diffCaptures,
   evaluateLayout,
   failedCapture,
+  keyboardRect,
   parseAuditEnvelope,
   parseSnapshotEnvelope,
   renderDiffReport,
   renderMarkdownReport,
+  withoutKeyboard,
   withoutScrollClipped,
   type AuditCapture,
   type AuditFinding,
@@ -206,6 +208,74 @@ test("evaluateLayout flags undersized full-width scroll rows while ignoring genu
     undersizedRow.filter((c) => !c.pass).map((c) => c.name),
     ["interactive targets meet 44pt minimum"],
   );
+});
+
+test("only what is in the keyboard's own window is left out, and never a control of the app", () => {
+  const screen = { x: 0, y: 0, width: 393, height: 852 };
+  const small = { kind: "button", hittable: true };
+  // A raw snapshot can have an application of its own around the keyboard instead.
+  for (const holder of ["window", "application"]) {
+    const raw = baseSnapshot([
+      { index: 0, kind: "application", label: "Crowbar Dev", rect: screen },
+      { index: 1, parentIndex: 0, kind: holder, rect: screen },
+      {
+        index: 2,
+        parentIndex: 1,
+        kind: "other",
+        rect: { x: 0, y: 496, width: 393, height: 356 },
+      },
+      {
+        index: 3,
+        parentIndex: 2,
+        kind: "keyboard",
+        rect: { x: 0, y: 540, width: 393, height: 312 },
+      },
+      {
+        ...small,
+        index: 4,
+        parentIndex: 2,
+        label: "More",
+        rect: { x: 20, y: 508, width: 46, height: 24 },
+      },
+      {
+        ...small,
+        index: 7,
+        parentIndex: 0,
+        label: "Behind",
+        rect: { x: 100, y: 500, width: 32, height: 32 },
+      },
+      {
+        ...small,
+        index: 5,
+        parentIndex: 0,
+        label: "Tiny",
+        rect: { x: 20, y: 400, width: 46, height: 24 },
+      },
+      {
+        ...small,
+        index: 6,
+        parentIndex: 0,
+        label: "Send",
+        rect: { x: 300, y: 600, width: 60, height: 44 },
+      },
+    ]);
+    assert.deepEqual(
+      evaluateLayout(raw, BUNDLE)
+        .filter((c) => !c.pass)
+        .flatMap((c) => c.keys),
+      ["keyboard:Behind", "keyboard:Send", "small-target:Behind", "small-target:Tiny"],
+    );
+    const keys = { x: 0, y: 540, width: 393, height: 312 };
+    assert.equal(keyboardRect({ ...raw, keyboard: { rect: keys } })?.y, 496, "with its bar");
+    const findings = [4, 5, 7].map((index): AuditFinding => {
+      const { label, rect } = raw.nodes.find((node) => node.index === index)!;
+      return { kind: "small-target", role: "button", label, rect } as AuditFinding;
+    });
+    assert.deepEqual(
+      withoutKeyboard(findings, raw).map((f) => f.label),
+      ["Tiny", "Behind"],
+    );
+  }
 });
 
 test("diffCaptures compares stable keys with occurrence counts without coordinate churn", () => {

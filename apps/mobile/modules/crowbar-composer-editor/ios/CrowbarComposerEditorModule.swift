@@ -8,6 +8,7 @@ public final class CrowbarComposerEditorModule: Module {
     View(CrowbarComposerEditorView.self) {
       ViewName("Editor")
       Events("onEdit", "onEditorFocus", "onEditorBlur", "onEditorSubmit")
+      Events("onCaret", "onMenuKey")
       Prop("text") { (view: CrowbarComposerEditorView, value: String) in view.text = value }
       Prop("editCount") { (view: CrowbarComposerEditorView, value: Int) in view.editCount = value }
       Prop("placeholder") { (view: CrowbarComposerEditorView, value: String) in
@@ -29,6 +30,13 @@ public final class CrowbarComposerEditorModule: Module {
       }
       Prop("returnSubmits") { (view: CrowbarComposerEditorView, value: Bool) in
         view.returnSubmits = value
+      }
+      Prop("menuKeys") { (view: CrowbarComposerEditorView, value: [String]) in
+        view.menuKeys = value
+      }
+      AsyncFunction("replaceText") {
+        (view: CrowbarComposerEditorView, from: Int, to: Int, text: String, count: Int) in
+        view.replaceText(from: from, to: to, with: text, count: count)
       }
       OnViewDidUpdateProps { (view: CrowbarComposerEditorView) in view.applyProps() }
     }

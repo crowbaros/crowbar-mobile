@@ -867,6 +867,172 @@ test("a slow lookup, image, diff or upload leaves a working stream available for
   });
 });
 
+const review = { kind: "slash" as const, name: "review", description: "", hint: null };
+const lists = (names: string[], known = true) => ({
+  type: "commands" as const,
+  cursor: cursor(0),
+  commands: names.map((name) => ({ ...review, name })),
+  known,
+  more: false,
+});
+
+test("a harness that never answers is asked for ten seconds, and only while the menu is open", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { machine, auth, start } = setup(t);
+  auth.renew = async (item) => ({ ...item, features: ["commands"] });
+  (await start()).receive(initial());
+  let asked = 0;
+  let answer = Promise.resolve<Reply>(lists(["compact"], false));
+  const { request: other } = auth;
+  auth.request = async (item, request) => {
+    if (request.type !== "commands") return other(item, request);
+    asked++;
+    return answer;
+  };
+  const place = { thread: thread.id, instance: null };
+  async function seconds(count: number) {
+    for (let i = 0; i < count; i++) {
+      await flush();
+      t.mock.timers.tick(1000);
+    }
+    await flush();
+  }
+  assert.equal(machine.commands.get(place), undefined, "nothing is asked before a menu opens");
+  const close = machine.commands.watch(place);
+  await seconds(4);
+  assert.equal(machine.commands.get(place)?.status, "asking");
+  assert.equal(machine.commands.get(place)?.commands.length, 1);
+  await seconds(16);
+  assert.equal(asked, 11);
+  assert.equal(machine.commands.get(place)?.status, "ready");
+  close();
+
+  const closeSoon = machine.commands.watch(place);
+  await seconds(2);
+  closeSoon();
+  const before = asked;
+  await seconds(5);
+  assert.equal(asked, before);
+
+  let slow!: (reply: Reply) => void;
+  answer = new Promise((resolve) => (slow = resolve));
+  const closeSlow = machine.commands.watch(place);
+  await seconds(15);
+  slow(lists([], false));
+  await seconds(5);
+  assert.equal(asked, before + 1, "a slow answer does not buy more time");
+  closeSlow();
+});
+
+test("an answer for the harness a thread has left, or from before a resync, never fills its menu", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { machine, auth, start } = setup(t);
+  auth.renew = async (item) => ({ ...item, features: ["commands"] });
+  const socket = await start();
+  socket.receive(initial());
+  const waiting: ((reply: Reply) => void)[] = [];
+  auth.request = () => new Promise((resolve) => waiting.push(resolve));
+  const place = { thread: thread.id, instance: null };
+  const names = () => machine.commands.get(place)?.commands.map(({ name }) => name);
+  const event = (sequence: number, change: object) =>
+    socket.receive({ type: "event", cursor: cursor(sequence), event: change });
+  async function settle(index: number, ...listed: string[]) {
+    waiting[index]!(lists(listed));
+    await flush();
+  }
+
+  const close = machine.commands.watch(place);
+  event(1, { type: "threads", threads: [{ ...thread, instance: "other" }], removed: [] });
+  assert.equal(waiting.length, 2);
+  await settle(1, "new");
+  await settle(0, "old");
+  assert.deepEqual(names(), ["new"]);
+
+  event(2, { type: "commands_changed", thread: thread.id });
+  assert.deepEqual(names(), ["new"], "an open menu keeps its rows until the next answer");
+  socket.receive(initial(3));
+  assert.equal(names(), undefined);
+  await settle(2, "before");
+  assert.equal(names(), undefined);
+  await settle(3, "after");
+  assert.deepEqual(names(), ["after"]);
+
+  const starting = async (index: number) => {
+    waiting[index]!(lists([], false));
+    await flush();
+    return machine.commands.get(place)?.status;
+  };
+  t.mock.timers.tick(12_000);
+  event(4, { type: "commands_changed", thread: thread.id });
+  assert.equal(await starting(4), "ready", "a list that only changed buys no more time");
+  event(5, { type: "threads", threads: [{ ...thread, instance: "third" }], removed: [] });
+  assert.equal(await starting(5), "asking", "another harness has ten seconds of its own");
+  t.mock.timers.tick(1000);
+  await settle(6, "third");
+  assert.deepEqual(names(), ["third"]);
+
+  event(6, { type: "commands_changed", thread: thread.id });
+  waiting[7]!({ type: "ok" });
+  await flush();
+  const { status, commands, dropped } = machine.commands.get(place)!;
+  assert.deepEqual(
+    [status, commands],
+    ["failed", []],
+    "an outdated list never passes for a new one",
+  );
+  assert.deepEqual(
+    dropped?.map(({ name }) => name),
+    ["third"],
+    "but the menu can tell what went with it",
+  );
+
+  close();
+  event(7, { type: "commands_changed", thread: thread.id });
+  assert.equal(names(), undefined, "a closed menu drops what is out of date");
+  assert.equal(waiting.length, 8);
+});
+
+test("a menu left open through a lost connection asks again once live, for ten seconds more", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { machine, auth, start, sockets, watermark } = setup(t);
+  auth.renew = async (item) => ({ ...item, features: ["commands"] });
+  const first = await start();
+  first.receive(initial());
+  const { request: other } = auth;
+  let asked = 0;
+  auth.request = async (item, request) => {
+    if (request.type !== "commands") return other(item, request);
+    asked++;
+    return lists([], false);
+  };
+  const place = { thread: thread.id, instance: null };
+  const close = machine.commands.watch(place);
+  await flush();
+  t.mock.timers.tick(12_000);
+  await flush();
+  const before = asked;
+
+  first.close();
+  watermark(cursor(1));
+  t.mock.timers.tick(2000);
+  await flush();
+  const second = sockets.at(-1)!;
+  second.onopen?.();
+  await flush();
+  assert.deepEqual(second.sent, [{ after: cursor(0) }], "resumes without a new snapshot");
+  assert.equal(asked, before, "not live yet");
+  second.receive({
+    type: "event",
+    cursor: cursor(1),
+    event: { type: "commands_changed", thread: thread.id },
+  });
+  await flush();
+  assert.equal(machine.getState().sync, "live");
+  assert.equal(asked, before + 1);
+  assert.equal(machine.commands.get(place)?.status, "asking");
+  close();
+});
+
 test("a caller giving up is not a lost connection, but revoked access still is", async (t) => {
   const { machine, auth, start } = setup(t);
   const socket = await start();

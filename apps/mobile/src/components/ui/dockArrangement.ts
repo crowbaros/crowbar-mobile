@@ -34,6 +34,36 @@ export function leastCard(fontScale: number) {
 export const hasStatusRoom = (room: number, composer: number) =>
   composer + DOCK_GAP + STATUS_HEIGHT <= room;
 
+/** About six rows. More would hide the conversation that a command is about. */
+const MENU_MOST = 336;
+
+/** Around the rows of the menu, so that a highlight follows the curve of the glass. */
+export const MENU_INSET = 6;
+
+/**
+ * What the menu may take between the composer and the bar, and its gap to the composer. Above a
+ * keyboard on a phone held sideways only `tight` rows fit, with one line each and hardly a gap. When
+ * not even one of those does, there is no menu.
+ */
+export function menuRoom({
+  room,
+  composer,
+  fontScale,
+}: {
+  readonly room: number;
+  /** The height of the whole capsule. */
+  readonly composer: number;
+  readonly fontScale: number;
+}) {
+  const left = room - composer;
+  const height = Math.min(left - 2 * DOCK_GAP, MENU_MOST);
+  if (height >= 40 * fontScale + 12 + 2 * MENU_INSET)
+    return { height, gap: DOCK_GAP, tight: false };
+  const most = left - spacing.xs;
+  if (most < Math.max(44, 22 * fontScale + 12)) return null;
+  return { height: most, gap: spacing.xs, tight: true };
+}
+
 /** Up to this height the dock may take all the room there is, as it must above a keyboard. */
 const ALWAYS = 420;
 const SHARE = 0.7;

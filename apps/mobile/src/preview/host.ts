@@ -12,6 +12,7 @@ import {
   type Thread,
   type Turn,
 } from "@crowbar/contracts";
+import { sampleCommands } from "./commands";
 import {
   directions,
   draft,
@@ -34,6 +35,7 @@ const textPageSize = 16_000;
 const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offline: 1500 };
 /** Below the time that `ios:audit` waits for a screen to settle. */
 const choicesDelay = 300;
+const commandsDelay = 200;
 /** Long enough to leave the sheet and try to send while a change is on its way. */
 const slowChange = 15_000;
 const imageDelay = (image: string) => (image === "slow" ? 8000 : 400);
@@ -102,6 +104,7 @@ export function sampleClient(cache: Cache, scene: Scene, held = false) {
     });
     cache.save(machineId, host.cursor(), host.snapshot(), [], features);
     if (scene === "composer" || scene === "offline") cache.draft(machineId, "thread:thread", draft);
+    if (scene === "commands") cache.draft(machineId, "thread:commands", "/");
     if (scene === "offline") {
       const machine = client.machine(machineId);
       const reconnect = machine.reconnect.bind(machine);
@@ -129,6 +132,7 @@ class SampleHost {
   private refusedSecret = false;
   private refusedChange = false;
   private failedImages = new Set<string>();
+  private commandReads = new Map<string, number>();
 
   constructor(
     private scene: Scene,
@@ -370,6 +374,9 @@ class SampleHost {
     if (request.type === "choices") {
       await new Promise((resolve) => setTimeout(resolve, choicesDelay));
     }
+    if (request.type === "commands") {
+      await new Promise((resolve) => setTimeout(resolve, commandsDelay));
+    }
     if (request.type === "read_image") {
       await new Promise((resolve) => setTimeout(resolve, imageDelay(request.image)));
     }
@@ -400,6 +407,16 @@ class SampleHost {
     return sampleImages[id] ?? sampleImages.map;
   }
 
+  /** `opencode` takes three tries to say what it offers, and `local` never does. */
+  private commands({ thread: id, instance }: Extract<Request, { type: "commands" }>): Reply {
+    const harness = instance ?? this.data.threads.find((t) => t.id === id)?.instance ?? "";
+    const reads = (this.commandReads.get(harness) ?? 0) + 1;
+    this.commandReads.set(harness, reads);
+    const known = harness !== "local" && (harness !== "opencode" || reads > 2);
+    const commands = known ? [...(sampleCommands[harness] ?? [])] : [];
+    return { type: "commands", cursor: this.cursor(), commands, known, more: false };
+  }
+
   private reply(request: Request): Reply {
     const cursor = this.cursor();
     switch (request.type) {
@@ -415,6 +432,8 @@ class SampleHost {
         };
       case "send":
         return this.send(request);
+      case "commands":
+        return this.commands(request);
     }
     if (!("thread" in request)) throw new Error("Unknown sample request");
     const item = this.data.threads.find((t) => t.id === request.thread);

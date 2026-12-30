@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import GameController
 import UIKit
 
 /// The composer's text. It sizes itself to the text, from one line up to `heightLimit`, and then scrolls.
@@ -8,6 +9,8 @@ import UIKit
 /// end dictation or an input method's composition and forget the undo history.
 final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
   let onEdit = EventDispatcher()
+  let onCaret = EventDispatcher()
+  let onMenuKey = EventDispatcher()
   let onEditorFocus = EventDispatcher()
   let onEditorBlur = EventDispatcher()
   let onEditorSubmit = EventDispatcher()
@@ -19,6 +22,13 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
   private let placeholderLabel = UILabel()
   private var edits = 0
   private var height: CGFloat = 0
+  private var reported: Caret?
+  private var caretWaits = false
+
+  private struct Caret: Equatable {
+    let at: Int
+    let count: Int
+  }
 
   var text = ""
   var editCount = 0
@@ -31,8 +41,15 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
   }
   var caretColor: UIColor = .tintColor { didSet { textView.tintColor = caretColor } }
   var textColor: UIColor = .label { didSet { if textColor != oldValue { restyle() } } }
-  var editable = true { didSet { textView.isEditable = editable } }
+  var editable = true {
+    didSet {
+      guard editable != oldValue else { return }
+      textView.isEditable = editable
+      reportCaret()
+    }
+  }
   var returnSubmits = false { didSet { textView.returnSubmits = returnSubmits } }
+  var menuKeys: [String] = [] { didSet { textView.menuKeys = Set(menuKeys) } }
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -42,6 +59,9 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
     textView.textContainer.lineFragmentPadding = 0
     textView.contentInsetAdjustmentBehavior = .never
     textView.onSubmit = { [weak self] in self?.onEditorSubmit() }
+    textView.onMenuKey = { [weak self] key in self?.onMenuKey(["key": key]) }
+    // The framework finds keyboards only from its first use on.
+    _ = hasHardwareKeyboard
     // A nearby bar's scroll edge effect would draw over the text.
     for edge in [
       textView.topEdgeEffect, textView.leftEdgeEffect, textView.bottomEdgeEffect,
@@ -74,6 +94,9 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
     // Until then UIKit measures the text without the empty line after a final line break.
     textView.layoutIfNeeded()
     changed()
+    // The count stays the same, so what was reported can look the same and mean the old text.
+    reported = nil
+    reportCaret()
   }
 
   private var attributes: [NSAttributedString.Key: Any] {
@@ -149,10 +172,56 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
   func textViewDidChange(_ textView: UITextView) {
     edits += 1
     changed()
-    onEdit(["text": textView.text ?? "", "count": edits])
+    let now = Caret(at: caret, count: edits)
+    reported = now
+    onEdit([
+      "text": textView.text ?? "", "count": edits, "caret": now.at,
+      "hardware": hasHardwareKeyboard,
+    ])
   }
 
-  func textViewDidBeginEditing(_ textView: UITextView) { onEditorFocus() }
+  func textViewDidChangeSelection(_ textView: UITextView) { reportCaret() }
+
+  /// UTF-16 units from the start, or -1 without a single place where typing would go on.
+  private var caret: Int {
+    let selection = textView.selectedRange
+    let types = textView.isFirstResponder && textView.isEditable
+    return types && textView.markedTextRange == nil && selection.length == 0
+      ? selection.location : -1
+  }
+
+  private var hasHardwareKeyboard: Bool { GCKeyboard.coalesced != nil }
+
+  /// Waits, because UIKit moves the caret before it tells of the edit that moved it, and `onEdit`
+  /// brings that one along with the text.
+  private func reportCaret() {
+    guard !caretWaits else { return }
+    caretWaits = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      caretWaits = false
+      let now = Caret(at: caret, count: edits)
+      guard now != reported else { return }
+      reported = now
+      onCaret(["count": edits, "caret": now.at, "hardware": hasHardwareKeyboard])
+    }
+  }
+
+  /// Types over a range of the text that `count` stands for. Going through UIKit's own typing keeps
+  /// undo, focus and the caret, which setting the text would lose.
+  func replaceText(from: Int, to: Int, with text: String, count: Int) {
+    guard editable, count == edits, textView.markedTextRange == nil,
+      0 <= from, from <= to, to <= textView.textStorage.length
+    else { return }
+    textView.selectedRange = NSRange(location: from, length: to - from)
+    textView.insertText(text)
+  }
+
+  func textViewDidBeginEditing(_ textView: UITextView) {
+    onEditorFocus()
+    reported = nil
+    reportCaret()
+  }
 
   func textViewDidEndEditing(_ textView: UITextView) { onEditorBlur() }
 }

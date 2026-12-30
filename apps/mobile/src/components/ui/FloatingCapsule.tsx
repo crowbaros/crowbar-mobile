@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { radius, spacing, typography, useTheme } from "../../design/tokens";
 import { useReduceMotion } from "./accessibility";
+import { useDockCovered } from "./ComposerDock";
 import { GLASS_MS, GlassGroup, GlassSurface } from "./Glass";
 import { SFSymbol } from "./NativeControls";
 import { Shimmer } from "./Output";
@@ -58,6 +59,7 @@ export function FloatingCapsule({
   readonly ownRow?: boolean;
 }) {
   const still = useReduceMotion();
+  const covered = useDockCovered();
   // `capsule` and `button` are what is on screen. Each outlasts what it is for until it has faded.
   const [capsule, setCapsule] = useState(status);
   const [width, setWidth] = useState(0);
@@ -77,7 +79,8 @@ export function FloatingCapsule({
   return (
     <View
       pointerEvents="box-none"
-      style={[capsuleStyles.row, !status && !ownRow && capsuleStyles.overContent]}
+      {...covered}
+      style={[capsuleStyles.row, !status && !ownRow && capsuleStyles.overContent, covered.style]}
     >
       <GlassGroup reach={GAP} style={capsuleStyles.group}>
         {button ? (

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   Keyboard,
   StyleSheet,
@@ -12,8 +12,15 @@ import { requireNativeView } from "expo";
 import { spacing, typography, useTheme } from "../../design/tokens";
 import { ComposerAction, type ComposerActionState } from "./ComposerAction";
 import { ComposerChip, type ComposerChipState } from "./ComposerChip";
-import { ComposerInput } from "./ComposerInput";
-import { useDockRoom } from "./ComposerDock";
+import {
+  ComposerInput,
+  type Caret,
+  type ComposerInputHandle,
+  type MenuKey,
+  type Replacement,
+} from "./ComposerInput";
+import { ComposerMenu, type ComposerMenuState } from "./ComposerMenu";
+import { DockCoverContext, useDockRoom } from "./ComposerDock";
 import {
   ACTION_SIZE,
   alwaysStacked,
@@ -21,9 +28,11 @@ import {
   formInRoom,
   type ComposerForm,
 } from "./composerForm";
+import { menuRoom } from "./dockArrangement";
 import { GlassSurface } from "./Glass";
 import { hasNativeUI } from "./NativeControls";
 import { Notice } from "./primitives";
+import { ComposerFocusContext } from "./PromptDock";
 
 /** The line height of `ComposerInput`, and the space it leaves above and below its text. */
 const TEXT_LINE = 20;
@@ -81,6 +90,17 @@ function Capsule({
   );
 }
 
+/** What completes the word at the caret. A `Replacement` it gives goes into the text. */
+export interface ComposerCompletion {
+  readonly menu: ComposerMenuState | null;
+  readonly onCaret: (caret: Caret | null) => void;
+  readonly onKey: (key: MenuKey) => Replacement | null;
+  readonly onPick: (id: string) => Replacement | null;
+  readonly onClose: () => void;
+  /** Whether a menu would fit now. Without room there is nothing to ask the host for, or to say. */
+  readonly onRoom: (fits: boolean) => void;
+}
+
 export function ComposerBar({
   value,
   onChangeText,
@@ -94,6 +114,7 @@ export function ComposerBar({
   onAction,
   onSubmit,
   error,
+  completion,
 }: {
   readonly value: string;
   readonly onChangeText: (text: string) => void;
@@ -109,10 +130,45 @@ export function ComposerBar({
   /** A hardware keyboard sends. The draft may be newer than the one this was rendered with. */
   readonly onSubmit: () => void;
   readonly error?: string;
+  readonly completion?: ComposerCompletion;
 }) {
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
-  const room = useDockRoom() - 2 * CAPSULE_PADDING;
+  const dockRoom = useDockRoom();
+  const room = dockRoom - 2 * CAPSULE_PADDING;
+  const input = useRef<ComposerInputHandle>(null);
+  const { cover } = useContext(DockCoverContext);
+  const [height, setHeight] = useState(0);
+  const { above } = useContext(ComposerFocusContext);
+  const place =
+    height > 0 && above !== null
+      ? menuRoom({ room: dockRoom, composer: height + above, fontScale })
+      : null;
+  const menu = place && completion?.menu;
+  const covers = Boolean(menu) && above === 0;
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tell the dock, which lays out what the menu lies over
+  useLayoutEffect(() => {
+    if (!covers) return;
+    cover(true);
+    return () => cover(false);
+  }, [covers, cover]);
+
+  const fits = place !== null;
+  const onRoom = completion?.onRoom;
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tell whoever asks the host whether what was laid out leaves room
+  useLayoutEffect(() => onRoom?.(fits), [onRoom, fits]);
+
+  function apply(edit: Replacement | null | undefined) {
+    if (edit) input.current?.replace(edit);
+  }
+
+  /** What the person sends is settled, and how that goes shows where the menu was. */
+  function send(run: () => void) {
+    completion?.onClose();
+    run();
+  }
+
   const [focused, setFocused] = useState(false);
   const [row, setRow] = useState(0);
   const [chipSize, setChipSize] = useState({ width: 0, height: ACTION_SIZE });
@@ -150,7 +206,15 @@ export function ComposerBar({
   const hint = hinted ? hintHeight : 0;
   const compact = shown === "compact";
   return (
-    <View style={composerStyles.wrapper}>
+    <View
+      collapsable={false}
+      pointerEvents="box-none"
+      // Around the text as well, where VoiceOver usually is while the menu is open. Without a menu
+      // the gesture has to go on to the screen, which it leaves.
+      onAccessibilityEscape={menu ? completion?.onClose : undefined}
+      onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
+      style={composerStyles.wrapper}
+    >
       {error ? <Notice text={error} tone="error" /> : null}
       <View accessibilityElementsHidden pointerEvents="none" style={composerStyles.ruler}>
         <Text
@@ -230,6 +294,10 @@ export function ComposerBar({
           }
         >
           <ComposerInput
+            ref={input}
+            menuKeys={menu?.keys}
+            onCaret={completion?.onCaret}
+            onMenuKey={(key) => apply(completion?.onKey(key))}
             label={inputLabel}
             placeholder={placeholder}
             editable={editable}
@@ -241,16 +309,24 @@ export function ComposerBar({
               onFocus?.();
             }}
             onBlur={() => setFocused(false)}
-            onSubmit={onSubmit}
+            onSubmit={() => send(onSubmit)}
           />
         </View>
         <View
           collapsable={false}
           style={[composerStyles.trailing, { height: compact ? line : toolbar }]}
         >
-          <ComposerAction state={action} onAction={onAction} />
+          <ComposerAction state={action} onAction={(id) => send(() => onAction(id))} />
         </View>
       </Capsule>
+      {menu && place && completion ? (
+        <ComposerMenu
+          menu={menu}
+          {...place}
+          gap={place.gap + (above ?? 0)}
+          onPick={(id) => apply(completion.onPick(id))}
+        />
+      ) : null}
     </View>
   );
 }

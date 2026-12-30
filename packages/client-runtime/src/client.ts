@@ -10,6 +10,7 @@ import {
   type Request,
   type Snapshot,
   type Target,
+  type Thread,
 } from "@crowbar/contracts";
 import {
   AuthError,
@@ -20,6 +21,7 @@ import {
   type Registration,
 } from "./auth.ts";
 import type { Cache } from "./cache.ts";
+import { CommandCatalog } from "./commands.ts";
 import { RefusedError } from "./errors.ts";
 import {
   newThreadChoices,
@@ -134,6 +136,10 @@ export function backoff(attempt: number, random = Math.random()) {
 }
 
 export class MachineClient {
+  readonly commands = new CommandCatalog({
+    live: () => this.state.sync === "live" && this.state.registration.features.includes("commands"),
+    request: (request) => this.request(request),
+  });
   private state: MachineState;
   private listeners = new Set<Listener>();
   private active = false;
@@ -407,6 +413,7 @@ export class MachineClient {
     this.generation++;
     this.attempt?.abort();
     this.invalidateReads();
+    this.commands.forget();
     this.target = undefined;
     clearTimeout(this.retry);
     clearTimeout(this.deadline);
@@ -558,7 +565,8 @@ export class MachineClient {
       });
   }
 
-  private live() {
+  /** Also runs on every heartbeat, which changes nothing about what is known. */
+  private live(anew = this.state.sync !== "live") {
     this.flush();
     clearTimeout(this.deadline);
     clearTimeout(this.heartbeat);
@@ -567,6 +575,7 @@ export class MachineClient {
     const generation = this.generation;
     this.heartbeat = setTimeout(() => this.probe(generation), 30_000);
     this.update({ sync: "live", liveGeneration: generation });
+    if (anew) this.commands.startOver();
   }
 
   flush() {
@@ -654,7 +663,7 @@ export class MachineClient {
         this.bridged.clear();
       }
       this.save(snapshot, cursor, this.state.snapshotVersion + (unchanged ? 0 : 1));
-      this.live();
+      this.live(true);
       return;
     }
     if (this.awaitingSnapshot) return;
@@ -687,6 +696,7 @@ export class MachineClient {
       this.offline = this.offline.filter((turn) => !event.removed.includes(turn.thread));
       for (const thread of event.removed) this.bridged.delete(thread);
     }
+    const { threads } = this.state.snapshot;
     if (event.type !== "projects" && event.type !== "threads") {
       this.checkpoint ??= setTimeout(() => this.flush(), 350);
       this.update({
@@ -699,7 +709,23 @@ export class MachineClient {
         }),
       });
     } else this.save(snapshot, cursor);
+    if (event.type === "threads") this.followCommands(threads, event);
+    if (event.type === "commands_changed") this.commands.changed(event.thread);
     if (this.target && reached(cursor, this.target)) this.live();
+  }
+
+  /** A thread's commands come from its harness and its project's folder. */
+  private followCommands(
+    before: readonly Thread[],
+    event: { threads: Thread[]; removed: string[] },
+  ) {
+    for (const thread of event.removed) this.commands.forget(thread);
+    for (const { id, instance, project } of event.threads) {
+      const old = before.find((thread) => thread.id === id);
+      if (!old || (old.instance === instance && old.project === project)) continue;
+      this.commands.forget(id);
+      this.commands.askAgain(id);
+    }
   }
 
   async request(request: Request, signal?: AbortSignal): Promise<Reply> {

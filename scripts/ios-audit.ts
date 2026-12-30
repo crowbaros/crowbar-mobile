@@ -24,6 +24,7 @@ import {
   renderDiffReport,
   renderMarkdownReport,
   wasCaptured,
+  withoutKeyboard,
   withoutScrollClipped,
   type AuditCapture,
   type ScreenDiff,
@@ -37,6 +38,10 @@ const VALID_THEMES = new Set(["light", "dark"]);
 const SHEETS: Record<string, Sheet> = {
   settings: { title: "Settings", control: "Sample desktop, https://desktop.example.org" },
   model: { title: "Model and access", control: "Codex, in use" },
+};
+/** What a link can't do. The scene has to be up before these and still be up after them. */
+const STEPS: Record<string, { readonly press: readonly RegExp[]; readonly until: string }> = {
+  commands: { press: [/^Reply$/], until: "/compact" },
 };
 const ORIENTATIONS: Record<string, string> = { portrait: "portrait", landscape: "landscape-left" };
 
@@ -109,7 +114,7 @@ async function captureScreen(input: {
   const raw = takeSnapshot(input.bin, input.forwarded, "--raw");
   // It must not have become something else in the meantime, such as offline.
   input.expect(raw);
-  const { findings, clippedByScrolling } = withoutScrollClipped(found, raw);
+  const { findings, clippedByScrolling } = withoutScrollClipped(withoutKeyboard(found, raw), raw);
   const capture: AuditCapture = {
     screen: input.screen,
     viewport: snapshot.viewport,
@@ -131,6 +136,17 @@ async function captureScreen(input: {
   return capture;
 }
 
+function pressLabel(bin: string, forwarded: string[], label: RegExp) {
+  const node = takeSnapshot(bin, forwarded).nodes.find((n) => n.ref && label.test(n.label ?? ""));
+  if (!node?.ref) throw new Error(`Found nothing to press for ${label}.`);
+  runAgentDevice(bin, ["press", `@${node.ref.replace(/^@/, "")}`, "--settle"], forwarded);
+}
+
+function assertShows(snapshot: Snapshot, start: string) {
+  if (!snapshot.nodes.some((node) => node.label?.startsWith(start)))
+    throw new Error(`Expected "${start}" on screen.`);
+}
+
 /** A scene that fails is a failure in the report, and the next one still gets its turn. */
 async function captureScene(input: {
   bin: string;
@@ -143,6 +159,7 @@ async function captureScene(input: {
 }): Promise<AuditCapture> {
   const { bin, forwarded, scene, theme, screen, outDir, orientation } = input;
   const sheet = SHEETS[scene];
+  const steps = STEPS[scene];
   function show(name: string) {
     // Held, because a turn that keeps writing never settles.
     const url = `crowbar-dev://preview/${name}/${theme}/held`;
@@ -158,6 +175,11 @@ async function captureScene(input: {
     }
     show(scene);
     if (sheet) runAgentDevice(bin, ["wait", "text", sheet.control, "10000"], forwarded);
+    if (steps) {
+      assertPreviewSceneLoaded(takeSnapshot(bin, forwarded), scene, theme, true);
+      for (const label of steps.press) pressLabel(bin, forwarded, label);
+      runAgentDevice(bin, ["wait", "text", steps.until, "10000"], forwarded);
+    }
     return await captureScreen({
       bin,
       forwarded,
@@ -166,6 +188,7 @@ async function captureScene(input: {
       expect(snapshot) {
         if (sheet) assertPreviewSheetLoaded(snapshot, sheet);
         else assertPreviewSceneLoaded(snapshot, scene, theme, true);
+        if (steps) assertShows(snapshot, steps.until);
         if (scene === "reconnecting") assertConnecting(snapshot);
         if (orientation) assertOrientation(snapshot, orientation);
       },

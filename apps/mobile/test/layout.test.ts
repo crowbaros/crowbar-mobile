@@ -4,6 +4,7 @@ import { setImmediate as flush } from "node:timers/promises";
 import type { MachineClient } from "@crowbar/client-runtime";
 import type { ChangedFile, Reply, Request, Snapshot, Thread } from "@crowbar/contracts";
 import { createClipboard } from "../src/components/ui/clipboard.ts";
+import { menuRoom } from "../src/components/ui/dockArrangement.ts";
 import { createExpansion } from "../src/features/expansion.ts";
 import {
   createOutputStore,
@@ -361,6 +362,20 @@ test("router state helpers detect active thread, modal presence, and normalize t
   assert.deepEqual(resetNewToThread([root, threadA, draft], "t-9")?.routes, [root, sent]);
   assert.deepEqual(resetNewToThread([root, draft, pair], "t-9")?.routes, [root, sent, pair]);
   assert.equal(resetNewToThread([root, threadA], "t-9"), null);
+});
+
+test("the command menu fits between the composer and the bar, or stays away", () => {
+  for (const fontScale of [0.8, 1, 1.4, 3.1]) {
+    for (let room = 40; room <= 900; room += 5) {
+      for (const composer of [52, 104, 180]) {
+        const place = menuRoom({ room, composer, fontScale });
+        if (!place) continue;
+        const { height, gap, tight } = place;
+        assert.ok(gap > 0 && height + gap + composer <= room);
+        assert.ok(height >= 44 && height >= (tight ? 22 : 40) * fontScale, "a whole row");
+      }
+    }
+  }
 });
 
 test("wide layouts fill the detail pane in the order the list shows", () => {

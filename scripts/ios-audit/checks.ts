@@ -161,10 +161,22 @@ function ancestors(node: SnapshotNode, snapshot: Snapshot): SnapshotNode[] {
   return chain;
 }
 
+const isKeyboard = ({ kind, type }: SnapshotNode) => kind === "keyboard" || type === "Keyboard";
+
 function isKeyboardKey(node: SnapshotNode, snapshot: Snapshot): boolean {
   if (node.keyboardOwned === true) return true;
   if (node.kind === "key" || node.type === "Key") return true;
-  return ancestors(node, snapshot).some((p) => p.kind === "keyboard" || p.type === "Keyboard");
+  const within = [node, ...ancestors(node, snapshot)];
+  if (within.some(isKeyboard)) return true;
+  // The bar on top of the keyboard is beside it, in what both have to themselves: a window, or in a
+  // raw snapshot an application within the app.
+  const own = within.find(
+    ({ kind, parentIndex }) =>
+      kind === "window" || (kind === "application" && parentIndex !== undefined),
+  );
+  return snapshot.nodes.some(
+    (other) => isKeyboard(other) && own && ancestors(other, snapshot).includes(own),
+  );
 }
 
 function isInteractiveCandidate(node: SnapshotNode, snapshot: Snapshot): boolean {
@@ -209,6 +221,20 @@ function sameRect(a: Rect, b: Rect): boolean {
   return (["x", "y", "width", "height"] as const).every((k) => Math.abs(a[k] - b[k]) <= 1);
 }
 
+/**
+ * Leaves out what is wrong with iOS's own keyboard. A finding names no owner, so it has to be about
+ * exactly a piece of the keyboard, and not about a control of the app in the same place.
+ */
+export function withoutKeyboard(findings: readonly AuditFinding[], raw: Snapshot) {
+  const keyboard = raw.nodes.filter((node) => node.rect && isKeyboardKey(node, raw));
+  const app = raw.nodes.filter((node) => isInteractiveCandidate(node, raw));
+  return findings.filter(({ rect, label }) => {
+    const isAbout = (node: SnapshotNode) =>
+      rect !== undefined && sameRect(node.rect!, rect) && (!label || node.label === label);
+    return !keyboard.some(isAbout) || app.some(isAbout);
+  });
+}
+
 function shortSide(rect: Rect): number {
   return Math.min(rect.width, rect.height);
 }
@@ -235,9 +261,27 @@ export function withoutScrollClipped(findings: readonly AuditFinding[], raw: Sna
   return { findings: findings.filter((f) => !clipped.includes(f)), clippedByScrolling: clipped };
 }
 
+/** All that the keyboard covers, with the bar on top of the keys. */
 export function keyboardRect(snapshot: Snapshot): Rect | undefined {
-  if (snapshot.keyboard?.rect) return snapshot.keyboard.rect;
-  return snapshot.nodes.find((node) => node.type === "Keyboard" || node.kind === "keyboard")?.rect;
+  const pieces = snapshot.nodes.flatMap((node) =>
+    // Around its pieces is the keyboard's window, as large as the screen.
+    node.rect &&
+    area(node.rect) > 0 &&
+    node.rect.height < snapshot.viewport.height * 0.9 &&
+    isKeyboardKey(node, snapshot)
+      ? [node.rect]
+      : [],
+  );
+  if (snapshot.keyboard?.rect) pieces.push(snapshot.keyboard.rect);
+  if (pieces.length === 0) return undefined;
+  const x = Math.min(...pieces.map((r) => r.x));
+  const y = Math.min(...pieces.map((r) => r.y));
+  return {
+    x,
+    y,
+    width: Math.max(...pieces.map((r) => r.x + r.width)) - x,
+    height: Math.max(...pieces.map((r) => r.y + r.height)) - y,
+  };
 }
 
 function isNativeSwitchNoise(node: SnapshotNode): boolean {

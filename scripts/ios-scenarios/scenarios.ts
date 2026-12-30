@@ -195,16 +195,18 @@ function assertHeld(before: number, snapshot: Snapshot, pattern: RegExp, context
   }
 }
 
-/** How wide the scroll area around this turn is. */
-function widthAround(snapshot: Snapshot, pattern: RegExp, context: string): number {
+/** The scroll area around this. */
+function areaAround(snapshot: Snapshot, pattern: RegExp, context: string) {
   let node: SnapshotNode | undefined = findNode(snapshot, pattern);
   while (node && node.kind !== "scroll-area") {
     const parent: number | undefined = node.parentIndex;
     node = snapshot.nodes.find(({ index }) => index === parent);
   }
   if (!node?.rect) throw new Error(`Expected a scroll area around ${pattern} (${context})`);
-  return node.rect.width;
+  return node.rect;
 }
+
+const widthAround = (...where: Parameters<typeof areaAround>) => areaAround(...where).width;
 
 /** Loads one page of Earlier turns from the top of the list, and checks `anchor` stays put. */
 function pageEarlierTurns(
@@ -434,6 +436,40 @@ export const scenarios: readonly Scenario[] = [
       const gap = (suggestions?.y ?? kb.y) - (sendBtn.rect.y + sendBtn.rect.height);
       if (gap < 0 || gap > COMPOSER_PADDING) {
         throw new Error(`Expected the composer to rest on the software keyboard, found ${gap}pt`);
+      }
+    },
+  },
+  {
+    id: "commands-autocomplete",
+    summary: "Filter the harness's commands above the composer and pick one into the draft",
+    run(driver) {
+      for (const theme of ["light", "dark"] as const) {
+        const resting = openAndVerifyPreview(driver, "commands", theme, "Send");
+        assertTextAbsent(resting, /^\/compact/, "commands-resting");
+        driver.press(findRef(resting, /^Reply$/, isEditableNode));
+        driver.waitForText("/compact", 10_000);
+        const open = snapshotInPreview(driver, "commands", theme);
+        assertCleanLayout(open, "commands-open");
+        const menu = areaAround(open, /^\/compact/, "commands-open");
+        const field = findNode(open, /^Reply$|^\/$/, isEditableNode).rect;
+        const bar = open.nodes.find((n) => n.kind === "navigation-bar")?.rect;
+        if (!field || !bar) throw new Error("Expected the composer and the bar (commands-open)");
+        if (menu.y + menu.height > field.y || menu.y < bar.y + bar.height) {
+          throw new Error("Expected the menu between the bar and the composer (commands-open)");
+        }
+
+        driver.fill(findRef(open, /^Reply$|^\/$/, isEditableNode), "/rel");
+        driver.waitForAbsent('label="/compact, Summarize the conversation to free up context"');
+        const filtered = snapshotInPreview(driver, "commands", theme);
+        assertCleanLayout(filtered, "commands-filtered");
+        driver.press(findRef(filtered, /^\$release-notes/, (n) => n.kind === "button"));
+        const picked = snapshotInPreview(driver, "commands", theme);
+        assertEditableValue(picked, /^(Reply|\$release-notes.*)$/, /^\$release-notes $/, "picked");
+        if (picked.nodes.some((n) => n.kind === "button" && /^[/$]/.test(n.label ?? ""))) {
+          throw new Error("Expected the menu to go with the pick (commands-picked)");
+        }
+        if (!keyboardRect(picked))
+          throw new Error("Expected the keyboard to stay (commands-picked)");
       }
     },
   },
