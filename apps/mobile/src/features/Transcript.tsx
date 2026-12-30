@@ -275,6 +275,11 @@ function Turns({
     return { ...state, ids, visible, spare, fits: spare >= -1, top: state.sizes.get(TOP) ?? 0 };
   }
 
+  function firstOnScreen() {
+    const state = list.current?.getState();
+    return (state?.data as readonly string[] | undefined)?.slice(state?.start).find(isTurn);
+  }
+
   /** Keeps the held turn where it is, whatever grows around it, until the next scroll. */
   function anchorTurn() {
     if (held.current) list.current?.anchorVisibleContent({ key: held.current.turn });
@@ -339,7 +344,7 @@ function Turns({
       // The list counts what is covered as part of its content.
       const below = state.contentLength - Math.max(0, state.scroll) - state.scrollLength;
       onReadingBack(!state.isFollowingEnd && below > AWAY_DISTANCE);
-      onPlace((state.data as readonly string[]).slice(state.start).find(isTurn));
+      onPlace(firstOnScreen());
       setFollowsEnd(state.isFollowingEnd);
     });
   }
@@ -421,7 +426,7 @@ function Turns({
     });
   }
 
-  /** After the content changed size, `lostTurns` if that was because turns are gone after a reconnect. */
+  /** After the content changed size, `lostTurns` if turns above the reader are gone after a reconnect. */
   function settle(lostTurns: boolean) {
     const state = measure();
     if (!state) return;
@@ -564,7 +569,11 @@ function Turns({
               }}
               onScroll={showPosition}
               onContentSizeChange={() => {
-                const lostTurns = drawn.current.some((turn) => !turnIds.includes(turn));
+                // Turns that went below the reader move nothing.
+                const reader = drawn.current.indexOf(firstOnScreen() ?? "");
+                const lostTurns = drawn.current
+                  .slice(0, reader < 0 ? undefined : reader)
+                  .some((turn) => !turnIds.includes(turn));
                 drawn.current = turnIds;
                 requestAnimationFrame(() => settle(lostTurns));
               }}

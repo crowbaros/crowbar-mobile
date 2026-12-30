@@ -51,7 +51,11 @@ export function useLanding(
   return {
     at,
     reading: open !== undefined && !miss && !away,
-    problem: open && (away && miss?.problem !== "gone" ? "away" : miss?.problem),
+    problem: !open
+      ? undefined
+      : away && miss?.problem !== "gone"
+        ? ("away" as const)
+        : miss?.problem,
     retry: () => setMissed(undefined),
     /** The reader went on in the transcript they were shown instead, so nothing may take them from there. */
     giveUp: () => {
