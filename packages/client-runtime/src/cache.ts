@@ -51,7 +51,8 @@ export class Cache {
       ...Machine.parse({ id, name }),
       origin,
       scopes: V1Scopes.parse(JSON.parse(scopes)),
-      features: Feature.array().parse(JSON.parse(features)),
+      // Agreed anew on every connection. A newer app may have saved names this one lacks.
+      features: Feature.array().catch([]).parse(JSON.parse(features)),
     }));
   }
 

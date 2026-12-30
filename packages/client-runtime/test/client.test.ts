@@ -195,6 +195,8 @@ test("a cache from before features keeps its machines and drafts", (t) => {
     assert.deepEqual(cache.load(id).cursor, cursor(4));
     assert.deepEqual(cache.load(id).features, []);
   }
+  db.prepare("UPDATE machines SET features=?").run('["diffs","from-a-newer-app"]');
+  assert.equal(new Cache(sqlite).list()[0].name, name);
 });
 
 test("only the next sequence in this epoch follows, through the full u64 range", () => {
