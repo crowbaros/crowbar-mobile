@@ -62,7 +62,7 @@ Some findings stay in the report and need no fix, because iOS draws or measures 
 - The contrast of the system's search field, whose glass the audit can't see through.
 - Links within a sentence, which are as high as their line.
 
-If most messages, code lines or `Toggle sidebar` turn up as findings at once, look at `warnings` in `snapshot --json`. After a very long screen such as `changes-long`, `agent-device` can give up its simulator reader until the app is relaunched (`circuit-disabled`), and XCTest, which it reads with instead, lists plain text as controls. Relaunch the app and repeat the sweep. The unfolded iPhone Duo is always read by XCTest.
+If most messages, code lines or `Toggle sidebar` turn up as findings at once, look at `warnings` in `snapshot --json`. After a very long screen such as `changes-long`, `agent-device` can give up its simulator reader until the app is relaunched (`circuit-disabled`), and XCTest, which it reads with instead, lists plain text as controls. Relaunch the app and repeat the sweep. The unfolded iPhone Duo is always read by XCTest, which can’t read `changes-long` at all: look at that one yourself.
 
 Use dummy text only. Samples are held in a separate in-memory database and reset on a new scene or reload. Sends and decisions are local simulations. Pairing is disabled. Use a [physical phone](verification.md) for Secure Enclave signing, camera scans and real network checks.
 

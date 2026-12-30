@@ -159,6 +159,12 @@ function withDrawnBarButtons(snapshot: Snapshot): Snapshot {
   };
 }
 
+/** The press has landed before the control shows it, so this waits, unlike `assertSelected`. */
+function chooseSegment(driver: ScenarioDriver, snapshot: Snapshot, name: string): void {
+  driver.press(findRef(snapshot, new RegExp(`^(?:✓\\s*)?${name}$`)));
+  driver.waitForSelector(`label="${name}" selected=true || label="✓ ${name}"`, 10_000);
+}
+
 function assertCleanLayout(snapshot: Snapshot, context: string): void {
   const failures = evaluateLayout(withDrawnBarButtons(snapshot), APP_ID).filter((c) => !c.pass);
   if (failures.length > 0) {
@@ -440,12 +446,12 @@ export const scenarios: readonly Scenario[] = [
       assertCleanLayout(before, "threads-current");
       assertSelected(before, /Current/, "threads-current");
 
-      driver.press(findRef(before, /Archived/));
+      chooseSegment(driver, before, "Archived");
       const archived = snapshotInPreview(driver, "threads", "light");
       assertCleanLayout(archived, "threads-archived");
       assertSelected(archived, /Archived/, "threads-archived");
 
-      driver.press(findRef(archived, /Current/));
+      chooseSegment(driver, archived, "Current");
       const restored = snapshotInPreview(driver, "threads", "light");
       assertCleanLayout(restored, "threads-current-again");
       assertSelected(restored, /Current/, "threads-current-again");
@@ -456,7 +462,7 @@ export const scenarios: readonly Scenario[] = [
       assertTextPresent(matched, /Choose a map style/, "threads-search-match");
       assertTextAbsent(matched, /Compare two walking routes/, "threads-search-match");
 
-      driver.press(findRef(matched, /Archived/));
+      chooseSegment(driver, matched, "Archived");
       driver.waitForText("No results", 10_000);
       const none = snapshotInPreview(driver, "threads", "light");
       assertSelected(none, /Archived/, "threads-search-no-results");
@@ -758,7 +764,7 @@ export const scenarios: readonly Scenario[] = [
       assertCleanLayout(light, "catalog-light");
       assertSelected(light, /^(?:✓\s*)?Light$/, "catalog-light");
 
-      driver.press(findRef(light, /^(?:✓\s*)?Dark$/));
+      chooseSegment(driver, light, "Dark");
       const toggled = snapshotInPreview(driver, "catalog", "light");
       assertCleanLayout(toggled, "catalog-toggled-dark");
       assertSelected(toggled, /^(?:✓\s*)?Dark$/, "catalog-toggled-dark");
@@ -793,7 +799,7 @@ export const scenarios: readonly Scenario[] = [
     id: "activity-take-back",
     summary: "Take back one queued message, while the other one, the commands and the turn go on",
     run(driver) {
-      const taken = /^Then add the new photos\.$/;
+      const taken = /^Then add the new photos\./;
       const other = /^After that, translate the guide into Spanish/;
       for (const theme of ["light", "dark"] as const) {
         const running = openAndVerifyPreview(driver, "background", theme, "Stop turn");
@@ -803,10 +809,11 @@ export const scenarios: readonly Scenario[] = [
         assertCleanLayout(listed, "take-back-listed");
         assertTextPresent(listed, other, "take-back-listed");
 
-        swipeRowLeft(driver, findNode(listed, taken), "reveal");
+        const row = findNode(listed, taken);
+        swipeRowLeft(driver, row, "reveal");
         driver.waitForSelector('label="Take back"', 10_000);
         driver.press(findRef(driver.snapshot(), /^Take back$/));
-        driver.waitForAbsent('label="Then add the new photos."', 10_000);
+        driver.waitForAbsent(rowSelector(row), 10_000);
         const left = driver.snapshot();
         assertCleanLayout(left, "take-back-left");
         findNode(left, other);
