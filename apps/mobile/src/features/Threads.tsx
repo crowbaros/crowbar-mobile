@@ -1,20 +1,13 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { AppState, View } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { hasDraft, type MachineClient } from "@crowbar/client-runtime";
 import type { Snapshot } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
-import { Button, ComposerDock, Copy, KeyboardPage, Notice, styles } from "../components/ui";
+import { Button, Copy, styles } from "../components/ui";
 import { promptForText } from "../layout/platform";
-import {
-  ConnectionTitle,
-  StorageNotice,
-  useAccess,
-  useAction,
-  useLatestTurn,
-  useMachineValue,
-} from "../layout/session";
+import { ConnectionTitle, useAccess, useAction, useMachineValue } from "../layout/session";
 import { Inspector, useWorkspaceLayout } from "../layout/workspace";
 import {
   leaveThread,
@@ -29,23 +22,13 @@ import { matchTarget } from "../router/match";
 import { headerActions, headerMenu, sidebarToggle } from "../router/headerItems";
 import type { Screen } from "../router/routes";
 import { useAutoSelect, useThreadExit } from "./autoSelect";
-import { seenForOpenThread } from "./content";
-import { ForkProvider } from "./forking";
+import { Conversation } from "./Conversation";
 import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
 import { knownReply } from "./latestReply";
-import { MissedNotice } from "./MissedNotice";
-import { Prompts } from "./Prompts";
-import { QuoteProvider } from "./quoting";
-import { RecoveryProvider } from "./recovery";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
-import { RunCapsule } from "./RunCapsule";
-import { useStops } from "./stops";
-import { ForkOrigin, ThreadEnding, ThreadProblem } from "./ThreadActionNotice";
 import { useThreadActions, useThreadMenu } from "./threadActions";
-import { ThreadComposer } from "./ThreadComposer";
 import { followGone, unlessGone } from "./threadGone";
 import { choiceOf } from "./threadMenu";
-import { Transcript, type TranscriptHandle } from "./Transcript";
 
 export function Threads({ navigation, route }: Screen<"Threads">) {
   const { live, operate, transport } = useAccess();
@@ -162,24 +145,16 @@ function forkOpener(
 
 export function Thread({ navigation, route }: Screen<"Thread">) {
   const { id, auto, match } = route.params;
-  const { machine, live, operate, transport } = useAccess();
+  const { machine } = useAccess();
   const { metrics, sidebarOpen, toggleSidebar, closeInspectorAndRun } = useWorkspaceLayout();
   const threadExit = useThreadExit();
   const [inspected, setInspected] = useInspected();
   const theme = useTheme();
   const thread = useMachineValue((state) => state.snapshot.threads.find((t) => t.id === id));
-  const latest = useLatestTurn(id);
-  const { stops } = useStops();
   const action = useAction();
-  const { run, busy, error } = action;
-  const transcript = useRef<TranscriptHandle>(null);
-  const [readingBack, setReadingBack] = useState(false);
+  const { run, busy } = action;
   const suppressSeenRef = useRef(false);
   const focused = useIsFocused();
-  const [foreground, setForeground] = useState(AppState.currentState === "active");
-  const [seenError, setSeenError] = useState("");
-  const visibleSeenError = thread?.unread === false ? "" : seenError;
-  const [shouldMarkSeen] = useState(seenForOpenThread);
 
   function engage() {
     if (auto) navigation.setParams({ auto: undefined });
@@ -300,28 +275,6 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     threadExit,
   ]);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- subscribe to OS AppState foreground changes
-  useEffect(() => {
-    const sub = AppState.addEventListener("change", (state) => setForeground(state === "active"));
-    return () => sub.remove();
-  }, []);
-
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- dispatch remote Seen acknowledgement when an unread thread is active in foreground
-  useEffect(() => {
-    if (!focused) {
-      suppressSeenRef.current = false;
-      return;
-    }
-    if (suppressSeenRef.current) return;
-    if (shouldMarkSeen(thread?.unread, !auto && live && focused && foreground && operate)) {
-      void machine.request({ type: "seen", thread: id }).catch(() => {
-        if (machine.getState().snapshot.threads.some((t) => t.id === id && t.unread)) {
-          setSeenError("Could not mark as read. Reopen this thread to try again.");
-        }
-      });
-    }
-  }, [machine, id, auto, live, focused, foreground, operate, thread?.unread, shouldMarkSeen]);
-
   const leaveGone = useEffectEvent((last: Snapshot) => {
     const { threads } = machine.getState().snapshot;
     const exit = threadExit(id, "delete", last);
@@ -333,33 +286,9 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- take the navigator away from a thread that the host has deleted, whichever device asked for that
   useEffect(() => followGone(machine, id, leaveGone), [machine, id]);
 
-  function stop(turn: string, rest?: "rest") {
-    engage();
-    void run(
-      async () => {
-        await stops.stopThread(id, turn);
-      },
-      `Could not confirm that ${rest ? "all work" : "the turn"} was stopped. Check the thread before you stop it again.`,
-      "stop",
-    );
-  }
-
-  function showActivity() {
-    engage();
-    closeInspectorAndRun(() => openActivity(navigation, id));
-  }
-
-  function chooseModel() {
-    closeInspectorAndRun(() => openModelSheet(navigation, id));
-  }
-
-  const followSend = () => transcript.current?.followSend();
   const openFork = forkOpener(navigation, machine, closeInspectorAndRun);
-  const asked = Boolean(thread && (thread.pending.length || thread.desktop_waiting.length));
-  const showComposer = Boolean(thread && operate && !thread.archived && transport !== "revoked");
-
   return (
-    <KeyboardPage>
+    <>
       <Inspector
         open={inspected !== null}
         title={inspected ? inspectorTitle(inspected) : ""}
@@ -368,80 +297,23 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       >
         {inspected ? <InspectorView payload={inspected} /> : null}
       </Inspector>
-      <StorageNotice />
-      <Notice text={visibleSeenError} />
-      <MissedNotice thread={id} dismissible />
-      <ThreadProblem thread={id} opener={() => openFork} />
-      {thread && <ThreadEnding thread={thread} action={action} />}
-      {thread && (
-        <ForkOrigin
-          thread={thread}
-          onOpen={(from, turn) => selectThread(navigation, from, matchTarget(turn))}
-        />
-      )}
-      <QuoteProvider thread={id} watching={focused}>
-        <RecoveryProvider
-          thread={id}
-          inFront={() => navigation.isFocused() && AppState.currentState === "active"}
-          onEngage={engage}
-          onChooseModel={chooseModel}
-          followSend={followSend}
-        >
-          <ForkProvider
-            thread={id}
-            watching={focused}
-            onFork={openFork}
-            onNewThread={() => closeInspectorAndRun(() => openNewThread(navigation))}
-          >
-            <Transcript
-              key={id}
-              ref={transcript}
-              thread={id}
-              match={match}
-              watching={focused && foreground}
-              onTouch={engage}
-              onInspect={setInspected}
-              onReadingBack={setReadingBack}
-            />
-          </ForkProvider>
-        </RecoveryProvider>
-      </QuoteProvider>
-      <ComposerDock>
-        {!showComposer && <Notice text={error} />}
-        <Prompts
-          thread={thread ?? { id, desktop_waiting: [], pending: [] }}
-          watching={focused && foreground}
-          onEngage={engage}
-          status={
-            <RunCapsule
-              key={id}
-              thread={id}
-              latest={latest}
-              action={action}
-              onStop={showComposer ? stop : undefined}
-              onActivity={showActivity}
-              onLatest={readingBack ? () => transcript.current?.goToEnd() : undefined}
-              belowPrompt={asked}
-            />
-          }
-        >
-          {showComposer && thread ? (
-            <ThreadComposer
-              key={id}
-              thread={thread}
-              latest={latest}
-              action={action}
-              onEngage={engage}
-              onStop={stop}
-              onChoose={chooseModel}
-              followSend={followSend}
-            />
-          ) : (
-            // The capsule needs a dock below it, as VoiceOver finds nothing in one without a height.
-            <View style={{ height: 1 }} />
-          )}
-        </Prompts>
-      </ComposerDock>
-    </KeyboardPage>
+      <Conversation
+        id={id}
+        thread={thread}
+        match={match}
+        auto={auto}
+        focused={focused}
+        inFront={() => navigation.isFocused() && AppState.currentState === "active"}
+        suppressSeenRef={suppressSeenRef}
+        action={action}
+        onEngage={engage}
+        onInspect={setInspected}
+        onOpenThread={(from, turn) => selectThread(navigation, from, matchTarget(turn))}
+        onFork={openFork}
+        onNewThread={() => closeInspectorAndRun(() => openNewThread(navigation))}
+        onChooseModel={() => closeInspectorAndRun(() => openModelSheet(navigation, id))}
+        onActivity={() => closeInspectorAndRun(() => openActivity(navigation, id))}
+      />
+    </>
   );
 }
