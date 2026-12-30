@@ -300,6 +300,9 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "quote-into-message",
     "copy-whole-text",
     "threads-swipe-archive",
+    "thread-delete",
+    "thread-fork",
+    "thread-finish-title",
     "thread-rotate",
     "changes-review",
   ]) {

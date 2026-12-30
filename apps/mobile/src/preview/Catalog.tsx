@@ -65,6 +65,7 @@ import type { QueueHold } from "../features/failure";
 import { Markdown } from "../features/Markdown";
 import { changeKinds, desktopWaits, stepState } from "../features/stateLabels";
 import { QueuedMessage, TurnStatus } from "../features/TurnStatus";
+import { ActionSpecimens } from "./ActionSpecimens";
 import { DetailSpecimens } from "./DetailSpecimens";
 import { sampleDiffs } from "./diffs";
 import { FailureSpecimens } from "./FailureSpecimens";
@@ -675,6 +676,8 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 />
               </View>
             </View>
+
+            <ActionSpecimens />
 
             <View style={styles.group}>
               <Copy kind="label" accessibilityRole="header">

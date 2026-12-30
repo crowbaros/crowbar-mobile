@@ -65,6 +65,30 @@ export function selectThreadFromRoot(navigation: RootNav, id: string, match?: Ma
   );
 }
 
+/** Opens a fork for somebody who is still on the screen where they asked for it, and says whether it did. */
+export function openForkFrom(
+  navigation: StackNav<"Thread"> | StackNav<"Threads">,
+  fork: string,
+  /** Such as closing what lies over the screen first. */
+  then: (open: () => void) => void = (open) => open(),
+): boolean {
+  if (!navigation.isFocused()) return false;
+  then(() => selectThread(navigation as StackNav<keyof Routes>, fork));
+  return true;
+}
+
+/** The same from beside the navigator. Call before the fork is asked for. */
+export function forkOpenerFromRoot(navigation: RootNav) {
+  const top = () =>
+    navigation.isReady() ? navigation.getRootState()?.routes.at(-1)?.key : undefined;
+  const asked = top();
+  return (fork: string): boolean => {
+    if (asked === undefined || top() !== asked) return false;
+    selectThreadFromRoot(navigation, fork);
+    return true;
+  };
+}
+
 export function autoSelectThread(navigation: StackNav<"Threads">, id: string): void {
   const { routes } = navigation.getState();
   if (routes.length !== 1) return;

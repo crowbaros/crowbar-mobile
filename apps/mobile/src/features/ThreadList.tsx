@@ -21,7 +21,6 @@ import {
   SegmentedControl,
   prepareSearchField,
   styles,
-  type MenuItem,
   type SwipeAction,
 } from "../components/ui";
 import { announcePoliteHint, promptForText } from "../layout/platform";
@@ -37,8 +36,6 @@ import {
   type ArchiveUndo,
 } from "./archiveUndo";
 import { grouped, sharedHarnessMarks } from "./content";
-import { ThreadRow } from "./ThreadRow";
-import { threadTitle } from "./threadTitle";
 import {
   MessageFooter,
   MessageItem,
@@ -47,6 +44,11 @@ import {
   useSearchesMessages,
   type MessageSection,
 } from "./messageResults";
+import { ThreadProblem } from "./ThreadActionNotice";
+import { useDeletions, useThreadActions, useThreadMenu, type OpenFork } from "./threadActions";
+import { choiceOf } from "./threadMenu";
+import { ThreadRow } from "./ThreadRow";
+import { threadTitle } from "./threadTitle";
 
 type Row = Thread | MessageSection["data"][number];
 type ThreadSection = ReturnType<typeof grouped>[number];
@@ -195,12 +197,16 @@ function AboveToolbar({ children }: { readonly children: ReactNode }) {
 export function ThreadListContent({
   onSelectThread,
   onSelectMatch,
+  forkOpener,
   onLeaveThread,
   selectedThreadId,
   inSidebar = false,
 }: {
-  readonly onSelectThread: (id: string) => void;
+  /** `turn` is where to open the thread, if not where it was left. */
+  readonly onSelectThread: (id: string, turn?: string) => void;
   readonly onSelectMatch: (match: SearchMatch) => void;
+  /** Call before a fork is asked for. */
+  readonly forkOpener: () => OpenFork;
   /** Call before the request, and the function it returns once the thread should be left. */
   readonly onLeaveThread?: (id: string, reason: "archive" | "unread") => () => void;
   readonly selectedThreadId?: string | null;
@@ -228,6 +234,10 @@ export function ThreadListContent({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
   const { undo, latest: latestUndo, change: changeUndo } = useArchiveUndo(machine);
+  const menuFor = useThreadMenu();
+  const { confirmDelete, fork, finish, openOriginal, retitle } = useThreadActions();
+  const deletions = useDeletions();
+  const [acted, setActed] = useState<string>();
   const insets = useSafeAreaInsets();
   // A bar that holds search is translucent, so UIKit lays the list out underneath it.
   const headerHeight = useContext(HeaderHeightContext);
@@ -322,8 +332,7 @@ export function ThreadListContent({
     });
   }
 
-  function toggleArchived(thread: Thread) {
-    const next = !thread.archived;
+  function toggleArchived(thread: Thread, next: boolean) {
     const title = threadTitle(thread);
     const leave = next ? onLeaveThread?.(thread.id, "archive") : undefined;
     Keyboard.dismiss();
@@ -371,7 +380,6 @@ export function ThreadListContent({
 
   function threadActions(thread: Thread) {
     const swipe: SwipeAction[] = [];
-    const menu: MenuItem[] = [{ id: "rename", title: "Rename", icon: "pencil" }];
     if (!thread.unread && !thread.archived) {
       swipe.push({
         id: "mark_unread",
@@ -380,25 +388,44 @@ export function ThreadListContent({
         tone: "accent",
         onPress: () => markUnread(thread),
       });
-      menu.push({ id: "mark_unread", title: "Mark unread", icon: "envelope.badge" });
     }
-    const label = thread.archived ? "Restore" : "Archive";
-    const icon = thread.archived ? "tray.and.arrow.up" : "archivebox";
     swipe.push({
-      id: "archive",
-      label,
-      icon,
+      id: thread.archived ? "restore" : "archive",
+      label: thread.archived ? "Restore" : "Archive",
+      icon: thread.archived ? "tray.and.arrow.up" : "archivebox",
       tone: "neutral",
-      onPress: () => toggleArchived(thread),
+      onPress: () => toggleArchived(thread, !thread.archived),
     });
-    menu.push({ id: "archive", title: label, icon });
-    return { swipe, menu };
+    const menu = menuFor(thread, { place: "row", busy });
+    const usable = menu.filter((item) => !item.disabled).map(({ id }) => id);
+    // Open original stays possible where nothing can be changed, so a swipe is offered only while its
+    // menu item is. A row that is off as a whole keeps its swipe actions, so that they slide shut.
+    const offered = usable.length ? swipe.filter(({ id }) => usable.includes(id)) : swipe;
+    return { swipe: offered, menu, disabled: !usable.length };
+  }
+
+  /** Undo of an archiving would also call the deletion off. */
+  function remove(thread: Thread) {
+    confirmDelete(thread, () => {
+      if (latestUndo()?.thread === thread.id) changeUndo(null);
+    });
   }
 
   function selectMenu(thread: Thread, id: string) {
-    if (id === "rename") rename(thread);
-    else if (id === "mark_unread") markUnread(thread);
-    else if (id === "archive") toggleArchived(thread);
+    const { action, turns, finished } = choiceOf(id);
+    if (action === "rename") rename(thread);
+    else if (action === "mark_unread") markUnread(thread);
+    else if (action === "archive" || action === "restore")
+      toggleArchived(thread, action === "archive");
+    else {
+      setActed(thread.id);
+      if (action === "origin" && thread.history?.fork_of)
+        openOriginal(thread.id, thread.history.fork_of, onSelectThread);
+      else if (action === "retitle") retitle(thread);
+      else if (action === "finish") void finish(thread.id, turns, finished);
+      else if (action === "fork") void fork(thread.id, undefined, forkOpener());
+      else if (action === "delete") remove(thread);
+    }
   }
 
   return (
@@ -420,6 +447,8 @@ export function ThreadListContent({
           onChange={(next) => setArchived(next === "archived")}
         />
         <Notice text={error} />
+        {/* The open thread beside the list says it itself. */}
+        {acted !== selectedThreadId && <ThreadProblem thread={acted} named opener={forkOpener} />}
         <SectionList
           ref={listRef}
           style={{ flex: 1 }}
@@ -477,7 +506,7 @@ export function ThreadListContent({
                   }}
                 />
               );
-            const { swipe, menu } = threadActions(item);
+            const { swipe, menu, disabled } = threadActions(item);
             return (
               <GroupedItemFrame first={index === 0} last={index === section.data.length - 1}>
                 <ThreadRow
@@ -487,13 +516,14 @@ export function ThreadListContent({
                   now={nowMs}
                   startedAt={runStarts.get(item.id)?.at}
                   live={live}
+                  deleting={deletions.get(item.id)?.status === "deleting"}
                   namesHarness={sharedMarks.has(item.details?.mark?.kind ?? "")}
                   inSidebar={inSidebar}
                   selected={selectedThreadId === item.id}
                   swipe={swipe}
                   menu={menu}
                   onMenuSelect={(id) => selectMenu(item, id)}
-                  disabled={!canOperate || busy}
+                  disabled={disabled}
                   onPress={() => onSelectThread(item.id)}
                 />
               </GroupedItemFrame>

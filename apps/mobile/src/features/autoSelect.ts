@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useIsFocused } from "@react-navigation/native";
+import type { Snapshot } from "@crowbar/contracts";
 import { useHost, useMachineValue, useSession } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import { autoSelectThread, closeAutoThread } from "../router/navigation";
@@ -9,8 +10,9 @@ import { rootSelection, threadExit, type ExitReason } from "./threadOrder";
 export function useThreadExit() {
   const { machine } = useHost();
   const { showsSidebarNow } = useWorkspaceLayout();
-  return (id: string, reason: ExitReason) =>
-    threadExit(machine.getState().snapshot, id, reason, showsSidebarNow());
+  /** `last` is the newest list that had the thread, where it is gone by now. */
+  return (id: string, reason: ExitReason, last?: Snapshot) =>
+    threadExit(last ?? machine.getState().snapshot, id, reason, showsSidebarNow());
 }
 
 export function useAutoSelect({ navigation, route }: Screen<"Threads">) {

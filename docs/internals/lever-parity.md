@@ -53,7 +53,11 @@ This describes where Wave 1 ends up, not what is built today.
 
 ### Thread management
 
-- Secondary thread actions (**Rename**, **Mark unread**, **Archive / Restore**) live in a native header **`...` `UIMenu`** (with a focused alert/sheet for Rename), eliminating the separate modal `Options` form screen.
+- Secondary thread actions live in one native header **`...` `UIMenu`** at every width, and in the long-press menu of the thread's row, in the desktop's order and groups. What can't be done now stays in its place, dimmed. A read-only session or a host without `history` has no such items.
+- **Delete asks first, goes out once and is never repeated by the app.** Only the thread's absence from the list says that it is gone (`packages/client-runtime/src/deletions.ts`), and every device then leaves the open thread: to the list on Compact, to its neighbor on wider widths. While Lever waits for windows on the desktop, the phone knows only that (`closing`), not which windows, nor whether an archive or a delete waits. There is no Undo, and an Undo of an archive made just before goes away, because it would call the delete off.
+- **Fork, Branch from here and Edit in fork** are the one mutation that may be sent again, because the same `key` gives the same fork (`packages/client-runtime/src/forks.ts`). The text of **Edit in fork** reaches the fork's draft only once the list has the fork, because the drafts of unlisted threads are deleted. A thread's first message has nothing before it to fork, so editing it starts a new thread in the same project. A cut message is read whole first, and a part of it is never used.
+- `fork_of` names a turn, but neither the message in it nor whether it was left out. So the app says **From turn 2**, never "from reply" or "edited from".
+- **Mark finished** sends the turn count of the menu that was opened, not the newest, so Lever can refuse it if something came in meanwhile.
 
 ### Prompts and desktop-only waits
 
@@ -83,8 +87,7 @@ The gaps people reach for most:
 
 ### What the pinned host offers and the app doesn't read yet
 
-These need no work in `crowbaros`. The app already negotiates `history` and has its schemas, so it lacks only UI. The others also need both ([security-and-protocol.md](security-and-protocol.md) has the steps). The Wave 2 trackers hold the order.
+These need no work in `crowbaros`. The app negotiates neither feature yet and lacks most of their schemas ([security-and-protocol.md](security-and-protocol.md) has the steps). The Wave 2 trackers hold the order.
 
-- **`history`:** Deleting, finishing, forking and retitling a thread.
 - **`delegation`:** Tasks given to other threads, and waits. `withdraw_task` and `stop_group` already have schemas, but the app learns no task or group ID without this.
 - **`projects`:** Creating, pinning and archiving projects, their copies, actions and notes.

@@ -41,6 +41,7 @@ import { ActivitySheet } from "../features/ActivitySheet";
 import { ModelSheet } from "../features/ModelSheet";
 import { DisclosureProvider } from "../features/disclosures";
 import {
+  forkOpenerFromRoot,
   leaveThreadFromRoot,
   openNewThreadFromRoot,
   openSettingsFromRoot,
@@ -62,10 +63,12 @@ export function App() {
 function SidebarPane({
   onSelectThread,
   onSelectMatch,
+  forkOpener,
   onLeaveThread,
 }: {
-  readonly onSelectThread: (id: string) => void;
+  readonly onSelectThread: (id: string, turn?: string) => void;
   readonly onSelectMatch: (match: SearchMatch) => void;
+  readonly forkOpener: () => (fork: string) => boolean;
   readonly onLeaveThread: (id: string) => (exit: ThreadExit | null) => void;
 }) {
   const { selectedThreadId, closeSidebar } = useWorkspaceLayout();
@@ -74,13 +77,21 @@ function SidebarPane({
     <ThreadListContent
       inSidebar
       selectedThreadId={selectedThreadId}
-      onSelectThread={(id) => {
+      onSelectThread={(id, turn) => {
         closeSidebar();
-        onSelectThread(id);
+        onSelectThread(id, turn);
       }}
       onSelectMatch={(match) => {
         closeSidebar();
         onSelectMatch(match);
+      }}
+      forkOpener={() => {
+        const open = forkOpener();
+        return (fork) => {
+          const opened = open(fork);
+          if (opened) closeSidebar();
+          return opened;
+        };
       }}
       onLeaveThread={(id, reason) => {
         const leave = onLeaveThread(id);
@@ -322,10 +333,13 @@ export function Workspace({
               sidebar={
                 machine ? (
                   <SidebarPane
-                    onSelectThread={(id) => selectThreadFromRoot(navigation, id)}
+                    onSelectThread={(id, turn) =>
+                      selectThreadFromRoot(navigation, id, turn ? matchTarget(turn) : undefined)
+                    }
                     onSelectMatch={(match) =>
                       selectThreadFromRoot(navigation, match.thread, matchTarget(match.turn, match))
                     }
+                    forkOpener={() => forkOpenerFromRoot(navigation)}
                     onLeaveThread={(id) => {
                       const key = openThreadKey(navigation, id);
                       return (exit) => leaveThreadFromRoot(navigation, id, key, exit);

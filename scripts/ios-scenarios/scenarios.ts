@@ -356,6 +356,20 @@ function collapsePrompt(
   return findRef(collapsed, chip, (n) => n.kind === "button");
 }
 
+/** Opens a menu by its button, or a row's by a long press, and picks from it. */
+function chooseFrom(
+  driver: ScenarioDriver,
+  menu: RegExp,
+  item: RegExp,
+  how: "press" | "longPress" = "press",
+): void {
+  driver[how](findRef(driver.snapshot(), menu, (n) => n.kind === "button"));
+  // The menu comes last, and what lies under it can have a button of the same name.
+  const shown = driver.snapshot();
+  const nodes = Array.from(shown.nodes).reverse();
+  driver.press(findRef({ ...shown, nodes }, item, (n) => n.kind === "button"));
+}
+
 function rowSelector(row: SnapshotNode): string {
   return `label="${(row.label ?? "").replace(/"/g, '\\"')}"`;
 }
@@ -1229,7 +1243,7 @@ export const scenarios: readonly Scenario[] = [
     summary: "Read why a turn failed, then cancel, continue instead, and retry its message once",
     run(driver) {
       const times = (shown: Snapshot) =>
-        shown.nodes.filter((n) => /^Copy message, Add both lines/.test(n.label ?? "")).length;
+        shown.nodes.filter((n) => /^More for message, Add both lines/.test(n.label ?? "")).length;
       for (const theme of ["light", "dark"] as const) {
         const failed = openAndVerifyPreview(driver, "failure", theme, "Show technical details");
         assertCleanLayout(failed, "failure-initial");
@@ -1264,8 +1278,10 @@ export const scenarios: readonly Scenario[] = [
         const written = snapshotInPreview(driver, "failure", theme);
         assertEditableValue(written, /./, /^Continue from where you stopped\./, "failure-continue");
         assertTextAbsent(written, /^Working$/, "failure-continue-sends-nothing");
-        // With a draft there, only Retry and Cancel are left to choose from.
-        const again = ask();
+        // The message's own menu asks the same. With a draft there, only Retry and Cancel are left.
+        chooseFrom(driver, /^More for message, Add both lines/, /^Retry$/);
+        driver.waitForText("Retry this message?", 10_000);
+        const again = driver.snapshot();
         assertTextAbsent(again, /^Continue instead$/, "failure-keeps-the-draft");
         driver.press(findRef(again, /^Retry anyway$/));
         driver.waitForAbsent('label="Retry"', 10_000);
@@ -1630,10 +1646,7 @@ export const scenarios: readonly Scenario[] = [
         driver.press(findRef(sent, /^Copy answer, This reply stays/));
         driver.waitForAbsent('label="Copied"', 10_000);
         if (driver.clipboard().trim() === message) throw new Error("Expected the reply first");
-        driver.press(
-          findRef(snapshotInPreview(driver, "thread", theme), /^Copy message, Is this the slower/),
-        );
-        driver.waitForAbsent('label="Copied"', 10_000);
+        chooseFrom(driver, /^More for message, Is this the slower/, /^Copy message$/);
         if (driver.clipboard().trim() !== message)
           throw new Error("Expected the whole quote and its comment on the clipboard");
       }
@@ -1649,14 +1662,12 @@ export const scenarios: readonly Scenario[] = [
       assertCleanLayout(cut, "copy-initial");
 
       // The sample refuses to read this message until it is asked a second time.
-      driver.press(findRef(cut, /^Copy message, Rewrite these/));
+      chooseFrom(driver, /^More for message, Rewrite these/, /^Copy message$/);
       driver.waitForText("Could not load the whole message", 10_000);
       driver.press(findRef(driver.snapshot(), /^Cancel$/));
       driver.waitForAbsent('label="Copy the start"', 10_000);
-      driver.press(
-        findRef(snapshotInPreview(driver, "queued", "dark"), /^Copy message, Rewrite these/),
-      );
-      driver.waitForAbsent('label="Copied"', 10_000);
+      snapshotInPreview(driver, "queued", "dark");
+      chooseFrom(driver, /^More for message, Rewrite these/, /^Copy message$/);
       const message = driver.clipboard();
       if (!/Rewrite these stop names[^]*\nSample read \d+\s*$/.test(message)) {
         throw new Error("Expected the whole message on the clipboard, from start to end");
@@ -1712,6 +1723,114 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForSelector(rowSelector(row), 10_000);
       const backInCurrent = snapshotInPreview(driver, "threads", "light");
       assertCleanLayout(backInCurrent, "swipe-restored");
+    },
+  },
+  {
+    id: "thread-delete",
+    summary: "Keep a thread at the question, then delete it from its menu and another from its row",
+    run(driver) {
+      const name = /^Find a calmer walk to the station/;
+      const other = /^Next departure on the route card/;
+      const opened = openAndVerifyPreview(driver, "thread-actions", "light", "Reply");
+      assertCleanLayout(opened, "delete-initial");
+      chooseFrom(driver, /^Thread actions$/, /^Delete$/);
+      driver.waitForText("Delete this thread?", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Cancel$/));
+      driver.waitForAbsent('label="Delete thread"', 10_000);
+      assertTextPresent(
+        snapshotInPreview(driver, "thread-actions", "light"),
+        /^More for message, Put the quiet/,
+        "delete-cancelled",
+      );
+
+      chooseFrom(driver, /^Thread actions$/, /^Delete$/);
+      driver.waitForText("Delete this thread?", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Delete thread$/));
+      driver.waitForAbsent(
+        'label="More for message, Put the quiet walk first on the card."',
+        10_000,
+      );
+      // Settles, because the thread is still on its way out.
+      driver.scroll("top");
+      const list = showThreads(driver, "thread-actions", "light");
+      assertCleanLayout(list, "delete-left");
+      assertTextAbsent(list, name, "delete-gone");
+      assertSelected(list, /Current/, "delete-list");
+
+      const row = findNode(list, other, (n) => n.kind === "button" && n.ref !== undefined);
+      driver.longPress(row.ref!);
+      driver.press(findRef(driver.snapshot(), /^Delete$/, (n) => n.kind === "button"));
+      driver.waitForText("Delete this thread?", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Delete thread$/));
+      driver.waitForAbsent(rowSelector(row), 10_000);
+      const left = snapshotInPreview(driver, "thread-actions", "light");
+      assertCleanLayout(left, "delete-row-gone");
+      chooseSegment(driver, left, "Archived");
+      const archived = snapshotInPreview(driver, "thread-actions", "light");
+      assertTextAbsent(archived, name, "delete-not-archived");
+      assertTextAbsent(archived, other, "delete-not-archived");
+    },
+  },
+  {
+    id: "thread-fork",
+    summary: "Edit a message in a fork whose first answer is lost, and go back to the original",
+    run(driver) {
+      for (const theme of ["light", "dark"] as const) {
+        openAndVerifyPreview(driver, "thread-actions", theme, "Reply");
+        chooseFrom(driver, /^More for message, Put the quiet walk/, /^Edit in fork$/);
+        driver.waitForText("From turn 4", 10_000);
+        const forked = snapshotInPreview(driver, "thread-actions", theme);
+        assertCleanLayout(forked, "fork-opened");
+        assertTextAbsent(forked, /^It is first now/, "fork-leaves-the-message-out");
+        assertEditableValue(
+          forked,
+          /^Reply$/,
+          /^Put the quiet walk first on the card\.$/,
+          "fork-draft",
+        );
+
+        driver.press(findRef(forked, /^From turn 4 · Find a calmer walk/));
+        driver.waitForText("It is first now", 10_000);
+        const original = snapshotInPreview(driver, "thread-actions", theme);
+        assertTextAbsent(original, /^From turn/, "fork-original");
+        const back = original.nodes.find((n) => n.ref && n.label === "Back");
+        if (back?.ref) driver.press(back.ref);
+        const list = showThreads(driver, "thread-actions", theme);
+        assertCleanLayout(list, "fork-list");
+        const forks = list.nodes.filter(
+          (n) => n.kind === "button" && /^Fork · Find a calmer/.test(n.label ?? ""),
+        );
+        if (forks.length !== 1) throw new Error(`Expected one fork, found ${forks.length}`);
+      }
+
+      openAndVerifyPreview(driver, "thread-actions", "light", "Reply");
+      chooseFrom(driver, /^More for reply, All 400 names/, /^Branch from here$/);
+      driver.waitForText("From turn 3", 10_000);
+      driver.press(findRef(driver.snapshot(), /^From turn 3 · Find a calmer walk/));
+      // Only the original goes on after that turn.
+      driver.waitForText("Put the quiet walk first", 10_000);
+      const at = snapshotInPreview(driver, "thread-actions", "light");
+      assertCleanLayout(at, "fork-original-turn");
+      assertTextPresent(at, /^More for message, Rewrite these/, "fork-original-turn");
+      // Away from the end, so it opened at the turn.
+      assertTextPresent(at, /^Latest turn$/, "fork-original-turn");
+    },
+  },
+  {
+    id: "thread-finish-title",
+    summary: "Mark a thread finished and active again, and have Lever write a new title",
+    run(driver) {
+      openAndVerifyPreview(driver, "thread-actions", "dark", "Reply");
+      chooseFrom(driver, /^Thread actions$/, /^Mark finished$/);
+      chooseFrom(driver, /^Thread actions$/, /^Mark active$/);
+      chooseFrom(driver, /^Thread actions$/, /^Regenerate title$/);
+      driver.waitForText("Quiet ways to the station", 10_000);
+      const titled = snapshotInPreview(driver, "thread-actions", "dark");
+      assertCleanLayout(titled, "finish-title");
+      assertTextPresent(titled, /^Quiet ways to the station, Sample desktop/, "finish-title");
+      assertTextAbsent(titled, /^(Dismiss|The title is the same)/, "finish-title");
+      driver.press(findRef(titled, /^Thread actions$/));
+      assertTextPresent(driver.snapshot(), /^Mark finished$/, "finish-active-again");
     },
   },
   // Last, because agent-device 0.22 gives up its simulator reader when a scenario after this one types, and what it

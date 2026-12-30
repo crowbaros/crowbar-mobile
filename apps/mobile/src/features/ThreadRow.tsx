@@ -14,11 +14,13 @@ import { threadTitle } from "./threadTitle";
 const STATUS_STYLE = {
   "Needs you": { tone: "warn", label: "Needs you" },
   "Waiting on desktop": { tone: "warn", label: "Desktop" },
+  "Waiting for windows to close": { tone: "warn", label: "Desktop" },
   Failed: { tone: "danger", label: "Failed" },
   Working: { tone: "working", label: "Working" },
   Finished: { tone: undefined, label: "Finished" },
   Unread: { tone: "unread", label: undefined },
 } as const;
+const DELETING = { tone: undefined, label: "Deleting…" } as const;
 
 /** One thread in the list, with what a swipe and a long press offer. */
 export function ThreadRow({
@@ -28,6 +30,7 @@ export function ThreadRow({
   now,
   startedAt,
   live,
+  deleting,
   namesHarness,
   inSidebar,
   selected,
@@ -45,6 +48,8 @@ export function ThreadRow({
   /** When its running turn started, if that is known. */
   readonly startedAt?: number;
   readonly live: boolean;
+  /** Lever was asked to delete it, and hasn't said how that went. */
+  readonly deleting: boolean;
   /** Another harness in the list has the same mark, so the mark alone doesn't tell them apart. */
   readonly namesHarness: boolean;
   readonly inSidebar: boolean;
@@ -52,15 +57,17 @@ export function ThreadRow({
   readonly swipe: readonly SwipeAction[];
   readonly menu: readonly MenuItem[];
   readonly onMenuSelect: (id: string) => void;
-  /** Nothing can be changed about the thread now. It still opens. */
+  /** Nothing in its menu can be used now. It still opens. */
   readonly disabled: boolean;
   readonly onPress: () => void;
 }) {
   const { details } = thread;
   const statuses = threadStatuses(thread, failed);
   const [status] = statuses;
-  const shown = status && STATUS_STYLE[status];
-  const dot = statuses.map((each) => STATUS_STYLE[each].tone).find((tone) => tone !== undefined);
+  const shown = deleting ? DELETING : status && STATUS_STYLE[status];
+  const dot = deleting
+    ? undefined
+    : statuses.map((each) => STATUS_STYLE[each].tone).find((tone) => tone !== undefined);
   // A saved list can say this of a title that was finished long ago.
   const titling = live && Boolean(details?.titling);
   const harness = details?.harness;
@@ -73,6 +80,7 @@ export function ThreadRow({
     .filter(Boolean)
     .join(" · ");
   const spoken = [
+    deleting && "Deleting",
     ...statuses,
     status === "Finished" && failed && "Last turn failed",
     titling && "a title is being written",
@@ -81,7 +89,7 @@ export function ThreadRow({
     <StatusPill
       label={shown.label}
       tone={shown.tone ?? "neutral"}
-      since={live && status === "Working" ? startedAt : undefined}
+      since={live && !deleting && status === "Working" ? startedAt : undefined}
     />
   ) : undefined;
   return (

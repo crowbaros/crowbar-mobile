@@ -44,6 +44,7 @@ import { longThread } from "./longThread";
 import { runAnswers, runThreads } from "./runs";
 import type { Scene } from "./scenes";
 import { searchSamples } from "./search";
+import { actionThreads, SampleActions } from "./threadActions";
 
 const machineId = "a".repeat(32);
 const pageSize = 3;
@@ -84,6 +85,7 @@ const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] 
   search: longThread,
   "search-match": longThread,
   quotes: quoteThread,
+  ...actionThreads,
 };
 const noChanges = { files: 0, incomplete: false, with_others: 0 };
 
@@ -189,6 +191,10 @@ class SampleHost {
   private stopsAsked = new Set<string>();
   private lostDiff = false;
   private uploads: SampleUploads;
+  private actions = new SampleActions({
+    data: () => this.data,
+    publish: (event) => this.publish(event),
+  });
 
   constructor(
     private scene: Scene,
@@ -232,7 +238,7 @@ class SampleHost {
     const { projects, threads, turns } = this.data;
     return {
       projects,
-      threads,
+      threads: threads.map((item) => this.actions.record(item)),
       turns: threads.flatMap((t) => turns.filter((row) => row.thread === t.id).slice(-pageSize)),
     };
   }
@@ -286,8 +292,13 @@ class SampleHost {
     return socket as unknown as WebSocket;
   }
 
-  private publish(event: Event) {
+  private publish(sent: Event) {
     this.sequence++;
+    if (sent.type === "threads") for (const id of sent.removed) this.stopStream(id);
+    const event =
+      sent.type === "threads"
+        ? { ...sent, threads: sent.threads.map((item) => this.actions.record(item)) }
+        : sent;
     this.emit?.({ type: "event", cursor: this.cursor(), event });
   }
 
@@ -431,7 +442,6 @@ class SampleHost {
   private respond(item: Thread, message: string, change?: Partial<Turn>) {
     const running = change?.state === "running";
     const last_turn = running ? ("running" as const) : ("done" as const);
-    this.touch(item, this.detail(item, { last_turn, suggestion: null, finished: false }));
     const count = this.data.turns.filter((t) => t.thread === item.id).length;
     const started = seconds();
     const row = turn(item.id, count + 1, message, sampleReply, {
@@ -439,6 +449,8 @@ class SampleHost {
       ...change,
     });
     this.data.turns.push(row);
+    // After the turn is there, because the thread tells how many it has.
+    this.touch(item, this.detail(item, { last_turn, suggestion: null, finished: false }));
     this.publish({ type: "turn", turn: row });
     return row;
   }
@@ -463,6 +475,7 @@ class SampleHost {
     if (!item || item.archived) throw new Error("Unavailable sample thread");
     if (item.mode === chooseAccess) return refused(chooseFirst);
     if (target.type === "new") this.data.threads.push(item);
+    this.actions.keep(item);
     const attachments = this.uploads.claim(uploads);
     const sent = attachments.length ? { attachments } : {};
     const latest = this.data.turns.filter((t) => t.thread === item.id).at(-1);
@@ -559,7 +572,7 @@ class SampleHost {
         return refused("Sample change failure");
       }
     }
-    return Reply.parse(this.reply(request));
+    return Reply.parse(await this.reply(request));
   }
 
   /** `failing` works from its second try on. */
@@ -594,7 +607,7 @@ class SampleHost {
     return this.scene === "thread-marks" ? [...harnesses, workCodex] : [...harnesses];
   }
 
-  private reply(request: Request): Reply {
+  private reply(request: Request): Reply | Promise<Reply> {
     const cursor = this.cursor();
     switch (request.type) {
       case "projects":
@@ -703,11 +716,17 @@ class SampleHost {
         this.update(item, { unread: request.type === "mark_unread" });
         break;
       case "archive":
+        if (!request.archived) this.actions.keep(item);
         this.update(item, { archived: request.archived });
         break;
       case "rename":
         this.update(item, { title: request.title });
         break;
+      case "delete":
+      case "finish":
+      case "fork":
+      case "regenerate_title":
+        return this.actions.reply(item, request);
       case "set_effort":
         if (item.working) return working;
         this.update(item, { effort: request.effort });

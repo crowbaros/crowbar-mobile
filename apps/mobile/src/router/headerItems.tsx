@@ -1,8 +1,8 @@
 import { View } from "react-native";
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
-import { HeaderMenuButton, IconButton, styles } from "../components/ui";
+import { HeaderMenuButton, IconButton, styles, type MenuItem } from "../components/ui";
 
-export type HeaderAction = {
+type HeaderAction = {
   readonly id: string;
   readonly label: string;
   readonly icon: string;
@@ -10,30 +10,31 @@ export type HeaderAction = {
   readonly onPress: () => void;
 };
 
-/** Trailing bar items: one button each where there is room, one UIMenu where there is not. */
+/** One trailing menu, for more than a bar has room for. */
+export function headerMenu(
+  label: string,
+  items: readonly MenuItem[],
+  onSelect: (id: string) => void,
+): Pick<NativeStackNavigationOptions, "headerRight"> {
+  if (items.length === 0) return { headerRight: undefined };
+  return {
+    headerRight: () => (
+      <HeaderMenuButton
+        icon="ellipsis"
+        accessibilityLabel={label}
+        disabled={items.every((item) => item.disabled)}
+        items={items}
+        onSelect={onSelect}
+      />
+    ),
+  };
+}
+
+/** One trailing button for each action. */
 export function headerActions(
   actions: readonly HeaderAction[],
-  { collapsed, menuLabel }: { readonly collapsed: boolean; readonly menuLabel: string },
 ): Pick<NativeStackNavigationOptions, "headerRight"> {
   if (actions.length === 0) return { headerRight: undefined };
-  if (collapsed) {
-    return {
-      headerRight: () => (
-        <HeaderMenuButton
-          icon="ellipsis"
-          accessibilityLabel={menuLabel}
-          disabled={actions.every((action) => action.disabled)}
-          items={actions.map(({ id, label, icon, disabled }) => ({
-            id,
-            title: label,
-            icon,
-            disabled,
-          }))}
-          onSelect={(id) => actions.find((action) => action.id === id)?.onPress()}
-        />
-      ),
-    };
-  }
   return {
     headerRight: () => (
       <View style={[styles.row, { gap: 0, flexWrap: "nowrap" }]}>

@@ -285,7 +285,7 @@ async function run(t: TestContext, seed: number) {
     for (const id of threads) {
       if (listed.has(id)) continue;
       const key = "thread:" + id;
-      Object.assign(drafts.get(key)!, { quotes: [], files: [] });
+      Object.assign(drafts.get(key)!, { text: "", quotes: [], files: [] });
       gone.add(key);
       leave(key);
     }
@@ -402,6 +402,8 @@ async function run(t: TestContext, seed: number) {
   const actions: Record<string, () => void | Promise<unknown>> = {
     write: () => {
       const key = one(keys)!;
+      // Its composer has gone with it.
+      if (gone.has(key)) return;
       drafts.get(key)!.text += `w${++count} `;
       app.machine.draft(key, drafts.get(key)!.text);
     },
