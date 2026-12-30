@@ -489,16 +489,16 @@ export function historyPager(
   }
   return {
     /** After a replaced snapshot everything is read anew, after a mere drop only what it cut off. */
-    async resume(snapshotVersion: number, reader?: string) {
+    async resume(snapshotVersion: number, onScreen: readonly string[] = []) {
       if (version !== snapshotVersion) {
         version = snapshotVersion;
         reads = [];
-        return this.load(undefined, reader);
+        return this.load(undefined, onScreen);
       }
-      if (current?.status === "loading") return this.load(current.before, reader);
+      if (current?.status === "loading") return this.load(current.before, onScreen);
     },
-    /** The newest page drops saved turns it doesn't reach, so the turn the `reader` is at comes first. */
-    async load(before?: string, reader?: string) {
+    /** The newest page drops saved turns it doesn't reach, so the ones `onScreen` come first. */
+    async load(before?: string, onScreen: readonly string[] = []) {
       const request = ++generation;
       async function readPage(to?: string) {
         const next = await read(to);
@@ -507,9 +507,11 @@ export function historyPager(
       }
       publish({ status: "loading", before });
       try {
-        if (before === undefined && reader !== undefined) {
+        let from: string | undefined;
+        for (const turn of before === undefined ? [...onScreen].reverse() : []) {
+          if (from !== undefined && BigInt(turn) >= BigInt(from)) continue;
           // Ends with that turn, because the host always sends the last one, however long it is.
-          await readPage(turnAfter(reader, 1));
+          from = (await readPage(turnAfter(turn, 1))) ?? "0";
           if (request !== generation) return;
         }
         const next = await readPage(before);

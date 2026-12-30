@@ -119,11 +119,11 @@ function TurnRow({
   );
 }
 
-/** `reader` gives the turn that the newest page may not take from under the reader. */
+/** `reader` gives the turns that the newest page may not take from under the reader. */
 function useHistory(
   thread: string,
   setPage: (page: HistoryPage) => void,
-  reader: () => string | undefined,
+  reader: () => readonly string[],
 ) {
   const { machine, live } = useHost();
   const readerNow = useEffectEvent(reader);
@@ -203,9 +203,9 @@ export function Transcript({
     turnIds,
     starting,
   );
-  /** The first turn on screen, or the one the list starts at. None for a reader who follows the end. */
-  const place = useRef<string | undefined>(undefined);
-  const load = useHistory(thread, setPage, () => next ?? place.current);
+  /** The turns on screen, or the one the list starts at. None for a reader who follows the end. */
+  const place = useRef<readonly string[]>([]);
+  const load = useHistory(thread, setPage, () => (next ? [next] : place.current));
 
   if (reading)
     return (
@@ -224,8 +224,8 @@ export function Transcript({
         turnIds={turnIds}
         page={page}
         load={load}
-        onPlace={(turn) => {
-          place.current = turn;
+        onPlace={(turns) => {
+          place.current = turns;
         }}
         onScrolled={giveUp}
       />
@@ -252,7 +252,7 @@ function Turns({
   readonly turnIds: readonly string[];
   readonly page: HistoryPage;
   readonly load: ReturnType<typeof useHistory>;
-  readonly onPlace: (turn: string | undefined) => void;
+  readonly onPlace: (turns: readonly string[]) => void;
   readonly onScrolled: () => void;
 }) {
   const { machine, live } = useHost();
@@ -295,11 +295,11 @@ function Turns({
     return { ...state, ids, visible, spare, fits: spare >= -1, top: state.sizes.get(TOP) ?? 0 };
   }
 
-  function firstOnScreen() {
+  function turnsOnScreen() {
     const state = list.current?.getState();
     // -1 until the list has worked out what is on screen.
-    if (!state || state.start < 0) return undefined;
-    return (state.data as readonly string[]).slice(state.start).find(isTurn);
+    if (!state || state.start < 0) return [];
+    return (state.data as readonly string[]).slice(state.start, state.end + 1).filter(isTurn);
   }
 
   /** Keeps the held turn where it is, whatever grows around it, until the next scroll. */
@@ -366,9 +366,9 @@ function Turns({
       // The list counts what is covered as part of its content.
       const below = state.contentLength - Math.max(0, state.scroll) - state.scrollLength;
       onReadingBack(!state.isFollowingEnd && below > AWAY_DISTANCE);
-      const turn = firstOnScreen();
-      if (state.isFollowingEnd) onPlace(undefined);
-      else if (turn) onPlace(turn);
+      const turns = turnsOnScreen();
+      if (state.isFollowingEnd) onPlace([]);
+      else if (turns.length) onPlace(turns);
       setFollowsEnd(state.isFollowingEnd);
     });
   }
@@ -478,7 +478,7 @@ function Turns({
   }));
 
   const positionChanged = useEffectEvent(showPosition);
-  const mounted = useEffectEvent(() => onPlace(match?.turn));
+  const mounted = useEffectEvent(() => onPlace(match ? [match.turn] : []));
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- follow the list's own scroll position, which also changes as text streams in
   useLayoutEffect(() => {
@@ -596,7 +596,7 @@ function Turns({
               onScroll={showPosition}
               onContentSizeChange={() => {
                 // Turns that went below the reader move nothing.
-                const reader = drawn.current.indexOf(firstOnScreen() ?? "");
+                const reader = drawn.current.indexOf(turnsOnScreen()[0] ?? "");
                 const lostTurns = drawn.current
                   .slice(0, reader < 0 ? undefined : reader)
                   .some((turn) => !turnIds.includes(turn));

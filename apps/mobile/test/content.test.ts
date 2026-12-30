@@ -596,7 +596,7 @@ async function savedTurns(t: TestContext, { idle, atOnce }: { idle: boolean; atO
   return { machine, asked, ids: () => machine.threadTurns("t").ids };
 }
 
-test("the reader's turn outlives the newest page, whatever the snapshot has of the thread and however long its turns are", async (t) => {
+test("the turns on screen outlive the newest page, whatever the snapshot has of the thread and however long its turns are", async (t) => {
   for (const idle of [false, true]) {
     for (const atOnce of [64, 5]) {
       const { machine, asked, ids } = await savedTurns(t, { idle, atOnce });
@@ -605,16 +605,18 @@ test("the reader's turn outlives the newest page, whatever the snapshot has of t
         (before) => machine.history("t", before),
         (page) => pages.push(page),
       );
-      await pager.resume(machine.getState().snapshotVersion, "90");
-      assert.ok(ids().includes("90"), `idle ${idle}, ${atOnce} at once: ${ids().join()}`);
-      assert.deepEqual(asked, ["91", null]);
+      const onScreen = ["85", "89", "90"];
+      await pager.resume(machine.getState().snapshotVersion, onScreen);
+      for (const turn of onScreen)
+        assert.ok(ids().includes(turn), `idle ${idle}, ${atOnce} at once: ${ids().join()}`);
+      assert.deepEqual(asked, atOnce === 64 ? ["91", null] : ["91", "86", null]);
       const { gaps } = transcriptRows(ids(), pages.at(-1)!.reads);
       assert.deepEqual([...gaps.keys()], ["gap:90"], "88 is known to be missing on the desktop");
     }
   }
 });
 
-test("the newest page waits for the reader's turn, also after a failure or a lost connection", async () => {
+test("the newest page waits for the turns on screen, also after a failure or a lost connection", async () => {
   const requests: (string | undefined)[] = [];
   const pages: HistoryPage[] = [];
   let failing = true;
@@ -626,13 +628,13 @@ test("the newest page waits for the reader's turn, also after a failure or a los
     },
     (page) => pages.push(page),
   );
-  await pager.resume(1, "12");
+  await pager.resume(1, ["12"]);
   assert.equal(pages.at(-1)!.status, "failed");
   failing = false;
-  const lost = pager.load(undefined, "12");
+  const lost = pager.load(undefined, ["12"]);
   pager.cancel();
   await lost;
-  await pager.resume(1, "12");
+  await pager.resume(1, ["12"]);
   assert.deepEqual(requests, ["13", "13", "13", undefined]);
   assert.equal(pages.at(-1)!.status, "ready");
 });
