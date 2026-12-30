@@ -974,11 +974,16 @@ test("an answer for the harness a thread has left, or from before a resync, neve
   event(6, { type: "commands_changed", thread: thread.id });
   waiting[7]!({ type: "ok" });
   await flush();
-  const { status, commands } = machine.commands.get(place)!;
+  const { status, commands, dropped } = machine.commands.get(place)!;
   assert.deepEqual(
     [status, commands],
     ["failed", []],
     "an outdated list never passes for a new one",
+  );
+  assert.deepEqual(
+    dropped?.map(({ name }) => name),
+    ["third"],
+    "but the menu can tell what went with it",
   );
 
   close();

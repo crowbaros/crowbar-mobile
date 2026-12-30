@@ -15,6 +15,8 @@ export interface CommandList {
   readonly status: "asking" | "ready" | "failed";
   /** The host's own words for a refusal. */
   readonly problem?: string;
+  /** What was listed until this failed. Only to tell whose rows went, never to offer. */
+  readonly dropped?: readonly Command[];
 }
 
 interface Watch {
@@ -135,7 +137,9 @@ export class CommandCatalog {
         if (!current()) return;
         // Nobody knows whether an earlier list still holds, so it doesn't stay up as if it did.
         const problem = error instanceof RefusedError ? error.message : undefined;
-        this.set(key, { commands: [], more: false, status: "failed", problem });
+        const before = this.lists.get(key);
+        const dropped = before?.status === "failed" ? before.dropped : before?.commands;
+        this.set(key, { commands: [], more: false, status: "failed", problem, dropped });
       });
   }
 

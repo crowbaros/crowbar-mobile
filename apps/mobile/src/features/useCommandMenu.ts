@@ -20,18 +20,19 @@ const NOTHING_STAGED: Staged = { quotes: false, files: false };
 const none: readonly Command[] = [];
 
 /** What the menu says below its rows, or instead of them. Without either there is no menu. */
-function menuNote(list: CommandList | undefined, word: Word, found: number) {
+function menuNote(list: CommandList | undefined, word: Word, staged: Staged, found: number) {
   if (found > MOST_ROWS) return "Keep typing to see more.";
   if (found > 0) {
     if (list?.status === "asking") return "Looking for more commands…";
     return list?.more ? "Only the first 1,024 commands are listed." : undefined;
   }
-  if (word.sigil !== "/" || !word.alone) return undefined;
-  // Also with a name typed, because rows that were there may have gone with this.
-  if (list?.status === "failed")
-    return list.problem ?? "Could not load commands. Type / again to retry.";
-  // A name that nothing matches is more likely not a command at all.
-  if (word.query || word.tail) return undefined;
+  const command = word.sigil === "/" && word.alone;
+  // Rows that were there for any word must not just vanish.
+  const vanished = matching(list?.dropped ?? none, word, staged).length > 0;
+  if (list?.status === "failed" && (command || vanished))
+    return list.problem ?? `Could not load commands. Type ${word.sigil} again to retry.`;
+  // Anything else that nothing matches is more likely not a command at all.
+  if (!command || word.query || word.tail) return undefined;
   return list?.status === "ready" ? "This harness has no commands." : "Loading commands…";
 }
 
@@ -70,7 +71,7 @@ export function useCommandMenu({
 
   const found = word ? matching(list?.commands ?? none, word, staged) : [];
   const rows = found.slice(0, MOST_ROWS);
-  const note = word ? menuNote(list, word, found.length) : undefined;
+  const note = word ? menuNote(list, word, staged, found.length) : undefined;
   const moved = rows.some((row) => typedName(row) === chosen);
   const highlighted = moved && chosen ? chosen : rows[0] && typedName(rows[0]);
   const count = rows.length === 1 ? "1 match" : `${rows.length} matches`;
