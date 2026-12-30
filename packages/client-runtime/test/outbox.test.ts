@@ -350,6 +350,44 @@ test("without a loaded command list, /plan and /fast with other words keep their
   }
 });
 
+test("a harness that got another program under its ID goes by the newest choices, whichever reply comes last", async (t) => {
+  const { host, machine, outbox, connect, files } = setup(t);
+  await connect();
+  const place = { thread: null, instance: "custom" };
+  const choices = { type: "choices", project: null, thread: null } as const;
+  for (const [before, now] of [
+    ["claude-code", "codex"],
+    ["codex", "claude-code"],
+  ] as const) {
+    const answers = [before, now].map((kind) => {
+      let open = () => {};
+      const gate = new Promise<void>((resolve) => (open = resolve));
+      return { kind, gate, open: () => open() };
+    });
+    let asked = 0;
+    host.before = async () => {
+      const { kind, gate } = answers[asked++]!;
+      await gate;
+      host.refuse = () => ({
+        type: "choices",
+        cursor: { sequence: "0", epoch },
+        instances: [{ id: "custom", name: "Custom", models: [], modes: [], mark: mark(kind) }],
+      });
+    };
+    const [older, newer] = [machine.request(choices), machine.request(choices)];
+    answers[1]!.open();
+    await newer;
+    answers[0]!.open();
+    await older;
+    host.before = () => undefined;
+    host.refuse = () => undefined;
+    files.batches.set("picked", [small]);
+    if (!outbox.staged("new").length) await outbox.add("new", "picked");
+    machine.draft("new", "/plan the route card");
+    assert.equal(Boolean(outbox.heldBack("new", place)), now === "codex");
+  }
+});
+
 test("a plain message never needs the attachments feature, and what can't go is never left out of one", async (t) => {
   const { host, auth, machine, outbox, connect, attach } = setup(t);
   await connect();

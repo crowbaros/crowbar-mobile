@@ -70,6 +70,7 @@ test("an argument that the host refuses is held only where the command is known 
     "/FAST a b",
   ]) {
     assert.ok(heldBack(text, codex), text);
+    assert.equal(heldBack(text, codex, "claude-code"), undefined, text);
     for (const list of [undefined, [], other]) {
       assert.ok(heldBack(text, list, "codex"), text);
       for (const program of [undefined, "claude-code"])

@@ -227,7 +227,8 @@ export class MachineClient {
   /** The newest read of each page, for others to join. */
   private reads = new Map<string, Promise<string | undefined>>();
   /** What each harness runs, from the choices that a new thread's harness is picked from. */
-  private programs = new Map<string, string>();
+  private programs = new Map<string, { kind: string; asked: number }>();
+  private asked = 0;
   /** Every read that is out. Each needs the summaries that came since it began. */
   private pages = new Set<Promise<string | undefined>>();
   readonly outbox: Outbox;
@@ -887,6 +888,7 @@ export class MachineClient {
     const staleHistory = () => request.type === "turns" && revision !== this.revision;
     const copied = this.copiedBy(request);
     if (copied !== null) this.rememberCopy(copied);
+    const asked = ++this.asked;
     try {
       const reply = await this.auth.request(registration, request, signal);
       if (staleHistory()) throw new Error("History changed. Try again.");
@@ -897,8 +899,13 @@ export class MachineClient {
         this.resync();
         throw new Error("The machine restarted. Try again once connected.");
       }
-      if (reply.type === "choices")
-        for (const { id, mark } of reply.instances) if (mark) this.programs.set(id, mark.kind);
+      if (reply.type === "choices") {
+        for (const { id, mark } of reply.instances) {
+          // Replies can overtake each other, and a harness can get another program under its ID.
+          if (mark && asked > (this.programs.get(id)?.asked ?? 0))
+            this.programs.set(id, { kind: mark.kind, asked });
+        }
+      }
       // While it is being made, the next request tells.
       if (copied !== null && reply.type !== "preparing") this.actions.copiesChanged(copied);
       return reply;
@@ -917,7 +924,7 @@ export class MachineClient {
 
   /** Such as `codex`. Undefined where the host has not said it, as for a harness that is off. */
   programOf({ thread, instance }: CommandPlace): string | undefined {
-    if (thread === null) return instance === null ? undefined : this.programs.get(instance);
+    if (thread === null) return instance === null ? undefined : this.programs.get(instance)?.kind;
     return this.state.snapshot.threads.find(({ id }) => id === thread)?.details?.mark?.kind;
   }
 
