@@ -272,8 +272,8 @@ function Turns({
   const note = useRef<ComponentRef<typeof View>>(null);
   const list = useRef<LegendListRef>(null);
   const scrolls = useRef(0);
-  /** The list has gone to where it starts, but not yet with what the dock covers. */
-  const awaitsDock = useRef(false);
+  /** The turn to start at can't come up to the top yet. No longer of interest once the reader acts. */
+  const cutShort = useRef(false);
   const header = useRef(0);
   /** What the dock and the keyboard cover at the bottom of the list, exactly as the list was told. */
   const covered = useRef(0);
@@ -379,15 +379,13 @@ function Turns({
   function cover(height: number) {
     covered.current = height;
     list.current?.reportContentInset({ top: 0, bottom: height });
-    if (height > 0 && awaitsDock.current) {
-      awaitsDock.current = false;
-      if (scrolls.current === 0) goToStart();
-    }
+    if (cutShort.current) goToStart();
     showPosition();
   }
 
   /** Call before the `opened` turn grows. */
   function hold(opened?: string) {
+    cutShort.current = false;
     list.current?.cancelScroll();
     const state = measure();
     if (!state) return;
@@ -431,6 +429,7 @@ function Turns({
   }
 
   function goToEnd() {
+    cutShort.current = false;
     dropRoom();
     void list.current?.scrollToEnd({ animated: true });
   }
@@ -443,14 +442,18 @@ function Turns({
   }
 
   /**
-   * Without what the dock covers, the list ends too early for a turn near its end. If it went there
-   * before the dock was in place, it rests on its end instead and follows that.
+   * A list whose dock covers little so far ends too early for a turn near its end. It rests on its end
+   * instead and follows that, so it has to be sent to the turn again as the dock grows.
    */
   function goToStart() {
-    const index = match ? (measure()?.ids.indexOf(match.turn) ?? -1) : -1;
-    if (index < 0) return;
-    list.current?.cancelScroll();
-    void list.current?.scrollToIndex({ index, viewPosition: 0, animated: false });
+    const state = measure();
+    const index = match ? (state?.ids.indexOf(match.turn) ?? -1) : -1;
+    if (!state || index < 0) return;
+    if (cutShort.current) {
+      list.current?.cancelScroll();
+      void list.current?.scrollToIndex({ index, viewPosition: 0, animated: false });
+    }
+    cutShort.current = state.positionAtIndex(index) + PADDING + state.spare > 1;
     goToMatch();
   }
 
@@ -594,10 +597,7 @@ function Turns({
               initialScrollIndex={
                 start === undefined ? undefined : { index: start, viewPosition: 0 }
               }
-              onLoad={() => {
-                awaitsDock.current = covered.current === 0;
-                goToMatch();
-              }}
+              onLoad={goToStart}
               maintainScrollAtEnd
               // Anything above zero pulls a short drag up straight back to the end.
               maintainScrollAtEndThreshold={0}
@@ -630,10 +630,12 @@ function Turns({
                 requestAnimationFrame(() => settle(lostTurns));
               }}
               onScrollBeginDrag={() => {
+                cutShort.current = false;
                 scrolls.current += 1;
                 onScrolled();
               }}
               onScrollToTop={() => {
+                cutShort.current = false;
                 scrolls.current += 1;
                 onScrolled();
               }}
