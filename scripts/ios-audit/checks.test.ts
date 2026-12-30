@@ -236,6 +236,13 @@ test("only what is in the keyboard's own window is left out, and never a control
     },
     {
       ...small,
+      index: 7,
+      parentIndex: 0,
+      label: "Behind",
+      rect: { x: 100, y: 500, width: 32, height: 32 },
+    },
+    {
+      ...small,
       index: 5,
       parentIndex: 0,
       label: "Tiny",
@@ -253,15 +260,15 @@ test("only what is in the keyboard's own window is left out, and never a control
     evaluateLayout(raw, BUNDLE)
       .filter((c) => !c.pass)
       .flatMap((c) => c.keys),
-    ["keyboard:Send", "small-target:Tiny"],
+    ["keyboard:Behind", "keyboard:Send", "small-target:Behind", "small-target:Tiny"],
   );
-  const findings = [4, 5].map((index): AuditFinding => {
-    const { label, rect } = raw.nodes[index]!;
+  const findings = [4, 5, 7].map((index): AuditFinding => {
+    const { label, rect } = raw.nodes.find((node) => node.index === index)!;
     return { kind: "small-target", role: "button", label, rect } as AuditFinding;
   });
   assert.deepEqual(
     withoutKeyboard(findings, raw).map((f) => f.label),
-    ["Tiny"],
+    ["Tiny", "Behind"],
   );
 });
 
