@@ -49,14 +49,15 @@ export function placeInEffect(
   project: string,
   saved: NewPlace | null,
   known: StartState | undefined,
+  /** Whether a Send goes on with the copy that is saved, as `Outbox.keepsCopy` says. */
+  keeps = false,
 ) {
   const own = saved?.project === project ? saved : null;
   const start = known?.start;
   const choice = own?.choice ?? (start?.copy_by_default ? CURRENT_WORK : null);
   const inFolder = choice ? choice.type === "folder" : start !== undefined;
-  // Only a message in doubt keeps its copy, wherever the default branch has gone since.
-  const { doubts, copying } = own ?? {};
-  const remote = doubts ? copying?.from : start?.branches?.remote_default;
+  const copying = keeps ? own?.copying : undefined;
+  const remote = copying ? copying.from : start?.branches?.remote_default;
   const label = !choice
     ? inFolder
       ? "Project folder"
@@ -66,13 +67,10 @@ export function placeInEffect(
       : choice.type === "copy"
         ? ["Saved copy", choice.copy.branch].filter(Boolean).join(" ")
         : startLabel(choice.start, remote);
-  // Send goes on with a copy of a branch that is there, but not with one of a default that has moved.
-  const moves = choice?.type === "new_copy" && choice.start.type === "remote_default";
-  const prepared = copying?.made !== undefined && (!moves || doubts !== undefined);
   const gone =
     choice?.type === "new_copy" &&
     start !== undefined &&
-    !prepared &&
+    copying?.made === undefined &&
     startIsGone(choice.start, start.branches);
 
   function note(): PlaceNote | undefined {
