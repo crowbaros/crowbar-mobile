@@ -339,7 +339,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       <StorageNotice />
       <Notice text={visibleSeenError} />
       <MissedNotice thread={id} dismissible />
-      <QuoteProvider thread={id}>
+      <QuoteProvider thread={id} watching={focused}>
         <Transcript
           key={id}
           ref={transcript}
