@@ -63,23 +63,38 @@ function useArrival(hidden: boolean) {
   return { opacity, armed };
 }
 
-/** Keeps the field that is being edited in view, and brings a new error there. */
+/**
+ * Keeps in view the field that has the keyboard or had it last, or an error that came after it. A
+ * drag that takes that out of view ends it.
+ */
 function createFieldKeeper() {
   let scroller: ComponentRef<typeof ScrollView> | null = null;
+  let kept: ComponentRef<typeof View> | null = null;
+  let error: ComponentRef<typeof View> | null = null;
   let editing = false;
+  let failed = false;
   let offset = 0;
   let viewport = 0;
   let content = 0;
-  let failed = false;
+  /** The viewport when the drag under way began. */
+  let dragged: number | null = null;
 
-  function reveal() {
-    const input = TextInput.State.currentlyFocusedInput();
+  function measure(then: (top: number, bottom: number) => void) {
     const inner = scroller?.getInnerViewRef();
-    if (!editing || !input || !inner) return;
-    input.measureLayout(inner, (_x, y, _width, height) => {
-      const bottom = y + height + spacing.md;
-      if (y >= offset && bottom <= offset + viewport) return;
-      scroller?.scrollTo({ y: Math.max(0, Math.min(y, bottom - viewport)) });
+    const view = (editing && TextInput.State.currentlyFocusedInput()) || kept;
+    if (view && inner) {
+      view.measureLayout(inner, (_x, y, _width, height) => then(y, y + height));
+    }
+  }
+
+  function reveal(animated = editing) {
+    if (dragged !== null) return;
+    measure((top, end) => {
+      const bottom = Math.min(content, end + spacing.md);
+      if (top >= offset && bottom <= offset + viewport + 1) return;
+      // While writing, what is asked above the field matters too. Later, the least movement does.
+      const to = top < offset && !editing ? top : Math.min(top, bottom - viewport);
+      scroller?.scrollTo({ y: Math.max(0, to), animated });
     });
   }
 
@@ -87,18 +102,25 @@ function createFieldKeeper() {
     attach(view: ComponentRef<typeof ScrollView> | null) {
       scroller = view;
     },
-    reveal,
-    attachError(view: unknown) {
+    settled: () => reveal(),
+    attachError(view: ComponentRef<typeof View> | null) {
+      error = view;
       failed = view !== null;
     },
     grew(height: number) {
       content = height;
-      if (failed) scroller?.scrollToEnd({ animated: false });
-      else reveal();
+      if (failed) {
+        kept = error;
+        scroller?.scrollToEnd({ animated: false });
+      } else reveal();
       failed = false;
     },
     focus() {
+      const input = TextInput.State.currentlyFocusedInput();
+      if (!input) return;
+      kept = input;
       editing = true;
+      dragged = null;
       reveal();
     },
     blur() {
@@ -106,6 +128,22 @@ function createFieldKeeper() {
     },
     scrolled(to: number) {
       offset = to;
+    },
+    dragStarted() {
+      dragged = viewport;
+    },
+    dragEnded(to: number) {
+      // The drag also puts the keyboard away, which can shrink the card. What only that took out of
+      // view, the person did not leave.
+      const room = dragged ?? viewport;
+      dragged = null;
+      offset = to;
+      if (editing) return;
+      measure((top, bottom) => {
+        const seen = Math.min(bottom, to + room) - Math.max(top, to);
+        if (seen < Math.min(bottom - top, room) / 2) kept = null;
+        else reveal(true);
+      });
     },
     resized(height: number) {
       viewport = height;
@@ -122,7 +160,7 @@ function useFieldKeeper() {
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- a scroll that starts while the keyboard still moves the card is cut short, so scroll once it has settled
   useEffect(() => {
-    const listener = Keyboard.addListener("keyboardDidChangeFrame", keeper.reveal);
+    const listener = Keyboard.addListener("keyboardDidChangeFrame", keeper.settled);
     return () => listener.remove();
   }, [keeper]);
 
@@ -261,6 +299,10 @@ export function PromptCard({
         onFocus={fields.focus}
         onBlur={fields.blur}
         onScroll={({ nativeEvent }) => fields.scrolled(nativeEvent.contentOffset.y)}
+        onScrollBeginDrag={fields.dragStarted}
+        onScrollEndDrag={({ nativeEvent: { targetContentOffset, contentOffset } }) =>
+          fields.dragEnded((targetContentOffset ?? contentOffset).y)
+        }
         onLayout={({ nativeEvent }) => {
           setViewport(nativeEvent.layout.height);
           fields.resized(nativeEvent.layout.height);
