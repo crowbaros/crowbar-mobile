@@ -121,7 +121,8 @@ function NewThreadChoices() {
   const choices = useChoices(project, null, true);
   const accessProblem = useAccessProblem();
   const uploadProblem = useUploadProblem("new");
-  const inUse = newThreadUse(projects, choices.known, selection);
+  const offered = choices.failed ? choices.instances : choices.known;
+  const inUse = newThreadUse(projects, offered, selection);
 
   return (
     <Choices
