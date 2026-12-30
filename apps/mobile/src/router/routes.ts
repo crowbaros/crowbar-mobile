@@ -11,5 +11,7 @@ export type Routes = {
   Model: { thread: string | null };
   /** Queued messages and background commands of a thread. */
   Activity: { thread: string };
+  /** The folders of the person's home, to open one as a project or create one. */
+  AddProject: undefined;
 };
 export type Screen<Name extends keyof Routes> = NativeStackScreenProps<Routes, Name>;

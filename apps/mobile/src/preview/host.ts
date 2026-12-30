@@ -42,6 +42,7 @@ import { sampleImages } from "./images";
 import { markdownSample, streamedMarkdown } from "./markdown";
 import { longThread } from "./longThread";
 import { runAnswers, runThreads } from "./runs";
+import { manyProjects, SampleProjects } from "./projects";
 import type { Scene } from "./scenes";
 import { searchSamples } from "./search";
 import { actionThreads, SampleActions } from "./threadActions";
@@ -87,6 +88,7 @@ const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] 
   quotes: quoteThread,
   ...actionThreads,
 };
+const projectScenes: ReadonlySet<Scene> = new Set(["projects", "projects-archived"]);
 const noChanges = { files: 0, incomplete: false, with_others: 0 };
 
 const settled = new Set<QueuedState>(["sent", "dropped", "removed", "uncertain"]);
@@ -204,6 +206,11 @@ class SampleHost {
     publish: (event) => this.publish(event),
   });
 
+  private projects = new SampleProjects({
+    data: () => this.data,
+    publish: (event) => this.publish(event),
+  });
+
   constructor(
     private scene: Scene,
     private held: boolean,
@@ -215,6 +222,12 @@ class SampleHost {
     if (scene === "markdown-stream") {
       this.data = markdownSample(true);
       this.remaining.set("markdown", streamedMarkdown.match(/[^]{1,24}/g) ?? []);
+    }
+    if (projectScenes.has(scene)) {
+      const more = manyProjects();
+      this.data.projects.push(...more.projects);
+      this.data.threads.push(...more.threads);
+      this.data.turns.push(...more.turns);
     }
     const sample = sceneSamples[scene]?.();
     if (sample) {
@@ -643,6 +656,15 @@ class SampleHost {
       case "append_upload":
       case "cancel_upload":
         return this.uploads.reply(request);
+      case "preview_project_archive":
+      case "archive_project":
+      case "restore_project":
+      case "remove_project":
+      case "update_project":
+      case "list_folders":
+      case "open_project":
+      case "create_project":
+        return this.projects.reply(request, cursor);
     }
     if (!("thread" in request)) throw new Error("Unknown sample request");
     const item = this.data.threads.find((t) => t.id === request.thread);

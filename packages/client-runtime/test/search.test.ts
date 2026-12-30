@@ -70,7 +70,7 @@ test("whatever order typing, answers, refusals and lost connections come in, eve
       const act = pick(9);
       if (act < 3) {
         const [asks, within] = [["", "a", "ab", "b"][pick(4)]!, [null, "p"][pick(2)]!];
-        search.ask(asks, pick(3) === 0, within);
+        search.ask(asks, within, pick(3) === 0);
         if (asks) assert.equal(search.getState().project, within);
       } else if (act === 3) t.mock.timers.tick(1000);
       else if (act === 4) drop();
@@ -87,7 +87,7 @@ test("whatever order typing, answers, refusals and lost connections come in, eve
       answered += shown().length;
     }
     connect();
-    search.ask("last", true);
+    search.ask("last", null, true);
     await answer(asked.length - 1, ["9"]);
     assert.deepEqual([search.getState().status, shown().length], ["ready", 1]);
   }
@@ -97,7 +97,7 @@ test("whatever order typing, answers, refusals and lost connections come in, eve
 test("pages join in order, and one that failed keeps the others and is asked for again", async () => {
   const { asked, search, turns, answer, refuse } = setup();
   const second = { record: "40", part: 1 };
-  search.ask(" lift ", true);
+  search.ask(" lift ", null, true);
   await answer(0, ["9", "8"], second);
   search.loadMore();
   search.loadMore();
@@ -126,7 +126,7 @@ test("pages join in order, and one that failed keeps the others and is asked for
 test("a busy host is asked again before its refusal is shown, and a text it can't take never leaves", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { asked, search, refuse } = setup();
-  search.ask("lift", true);
+  search.ask("lift", null, true);
   for (let i = 0; i < 3; i++) {
     await refuse(i, new RefusedError("Search is busy. Try again."));
     assert.equal(search.getState().status, "searching");
@@ -134,9 +134,9 @@ test("a busy host is asked again before its refusal is shown, and a text it can'
   }
   await refuse(3, new RefusedError("Search is busy. Try again."));
   assert.deepEqual(search.getState().problem, "Search is busy. Try again.");
-  search.ask("é".repeat(256), true);
+  search.ask("é".repeat(256), null, true);
   assert.equal(asked.length, 5);
-  search.ask("é".repeat(256) + "a", true);
+  search.ask("é".repeat(256) + "a", null, true);
   assert.deepEqual([search.getState().status, asked.length], ["too_long", 5]);
 });
 
@@ -144,7 +144,7 @@ test("a search that a lost connection held up is sent once, and a finished one i
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { asked, search, shown, answer, drop, connect } = setup();
   drop();
-  search.ask("lift");
+  search.ask("lift", null);
   t.mock.timers.tick(5000);
   assert.deepEqual([search.getState().status, asked.length], ["waiting", 0]);
   connect();

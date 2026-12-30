@@ -2,9 +2,11 @@ import { View } from "react-native";
 import {
   Button,
   Copy,
+  IconButton,
   MenuPill,
   MoreButton,
   Notice,
+  ProjectHeading,
   styles,
   type MenuItem,
 } from "../components/ui";
@@ -19,6 +21,10 @@ const threadItems: readonly MenuItem[] = [
   { id: "delete", title: "Delete", icon: "trash", destructive: true, section: "_divider" },
 ];
 const ignore = () => {};
+const heading = { items: messageItems, onSelect: ignore };
+const plus = (
+  <IconButton icon="plus" accessibilityLabel="New sample" variant="plain" onPress={ignore} />
+);
 const more = { items: messageItems, onSelect: ignore };
 
 export function ActionSpecimens() {
@@ -43,6 +49,21 @@ export function ActionSpecimens() {
             <Button title="Dismiss" variant="ghost" size="compact" onPress={ignore} />
           </>
         }
+      />
+      <ProjectHeading {...heading} name="Wayfinder" icon="pencil" pinned trailing={plus} />
+      <ProjectHeading {...heading} name="Field notes" icon="photo" busy trailing={plus} />
+      <ProjectHeading
+        {...heading}
+        name="Printed guide for visitors who arrive by the night train"
+        icon="doc"
+        trailing={plus}
+      />
+      <ProjectHeading
+        name="Winter guide"
+        icon="folder"
+        items={[]}
+        onSelect={ignore}
+        trailing={<Button title="Restore" variant="ghost" size="compact" onPress={ignore} />}
       />
     </View>
   );

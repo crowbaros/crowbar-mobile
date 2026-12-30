@@ -1814,7 +1814,7 @@ test("found messages go with the access or the machine, and a search waits for t
     const match = { thread: thread.id, project: null, turn: "1", part, offset: 0, excerpt: "Hi" };
     return { type: "search_results", matches: [match], next: null };
   };
-  machine.search.ask("hi", true);
+  machine.search.ask("hi", null, true);
   assert.equal(asked, 0);
   (await start()).receive(initial());
   await flush();

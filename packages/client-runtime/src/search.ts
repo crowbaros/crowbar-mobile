@@ -49,7 +49,7 @@ export class MessageSearch {
   };
 
   /** For every change of the text or project, and with `now` for the keyboard's Search key. */
-  ask(input: string, now = false, project: string | null = null) {
+  ask(input: string, project: string | null, now = false) {
     const text = input.trim();
     if (text === this.state.text && (!text || project === this.state.project)) {
       if (now && !this.out) this.again();

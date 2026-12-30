@@ -4,6 +4,9 @@ import type { Routes } from "../router/routes";
 
 export const scenes = [
   "threads",
+  "projects",
+  "projects-archived",
+  "add-project",
   "thread",
   "stream",
   "markdown",
@@ -89,6 +92,8 @@ export function previewRoutes(scene: Scene): Route[] {
       return [{ name: "Pair" }];
     case "settings":
       return [list, { name: "Settings" }];
+    case "add-project":
+      return [list, { name: "AddProject" }];
     case "new":
       return [list, { name: "New" }];
     case "model":

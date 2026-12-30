@@ -43,7 +43,13 @@ export function useSearchesMessages() {
 }
 
 /** What the desktop found for a query, as sections for below the threads that match it here. */
-export function useMessageResults(query: string, archived: boolean, threadsFound: boolean) {
+export function useMessageResults(
+  query: string,
+  archived: boolean,
+  threadsFound: boolean,
+  /** The one project that is searched, or null for all of them. */
+  within: string | null,
+) {
   const { machine } = useHost();
   const { search } = machine;
   const state = useSyncExternalStore(search.subscribe, search.getState);
@@ -52,7 +58,8 @@ export function useMessageResults(query: string, archived: boolean, threadsFound
   const away = useAway();
   const asked = useSearchesMessages() && query !== "";
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const found = asked && !archived && state.text === query ? state : undefined;
+  const found =
+    asked && !archived && state.text === query && state.project === within ? state : undefined;
   const groups = groupMatches(found?.pages ?? [], { threads, projects });
   const none = groups.length === 0;
   const over = found?.status === "ready" && none && !found.more;

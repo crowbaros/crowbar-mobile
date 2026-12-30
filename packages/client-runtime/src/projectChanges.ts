@@ -53,18 +53,16 @@ interface Entry {
   /** Whether the host's list shows what was asked for. */
   readonly wanted: (listed: Project | undefined) => boolean;
   readonly news?: ProjectNews["type"];
-  /** None once the windows have closed. Either Lever archives it now, or somebody kept it. */
-  standing?: ProjectStanding;
+  standing: ProjectStanding;
   /** The list has shown something else since, so that it can tell when the change came. */
   open?: boolean;
   /** Nobody knows whether this was done. */
   lost?: boolean;
   /** The connection on which Lever said that it waits. */
   connection?: number;
-  /** A thread of it has shown that it waits for windows. */
-  closing?: boolean;
 }
 
+/** The host's exact words. It never says how the wait ended. */
 const WAITING = "Waiting on desktop";
 const NOT_CONNECTED = "Not connected. Nothing was changed.";
 const NO_ANSWER = "No answer came from your machine. Check the project before you try again.";
@@ -218,26 +216,26 @@ export class ProjectChanges {
 
   /** Takes a problem or a wait off the screen. What is under way stays. */
   forget(id: string) {
-    const status = this.entries.get(id)?.standing?.status;
+    const status = this.entries.get(id)?.standing.status;
     if (status === "failed" || status === "waiting") this.end(id);
   }
 
-  forgetAdding() {
+  forgetAdding = () => {
     if (this.adding?.status !== "failed") return;
     this.adding = undefined;
     this.unknown = undefined;
     this.publish();
-  }
+  };
 
-  forgetNews() {
+  forgetNews = () => {
     if (!this.state.news) return;
     this.state = { ...this.state, news: undefined };
     this.publish();
-  }
+  };
 
   /** One thing at a time for each project, and nothing without a connection. */
   private begin(id: string, entry: Entry, review = false): boolean {
-    const status = this.entries.get(id)?.standing?.status;
+    const status = this.entries.get(id)?.standing.status;
     if (status !== undefined && status !== "failed") return false;
     const state = this.machine.getState();
     entry.open = !entry.wanted(find(state, id));
@@ -299,10 +297,10 @@ export class ProjectChanges {
   }
 
   private publish() {
-    const standings = Array.from(this.entries).flatMap(([id, { standing }]) =>
-      standing ? [[id, standing] as const] : [],
+    const standings = new Map(
+      Array.from(this.entries, ([id, { standing }]) => [id, standing] as const),
     );
-    this.state = { standings: new Map(standings), adding: this.adding, news: this.state.news };
+    this.state = { standings, adding: this.adding, news: this.state.news };
     for (const listener of this.listeners) listener();
   }
 
@@ -330,19 +328,13 @@ export class ProjectChanges {
   private follow(id: string, entry: Entry, now: MachineState) {
     const project = find(now, id);
     const wanted = entry.wanted(project);
-    const failed = entry.standing?.status === "failed";
+    const failed = entry.standing.status === "failed";
     if (!wanted) entry.open = true;
     else if (failed && entry.lost) return this.end(id);
     else if (!failed && entry.open) return this.done(id, entry);
     if (!project) return this.end(id);
-    if (entry.connection === undefined || now.sync !== "live") return;
-    // Lever never says how the wait ended, and what it said on an earlier connection is over.
-    if (entry.connection !== now.liveGeneration) return this.end(id);
-    const threads = now.snapshot.threads.filter((thread) => thread.project === id);
-    if (threads.some(({ history }) => history?.closing)) entry.closing = true;
-    else if (entry.closing && entry.standing && threads.some(({ archived }) => !archived)) {
-      entry.standing = undefined;
-      this.publish();
-    }
+    // What Lever said on an earlier connection is over.
+    const told = entry.connection !== undefined && now.sync === "live";
+    if (told && entry.connection !== now.liveGeneration) this.end(id);
   }
 }

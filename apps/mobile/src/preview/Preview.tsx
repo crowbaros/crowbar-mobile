@@ -49,7 +49,7 @@ function Sample({ scene, appearance, held }: PreviewSpec) {
     const db = openDatabaseSync(":memory:", { useNewConnection: true });
     const client = sampleClient(cacheFor(db), scene, held);
     const [registration] = client.list();
-    if (registration) client.machine(registration.id).search.ask(previewQuery(scene));
+    if (registration) client.machine(registration.id).search.ask(previewQuery(scene), null);
     return { db, client };
   });
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- stop sample machines and close in-memory SQLite handle on unmount

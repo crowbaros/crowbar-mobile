@@ -242,23 +242,21 @@ test("an undo that beats the archived list waits for the host, not for the old l
   );
 });
 
-test("a wait for windows ends with the archiving, with a thread that was kept, or with the connection", async (t) => {
-  for (const end of ["archived", "kept", "connected anew"]) {
+test("a wait for windows ends with the archiving, on a new connection, or when it is dismissed", async (t) => {
+  for (const end of ["archived", "connected anew", "dismissed"]) {
     const { host, changes, said } = await setup(t, ["a"]);
-    host.list("t", { project: "a" });
     const asked = changes.archive({ project: "a", name: "a", revision: "r", scope: nothing });
     const [item] = host.pending();
     item!.settle(WAITING);
     await asked;
     host.list("t", { project: "a", closing: true });
+    host.list("t", { project: "a" });
     assert.equal(changes.get().standings.get("a")?.status, "waiting", end);
     if (end === "connected anew") {
       host.drop();
       await host.connect();
-    } else {
-      host.list("t", { project: "a" });
-      if (end === "archived") host.listProjects(apply(host.projects(), item!));
-    }
+    } else if (end === "archived") host.listProjects(apply(host.projects(), item!));
+    else changes.forget("a");
     assert.equal(changes.get().standings.size, 0, end);
     assert.equal(said.length, end === "archived" ? 1 : 0, end);
     host.machine.stop();
@@ -289,10 +287,8 @@ test("a new project whose answer is lost counts once listed, and is never asked 
 test("a late answer about another folder never replaces the one shown", async (t) => {
   const { host } = await setup(t, []);
   const browser = new FolderBrowser(host.machine);
-  const cursor = host.machine.getState().cursor!;
   const folders = (path: string): Reply => ({
     type: "folders",
-    cursor,
     path,
     folders: [],
     repository: false,

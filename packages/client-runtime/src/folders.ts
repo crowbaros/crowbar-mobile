@@ -2,6 +2,7 @@ import type { MachineClient } from "./client.ts";
 import { refusalOf } from "./errors.ts";
 
 export interface FolderView {
+  /** `failed`: nothing could be read yet. */
   readonly status: "loading" | "ready" | "failed";
   /** From the person's home, which is the empty one. The one whose folders are shown. */
   readonly path: string;
@@ -10,6 +11,7 @@ export interface FolderView {
   readonly repository: boolean;
   /** There may be folders that are not listed. */
   readonly more: boolean;
+  /** Why the folder asked for last can't be shown. The one before it stays. */
   readonly problem?: string;
 }
 
@@ -28,6 +30,7 @@ export class FolderBrowser {
   private listeners = new Set<() => void>();
   private asked = 0;
   private target = START;
+  private shown = false;
 
   constructor(private readonly machine: Pick<MachineClient, "request">) {}
 
@@ -40,8 +43,13 @@ export class FolderBrowser {
 
   get = () => this.view;
 
-  /** Where Lever puts projects. Not everybody has that folder, and then it starts in the home. */
+  /**
+   * Begins where Lever puts projects. Not everybody has that folder, and then it is the home. Once
+   * something is shown, this only reads again what could not be read.
+   */
   async start(): Promise<void> {
+    if (this.view.status === "ready" && !this.view.problem) return;
+    if (this.shown) return this.go(this.target);
     if (await this.read(START, true)) return;
     await this.go(HOME);
   }
@@ -49,11 +57,6 @@ export class FolderBrowser {
   /** The newest wins. What is shown stays until it is there, and also when it can't be read. */
   async go(path: string): Promise<void> {
     await this.read(path, false);
-  }
-
-  /** Once more the one that could not be read. */
-  retry(): Promise<void> {
-    return this.go(this.target);
   }
 
   /** False when the host refused and nothing newer was asked for. */
@@ -66,13 +69,14 @@ export class FolderBrowser {
       if (reply.type !== "folders") throw new Error("Unexpected reply.");
       if (asked !== this.asked) return true;
       const { folders, repository, more } = reply;
+      this.shown = true;
       this.show({ status: "ready", path: reply.path, folders, repository, more });
     } catch (error) {
       if (asked !== this.asked) return true;
       const refusal = refusalOf(error);
       if (quiet && refusal !== undefined) return false;
       const problem = refusal ?? "Could not read this folder. Try again.";
-      this.show({ ...this.view, status: "failed", problem });
+      this.show({ ...this.view, status: this.shown ? "ready" : "failed", problem });
     }
     return true;
   }

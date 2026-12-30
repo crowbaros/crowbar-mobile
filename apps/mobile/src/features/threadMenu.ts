@@ -44,6 +44,8 @@ export interface ThreadMenuState {
   readonly underWay: boolean;
   readonly forking: boolean;
   readonly deleting: boolean;
+  /** Its project is archived, and Lever changes the thread only once that is restored. */
+  readonly projectArchived?: boolean;
   /** The reply that Fork goes through, where that is known. */
   readonly reply?: string;
   /** The thread this one was forked from, if the list has it. */
@@ -52,7 +54,8 @@ export interface ThreadMenuState {
 
 /** The desktop's order and groups. What can't be done now stays in its place, dimmed. */
 export function threadMenu(thread: Thread, state: ThreadMenuState): MenuItem[] {
-  const { place, operate, held, advanced, queued, underWay, forking, deleting } = state;
+  const { place, operate, held, advanced, queued, underWay, forking, deleting, projectArchived } =
+    state;
   const { archived, details, history } = thread;
   const inHeader = place === "header";
   const waits = thread.pending.length > 0 || thread.desktop_waiting.length > 0;
@@ -67,6 +70,7 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): MenuItem[] {
   const group = "_divider";
   const stops = busy || queued ? "Stop and archive" : "Archive";
   const from = history?.fork_of;
+  const blocked = projectArchived ? "Restore the project first" : undefined;
   const origin: MenuItem[] =
     from && state.original
       ? [
@@ -136,23 +140,28 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): MenuItem[] {
           ),
         ]
       : []),
-    change({
-      id: idOf(archived ? "restore" : "archive"),
-      title: (archived ? "Restore" : stops) + (inHeader ? " thread" : ""),
-      icon: archived ? "tray.and.arrow.up" : "archivebox",
-      section: group,
-    }),
+    change(
+      {
+        id: idOf(archived ? "restore" : "archive"),
+        title: (archived ? "Restore" : stops) + (inHeader ? " thread" : ""),
+        subtitle: blocked,
+        icon: archived ? "tray.and.arrow.up" : "archivebox",
+        section: group,
+      },
+      projectArchived,
+    ),
     ...(advanced
       ? [
           change(
             {
               id: idOf("delete"),
               title: "Delete",
+              subtitle: blocked,
               icon: "trash",
               destructive: true,
               section: group,
             },
-            busy || underWay,
+            busy || underWay || projectArchived,
           ),
         ]
       : []),
