@@ -321,7 +321,8 @@ export function createPainter(
     if (stopped) return;
     const [first, last] = wanted;
     const index = hunks.findIndex(
-      (hunk, i) => hunk.last >= first && hunk.first <= last && readers[i].next <= Math.min(last, hunk.last),
+      (hunk, i) =>
+        hunk.last >= first && hunk.first <= last && readers[i].next <= Math.min(last, hunk.last),
     );
     if (index < 0) return;
     const reader = readers[index];

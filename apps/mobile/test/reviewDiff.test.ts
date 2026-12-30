@@ -28,7 +28,14 @@ function drawn(diff: string): Row[] {
 }
 
 test("every line of a diff keeps its text, number and marker, however lines end and wherever it was cut", () => {
-  const texts = ["", "a\tb", "\tconst é = 1;", "🚢".repeat(450), "x".repeat(399) + "🚢y", "@@ -1 +1 @@"];
+  const texts = [
+    "",
+    "a\tb",
+    "\tconst é = 1;",
+    "🚢".repeat(450),
+    "x".repeat(399) + "🚢y",
+    "@@ -1 +1 @@",
+  ];
   const endings = ["\n", "\r\n", "\r"];
   const kinds = [" ", "-", "+", "+", "-", " ", "+"];
   let diff = "";
@@ -93,10 +100,12 @@ test("changed words match the desktop, and longer runs are only paired where the
   assert.deepEqual(words("-one", "-two", "+three"), [null, null, null]);
   assert.deepEqual(words("-one", "+two", "+three"), [null, null, null]);
   assert.deepEqual(words("-  one", "+  two"), [null, null], "a whole line needs no mark");
-  assert.deepEqual(
-    words("-const a = 1;", "-const b = 2;", "+const a = 20;", "+return total;"),
-    ["1", null, "20", null],
-  );
+  assert.deepEqual(words("-const a = 1;", "-const b = 2;", "+const a = 20;", "+return total;"), [
+    "1",
+    null,
+    "20",
+    null,
+  ]);
   assert.equal(changedWords("海", "海岸"), null);
   assert.deepEqual(changedWords("🚢 ferry", "⛴ ferry"), [0, 2]);
   assert.deepEqual(changedWords("🚢 ferry", "🚣 ferry"), [0, 2], "half of a character is no word");
@@ -141,7 +150,15 @@ test("colors of one side don't leak into the other, and painting in pieces equal
   assert.ok(whole.has(`1 comment /* an old comment`));
   assert.ok(whole.has(`${end} keyword const`));
   assert.deepEqual(
-    [...paint([[0, 5], [40, 80], [200, 220], [10, 20], [0, end]])].sort(),
+    [
+      ...paint([
+        [0, 5],
+        [40, 80],
+        [200, 220],
+        [10, 20],
+        [0, end],
+      ]),
+    ].sort(),
     [...whole].sort(),
   );
   const jumped = paint([[end, end]]);

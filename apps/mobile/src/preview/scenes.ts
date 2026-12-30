@@ -12,6 +12,8 @@ export const scenes = [
   "outcomes",
   "queued",
   "commands",
+  "changes",
+  "changes-long",
   "busy",
   "background",
   "background-held",
@@ -87,6 +89,8 @@ export function previewRoutes(scene: Scene): Route[] {
     case "outcomes":
     case "queued":
     case "commands":
+    case "changes":
+    case "changes-long":
     case "permission":
     case "question":
     case "private":

@@ -20,13 +20,15 @@ import { useHost } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import { ChangesStanding } from "./Changes";
 import { turnText } from "./content";
-import { useChangedFiles, useTurnText } from "./disclosures";
+import { useCanReview, useChangedFiles, useTurnText } from "./disclosures";
 import { outputKey } from "./outputStore";
+import { Review, ReviewActions } from "./Review";
 import {
   changeKinds,
   changesLabel,
   emptyLabel,
   missingLabel,
+  noFilesLabel,
   unfinishedLabel,
 } from "./stateLabels";
 import { ReadFailure } from "./TextDetail";
@@ -128,8 +130,13 @@ function CopyTextAction({ payload }: { readonly payload: TextPayload }) {
   return <CopyButton text={text} partial={partial} />;
 }
 
-function CopyPathsAction({ payload }: { readonly payload: ChangesPayload }) {
+function ChangesActions({ payload }: { readonly payload: ChangesPayload }) {
   const { files, outdated } = useChangedFiles(payload.turn);
+  const review = useCanReview();
+  if (review && files?.length)
+    return (
+      <ReviewActions turn={payload.turn} files={files} outdated={outdated ? OUTDATED : undefined} />
+    );
   const paths = (files ?? []).map((file) => file.path).join("\n");
   return <CopyButton text={paths} partial={outdated ? OUTDATED : undefined} />;
 }
@@ -139,7 +146,7 @@ export function InspectorActions({ payload }: { readonly payload: InspectorPaylo
   return payload.kind === "text" ? (
     <CopyTextAction key={payloadKey(payload)} payload={payload} />
   ) : (
-    <CopyPathsAction key={payloadKey(payload)} payload={payload} />
+    <ChangesActions key={payloadKey(payload)} payload={payload} />
   );
 }
 
@@ -212,8 +219,23 @@ function ChangesInspector({
 }) {
   const { getInspectorScrollOffset, setInspectorScrollOffset } = useWorkspaceLayout();
   const { files, live, failed, loading, outdated, readMore } = useChangedFiles(payload.turn);
-  const label = changesLabel(payload.turn.changes!);
+  const review = useCanReview();
+  const changes = payload.turn.changes!;
+  const label = changesLabel(changes);
+  const standing = (
+    <ChangesStanding
+      thread={payload.turn.thread}
+      failed={failed}
+      loading={loading}
+      outdated={outdated}
+      onRetry={readMore}
+    />
+  );
 
+  if (review && files?.length)
+    return (
+      <Review turn={payload.turn} changes={changes} files={files} live={live} standing={standing} />
+    );
   return (
     <Page
       jumpToEnd
@@ -239,13 +261,13 @@ function ChangesInspector({
         ) : failed ? null : (
           <Copy kind="note">
             {files
-              ? "No file list returned."
+              ? noFilesLabel(changes)
               : live
                 ? "Loading changed files…"
                 : "Connect to load changed files."}
           </Copy>
         )}
-        <ChangesStanding failed={failed} loading={loading} outdated={outdated} onRetry={readMore} />
+        {standing}
       </View>
     </Page>
   );

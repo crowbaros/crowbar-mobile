@@ -1,5 +1,6 @@
 export { ActionToast } from "./ActionToast";
 export { Button, IconButton } from "./Button";
+export { ChangedFileRow, DiffCounts } from "./ChangedFileRow";
 export type { PendingCopy } from "./clipboard";
 export type { ComposerActionState } from "./ComposerAction";
 export { ComposerBar, type ComposerCompletion } from "./ComposerBar";
@@ -39,6 +40,14 @@ export { MessageBubble, MessageNote } from "./MessageBubble";
 export { OutputText, OutputHeading, OutputWell, TextPane } from "./Output";
 export { PromptCard, PromptChip, PromptInset, type PromptKind } from "./PromptCard";
 export { PromptDock } from "./PromptDock";
+export {
+  canReviewDiffs,
+  diffDocuments,
+  ReviewDiff,
+  type DiffDocument,
+  type ReviewFile,
+  type ReviewPlace,
+} from "./ReviewDiff";
 export { SearchField } from "./SearchField";
 export { Prose } from "./Prose";
 export { SwipeableRow, type SwipeAction } from "./SwipeableRow";
