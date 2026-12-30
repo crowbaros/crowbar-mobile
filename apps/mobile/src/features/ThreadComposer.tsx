@@ -88,6 +88,10 @@ export function ThreadComposer({
     draft: text,
     staged: files.staged,
   });
+  const doubt = files.unconfirmed
+    ? "Lever may already have this message. Check the thread before you send it again."
+    : undefined;
+  useAnnounced(doubt);
   const saved =
     unsaved || files.unsaved ? "Unsaved draft — free up storage" : "Draft saved on this device";
   return (
@@ -104,7 +108,7 @@ export function ThreadComposer({
       placeholder={waiting ? "Message…" : stopTurn ? "Steer…" : "Reply…"}
       statusHint={changing ?? files.hint ?? (live ? (note ?? commands.note) : saved)}
       {...files.bar}
-      error={problem}
+      error={[doubt, problem].filter(Boolean).join("\n")}
       completion={commands.completion}
       chip={{
         ...chipState(names, thread, gone ? "Not available" : undefined),

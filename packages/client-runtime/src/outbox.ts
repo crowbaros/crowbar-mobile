@@ -61,10 +61,12 @@ const BODY_BYTES = 1024 * 1024;
 const PART = 512 * 1024;
 const LEAST_PART = 64 * 1024;
 
+/** Set while Lever may have a message that this draft still holds. Saved, so a restart keeps it. */
+export const unconfirmedKey = (key: string) => key + ":unconfirmed";
+
 const lost = "The connection was lost. Nothing was sent. Send again once connected.";
 const lostUploading =
   "The connection was lost before everything was uploaded. Nothing was sent. Send again to go on.";
-const uncertain = "Lever may already have this message. Check the thread before you send it again.";
 
 const threadKey = "thread:";
 const suffix = ":staged";
@@ -172,6 +174,11 @@ export class Outbox {
 
   get(key: string): Outgoing | undefined {
     return this.states.get(key);
+  }
+
+  /** Lever may already have what this draft says, so the person has to look before sending it again. */
+  unconfirmed(key: string) {
+    return !this.busy(key) && this.machine.getState().drafts.has(unconfirmedKey(key));
   }
 
   staged(key: string): readonly Staged[] {
@@ -331,6 +338,9 @@ export class Outbox {
       return "kept";
     }
     this.show(key, { status: "sending" });
+    const doubted = sent.has(unconfirmedKey(key));
+    // Before it goes, because the app can end while it is on its way.
+    this.machine.draft(unconfirmedKey(key), "1");
     let thread: string;
     try {
       const reply = await this.machine.request(request);
@@ -340,12 +350,14 @@ export class Outbox {
       ({ thread } = reply);
     } catch (error) {
       if (error instanceof RefusedError) {
+        // This one did not arrive, which says nothing about one before it.
+        if (!doubted) this.machine.draft(unconfirmedKey(key), "");
         this.end(key, attempt, error.message);
         return "kept";
       }
       // The host never takes the same uploads twice, so another try starts them afresh.
       for (const file of files) this.uploads.delete(file.id);
-      this.end(key, attempt, uncertain);
+      this.end(key, attempt);
       return "unknown";
     }
     if (this.discarded) return { thread };
@@ -358,9 +370,10 @@ export class Outbox {
     return { thread };
   }
 
-  /** The person changed the draft, so what went wrong with the last one no longer matters. */
+  /** The person changed the draft, so what stopped the last one no longer matters. */
   edited(draft: string) {
     const key = draft.endsWith(suffix) ? draft.slice(0, -suffix.length) : draft;
+    this.forgetEmpty(key);
     if (this.get(key)?.status !== "problem") return;
     this.states.delete(key);
     this.notify();
@@ -411,6 +424,12 @@ export class Outbox {
     this.notify();
   }
 
+  /** With nothing left to send, nothing can go out twice. */
+  private forgetEmpty(key: string) {
+    if (!this.unconfirmed(key) || hasContent(this.machine.getState().drafts, key)) return;
+    this.machine.draft(unconfirmedKey(key), "");
+  }
+
   private stagedKeys() {
     return Array.from(this.machine.getState().drafts.keys()).flatMap((key) =>
       key.endsWith(suffix) ? [key.slice(0, -suffix.length)] : [],
@@ -446,8 +465,9 @@ export class Outbox {
   private end(key: string, attempt: Attempt, problem?: string) {
     if (this.attempts.get(key) !== attempt) return;
     this.attempts.delete(key);
+    this.forgetEmpty(key);
     // A revoked machine shows no composer, and coming back to it says nothing about this message.
-    const revoked = this.machine.getState().transport === "revoked" && problem !== uncertain;
+    const revoked = this.machine.getState().transport === "revoked";
     if (problem !== undefined && !revoked) return this.fail(key, problem);
     this.states.delete(key);
     this.notify();

@@ -49,6 +49,7 @@ export function useAttachments(key: string) {
   const staged = useMachineValue(() => outbox.staged(key));
   const unsaved = useMachineValue((state) => state.unsavedDrafts.has(stagedKey(key)));
   const outgoing = useSyncExternalStore(outbox.subscribe, () => outbox.get(key));
+  const unconfirmed = useMachineValue(() => outbox.unconfirmed(key));
 
   const status = outgoing?.status;
   const locked = status === "adding" || status === "uploading" || status === "sending";
@@ -148,6 +149,8 @@ export function useAttachments(key: string) {
           : null,
     cancel: () => outbox.cancel(key),
     hint,
+    /** The host may have what this draft says. It stays beside any other problem. */
+    unconfirmed,
     problem: outgoing?.status === "problem" ? outgoing.message : undefined,
     blocked,
   };

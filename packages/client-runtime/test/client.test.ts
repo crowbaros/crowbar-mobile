@@ -1626,7 +1626,7 @@ test("a confirmed first message clears its saved text and choices together or no
   auth.request = async () => ({ type: "sent", thread: "t9" });
   const saved = () => [...cache.drafts(registration.id).keys()].sort();
 
-  for (const stuck of ["new", "new:choices", "new:staged"]) {
+  for (const stuck of ["new", "new:choices", "new:staged", "new:unconfirmed"]) {
     machine.draft("new", "Plan a walk");
     machine.outbox.quote("new", "By the river");
     machine.chooseNewThread({ project: "p1" });
@@ -1636,11 +1636,17 @@ test("a confirmed first message clears its saved text and choices together or no
     await machine.sendNewThread(newTarget);
     assert.equal(machine.getState().drafts.size, 0);
     assert.equal(machine.getState().draftFailed, true);
-    assert.deepEqual(saved(), ["new", "new:choices", "new:staged"]);
+    assert.deepEqual(saved(), ["new", "new:choices", "new:staged", "new:unconfirmed"]);
     machine.draft("new", "Next");
     machine.draft("thread:other", "Independent");
     machine.flush();
-    assert.deepEqual(saved(), ["new", "new:choices", "new:staged", "thread:other"]);
+    assert.deepEqual(saved(), [
+      "new",
+      "new:choices",
+      "new:staged",
+      "new:unconfirmed",
+      "thread:other",
+    ]);
     assert.equal(cache.drafts(registration.id).get("new"), "Plan a walk");
 
     db.exec("DROP TRIGGER stuck");

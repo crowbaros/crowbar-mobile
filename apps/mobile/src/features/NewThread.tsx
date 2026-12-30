@@ -52,11 +52,11 @@ export function New({ navigation }: Screen<"New">) {
   const busy = newThread === "sending";
   const files = useAttachments("new");
 
-  const problem =
-    newThread === "unconfirmed"
-      ? "Could not confirm the new thread. Check the thread list before trying again."
-      : files.problem;
-  useAnnounced(problem);
+  const doubt = files.unconfirmed
+    ? "Could not confirm the new thread. Check the thread list before trying again."
+    : undefined;
+  useAnnounced(doubt);
+  useAnnounced(files.problem);
   useAnnounced(live && operate ? hint : undefined);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync sidebar and close header actions and lock swipe-back while sending
@@ -228,7 +228,7 @@ export function New({ navigation }: Screen<"New">) {
           {...files.bar}
           placeholder="Ask Lever…"
           editable={!busy}
-          error={problem}
+          error={[doubt, files.problem].filter(Boolean).join("\n")}
           chip={{
             ...chipState(
               names,

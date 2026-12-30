@@ -184,7 +184,7 @@ test("whatever is lost while uploading, the host gets each file whole and one me
         assert.equal(host.requests.filter(({ type }) => type === "send").length, 1);
         assert.equal(text(machine), "Look at these");
         assert.equal(outbox.staged(key).length, 2);
-        assert.equal(outbox.get(key)?.status, "problem");
+        assert.equal(outbox.unconfirmed(key), true);
         await connect();
         host.messages.length = 0;
       }
@@ -361,4 +361,40 @@ test("files picked for a thread that is deleted meanwhile are not kept", async (
     assert.deepEqual([files.kept.size, files.batches.size], [0, 0], when);
     assert.equal(outbox.staged(key).length, 0);
   }
+});
+test("a message that may have arrived is warned about, also after a restart, until one goes out or its draft is empty", async (t) => {
+  const { cache, auth, host, machine, outbox, connect, files } = setup(t);
+  const restarted = () =>
+    new Client(cache, auth, files).machine(registration.id).outbox.unconfirmed(key);
+  await connect();
+  machine.draft(key, "Pay the bill");
+  host.before = async ({ type }) => void (type === "send" && assert.equal(restarted(), true));
+  host.fault = ({ type }) => (type === "send" ? "reply" : undefined);
+  assert.equal(await outbox.deliver(key, target), "unknown");
+  await connect();
+  machine.draft(key, "Pay the bill.");
+  files.batches.set("picked", [{ kind: "refused", name: "a.mov", why: "too_large" }]);
+  await outbox.add(key, "picked");
+  assert.equal(outbox.get(key)?.status, "problem");
+  assert.deepEqual([outbox.unconfirmed(key), restarted()], [true, true]);
+  // Whatever stops the next one, it says nothing about the first.
+  host.fault = () => undefined;
+  host.refuse = ({ type }) => (type === "send" ? refused("Choose access first.") : undefined);
+  assert.equal(await outbox.deliver(key, target), "kept");
+  assert.equal(outbox.unconfirmed(key), true);
+  machine.draft(key, "");
+  assert.deepEqual([outbox.unconfirmed(key), restarted()], [false, false]);
+
+  machine.draft(key, "Never arrived");
+  assert.equal(await outbox.deliver(key, target), "kept");
+  assert.deepEqual([outbox.unconfirmed(key), restarted()], [false, false]);
+
+  machine.draft(key, "Again");
+  host.fault = ({ type }) => (type === "send" ? "request" : undefined);
+  assert.equal(await outbox.deliver(key, target), "unknown");
+  await connect();
+  host.fault = () => undefined;
+  host.refuse = () => undefined;
+  assert.deepEqual(await outbox.deliver(key, target), { thread: thread.id });
+  assert.equal(outbox.unconfirmed(key), false);
 });

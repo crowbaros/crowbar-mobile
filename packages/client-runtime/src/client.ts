@@ -30,7 +30,7 @@ import {
   writeSelection,
   type NewThreadSelection,
 } from "./newThread.ts";
-import { hasContent, Outbox, stagedKey, type AttachmentFiles } from "./outbox.ts";
+import { hasContent, Outbox, stagedKey, unconfirmedKey, type AttachmentFiles } from "./outbox.ts";
 import {
   apply,
   compareTurns,
@@ -197,6 +197,7 @@ export class MachineClient {
     files: AttachmentFiles,
   ) {
     const { offline, features, ...view } = cache.load(registration.id);
+    const drafts = cache.drafts(registration.id);
     this.offline = offline;
     this.viewFeatures = features;
     this.state = {
@@ -208,9 +209,9 @@ export class MachineClient {
       cacheFailed: false,
       draftFailed: false,
       ...view,
-      drafts: cache.drafts(registration.id),
+      drafts,
       unsavedDrafts: new Set<string>(),
-      newThread: "idle",
+      newThread: drafts.has(unconfirmedKey(newThreadText)) ? "unconfirmed" : "idle",
       runStarts: new Map(),
       failedThreads: failedThreads(view.snapshot),
     };
@@ -306,7 +307,8 @@ export class MachineClient {
     this.update({ newThread: "sending" });
     const result = await this.outbox.deliver(newThreadText, target);
     if (typeof result === "object") return result.thread;
-    if (!this.removed) this.update({ newThread: result === "unknown" ? "unconfirmed" : "idle" });
+    const unconfirmed = this.outbox.unconfirmed(newThreadText);
+    if (!this.removed) this.update({ newThread: unconfirmed ? "unconfirmed" : "idle" });
     return null;
   }
 
@@ -316,8 +318,10 @@ export class MachineClient {
     const same = (name: string) => drafts.get(name) === sent.get(name);
     const keys = [stagedKey(key)];
     if (same(key)) keys.push(key, ...(key === newThreadText ? [newThreadChoices] : []));
-    for (const name of keys) {
-      if (!drafts.has(name) || !same(name)) continue;
+    // Set since, and answered now.
+    const mark = unconfirmedKey(key);
+    for (const name of [mark, ...keys]) {
+      if (!drafts.has(name) || (name !== mark && !same(name))) continue;
       drafts.delete(name);
       this.pendingDrafts.add(name);
       this.sentDrafts.add(name);
