@@ -313,7 +313,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       async () => {
         await stops.stopThread(id, turn);
       },
-      undefined,
+      "Could not confirm that the turn was stopped. Check the thread before you stop it again.",
       "stop",
     );
   }

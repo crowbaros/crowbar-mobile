@@ -53,7 +53,11 @@ export function sayBusy(title: string, mode: "Light" | "Dark") {
 }
 
 /** What a draft carries besides its text, ready for the composer that shows it. */
-export function useAttachments(key: string) {
+export function useAttachments(
+  key: string,
+  /** The person adds something, so what failed before it is old news. */
+  onAdd?: () => void,
+) {
   const { machine, operate } = useAccess();
   const { outbox } = machine;
   const { mode } = useTheme();
@@ -76,6 +80,7 @@ export function useAttachments(key: string) {
   useAnnounced(under);
 
   async function added(work: Promise<void>) {
+    onAdd?.();
     const before = new Set(outbox.staged(key).map(({ id }) => id));
     await work;
     const names = outbox.staged(key).flatMap((item) => (before.has(item.id) ? [] : [nameOf(item)]));

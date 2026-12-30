@@ -33,20 +33,21 @@ export function ThreadComposer({
 }) {
   const { id } = thread;
   const { machine, live, operate } = useAccess();
-  const { busy, pending, error } = action;
+  const { busy, pending, error, forgetError } = action;
   const { changes, change } = useThreadChange(id);
   const { field, stopTurn } = replyControls(live ? latest : undefined);
   const { instances, names } = useChoices(thread.project, id);
   const key = "thread:" + id;
   const text = useMachineValue((state) => state.drafts.get(key) ?? "");
   const unsaved = useMachineValue((state) => state.unsavedDrafts.has(key));
-  const files = useAttachments(key);
+  const files = useAttachments(key, forgetError);
   const current = instances.find((i) => i.id === thread.instance);
   const gone = instances.length > 0 && Boolean(thread.instance) && !current;
 
   function send() {
     // An edit reaches the store at once, but this screen only with its next render.
     if (!hasContent(machine.getState().drafts, key)) return;
+    forgetError();
     onEngage();
     const follow = followSend();
     void changes.whileSending(id, async () => {
@@ -68,9 +69,7 @@ export function ThreadComposer({
   const underWay = change?.status === "changing" ? change : null;
   const changing = underWay ? changeUnderWay(names, thread, underWay) : undefined;
   const problem =
-    change?.status === "failed"
-      ? changeProblem(names, thread, change.choice)
-      : error || files.problem;
+    change?.status === "failed" ? changeProblem(names, thread, change.choice) : error || undefined;
   const blocked = thread.mode === CHOOSE_ACCESS;
   // Lever takes a message meanwhile, but not as an answer.
   const waiting = thread.pending.length > 0;
@@ -82,6 +81,7 @@ export function ThreadComposer({
   // The sheet shows these too and leaves the saying to this, which stays mounted beneath it.
   useAnnounced(changing);
   useAnnounced(problem);
+  useAnnounced(files.problem);
   const commands = useCommandMenu({
     thread: id,
     instance: null,
@@ -108,7 +108,7 @@ export function ThreadComposer({
       placeholder={waiting ? "Message…" : stopTurn ? "Steer…" : "Reply…"}
       statusHint={changing ?? files.hint ?? (live ? (note ?? commands.note) : saved)}
       {...files.bar}
-      error={[doubt, problem].filter(Boolean).join("\n")}
+      error={[doubt, problem, files.problem].filter(Boolean).join("\n")}
       completion={commands.completion}
       chip={{
         ...chipState(names, thread, gone ? "Not available" : undefined),

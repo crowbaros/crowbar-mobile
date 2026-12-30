@@ -186,5 +186,7 @@ export function useAction() {
     setBusy(false);
     setPending(null);
   }
-  return { busy, pending, error, run };
+  /** For what the person starts next by another way, which this failure says nothing about. */
+  const forgetError = () => setError("");
+  return { busy, pending, error, run, forgetError };
 }
