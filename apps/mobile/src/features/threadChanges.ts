@@ -29,7 +29,8 @@ export function createThreadChanges(
 ) {
   const changes = new Map<string, ThreadChange>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
-  const reading = new Set<string>();
+  /** The connection each read was asked on. */
+  const reading = new Map<string, number>();
   const listeners = new Set<() => void>();
 
   function set(id: string, change: ThreadChange | null) {
@@ -75,10 +76,12 @@ export function createThreadChanges(
 
   /** A host that has just restarted doesn't know a thread's switches until its turns are read. */
   function readSwitches(id: string, change: Extract<ThreadChange, { status: "changing" }>) {
-    if (reading.has(id)) return;
-    reading.add(id);
     const { liveGeneration } = machine.getState();
+    if (reading.get(id) === liveGeneration) return;
+    reading.set(id, liveGeneration);
     function done() {
+      // A later connection has asked since.
+      if (reading.get(id) !== liveGeneration) return;
       reading.delete(id);
       const now = machine.getState();
       // Whatever this read said, it no longer answers for the change that is being checked.

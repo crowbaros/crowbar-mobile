@@ -312,6 +312,13 @@ test("a switch that a restarted host has not read is checked by reading the thre
   host.update({ liveGeneration: 2 });
   host.fresh({});
   assert.equal(host.reads.length, 2, "the next one asks again");
+  host.update({ sync: "cached", transport: "offline" });
+  host.update({ liveGeneration: 3 });
+  host.fresh({});
+  assert.equal(host.reads.length, 3, "also while a read of the last one hangs");
+  host.reads[1]!.end();
+  await flush();
+  assert.equal(changes.get("t")?.status, "changing", "which then answers nothing");
   host.show(fast(true));
   assert.equal(changes.get("t"), undefined);
 });
