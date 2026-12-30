@@ -58,14 +58,15 @@ export function needsReview(
 export const sameText = (a: ActionText, b: ActionText) =>
   a.name === b.name && a.command === b.command;
 
-/** An ask belongs to the row that still shows what it was for. */
+/** An ask belongs to the row that shows the very name and command it was made with. */
 const isAskOf = (
   { action, as }: ActionAsk,
   listed: ProjectAction,
   opened: OpenAction | undefined,
 ) =>
   action === listed.id &&
-  (sameText(as, listed) || (opened?.id === action && opened.command === as.command));
+  as.name === listed.name &&
+  as.command === (opened?.id === action ? opened.command : listed.command);
 
 export const asksInRow = (
   asks: readonly ActionAsk[],

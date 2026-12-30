@@ -90,8 +90,10 @@ interface Ask {
   readonly gaps: number;
   /** Every run of the project was known as it went out, so one that is new later is newer. */
   readonly complete: boolean;
-  /** Runs that came up in its place since it went out, as last heard of, until an answer names one. */
-  readonly fresh: Map<string, { run: ProjectRun; heard: Heard; readonly maybe: boolean }>;
+  /** Runs that came up in its place since, as last heard of. Only until its answer names one. */
+  readonly held: Map<string, { run: ProjectRun; heard: Heard }>;
+  /** Those of them that it may have started, while nobody knows which. */
+  readonly fresh: Set<string>;
   shown: RunAsk;
   seen: boolean;
   /** Something ran or ended in its place since, so a refusal may no longer be true. */
@@ -210,7 +212,9 @@ export class ProjectActions {
       if (!entry) return;
       this.dropRefusals(entry, ({ seen }) => seen);
       const { runs } = entry.state;
-      const kept = runs.filter((item) => !item.seen || !isSuperseded(runs, item));
+      const kept = runs.filter(
+        (item) => !item.seen || !isSuperseded(runs, item) || this.stays(entry, item),
+      );
       if (kept.length < runs.length) this.set(entry, { runs: kept });
     };
   }
@@ -278,7 +282,8 @@ export class ProjectActions {
       epoch: this.host.cursor()?.epoch ?? "",
       gaps: entry.gaps,
       complete: entry.complete,
-      fresh: new Map(),
+      held: new Map(),
+      fresh: new Set(),
       shown: { status: "asked" },
       seen: false,
       outdated: false,
@@ -308,6 +313,8 @@ export class ProjectActions {
         reason !== undefined && reason !== NO_START
           ? { status: "refused", reason }
           : { status: "unconfirmed" };
+      ask.held.clear();
+      if (ask.shown.status === "refused") ask.fresh.clear();
       this.findStarts(entry);
       this.showAsks(entry);
       this.refresh(project);
@@ -433,7 +440,7 @@ export class ProjectActions {
     this.showAsks(entry);
     if (entry.state.runs.some(({ run }) => run.id === id))
       return this.change(entry, id, { mine: true, as });
-    const held = ask.fresh.get(id);
+    const held = ask.held.get(id);
     // Known from before the ask, and over.
     if (!held && entry.known.has(id)) return;
     const { project, action, copy } = place;
@@ -565,14 +572,13 @@ export class ProjectActions {
     if (!known) entry.known.set(run.id, entry.reads);
     const heard = { ...cursor, gaps: entry.gaps };
     for (const ask of entry.asks.values()) {
-      const held = ask.fresh.get(run.id);
+      const { status } = ask.shown;
+      const held = ask.held.get(run.id);
       if (held && !ENDED.has(held.run.status)) Object.assign(held, { run, heard });
       if (known || !samePlace(ask.place, run)) continue;
-      ask.fresh.set(run.id, {
-        run,
-        heard,
-        maybe: ask.complete && ask.epoch === cursor.epoch,
-      });
+      if (status === "asked") ask.held.set(run.id, { run, heard });
+      const mayBe = ask.complete && ask.epoch === cursor.epoch;
+      if (mayBe && status !== "refused" && ask.maybe === undefined) ask.fresh.add(run.id);
     }
     this.findStarts(entry);
   }
@@ -582,10 +588,15 @@ export class ProjectActions {
     let changed = false;
     for (const ask of entry.asks.values()) {
       if (ask.shown.status !== "unconfirmed" || ask.maybe !== undefined) continue;
-      const found = entry.state.runs.find(
-        ({ run, mine, as }) => ask.fresh.get(run.id)?.maybe && !mine && as && sameText(as, ask.as),
-      );
+      for (const id of ask.fresh) {
+        const item = entry.state.runs.find(({ run }) => run.id === id);
+        // Whose text is not known yet can still turn out to be the one.
+        const open = item && !item.mine && item.as !== null;
+        if (!open || (item.as && !sameText(item.as, ask.as))) ask.fresh.delete(id);
+      }
+      const found = entry.state.runs.find(({ run, as }) => as && ask.fresh.has(run.id));
       if (!found) continue;
+      ask.fresh.clear();
       ask.maybe = found.run.id;
       ask.seen = false;
       changed = true;

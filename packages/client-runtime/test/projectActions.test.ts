@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { inspect } from "node:util";
 import type { Cursor, ProjectRun, Reply, Request, RunStatus } from "@crowbar/contracts";
 import { AuthError, isAtWork, type ActionRun, type ActionText } from "../src/index.ts";
 import { random } from "./desk.ts";
@@ -778,6 +779,43 @@ test("an ask says what it was for, also after the action was changed and asked f
   );
   actions.putAwayAsk("p", state().asks[0]!.id);
   assert.deepEqual(asks(), ["test refused"]);
+});
+
+test("a run that a lost ask points to stays when the pane closes, until the ask is put away", async (t) => {
+  const { actions, state, asks, runs, ask, tell, answerList } = await garden(t);
+  await ask(new AuthError(0));
+  tell({ id: "r1", status: "failed" });
+  tell({ id: "r2", status: "succeeded" });
+  assert.deepEqual(asks(), ["test unconfirmed r1"]);
+  const close = actions.watch("p");
+  for (const { run } of state().runs) actions.seeRun("p", run.id);
+  close();
+  assert.deepEqual(runs(), ["r1 failed Test", "r2 succeeded Test"]);
+  actions.putAwayAsk("p", state().asks[0]!.id);
+  actions.refresh("p");
+  await answerList(TEST, [{ id: "r2", status: "succeeded" }]);
+  assert.deepEqual(runs(), ["r2 succeeded Test"]);
+});
+
+test("what other runs printed is kept for an ask only while its answer is out", async (t) => {
+  for (const answer of [refused("No."), new AuthError(0)]) {
+    const { actions, ask, tell, pending, settled } = await garden(t);
+    const kept = () =>
+      new Set(inspect(actions, { depth: null, maxArrayLength: null }).match(/printed \d+/g)).size;
+    const others = (from: number) => {
+      for (let i = from; i < from + 120; i++)
+        tell({ id: `r${i}`, status: "failed", stdout: `printed ${i}` });
+    };
+    await ask();
+    others(0);
+    assert.equal(kept(), 120, "any of them can be the one that the answer names");
+    pending()
+      .find(({ request }) => request.type === "run_action")!
+      .settle(answer);
+    await settled();
+    others(120);
+    assert.ok(kept() <= 2, `${kept()} are kept`);
+  }
 });
 
 test("a refusal stays until it was read and the pane is closed, or until it is no longer true", async (t) => {

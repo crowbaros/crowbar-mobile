@@ -1253,13 +1253,15 @@ test("every ask is in one row, under the name and command it was made with", () 
     }) as const;
   const now = ask(1, "test", "Publish", "pnpm publish");
   const before = ask(2, "test", "Test", "pnpm test");
-  const asks = [now, before, ask(3, "gone", "Build", "make")];
+  const renamed = ask(4, "test", "Test", "pnpm publish");
+  const edited = ask(5, "test", "Publish", "pnpm test");
+  const asks = [now, before, ask(3, "gone", "Build", "make"), renamed, edited];
   const opened = { id: "test", command: "pnpm test" };
   assert.deepEqual(asksInRow(asks, listed, undefined), [now]);
-  assert.deepEqual(asksInRow(asks, listed, opened), [now, before], "the row still shows that one");
+  assert.deepEqual(asksInRow(asks, listed, opened), [edited], "the row still shows that command");
   for (const open of [undefined, opened]) {
     const rows = [...asksInRow(asks, listed, open), ...strayAsks(asks, [listed], open)];
-    assert.deepEqual(rows.map(({ id }) => id).sort(), [1, 2, 3]);
+    assert.deepEqual(rows.map(({ id }) => id).sort(), [1, 2, 3, 4, 5]);
   }
 });
 
