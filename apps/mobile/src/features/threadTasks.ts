@@ -4,7 +4,12 @@ import type { Thread } from "@crowbar/contracts";
 const UNCONFIRMED = "Could not confirm this. Check the thread before you try again.";
 const SAME_TITLE = "The title is the same. The Model may have failed or chosen the same words.";
 
-type Problem = { readonly text: string; readonly tone: "error" | "info" };
+type Problem = {
+  readonly text: string;
+  readonly tone: "error" | "info";
+  /** What the thread was to become. Once its record shows that, nothing is wrong any more. */
+  readonly finished?: boolean;
+};
 
 /** Finishing and titling, and what went wrong with the last thing asked of each thread. */
 export function createThreadTasks(
@@ -16,17 +21,24 @@ export function createThreadTasks(
   const listeners = new Set<() => void>();
   const find = (id: string) => machine.getState().snapshot.threads.find((t) => t.id === id);
 
-  function say(id: string, text: string | null, tone: Problem["tone"] = "error") {
+  function say(
+    id: string,
+    text: string | null,
+    tone: Problem["tone"] = "error",
+    finished?: boolean,
+  ) {
     if (text === null && !problems.has(id)) return;
     const next = new Map(problems);
     if (text === null) next.delete(id);
-    else next.set(id, { text, tone });
+    else next.set(id, { text, tone, finished });
     problems = next;
     for (const listener of listeners) listener();
   }
   const reason = (error: unknown) => refusalOf(error) ?? UNCONFIRMED;
 
   machine.subscribe(() => {
+    for (const [id, { finished }] of problems)
+      if (finished !== undefined && find(id)?.details?.finished === finished) say(id, null);
     for (const [id, title] of titles) {
       const thread = find(id);
       if (thread?.title !== title.was) titles.delete(id);
@@ -54,7 +66,7 @@ export function createThreadTasks(
         await machine.request({ type: "finish", thread: id, turns, finished });
       } catch (error) {
         if (find(id)?.details?.finished !== finished) {
-          say(id, reason(error));
+          say(id, reason(error), "error", finished);
           return false;
         }
       }

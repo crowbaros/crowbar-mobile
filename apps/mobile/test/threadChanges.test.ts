@@ -448,7 +448,15 @@ test("a thread is finished only for the turns the person saw, and its record set
   await flush();
   assert.equal(tasks.problems().size, 0);
 
+  void finish();
+  asked.at(-1)!.lose();
+  await flush();
+  assert.match(tasks.problems().get("t")!.text, /Could not confirm/);
+  show({ details: threadDetails() });
+  assert.equal(tasks.problems().size, 0, "the record can come after the lost answer");
+  show({ details: threadDetails({ finished: true }) });
+
   const active = finish();
-  asked[2]!.answer();
+  asked.at(-1)!.answer();
   assert.equal(await active, true, "the answer can come before the record");
 });
