@@ -66,7 +66,8 @@ function mayAct({ registration, transport }: Access, thread: Thread | undefined)
     transport !== "revoked" &&
     transport !== "unsupported" &&
     thread !== undefined &&
-    !thread.archived
+    !thread.archived &&
+    !thread.working
   );
 }
 
@@ -95,13 +96,11 @@ export function recoveryFor({
   const offer = turn.details?.retry;
   const blocked = thread?.mode === CHOOSE_ACCESS;
   const retry =
-    offer && mayRetry(access, thread) && !thread.working
+    offer && mayRetry(access, thread)
       ? { disabled: !live || busy || blocked || thread.pending.length > 0 }
       : undefined;
   const chooseModel =
-    offer?.choose_model && mayAct(access, thread) && !thread.working
-      ? { disabled: !live }
-      : undefined;
+    offer?.choose_model && mayAct(access, thread) ? { disabled: !live } : undefined;
   const signIn = turn.details?.failure?.sign_in && (newest || offer);
   const notes = [
     signIn &&
