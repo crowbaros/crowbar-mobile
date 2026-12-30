@@ -38,6 +38,8 @@ function sampleHost() {
     messages,
     fault: (_request: Request): Fault | undefined => undefined,
     refuse: (_request: Request): Reply | undefined => undefined,
+    /** Holds a request back on its way to the host. */
+    before: (_request: Request): Promise<void> | undefined => undefined,
     during: async (_request: Request) => {},
     answer(request: Request): Reply {
       const refusal = host.refuse(request);
@@ -111,6 +113,7 @@ function setup(t: TestContext) {
       const fault = host.fault(request);
       if (fault === "request") throw new AuthError(0);
       if (fault === "busy") throw new AuthError(503);
+      await host.before(request);
       const reply = host.answer(request);
       await host.during(request);
       if (fault === "reply" || signal?.aborted) throw new AuthError(0);
@@ -127,7 +130,7 @@ function setup(t: TestContext) {
     machine.stop();
     db.close();
   });
-  async function connect() {
+  async function connect(threads = [thread]) {
     machine.stop();
     machine.start();
     await flush();
@@ -135,7 +138,7 @@ function setup(t: TestContext) {
     receive({
       type: "resync",
       cursor: { sequence: "0", epoch },
-      snapshot: { projects: [], threads: [thread], turns: [] },
+      snapshot: { projects: [], threads, turns: [] },
     });
     assert.equal(machine.getState().sync, "live");
   }
@@ -322,4 +325,40 @@ test("only files that a draft of a known machine names stay on this device", asy
   await late;
   assert.equal(files.kept.size, 0);
   assert.equal(machine.getState().drafts.size, 0);
+});
+
+test("files of a thread deleted while this device was away go, and those of an archived one stay", async (t) => {
+  const { files, outbox, connect, attach } = setup(t);
+  await connect();
+  await attach(small);
+  outbox.quote("new", "For the next thread");
+  await connect([{ ...thread, archived: true }]);
+  assert.equal(files.kept.size, 1);
+  assert.equal(outbox.staged(key).length, 1);
+  await connect([]);
+  assert.equal(files.kept.size, 0);
+  assert.equal(outbox.staged(key).length, 0);
+  assert.equal(outbox.staged("new").length, 1);
+});
+
+test("files picked for a thread that is deleted meanwhile are not kept", async (t) => {
+  const { files, outbox, connect } = setup(t);
+  for (const when of ["picker", "copy"] as const) {
+    await connect();
+    files.choose = async () => {
+      files.batches.set("late", [small]);
+      if (when === "picker") await connect([]);
+      return "late";
+    };
+    const { take } = files;
+    files.take = async (...args) => {
+      const taken = await take(...args);
+      if (when === "copy") await connect([]);
+      return taken;
+    };
+    await outbox.choose(key, "photos");
+    files.take = take;
+    assert.deepEqual([files.kept.size, files.batches.size], [0, 0], when);
+    assert.equal(outbox.staged(key).length, 0);
+  }
 });

@@ -66,6 +66,7 @@ const lostUploading =
   "The connection was lost before everything was uploaded. Nothing was sent. Send again to go on.";
 const uncertain = "Lever may already have this message. Check the thread before you send it again.";
 
+const threadKey = "thread:";
 const suffix = ":staged";
 export const stagedKey = (key: string) => key + suffix;
 export const hasDraft = (drafts: ReadonlyMap<string, string>, key: string) =>
@@ -199,9 +200,15 @@ export class Outbox {
     if (batch !== null) await this.add(key, batch);
   }
 
+  /** A picker can stay open for longer than the thread it was opened for. */
+  private gone(key: string) {
+    const { threads } = this.machine.getState().snapshot;
+    return key.startsWith(threadKey) && !threads.some(({ id }) => threadKey + id === key);
+  }
+
   /** Stages what a picker, the clipboard or a drop left in `batch`. */
   async add(key: string, batch: string): Promise<void> {
-    if (this.busy(key) || this.discarded) return this.files.drop(batch);
+    if (this.busy(key) || this.discarded || this.gone(key)) return this.files.drop(batch);
     const attempt = this.begin(key, { status: "adding" });
     let taken: readonly Taken[];
     try {
@@ -361,9 +368,7 @@ export class Outbox {
 
   /** At start: deletes files no draft names, and takes back the names of files that are gone. */
   adopt() {
-    const keys = Array.from(this.machine.getState().drafts.keys()).flatMap((key) =>
-      key.endsWith(suffix) ? [key.slice(0, -suffix.length)] : [],
-    );
+    const keys = this.stagedKeys();
     const ids = keys.flatMap((key) => this.staged(key).filter(isFile)).map(({ id }) => id);
     const found = new Set(this.files.keepOnly(this.id, ids));
     for (const key of keys) {
@@ -377,10 +382,14 @@ export class Outbox {
     }
   }
 
-  /** Their threads are gone from the host, so nobody can reach these drafts any more. */
-  removeThreads(threads: readonly string[]) {
-    for (const thread of threads) {
-      const key = "thread:" + thread;
+  /**
+   * Deletes what waits for threads the host no longer has, so nobody could reach it any more. An
+   * archived thread still counts: Lever lists it, and every snapshot has it.
+   */
+  keepThreads() {
+    const keys = [...this.stagedKeys(), ...this.attempts.keys()].filter((key) => this.gone(key));
+    if (keys.length === 0) return;
+    for (const key of new Set(keys)) {
       this.attempts.get(key)?.controller.abort();
       this.attempts.delete(key);
       this.states.delete(key);
@@ -400,6 +409,12 @@ export class Outbox {
     this.states.clear();
     this.uploads.clear();
     this.notify();
+  }
+
+  private stagedKeys() {
+    return Array.from(this.machine.getState().drafts.keys()).flatMap((key) =>
+      key.endsWith(suffix) ? [key.slice(0, -suffix.length)] : [],
+    );
   }
 
   private busy(key: string) {

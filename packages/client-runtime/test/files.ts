@@ -22,8 +22,8 @@ export function sampleFiles() {
     batches,
     kept,
     hasCamera: true,
-    choose: async () => null,
-    async take(batch, machine) {
+    choose: async (): Promise<string | null> => null,
+    async take(batch: string, machine: string): Promise<readonly Taken[]> {
       const items = batches.get(batch) ?? [];
       batches.delete(batch);
       return items.map((item) => {
