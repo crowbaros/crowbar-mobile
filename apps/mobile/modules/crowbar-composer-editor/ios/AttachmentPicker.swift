@@ -12,6 +12,7 @@ final class AttachmentPicker: NSObject {
   private var settle: ((Result<String?, Problem>) -> Void)?
   /// What is on screen. The app can also dismiss it itself, and UIKit tells nobody about that.
   private weak var picker: UIViewController?
+  private var shown = false
   private var asking = false
 
   func choose(
@@ -19,7 +20,8 @@ final class AttachmentPicker: NSObject {
     then settle: @escaping (Result<String?, Problem>) -> Void
   ) {
     if self.settle != nil {
-      guard !asking, picker?.presentingViewController == nil else { return settle(.success(nil)) }
+      let dismissed = picker == nil || shown && picker?.viewIfLoaded?.window == nil
+      guard !asking, dismissed else { return settle(.success(nil)) }
       finish(nil)
     }
     self.settle = settle
@@ -61,14 +63,18 @@ final class AttachmentPicker: NSObject {
 
   private func present(_ picker: UIViewController, from presenter: UIViewController) {
     self.picker = picker
-    presenter.present(picker, animated: true)
+    shown = false
+    // UIKit can wait for the menu that this was chosen from to go. When it can't present at all it
+    // only logs that and never calls back.
+    presenter.present(picker, animated: true) { [weak self, weak picker] in
+      guard let self, let picker else { return }
+      if picker === self.picker { shown = true } else { picker.dismiss(animated: true) }
+    }
     // A picker that is swiped away must not leave the app waiting.
     picker.presentationController?.delegate = self
-    // UIKit only logs when it can't present. It can wait for the menu that this was chosen from to
-    // go, so whether anything is in the way now says nothing.
     Task { [weak picker] in
-      try? await Task.sleep(for: .seconds(1))
-      guard let picker, picker === self.picker, picker.presentingViewController == nil else { return }
+      try? await Task.sleep(for: .seconds(3))
+      guard let picker, picker === self.picker, !shown else { return }
       end(.failure(.unavailable))
     }
   }
