@@ -42,9 +42,14 @@ function menuItems(staged: readonly Staged[], hasCamera: boolean): MenuItem[] {
 
 /** Nothing joins a message that is on its way, and nothing disappears without a word. */
 export function sayBusy(title: string, mode: "Light" | "Dark") {
-  Alert.alert(title, "The draft is being added to or sent. Try again in a moment.", undefined, {
-    userInterfaceStyle: mode === "Dark" ? "dark" : "light",
-  });
+  Alert.alert(
+    title,
+    "A message is on its way, or files are still being added. Try again in a moment.",
+    undefined,
+    {
+      userInterfaceStyle: mode === "Dark" ? "dark" : "light",
+    },
+  );
 }
 
 /** What a draft carries besides its text, ready for the composer that shows it. */

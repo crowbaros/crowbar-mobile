@@ -49,8 +49,11 @@ export function New({ navigation }: Screen<"New">) {
     newThreadChoices(projects, instances, selection);
   // What was offered before keeps the chip in place while the choices arrive, and only then.
   const likely = newThreadChoices(projects, choicesLoading ? names : instances, selection);
-  const busy = newThread === "sending";
   const files = useAttachments("new");
+  // From the tap on, what the message is addressed with stays as it is.
+  const sending = newThread === "sending";
+  // Files can take minutes to go up, and the person can leave or go on writing meanwhile.
+  const busy = files.sending;
 
   const doubt = files.unconfirmed
     ? "Could not confirm the new thread. Check the thread list before trying again."
@@ -59,7 +62,7 @@ export function New({ navigation }: Screen<"New">) {
   useAnnounced(files.problem);
   useAnnounced(live && operate ? hint : undefined);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync sidebar and close header actions and lock swipe-back while sending
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync sidebar and close header actions and lock swipe-back while the message itself goes out
   useLayoutEffect(() => {
     navigation.setOptions({
       animation: metrics.showSidebar ? "none" : "default",
@@ -109,17 +112,17 @@ export function New({ navigation }: Screen<"New">) {
   const ready =
     live &&
     operate &&
-    !busy &&
+    !sending &&
     newThreadTarget({ project, projectGone, instance, model, activeMode, level }) !== null;
 
   /** What a message would be sent with now, unless that is no longer what is on screen. */
   function target() {
-    const { drafts: saved, snapshot, newThread: sending } = machine.getState();
+    const { drafts: saved, snapshot, newThread: state } = machine.getState();
     const now = newThreadChoices(snapshot.projects, choicesNow(), readSelection(saved));
     const chosen = newThreadTarget(now);
     const shown = newThreadTarget({ project, projectGone, instance, model, activeMode, level });
     const same = JSON.stringify(chosen) === JSON.stringify(shown);
-    return sending !== "sending" && same ? chosen : null;
+    return state !== "sending" && same ? chosen : null;
   }
 
   function send() {
@@ -128,6 +131,7 @@ export function New({ navigation }: Screen<"New">) {
     const chosen = target();
     if (!chosen) return;
     void machine.sendNewThread(chosen).then((thread) => {
+      // Only if this screen is still open, so nobody is taken away from where they have gone.
       if (thread) replaceNewWithThread(navigation, thread);
     });
   }
@@ -203,7 +207,7 @@ export function New({ navigation }: Screen<"New">) {
               icon="folder"
               menuTitle="Project"
               tone={projectGone ? "warn" : "default"}
-              disabled={busy}
+              disabled={sending}
               items={projectItems}
               onSelect={(selected) => {
                 const nextProject = decodeOptionId(selected);
@@ -240,7 +244,7 @@ export function New({ navigation }: Screen<"New">) {
               },
               instance && !activeMode ? "Choose access" : undefined,
             ),
-            disabled: busy || !live,
+            disabled: sending || !live,
             onPress: () => closeInspectorAndRun(() => openModelSheet(navigation, null)),
           }}
           action={

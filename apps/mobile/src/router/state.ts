@@ -109,7 +109,7 @@ export function resetWithoutAuto(routes: readonly RouteEntry[]): ResetState | nu
 }
 
 export function resetNewToThread(routes: readonly RouteEntry[], id: string): ResetState | null {
-  // New stays locked while its message is sending, so a reopened one is still that message.
+  // Until its message is sent, a New that was left and reopened still shows that message.
   const at = routes.findIndex((entry) => entry.name === "New");
   if (at < 0) return null;
   const above = routes.slice(at + 1).filter(isNamed);
