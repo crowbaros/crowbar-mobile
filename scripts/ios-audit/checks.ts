@@ -262,7 +262,8 @@ function shortSide(rect: Rect): number {
 /**
  * Sets apart the controls that are large enough but partly scrolled out of sight. The audit
  * measures what shows of a control, and a raw snapshot has its whole frame. Only if the edge of the
- * scroll area accounts for exactly that difference is it scrolling. Anything else still counts.
+ * scroll area accounts for exactly that difference is it scrolling. Anything else still counts. The
+ * scroll area of a sheet goes on below the screen, which then is the edge.
  */
 export function withoutScrollClipped(findings: readonly AuditFinding[], raw: Snapshot) {
   const clipped = findings.filter(({ kind, role, label, rect }) => {
@@ -273,7 +274,7 @@ export function withoutScrollClipped(findings: readonly AuditFinding[], raw: Sna
       if (node.kind !== role && !(role === "text-field" && node.editable === true)) return false;
       const scrollArea = scrollAreaAround(node, raw);
       if (!scrollArea) return false;
-      const shown = overlap(node.rect, scrollArea);
+      const shown = overlap(overlap(node.rect, scrollArea), { x: 0, y: 0, ...raw.viewport });
       const whole = shortSide(node.rect);
       return whole >= MIN_TOUCH_PT - 0.5 && shortSide(shown) < whole - 0.5 && sameRect(shown, rect);
     });

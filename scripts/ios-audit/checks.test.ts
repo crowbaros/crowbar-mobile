@@ -442,6 +442,7 @@ test("a small target is excused only where the edge of its scroll area hides the
   const cases = [
     ["Under the header", [124, 15], [95, 44], 1],
     ["Below the edge", [864, 10], [864, 44], 1],
+    ["In a sheet that goes on below the screen", [860, 14], [860, 44], 5],
     ["Small, and under the header", [124, 15], [111, 28], 1],
     ["Barely small, and all of it in sight", [300, 43.6], [300, 43.6], 1],
     ["Cut in the middle of the page", [300, 20], [300, 44], 1],
@@ -459,25 +460,27 @@ test("a small target is excused only where the edge of its scroll area hides the
     { ...findings[0]!, kind: "missing-name" },
     { ...findings[0]!, label: "Not in the snapshot" },
   ];
-  const { findings: counted, clippedByScrolling } = withoutScrollClipped(
-    [...findings, ...others],
-    baseSnapshot([
-      { index: 0, kind: "application", rect: { x: 0, y: 0, width: 402, height: 874 } },
-      { index: 1, parentIndex: 0, kind: "scroll-area", rect: page },
-      { index: 2, parentIndex: 1, kind: "other", rect: row },
-      { index: 3, parentIndex: 0, kind: "other", identifier: "prompt-footer", rect: footer },
-      { index: 4, parentIndex: 3, kind: "scroll-area", rect: footer },
-      ...cases.map(([label, , [y, height], parentIndex], i) => ({
-        index: i + 5,
-        parentIndex,
-        kind: "button",
-        label,
-        rect: { x: 16, y, width: 44, height },
-      })),
-    ]),
-  );
-  assert.deepEqual(clippedByScrolling, findings.slice(0, 2));
-  assert.deepEqual(counted, [...findings.slice(2), ...others]);
+  const nodes: Snapshot["nodes"] = [
+    { index: 0, kind: "application", rect: { x: 0, y: 0, width: 402, height: 874 } },
+    { index: 1, parentIndex: 0, kind: "scroll-area", rect: page },
+    { index: 2, parentIndex: 1, kind: "other", rect: row },
+    { index: 3, parentIndex: 0, kind: "other", identifier: "prompt-footer", rect: footer },
+    { index: 4, parentIndex: 3, kind: "scroll-area", rect: footer },
+    { index: 5, parentIndex: 0, kind: "scroll-area", rect: { ...page, height: 900 } },
+    ...cases.map(([label, , [y, height], parentIndex], i) => ({
+      index: i + 6,
+      parentIndex,
+      kind: "button",
+      label,
+      rect: { x: 16, y, width: 44, height },
+    })),
+  ];
+  const { findings: counted, clippedByScrolling } = withoutScrollClipped([...findings, ...others], {
+    ...baseSnapshot(nodes),
+    viewport: { width: 402, height: 874 },
+  });
+  assert.deepEqual(clippedByScrolling, findings.slice(0, 3));
+  assert.deepEqual(counted, [...findings.slice(3), ...others]);
 
   const capture = { screen: "stream", viewport: { width: 402, height: 874 }, checks: [] };
   const report = renderMarkdownReport([{ ...capture, findings: [], clippedByScrolling }]);
