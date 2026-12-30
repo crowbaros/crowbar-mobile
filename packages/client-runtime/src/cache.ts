@@ -14,7 +14,7 @@ function recent(turns: Turn[]) {
     .filter((turn) => {
       const count = kept.get(turn.thread) ?? 0;
       kept.set(turn.thread, count + 1);
-      return count < 20 || isUnderWay(turn);
+      return count < 20 || isUnderWay(turn) || !!turn.details?.retry;
     })
     .reverse();
 }
