@@ -381,7 +381,20 @@ function backgroundThread() {
               text: "Leave out the ferry stops.",
               state: "steering",
             },
-            { id: "background-photos", text: "Then add the new photos.", state: "queued" },
+            {
+              id: "background-photos",
+              text: "> The holiday trips are in.\n\nThen add the new photos.",
+              state: "queued",
+              attachments: [
+                { type: "image", image: "wide", name: "Station.png", width: 1600, height: 900 },
+                {
+                  type: "document",
+                  name: "timetable.pdf",
+                  mime_type: "application/pdf",
+                  bytes: 184_320,
+                },
+              ],
+            },
             {
               id: "background-spanish",
               text: "After that, translate the guide into Spanish and keep the station names as they are on the signs.",

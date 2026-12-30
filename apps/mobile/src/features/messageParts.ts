@@ -6,6 +6,13 @@ const FENCE = /^ {0,3}(?:(`{3,})([^`]*)|(~{3,})(.*))$/;
 /** Everything Markdown ends a line at, so a quote never seems to go on where it does not. */
 const LINE_END = /\r\n?|\n/;
 
+/** What the person wrote themselves, or the passage when they only quoted one. */
+export function ownWords(message: string) {
+  const parts = messageParts(message);
+  const own = parts.filter(({ quoted }) => !quoted);
+  return (own.length ? own : parts).map(({ text }) => text).join("\n\n");
+}
+
 /** Without the blank lines that the host puts around each passage. */
 function trimmed(lines: readonly string[]) {
   let from = 0;

@@ -22,6 +22,7 @@ import {
   type StopSurprise,
   type StopTarget,
 } from "../src/index.ts";
+import { sampleFiles } from "./files.ts";
 
 const gaveUp = "The harness hasn’t stopped this command. Stop the thread to end all its work.";
 const listed = Thread.parse(lever.replies.find((r) => r.type === "threads")!.threads![0]);
@@ -377,7 +378,7 @@ async function desk(t: TestContext) {
   const host = new Host();
   /** Stops that left the client, with what it showed at that moment. */
   const sent: { id: string; live: boolean; open: boolean; connection: number }[] = [];
-  const client = new Client(cache, {
+  const auth = {
     pair: async () => registration,
     forget: async () => {},
     renew: async (item) => item,
@@ -396,7 +397,8 @@ async function desk(t: TestContext) {
       }
       return host.request(request);
     },
-  });
+  } satisfies ConstructorParameters<typeof Client>[1];
+  const client = new Client(cache, auth, sampleFiles());
   const machine = client.machine(registration.id);
   const said: StopSurprise[] = [];
   /** Failures announced while nothing on screen had failed. */
