@@ -4,6 +4,7 @@ import { QuoteButton } from "../components/ui";
 import { useTheme } from "../design/tokens";
 import { announcePoliteHint } from "../layout/platform";
 import { useHost, useMachineValue } from "../layout/session";
+import { sayBusy } from "./attachments";
 import { openingWords } from "./content";
 import { useWholeText, type TurnRef } from "./disclosures";
 import type { CopySource } from "./TurnCopy";
@@ -35,13 +36,7 @@ export function QuoteProvider({
   function quote(passage: string) {
     const result = machine.outbox.quote("thread:" + thread, passage);
     if (result === "added") announcePoliteHint("Quote added");
-    if (result === "busy")
-      Alert.alert(
-        "Could not add the quote",
-        "A message is on its way. Try again once it is sent.",
-        undefined,
-        { userInterfaceStyle: mode === "Dark" ? "dark" : "light" },
-      );
+    if (result === "busy") sayBusy("Could not add the quote", mode);
   }
   return (
     <QuoteContext.Provider value={quotable ? quote : undefined}>{children}</QuoteContext.Provider>

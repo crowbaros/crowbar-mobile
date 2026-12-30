@@ -116,6 +116,7 @@ export function ComposerBar({
   onSubmit,
   attach,
   tray,
+  takesFiles,
   onFiles,
   error,
   completion,
@@ -144,7 +145,8 @@ export function ComposerBar({
     readonly locked: boolean;
     readonly onRemove: (id: string) => void;
   };
-  /** Images were pasted or dropped. */
+  /** Both as in `ComposerInput`. */
+  readonly takesFiles?: boolean;
   readonly onFiles?: (batch: string) => void;
   readonly error?: string;
   readonly completion?: ComposerCompletion;
@@ -372,6 +374,7 @@ export function ComposerBar({
             }}
             onBlur={() => setFocused(false)}
             onSubmit={() => send(onSubmit)}
+            takesFiles={takesFiles}
             onFiles={onFiles}
           />
         </View>

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { Alert } from "react-native";
 import {
   MOST_DOCUMENTS,
   MOST_IMAGES,
@@ -37,6 +38,13 @@ function menuItems(staged: readonly Staged[], hasCamera: boolean): MenuItem[] {
     },
   ];
   return sources;
+}
+
+/** Nothing joins a message that is on its way, and nothing disappears without a word. */
+export function sayBusy(title: string, mode: "Light" | "Dark") {
+  Alert.alert(title, "The draft is being added to or sent. Try again in a moment.", undefined, {
+    userInterfaceStyle: mode === "Dark" ? "dark" : "light",
+  });
 }
 
 /** What a draft carries besides its text, ready for the composer that shows it. */
@@ -123,7 +131,12 @@ export function useAttachments(key: string) {
         locked,
         onRemove: (id: string) => outbox.remove(key, id),
       },
-      onFiles: takes ? (batch: string) => void added(outbox.add(key, batch)) : undefined,
+      takesFiles: takes && !locked,
+      onFiles: (batch: string) => {
+        const taken = outbox.takesMore(key);
+        void added(outbox.add(key, batch));
+        if (!taken) sayBusy("Could not add this", mode);
+      },
     },
     attached: staged.length > 0,
     /** What the command menu has to know. */

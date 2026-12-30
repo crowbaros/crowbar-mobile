@@ -491,6 +491,11 @@ export class Outbox {
     );
   }
 
+  /** False while the draft is being added to or sent. */
+  takesMore(key: string) {
+    return !this.busy(key);
+  }
+
   private busy(key: string) {
     return this.attempts.has(key);
   }

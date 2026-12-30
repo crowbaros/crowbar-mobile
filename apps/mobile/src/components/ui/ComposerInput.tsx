@@ -115,6 +115,7 @@ export function ComposerInput({
   onFocus,
   onBlur,
   onSubmit,
+  takesFiles = false,
   onFiles,
   label,
   placeholder,
@@ -131,7 +132,9 @@ export function ComposerInput({
   readonly onBlur?: () => void;
   /** Command-Return on a hardware keyboard, or Return for those who chose that in Settings. */
   readonly onSubmit?: () => void;
-  /** Images were pasted or dropped. Without this only text is accepted. */
+  /** Whether images can be pasted and dropped now. Otherwise only text is accepted. */
+  readonly takesFiles?: boolean;
+  /** Can still come right after `takesFiles` has ended, and the batch has to be used up or dropped. */
   readonly onFiles?: (batch: string) => void;
   readonly label: string;
   readonly placeholder: string;
@@ -172,7 +175,7 @@ export function ComposerInput({
       heightLimit={Math.min(MAX_HEIGHT, room / 2, maxHeight)}
       returnSubmits={returnSubmits}
       menuKeys={menuKeys}
-      takesFiles={onFiles !== undefined}
+      takesFiles={takesFiles && editable}
       onEditorFiles={({ nativeEvent }) => onFiles?.(nativeEvent.batch)}
       onEdit={({ nativeEvent }) => {
         const { text, count } = nativeEvent;

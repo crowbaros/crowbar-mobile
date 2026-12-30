@@ -69,8 +69,18 @@ final class AttachmentInbox {
 
   func put(files: [URL]) -> String { put(files.map(Item.file)) }
 
+  /// The copies still hold where a photo was taken, so none may stay behind.
   func drop(_ id: String) {
-    for case .file(let url) in remove(id) { try? FileManager.default.removeItem(at: url) }
+    for item in remove(id) {
+      switch item {
+      case .file(let url): try? FileManager.default.removeItem(at: url)
+      case .arriving(let image):
+        Task {
+          if let url = await Self.first(image.file) { try? FileManager.default.removeItem(at: url) }
+        }
+      case .photo, .camera: break
+      }
+    }
   }
 
   /// Copies left by a run of the app that ended in between.
