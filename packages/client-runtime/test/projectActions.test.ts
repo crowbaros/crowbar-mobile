@@ -567,42 +567,75 @@ test("a copy that is made beside open actions ends what was known of none", asyn
   machine.stop();
 });
 
-test("no copies says nothing until it is known what became of the one that was asked for", async (t) => {
+test("once this app had to do with a copy, that none are listed proves nothing", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const all = await copyBeside(t);
-  const { state, answerList, copies, machine, settle, reads, send, settled } = all;
-  const none = async () => {
+  const lost = new Error("No answer.");
+  const late = refused("There is no copy to cancel.");
+  type Host = Awaited<ReturnType<typeof copyBeside>>;
+  const poll = async ({ settle, settled }: Host) => {
+    await settle("prepare_copy", { type: "preparing" });
+    t.mock.timers.tick(2000);
+    await settled();
+  };
+  const cancel = async (host: Host, answer: Reply | Error) => {
+    await host.settle("prepare_copy", { type: "preparing" });
+    host.machine.outbox.cancel("new");
+    await host.settled();
+    await host.settle("cancel_copy", answer);
+  };
+  const ends: Record<string, (host: Host) => Promise<void>> = {
+    refused: ({ settle }) => settle("prepare_copy", refused("This branch has no local commit.")),
+    "refused at work": async (host) => {
+      await poll(host);
+      await host.settle("prepare_copy", refused("Too many copies or actions are at work."));
+    },
+    lost: ({ settle }) => settle("prepare_copy", lost),
+    "cancelled too late": (host) => cancel(host, late),
+    "cancel lost": (host) => cancel(host, lost),
+    "connection lost": async ({ drop, connect }) => {
+      drop();
+      await connect();
+    },
+  };
+  for (const [name, end] of Object.entries(ends)) {
+    const host = await copyBeside(t);
+    const { state, answerList, copies, machine, reads } = host;
+    await end(host);
+    assert.equal(reads(), 1, `${name}: read once, and not at each poll`);
     await answerList();
     await copies();
-    return state().copiesCurrent;
-  };
-  await settle("prepare_copy", { type: "preparing" });
-  assert.deepEqual([state().copiesCurrent, reads()], [false, 0], "no read at each poll");
-  t.mock.timers.tick(2000);
-  await settled();
-  await settle("prepare_copy", refused("This branch has no local commit."));
-  assert.equal(await none(), true, "refused after all");
+    assert.deepEqual([state().status, state().copiesCurrent], ["ready", false], name);
+    machine.draft("new", "");
+    host.actions.watch("p");
+    await answerList();
+    await copies();
+    assert.equal(state().copiesCurrent, false, `${name}: also without the message`);
+    machine.stop();
+  }
+});
 
-  await send();
-  machine.outbox.cancel("new");
-  await settled();
-  assert.deepEqual([state().copiesCurrent, reads()], [false, 0], "perhaps it was given up");
-  await settle("cancel_copy", refused("There is no copy to cancel."));
-  await answerList();
-  await copies(["c1"]);
-  assert.deepEqual([state().copiesCurrent, state().copies?.length], [true, 1], "too late");
-
-  await send();
-  await settle("prepare_copy", new Error("No answer."));
-  assert.deepEqual([await none(), reads()], [false, 0], "over, read once, and still unknown");
-
-  await send();
-  all.drop();
-  await all.connect();
-  assert.equal(await none(), false, "Lever may still be at it");
-  machine.draft("new", "");
-  assert.equal(await none(), true, "given up with its message");
-  machine.stop();
+test("a first message into a saved copy ends what was known of none, whatever its answer", async (t) => {
+  for (const answer of [{ type: "sent", thread: "t9" } as const, new Error("No answer.")]) {
+    const { state, answerList, copies, machine, pending, settled, actions } = await garden(t);
+    actions.watch("p");
+    await answerList();
+    await copies();
+    machine.draft("new", "Hello");
+    const target = { type: "new", project: "p", instance: "h", model: "m", effort: null } as const;
+    const choice = { type: "copy", copy: { id: "c1", branch: null } } as const;
+    const newKey = () => "1".repeat(32);
+    void machine.sendNewThread({ ...target, mode: "ask" }, { choice, newKey });
+    await settled();
+    assert.equal(state().copiesCurrent, false, "as it goes out");
+    pending()
+      .find(({ request }) => request.type === "send")!
+      .settle(answer);
+    await settled();
+    await answerList();
+    await copies();
+    assert.equal(state().copiesCurrent, false);
+    machine.stop();
+  }
 });
 
 test("what nobody looks at is read one after another, and without its copies", async () => {
@@ -611,7 +644,7 @@ test("what nobody looks at is read one after another, and without its copies", a
   const actions = new ProjectActions({
     live: () => true,
     cursor: () => cursor,
-    copyPending: () => false,
+    mayHaveCopy: () => false,
     request: (request) => new Promise((resolve) => void waiting.push({ request, settle: resolve })),
   });
   const projects = ["a", "b", "c", "d"];

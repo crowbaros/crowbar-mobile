@@ -68,8 +68,8 @@ export interface ActionsState {
   readonly copies?: readonly ProjectCopy[];
   /** The copies were read on this connection, since the pane opened and since the last change. */
   readonly copiesCurrent: boolean;
-  /** One may be on its way, so that none are listed says nothing. */
-  readonly copyPending: boolean;
+  /** This app had to do with a copy, so that none are listed proves nothing. */
+  readonly mayHaveCopy: boolean;
   readonly moreCopies: boolean;
   /** Oldest first. */
   readonly runs: readonly ActionRun[];
@@ -144,7 +144,7 @@ const IDLE: ActionsState = {
   status: "idle",
   moreCopies: false,
   copiesCurrent: false,
-  copyPending: false,
+  mayHaveCopy: false,
   runs: [],
   asks: [],
 };
@@ -187,7 +187,7 @@ export class ProjectActions {
       live(): boolean;
       cursor(): Cursor | null;
       request(request: Request): Promise<Reply>;
-      copyPending(project: string): boolean;
+      mayHaveCopy(project: string): boolean;
     },
   ) {}
 
@@ -231,10 +231,10 @@ export class ProjectActions {
     else void this.read(project, entry);
   }
 
-  /** From here until it is known what became of it, nobody can say that there are no copies. */
+  /** From here on nobody can say that there are no copies. */
   copyAsked(project: string) {
     const entry = this.entries.get(project);
-    if (entry) this.set(entry, { copiesCurrent: false, copyPending: true });
+    if (entry) this.set(entry, { copiesCurrent: false, mayHaveCopy: true });
   }
 
   /**
@@ -656,11 +656,13 @@ export class ProjectActions {
       const copies = this.watchers.has(project) ? await this.copies(project, current) : {};
       if (!current()) return;
       entry.read = undefined;
+      const mayHaveCopy = this.host.mayHaveCopy(project);
+      const none = "copies" in copies && copies.copies?.length === 0;
       this.set(entry, {
         status: "ready",
         ...copies,
-        copiesCurrent: "copies" in copies && !read.again && !this.host.copyPending(project),
-        copyPending: this.host.copyPending(project),
+        copiesCurrent: "copies" in copies && !read.again && !(none && mayHaveCopy),
+        mayHaveCopy,
       });
     } catch (error) {
       if (!current()) return;

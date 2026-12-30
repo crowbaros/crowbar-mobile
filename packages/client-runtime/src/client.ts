@@ -178,12 +178,11 @@ export class MachineClient {
     cursor: () => this.state.cursor,
     request: (request: Request) => this.request(request),
   };
-  /** The key of a copy that Lever refused. It is kept for another try, and stands for no copy. */
-  private refusedCopy?: string;
-  private readonly cancelledCopies = new Set<string>();
+  /** Projects this app asked for a copy of, or sent into one of, since it started. */
+  private readonly copied = new Set<string>();
   readonly actions = new ProjectActions({
     ...this.projects,
-    copyPending: (project) => this.copyPending(project),
+    mayHaveCopy: (project) => this.mayHaveCopy(project),
   });
   readonly notes = new ProjectNotes(this.projects);
   readonly tasks = new Tasks({
@@ -319,10 +318,7 @@ export class MachineClient {
     if (text) drafts.set(key, text);
     else drafts.delete(key);
     this.pendingDrafts.add(key);
-    const place = key === newThreadPlace ? readPlace(this.state.drafts) : null;
-    const pending = place && this.copyPending(place.project);
     this.saveDrafts(drafts, this.state.newThread);
-    if (pending && !this.copyPending(place.project)) this.actions.copiesChanged(place.project);
     this.outbox.edited(key);
   }
 
@@ -359,10 +355,6 @@ export class MachineClient {
     if (!this.outbox.takesMore(newThreadText)) return null;
     this.update({ newThread: "sending" });
     const result = await this.outbox.deliver(newThreadText, target, work);
-    const { project } = target;
-    // It ended without an answer about its copy, which may be there all the same. A cancel gets one.
-    if (project !== null && this.copyPending(project) && !this.cancelledCopies.has(project))
-      this.actions.copiesChanged(project);
     if (typeof result === "object") return result.thread;
     if (!this.removed) this.update({ newThread: "idle" });
     return null;
@@ -855,26 +847,24 @@ export class MachineClient {
     }
   }
 
-  /** Lever was asked for a copy of the project, or to give one up, and what became of it is unknown. */
-  private copyPending(project: string) {
+  /**
+   * Lever can finish a copy after a refusal, a cancel or a lost answer, and lists none that it still
+   * makes. So once this app had to do with one, a list without any proves nothing.
+   */
+  private mayHaveCopy(project: string) {
     const place = readPlace(this.state.drafts);
-    const { key, made } = place?.copying ?? {};
-    const asked = key !== undefined && made === undefined && key !== this.refusedCopy;
-    return (asked && place?.project === project) || this.cancelledCopies.has(project);
+    return (
+      this.copied.has(project) ||
+      (place?.project === project && Boolean(place.copying || place.doubts))
+    );
   }
 
-  private followCopy(request: Request, outcome: "asked" | Reply["type"] | "lost") {
-    if (request.type === "cancel_copy") {
-      if (outcome === "asked") this.cancelledCopies.add(request.project);
-      else this.cancelledCopies.delete(request.project);
-    } else if (request.type === "prepare_copy") {
-      if (outcome === "asked") this.refusedCopy = undefined;
-      else if (outcome === "error") this.refusedCopy = request.key;
-      // One that was made is told of as it is saved, and anything else is asked again.
-      else return;
-    } else return;
-    if (outcome === "asked") this.actions.copyAsked(request.project);
-    else this.actions.copiesChanged(request.project);
+  /** The project whose copies this request can change. */
+  private copiedBy(request: Request): string | null {
+    if (request.type === "prepare_copy" || request.type === "cancel_copy") return request.project;
+    if (!startsInCopy(request) || request.type !== "send" || request.target.type !== "new")
+      return null;
+    return request.target.project;
   }
 
   async request(request: Request, signal?: AbortSignal): Promise<Reply> {
@@ -886,7 +876,11 @@ export class MachineClient {
     const generation = this.generation;
     const revision = this.revision;
     const staleHistory = () => request.type === "turns" && revision !== this.revision;
-    this.followCopy(request, "asked");
+    const copied = this.copiedBy(request);
+    if (copied !== null) {
+      this.copied.add(copied);
+      this.actions.copyAsked(copied);
+    }
     try {
       const reply = await this.auth.request(registration, request, signal);
       if (staleHistory()) throw new Error("History changed. Try again.");
@@ -897,10 +891,11 @@ export class MachineClient {
         this.resync();
         throw new Error("The machine restarted. Try again once connected.");
       }
-      this.followCopy(request, reply.type);
+      // While it is being made, the next request tells.
+      if (copied !== null && reply.type !== "preparing") this.actions.copiesChanged(copied);
       return reply;
     } catch (error) {
-      this.followCopy(request, error instanceof RefusedError ? "error" : "lost");
+      if (copied !== null) this.actions.copiesChanged(copied);
       const harmless =
         signal?.aborted || slow.has(request.type) || startsInCopy(request) || staleHistory();
       if (
