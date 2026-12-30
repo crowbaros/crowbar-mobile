@@ -987,6 +987,47 @@ test("an answer for the harness a thread has left, or from before a resync, neve
   assert.equal(waiting.length, 8);
 });
 
+test("a menu left open through a lost connection asks again once live, for ten seconds more", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { machine, auth, start, sockets, watermark } = setup(t);
+  auth.renew = async (item) => ({ ...item, features: ["commands"] });
+  const first = await start();
+  first.receive(initial());
+  const { request: other } = auth;
+  let asked = 0;
+  auth.request = async (item, request) => {
+    if (request.type !== "commands") return other(item, request);
+    asked++;
+    return lists([], false);
+  };
+  const place = { thread: thread.id, instance: null };
+  const close = machine.commands.watch(place);
+  await flush();
+  t.mock.timers.tick(12_000);
+  await flush();
+  const before = asked;
+
+  first.close();
+  watermark(cursor(1));
+  t.mock.timers.tick(2000);
+  await flush();
+  const second = sockets.at(-1)!;
+  second.onopen?.();
+  await flush();
+  assert.deepEqual(second.sent, [{ after: cursor(0) }], "resumes without a new snapshot");
+  assert.equal(asked, before, "not live yet");
+  second.receive({
+    type: "event",
+    cursor: cursor(1),
+    event: { type: "commands_changed", thread: thread.id },
+  });
+  await flush();
+  assert.equal(machine.getState().sync, "live");
+  assert.equal(asked, before + 1);
+  assert.equal(machine.commands.get(place)?.status, "asking");
+  close();
+});
+
 test("a caller giving up is not a lost connection, but revoked access still is", async (t) => {
   const { machine, auth, start } = setup(t);
   const socket = await start();

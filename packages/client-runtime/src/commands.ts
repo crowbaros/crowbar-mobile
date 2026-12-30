@@ -102,6 +102,12 @@ export class CommandCatalog {
     return any;
   }
 
+  /** For a connection that is live again, or a new snapshot. Nobody knows what happened before it. */
+  startOver() {
+    this.forget();
+    this.askAgain();
+  }
+
   /** An open menu keeps its list until the new one is here. */
   changed(thread: string) {
     if (!this.askAgain(thread)) this.forget(thread);

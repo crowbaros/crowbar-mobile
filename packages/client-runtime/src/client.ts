@@ -565,7 +565,8 @@ export class MachineClient {
       });
   }
 
-  private live() {
+  /** Also runs on every heartbeat, which changes nothing about what is known. */
+  private live(anew = this.state.sync !== "live") {
     this.flush();
     clearTimeout(this.deadline);
     clearTimeout(this.heartbeat);
@@ -574,6 +575,7 @@ export class MachineClient {
     const generation = this.generation;
     this.heartbeat = setTimeout(() => this.probe(generation), 30_000);
     this.update({ sync: "live", liveGeneration: generation });
+    if (anew) this.commands.startOver();
   }
 
   flush() {
@@ -661,9 +663,7 @@ export class MachineClient {
         this.bridged.clear();
       }
       this.save(snapshot, cursor, this.state.snapshotVersion + (unchanged ? 0 : 1));
-      this.live();
-      this.commands.forget();
-      this.commands.askAgain();
+      this.live(true);
       return;
     }
     if (this.awaitingSnapshot) return;
