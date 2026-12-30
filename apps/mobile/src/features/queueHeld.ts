@@ -42,7 +42,7 @@ export class QueueHeld {
     const { sync, snapshot } = this.machine.getState();
     const waits = sync === "live" && waitingCount(this.thread, snapshot.turns) > 0;
     const hold = waits ? threadQueueHold(this.machine, this.thread) : undefined;
-    if (!hold || hold === "retry" || hold === "send" || this.held) return this.show(hold);
+    if (!hold || hold === "retry" || hold === "send" || hold === this.held) return this.show(hold);
     this.timer ??= setTimeout(
       () => this.show(threadQueueHold(this.machine, this.thread)),
       NEXT_TURN_MS,
