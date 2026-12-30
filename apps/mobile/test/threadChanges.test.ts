@@ -6,6 +6,7 @@ import type { Instance, Reply, Request, Thread } from "@crowbar/contracts";
 import { createChoiceStore } from "../src/features/choiceStore";
 import { tapped } from "../src/features/composerAction";
 import { createThreadChanges } from "../src/features/threadChanges";
+import { createThreadTasks } from "../src/features/threadTasks";
 import { harnesses } from "../src/preview/harnesses";
 import { threadDetails } from "../src/preview/details";
 import { thread } from "../src/preview/fixtures";
@@ -404,4 +405,27 @@ test("only this connection's own answer can be chosen from, and revoking drops e
   assert.deepEqual([store.getNames(), store.get('[null,"t"]')], [[], undefined]);
   store.load(null, "t", true);
   assert.equal(asked.length, 5);
+});
+
+test("a thread is finished only for the turns the person saw, and its record settles a lost answer", async () => {
+  const seen = {
+    details: threadDetails(),
+    history: { turns: 3, closing: false, fork_of: null },
+  };
+  const { machine, asked, show } = desk(seen);
+  const tasks = createThreadTasks(machine);
+  const [before] = machine.getState().snapshot.threads;
+  show({ history: { ...seen.history, turns: 4 } });
+  void tasks.finish(before!);
+  assert.deepEqual(asked[0]!.request, { type: "finish", thread: "t", turns: 3, finished: true });
+  asked[0]!.refuse();
+  await flush();
+  assert.equal(tasks.problems().get("t"), "Refused");
+
+  void tasks.finish(machine.getState().snapshot.threads[0]!);
+  assert.equal(tasks.problems().size, 0);
+  show({ details: threadDetails({ finished: true }) });
+  asked[1]!.lose();
+  await flush();
+  assert.equal(tasks.problems().size, 0);
 });

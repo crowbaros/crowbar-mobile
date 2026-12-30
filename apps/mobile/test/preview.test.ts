@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
-import { AuthError, Cache, Retries, Stops } from "@crowbar/client-runtime";
+import { AuthError, Cache, Forks, Retries, Stops } from "@crowbar/client-runtime";
 import { directions, draft, history } from "../src/preview/fixtures";
 import { harnesses, workCodex } from "../src/preview/harnesses";
 import { sampleClient } from "../src/preview/host";
 import { backgroundCommands } from "../src/features/activity";
+import { latestReply } from "../src/features/latestReply";
 import { waitingCount } from "../src/features/stateLabels";
 import { previewRoutes, previewSpec, scenes, type Scene } from "../src/preview/scenes";
 
@@ -329,6 +330,29 @@ test("a new sample conversation can be renamed and archived without altering oth
   assert.equal(snapshot.threads[0].archived, true);
   assert.equal(snapshot.turns[0].message, "Plan a walk");
   assert.deepEqual(setup(t, "empty").machine.getState().snapshot.threads, []);
+});
+
+test("a fork from the list goes through the newest reply, and a lost answer still makes only one", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { machine } = setup(t, "thread-actions");
+  machine.start();
+  await tick(t);
+  const point = await latestReply(machine, "thread-actions");
+  assert.deepEqual(point, { turn: "4" });
+  assert.deepEqual(await latestReply(machine, "failed"), {
+    problem: "This thread has no completed reply to fork from.",
+  });
+  const count = () => machine.getState().snapshot.threads.length;
+  const before = count();
+  const forks = new Forks(machine, () => "key");
+  const part = { type: "message" } as const;
+  const fork = await forks.ask(
+    { thread: "thread-actions", turn: "4", part, before: true },
+    "Put the lift first.",
+  );
+  await tick(t);
+  assert.equal(count(), before + 1);
+  assert.equal(machine.getState().drafts.get("thread:" + fork), "Put the lift first.");
 });
 
 test("offline, reconnecting, revoked and read-only samples enforce real client restrictions", async (t) => {

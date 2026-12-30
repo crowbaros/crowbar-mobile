@@ -26,6 +26,9 @@ export const scenes = [
   "busy",
   "background",
   "background-held",
+  "thread-actions",
+  "fork",
+  "closing",
   "activity",
   "full-access",
   "permission",
@@ -131,6 +134,9 @@ export function previewRoutes(scene: Scene): Route[] {
     case "busy":
     case "background":
     case "background-held":
+    case "thread-actions":
+    case "fork":
+    case "closing":
     case "full-access":
     case "prompts":
     case "questions":
