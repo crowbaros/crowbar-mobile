@@ -31,6 +31,7 @@ import {
   type NewThreadSelection,
 } from "./newThread.ts";
 import { hasContent, Outbox, stagedKey, unconfirmedKey, type AttachmentFiles } from "./outbox.ts";
+import { MessageSearch } from "./search.ts";
 import {
   apply,
   compareTurns,
@@ -150,6 +151,10 @@ export class MachineClient {
   readonly commands = new CommandCatalog({
     live: () => this.state.sync === "live" && this.state.registration.features.includes("commands"),
     request: (request) => this.request(request),
+  });
+  readonly search = new MessageSearch({
+    live: () => this.state.sync === "live" && this.state.registration.features.includes("history"),
+    request: (request, signal) => this.request(request, signal),
   });
   private state: MachineState;
   private listeners = new Set<Listener>();
@@ -396,6 +401,7 @@ export class MachineClient {
     this.outbox.discard();
     this.removed = true;
     this.stop();
+    this.search.ask("");
     this.pendingDrafts.clear();
     this.sentDrafts.clear();
     this.update({
@@ -432,6 +438,7 @@ export class MachineClient {
     this.attempt?.abort();
     this.invalidateReads();
     this.commands.forget();
+    this.search.disconnected();
     this.target = undefined;
     clearTimeout(this.retry);
     clearTimeout(this.deadline);
@@ -455,6 +462,7 @@ export class MachineClient {
       return;
     }
     if (error instanceof RevokedError) {
+      this.search.drop();
       this.update({ transport: "revoked", sync: "cached" });
       return;
     }
@@ -594,6 +602,7 @@ export class MachineClient {
     this.heartbeat = setTimeout(() => this.probe(generation), 30_000);
     this.update({ sync: "live", liveGeneration: generation });
     if (anew) this.commands.startOver();
+    this.search.connected();
   }
 
   flush() {
