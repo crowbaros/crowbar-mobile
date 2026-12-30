@@ -438,3 +438,41 @@ test("cancelling neither waits for the host nor lets what it still has stop the 
   arrive();
   assert.deepEqual(await next, { thread: thread.id });
 });
+test("a file that expired while others went up is sent again by itself, and only once", async (t) => {
+  const { host, outbox, connect, attach } = setup(t);
+  await connect();
+  let sends = 0;
+  const expire = (times: number) => {
+    sends = 0;
+    host.before = ({ type }) => {
+      if (type === "send" && sends++ < times) host.uploads.delete([...host.uploads.keys()][0]!);
+      return undefined;
+    };
+  };
+  expire(1);
+  await attach(small, large);
+  assert.deepEqual(await outbox.deliver(key, target), { thread: thread.id });
+  assert.equal(host.messages.length, 1);
+  assert.deepEqual(
+    host.messages[0]!.files.map(({ length }) => length),
+    [small.data.length, large.data.length],
+  );
+
+  host.uploads.clear();
+  expire(Infinity);
+  await attach(small, large);
+  assert.equal(await outbox.deliver(key, target), "kept");
+  assert.equal(sends, 2);
+  assert.equal(host.messages.length, 1);
+
+  // Lever's own refusal uses all of them up, so sending them again would only repeat it.
+  expire(0);
+  host.refuse = ({ type }) => {
+    if (type !== "send") return undefined;
+    host.uploads.clear();
+    return refused("Choose access first.");
+  };
+  assert.equal(await outbox.deliver(key, target), "kept");
+  assert.equal(sends, 1);
+  assert.deepEqual(outbox.get(key), { status: "problem", message: "Choose access first." });
+});

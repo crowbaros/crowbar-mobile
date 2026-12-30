@@ -135,8 +135,8 @@ function unlessAborted<Value>(work: Promise<Value>, signal: AbortSignal): Promis
   });
 }
 
-/** The phone could not read its own copy, such as while it is locked. */
-class ReadError extends Error {}
+/** Something on this device stopped the message, such as a file it can't read while it is locked. */
+class LocalError extends Error {}
 
 /** One go at a message. It lives on one connection, so nothing goes out long after the tap. */
 type Attempt = {
@@ -303,56 +303,72 @@ export class Outbox {
       return "kept";
     }
     const files = staged.filter(isFile);
-    const total = files.reduce((sum, { bytes }) => sum + bytes, 0);
-    const attempt = this.begin(
-      key,
-      files.length ? { status: "uploading", sent: 0, total } : { status: "sending" },
-    );
-    let request: Extract<Request, { type: "send" }>;
-    let sent: ReadonlyMap<string, string>;
-    try {
-      const uploads: string[] = [];
-      let before = 0;
-      for (const file of files) {
-        const start = before;
-        uploads.push(
-          await this.upload(file, attempt, (received) => {
-            if (this.attempts.get(key) === attempt)
-              this.show(key, { status: "uploading", sent: start + received, total });
-          }),
-        );
-        before += file.bytes;
+    const attempt = this.begin(key, { status: "sending" });
+    for (let again = false; ; again = true) {
+      let result: Delivery | RefusedError;
+      try {
+        const uploads = await this.uploadAll(key, files, attempt);
+        result = await this.post(key, target, staged, uploads);
+        if (result instanceof RefusedError) {
+          if (!again && (await this.expired(files, attempt))) continue;
+          throw result;
+        }
+      } catch (error) {
+        const known = error instanceof RefusedError || error instanceof LocalError;
+        this.end(key, attempt, known ? error.message : files.length ? lostUploading : lost);
+        return "kept";
       }
-      await this.connected(attempt);
-      // Uploads can take minutes, and what was typed meanwhile belongs to the message too.
-      sent = this.machine.getState().drafts;
-      const quotes = staged.flatMap((item) =>
-        item.kind === "quote" ? [{ text: item.text, comment: item.comment }] : [],
-      );
-      request = {
-        type: "send",
-        target,
-        text: sent.get(key) ?? "",
-        ...(quotes.length && { quotes }),
-        ...(uploads.length && { uploads }),
-      };
-    } catch (error) {
-      const known = error instanceof RefusedError || error instanceof ReadError;
-      this.end(key, attempt, known ? error.message : files.length ? lostUploading : lost);
-      return "kept";
+      if (typeof result === "string") this.end(key, attempt);
+      return result;
     }
-    if (!request.text.trim() && !staged.length) {
-      this.end(key, attempt);
-      return "kept";
+  }
+
+  /** Gives the host's name for each file, in order. Until it is done, nothing has been sent. */
+  private async uploadAll(key: string, files: readonly StagedFile[], attempt: Attempt) {
+    const total = files.reduce((sum, { bytes }) => sum + bytes, 0);
+    const uploads: string[] = [];
+    let before = 0;
+    const progress = (received: number) => {
+      if (this.attempts.get(key) === attempt)
+        this.show(key, { status: "uploading", sent: before + received, total });
+    };
+    for (const file of files) {
+      progress(0);
+      uploads.push(await this.upload(file, attempt, progress));
+      before += file.bytes;
     }
-    if (size(JSON.stringify(request)) > BODY_BYTES) {
-      this.end(key, attempt, "This message is too long to send. Shorten it or remove a quote.");
-      return "kept";
-    }
+    await this.connected(attempt);
+    return uploads;
+  }
+
+  /** Throws only while nothing has been sent, and returns a refusal, which is just as certain. */
+  private async post(
+    key: string,
+    target: Target,
+    staged: readonly Staged[],
+    uploads: readonly string[],
+  ): Promise<Delivery | RefusedError> {
+    // Uploads can take minutes, and what was typed meanwhile belongs to the message too.
+    const sent = this.machine.getState().drafts;
+    const text = sent.get(key) ?? "";
+    if (!text.trim() && !staged.length) return "kept";
+    const quotes = staged.flatMap((item) =>
+      item.kind === "quote" ? [{ text: item.text, comment: item.comment }] : [],
+    );
+    const request: Request = {
+      type: "send",
+      target,
+      text,
+      ...(quotes.length && { quotes }),
+      ...(uploads.length && { uploads: [...uploads] }),
+    };
+    if (size(JSON.stringify(request)) > BODY_BYTES)
+      throw new LocalError("This message is too long to send. Shorten it or remove a quote.");
     this.show(key, { status: "sending" });
     const doubted = sent.has(unconfirmedKey(key));
     // Before it goes, because the app can end while it is on its way.
     this.machine.draft(unconfirmedKey(key), "1");
+    const files = staged.filter(isFile);
     let thread: string;
     try {
       const reply = await this.machine.request(request);
@@ -364,12 +380,10 @@ export class Outbox {
       if (error instanceof RefusedError) {
         // This one did not arrive, which says nothing about one before it.
         if (!doubted) this.machine.draft(unconfirmedKey(key), "");
-        this.end(key, attempt, error.message);
-        return "kept";
+        return error;
       }
       // The host never takes the same uploads twice, so another try starts them afresh.
       for (const file of files) this.uploads.delete(file.id);
-      this.end(key, attempt);
       return "unknown";
     }
     if (this.discarded) return { thread };
@@ -380,6 +394,26 @@ export class Outbox {
     this.drop(files);
     this.notify();
     return { thread };
+  }
+
+  /**
+   * Whether a send was refused only because files expired while others went up. Then some are gone
+   * and some are not. Lever's own answer uses up all of them, and would be the same again.
+   */
+  private async expired(files: readonly StagedFile[], attempt: Attempt): Promise<boolean> {
+    let gone = 0;
+    for (const { id } of files) {
+      const upload = this.uploads.get(id);
+      if (upload === undefined) continue;
+      try {
+        await this.ask({ type: "append_upload", upload, offset: 0, data_base64: "" }, attempt);
+      } catch (error) {
+        if (!(error instanceof RefusedError)) throw error;
+        this.uploads.delete(id);
+        gone++;
+      }
+    }
+    return gone > 0 && gone < files.length;
   }
 
   /** The person changed the draft, so what stopped the last one no longer matters. */
@@ -586,7 +620,7 @@ export class Outbox {
       const data_base64 = await this.files
         .read(this.id, file.id, received, length)
         .catch((): never => {
-          throw new ReadError(
+          throw new LocalError(
             `Could not read “${file.name}”. Try again, or remove it and attach it again.`,
           );
         });
