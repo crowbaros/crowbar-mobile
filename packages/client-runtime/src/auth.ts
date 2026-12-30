@@ -123,7 +123,7 @@ export class RevokedError extends AuthError {
 }
 
 /** An answer that makes no sense, unlike a host's own 400. */
-class InvalidError extends AuthError {
+export class InvalidError extends AuthError {
   constructor() {
     super(400);
   }

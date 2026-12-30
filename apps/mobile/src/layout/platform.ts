@@ -26,6 +26,7 @@ export function promptForText({
   message,
   defaultValue,
   confirmLabel,
+  allowEmpty = false,
   appearance,
   onConfirm,
 }: {
@@ -33,6 +34,8 @@ export function promptForText({
   readonly message?: string;
   readonly defaultValue?: string;
   readonly confirmLabel: string;
+  /** Whether confirming nothing means something, such as taking a text away. */
+  readonly allowEmpty?: boolean;
   readonly appearance?: "Light" | "Dark";
   readonly onConfirm: (value: string) => void;
 }): void {
@@ -45,7 +48,7 @@ export function promptForText({
         text: confirmLabel,
         onPress: (value?: string) => {
           const trimmed = value?.trim() ?? "";
-          if (trimmed) onConfirm(trimmed);
+          if (trimmed || allowEmpty) onConfirm(trimmed);
         },
       },
     ],

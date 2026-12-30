@@ -40,6 +40,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
   - `thread-paging-and-disclosure`, `work-burst-and-paged-output` & `thread-composer-menu`: opening a work row's loaded text in the Inspector without a second request, folding a long burst with its failure visible, retrying a page of long output, paging `Earlier turns` twice with the visible turn held within 1pt, returning via `Latest turn`, and changing Effort, Mode and Model from the composer's sheet.
   - `changes-review`: going to a changed file's diff, loading one that failed, showing one kind of change, and copying a whole diff.
   - `thread-access-change`: sending nothing while a change of access is under way, and hearing of a refused one after the sheet has closed.
+  - `composer-attachments`: removing an attachment, keeping the whole draft through a refused upload, sending it, and attaching photos.
   - `copy-whole-text`: copying a message and an answer the host cut, and being asked before only a part is copied.
   - `offline-and-reconnecting`: browsing offline state, choosing `Reconnect` from the navigation bar status, and waiting for `reconnecting` to return to `Live`.
   - `catalog-themes`: toggling `Light` and `Dark` in the Component Catalog.

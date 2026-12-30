@@ -51,8 +51,11 @@ public final class CrowbarNativeUIModule: Module {
 
     View(CrowbarSelectionMenuView.self) {
       ViewName("SelectionMenu")
-      Events("onSelect")
+      Events("onSelect", "onQuote")
       Prop("title") { (view: CrowbarSelectionMenuView, value: String) in view.title = value }
+      Prop("quoteTitle") { (view: CrowbarSelectionMenuView, value: String) in
+        view.quoteTitle = value
+      }
     }
 
     View(CrowbarEdgeFadeView.self) {

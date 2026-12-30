@@ -1,6 +1,12 @@
 import type { ReactNode } from "react";
+import { View } from "react-native";
+import type { Attachment } from "@crowbar/contracts";
+import { spacing } from "../design/tokens";
 import { MessageBubble, SelectionMenu } from "../components/ui";
 import { useExpanded, type TurnRef } from "./disclosures";
+import { messageParts } from "./messageParts";
+import { useQuote } from "./quoting";
+import { SentAttachments } from "./SentAttachments";
 import { CopyTextButton, useTextCopy, type CopySource } from "./TurnCopy";
 
 // Long enough that the shortened bubble always hides something, even at its widest.
@@ -11,6 +17,7 @@ function isLong(text: string) {
 export function UserMessage({
   turn,
   source,
+  attachments = [],
   row = "message",
   onExpand,
   onShorten,
@@ -18,6 +25,7 @@ export function UserMessage({
 }: {
   readonly turn: TurnRef;
   readonly source: CopySource;
+  readonly attachments?: readonly Attachment[];
   /** Names this message within the turn. */
   readonly row?: string;
   readonly onExpand?: () => void;
@@ -27,10 +35,11 @@ export function UserMessage({
   const { text } = source;
   const [open, setOpen] = useExpanded(turn, row);
   const copy = useTextCopy(turn, source, "message");
-  return (
-    <SelectionMenu title={copy.title} onSelect={copy.run}>
+  const quote = useQuote();
+  const bubble = (
+    <SelectionMenu title={copy.title} onSelect={copy.run} onQuote={quote}>
       <MessageBubble
-        text={text}
+        parts={messageParts(text)}
         expanded={isLong(text) ? open : undefined}
         onExpandedChange={(next) => {
           if (next) onExpand?.();
@@ -42,5 +51,12 @@ export function UserMessage({
         {children}
       </MessageBubble>
     </SelectionMenu>
+  );
+  if (attachments.length === 0) return bubble;
+  return (
+    <View style={{ gap: spacing.sm }}>
+      <SentAttachments turn={turn} attachments={attachments} />
+      {text.trim() || children ? bubble : null}
+    </View>
   );
 }

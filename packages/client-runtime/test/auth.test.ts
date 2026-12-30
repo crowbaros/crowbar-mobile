@@ -4,6 +4,7 @@ import test from "node:test";
 import { ProofHeader, ProofClaims, ExchangeProofClaims } from "@crowbar/contracts";
 import { Auth, AuthError, parsePairing, postTransport, RevokedError } from "../src/auth.ts";
 import { nodePlatform } from "./auth-node.ts";
+import { sampleFiles } from "./files.ts";
 
 const origin = "https://desk.example.org:8443";
 const machine = { id: "0123456789abcdef0123456789abcdef", name: "Desktop" };
@@ -363,7 +364,7 @@ test("a negotiated unsupported version stops retries, including on foreground", 
     }
     return request(url, headers, body);
   };
-  const client = new Client(cache, auth).machine(registration.id);
+  const client = new Client(cache, auth, sampleFiles()).machine(registration.id);
   t.after(() => {
     client.stop();
     db.close();
@@ -421,7 +422,7 @@ test("forgetting a machine removes only its local view, keys and drafts and perm
     all: (sql, ...args) => db.prepare(sql).all(...args),
   });
   const { auth, platform, calls } = server();
-  const client = new Client(cache, auth);
+  const client = new Client(cache, auth, sampleFiles());
   const first = await client.pair(manual, "iPad");
   assert.equal(JSON.parse(calls[0].body!).device_name, "iPad");
   client.machine(first.id).draft("thread", "local");
@@ -458,7 +459,7 @@ for (const failure of ["Keychain", "SQLite", "inactive", "switched"]) {
       connections++;
       return { close() {} } as WebSocket;
     };
-    const client = new Client(cache, auth);
+    const client = new Client(cache, auth, sampleFiles());
     const { id } = await client.pair(manual);
     const selected = client.machine(id);
     t.after(() => {

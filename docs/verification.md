@@ -73,6 +73,22 @@ an item that you could not try as not tried.
       list, Return and Tab insert, Escape closes it and keeps the draft, and
       Command-Z takes the insertion back. In a sentence Return keeps its
       usual meaning until you use the arrows.
+- [ ] Attach two photos, a new camera photo and a PDF, and send. The photo
+      library asks for no permission, the camera asks once, and desktop Lever
+      shows the images first and then the PDF. Refuse the camera and try
+      again: the app says where to allow it.
+- [ ] Copy a screenshot and paste it from the menu, and **keyboard** with
+      Command-V. Copy a passage with a picture from a web page: only the text
+      arrives.
+- [ ] **iPad** Drag two pictures from Photos into the composer.
+- [ ] Send a file of about 20 MB over cellular and turn on airplane mode
+      halfway. The app says that nothing was sent. Reconnect and send again:
+      it goes on, and the message arrives once. Do the same by locking the
+      phone during the upload.
+- [ ] Attach a photo, quit the app and open it: the photo is still there.
+      Forget the machine and pair it again: no draft is left.
+- [ ] Select words in an answer, a code block and your own message, and
+      choose **Quote**. Comment on one and send.
 
 ### Model and access
 

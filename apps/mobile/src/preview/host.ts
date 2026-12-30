@@ -14,8 +14,15 @@ import {
   type Work,
 } from "@crowbar/contracts";
 import { sampleCommands } from "./commands";
-import { directions, draft, sampleOutputs, samples, sceneThreads, thread, turn } from "./fixtures";
 import { diffPage, sampleDiffs } from "./diffs";
+import {
+  attachmentThread,
+  composeMessage,
+  draftAttachments,
+  sampleFiles,
+  SampleUploads,
+} from "./attachments";
+import { directions, draft, sampleOutputs, samples, sceneThreads, thread, turn } from "./fixtures";
 import { afterMove, chooseAccess, harnesses } from "./harnesses";
 import { sampleImages } from "./images";
 import { markdownSample, streamedMarkdown } from "./markdown";
@@ -29,6 +36,8 @@ const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offli
 /** Below the time that `ios:audit` waits for a screen to settle. */
 const choicesDelay = 300;
 const commandsDelay = 200;
+/** Long enough to see how far an upload is, and to take it back. */
+const uploadDelay = 600;
 /** Long enough to leave the sheet and try to send while a change is on its way. */
 const slowChange = 15_000;
 /** Long enough to see that a stop was asked for, and that its command ends some time later. */
@@ -48,6 +57,7 @@ const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] 
   ...sceneThreads,
   ...runThreads,
   activity: runThreads.background,
+  attachments: attachmentThread,
 };
 const noChanges = { files: 0, incomplete: false, with_others: 0 };
 
@@ -101,7 +111,7 @@ const features: Feature[] = ["commands", "diffs", "attachments"];
 
 export function sampleClient(cache: Cache, scene: Scene, held = false) {
   const host = new SampleHost(scene, held);
-  const client = new Client(cache, host);
+  const client = new Client(cache, host, sampleFiles());
   if (scene !== "pair") {
     cache.register({
       id: machineId,
@@ -112,6 +122,7 @@ export function sampleClient(cache: Cache, scene: Scene, held = false) {
       features,
     });
     cache.save(machineId, host.cursor(), host.snapshot(), [], features);
+    if (scene === "attachments") draftAttachments(cache, machineId);
     if (scene === "composer" || scene === "offline") cache.draft(machineId, "thread:thread", draft);
     if (scene === "commands") cache.draft(machineId, "thread:commands", "/");
     if (scene === "offline") {
@@ -144,12 +155,14 @@ class SampleHost {
   private commandReads = new Map<string, number>();
   private stopsAsked = new Set<string>();
   private lostDiff = false;
+  private uploads: SampleUploads;
 
   constructor(
     private scene: Scene,
     private held: boolean,
   ) {
     this.asleep = scene === "offline";
+    this.uploads = new SampleUploads(scene === "attachments");
     if (scene === "empty") this.data = { projects: [], threads: [], turns: [] };
     if (scene === "markdown") this.data = markdownSample(false);
     if (scene === "markdown-stream") {
@@ -349,10 +362,12 @@ class SampleHost {
     return row;
   }
 
-  private send({ target, text }: Extract<Request, { type: "send" }>): Reply {
+  private send(request: Extract<Request, { type: "send" }>): Reply {
+    const { target, quotes = [], uploads = [] } = request;
+    const text = composeMessage(quotes, request.text);
     const item =
       target.type === "new"
-        ? thread("new-" + this.sequence, text.slice(0, 48), {
+        ? thread("new-" + this.sequence, text.slice(0, 48) || "New thread", {
             project: target.project,
             instance: target.instance,
             model: target.model,
@@ -363,6 +378,8 @@ class SampleHost {
     if (!item || item.archived) throw new Error("Unavailable sample thread");
     if (item.mode === chooseAccess) return refused(chooseFirst);
     if (target.type === "new") this.data.threads.push(item);
+    const attachments = this.uploads.claim(uploads);
+    const sent = attachments.length ? { attachments } : {};
     const latest = this.data.turns.filter((t) => t.thread === item.id).at(-1);
     if (latest?.state === "running") {
       this.touch(item);
@@ -370,10 +387,12 @@ class SampleHost {
         type: "steer",
         text,
         at: new TextEncoder().encode(latest.answer).length,
+        ...sent,
       });
       this.publish({ type: "turn", turn: latest });
     } else {
-      this.respond(item, text);
+      const images = attachments.flatMap((a) => (a.type === "image" ? [a.image] : []));
+      this.respond(item, text, { ...sent, images });
     }
     return { type: "sent", thread: item.id };
   }
@@ -426,6 +445,9 @@ class SampleHost {
     }
     if (request.type === "commands") {
       await new Promise((resolve) => setTimeout(resolve, commandsDelay));
+    }
+    if (request.type === "append_upload" && request.data_base64) {
+      await new Promise((resolve) => setTimeout(resolve, uploadDelay));
     }
     if (request.type === "read_image") {
       await new Promise((resolve) => setTimeout(resolve, imageDelay(request.image)));
@@ -487,6 +509,10 @@ class SampleHost {
         return this.send(request);
       case "commands":
         return this.commands(request);
+      case "begin_upload":
+      case "append_upload":
+      case "cancel_upload":
+        return this.uploads.reply(request);
     }
     if (!("thread" in request)) throw new Error("Unknown sample request");
     const item = this.data.threads.find((t) => t.id === request.thread);

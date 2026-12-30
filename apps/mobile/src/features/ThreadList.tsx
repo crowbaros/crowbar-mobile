@@ -9,7 +9,7 @@ import {
   SearchBar,
   type SearchBarCommands,
 } from "react-native-screens";
-import type { MachineClient } from "@crowbar/client-runtime";
+import { hasDraft, type MachineClient } from "@crowbar/client-runtime";
 import type { Thread } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
 import {
@@ -446,7 +446,7 @@ export function ThreadListContent({
             const shown = status && STATUS_STYLE[status];
             const subtitle = [
               item.model,
-              drafts.has("thread:" + item.id) && "Draft",
+              hasDraft(drafts, "thread:" + item.id) && "Draft",
               relativeActivity(item.updated, nowMs),
             ]
               .filter(Boolean)

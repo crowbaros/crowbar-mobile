@@ -16,6 +16,7 @@ import { useHost, useLatestTurn, useMachineValue } from "../layout/session";
 import type { Screen } from "../router/routes";
 import { activityReader, type RunningCommand, type WaitingMessage } from "./activity";
 import { openingWords, telling } from "./content";
+import { ownWords } from "./messageParts";
 import { MissedNotice } from "./MissedNotice";
 import { useAccessProblem } from "./ModelSheet";
 import { heldLabel, queuedStanding } from "./stateLabels";
@@ -66,7 +67,12 @@ function ThreadActivity({ thread }: { readonly thread: string }) {
           title={live ? "Queued messages" : "Last seen waiting"}
           footer={
             offered
-              ? "Each one goes out as its own turn. Swipe a message to take it back."
+              ? `Each one goes out as its own turn. Swipe a message to take it back.${
+                  // This device deleted its copies once the host had the message.
+                  waiting.some(({ item }) => item.attachments?.length)
+                    ? " Its attachments go with it, so attach them again if you still need them."
+                    : ""
+                }`
               : undefined
           }
         >
@@ -136,7 +142,7 @@ function MessageRow({
       disabled={actions.length === 0}
     >
       <ListRow
-        title={item.text || attached || "Empty message"}
+        title={ownWords(item.text) || attached || "Empty message"}
         subtitle={
           underWay ? "Taking back…" : (problem ?? standing ?? (item.text ? attached : undefined))
         }

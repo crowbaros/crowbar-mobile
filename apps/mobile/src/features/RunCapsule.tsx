@@ -35,6 +35,11 @@ export function RunCapsule({
   const { mode } = useTheme();
   const { stops, supported } = useStops();
   const ending = useSyncExternalStore(stops.subscribe, () => stops.ending(thread));
+  // Nothing has reached the thread yet, so the turn can still be stopped.
+  const uploading = useSyncExternalStore(
+    machine.outbox.subscribe,
+    () => machine.outbox.get("thread:" + thread)?.status === "uploading",
+  );
   const turn = latest?.state === "running" ? latest.turn : undefined;
   const since = useMachineValue((state) => {
     const start = state.runStarts.get(thread);
@@ -60,7 +65,7 @@ export function RunCapsule({
         id,
         accessibilityLabel,
         onPress,
-        disabled: busy || underWay || change?.status === "sending",
+        disabled: busy || underWay || (change?.status === "sending" && !uploading),
         loading: underWay,
       }
     );

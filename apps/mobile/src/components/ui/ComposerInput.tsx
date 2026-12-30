@@ -54,12 +54,14 @@ type NativeEditorProps = ViewProps & {
   heightLimit: number;
   returnSubmits: boolean;
   menuKeys: readonly MenuKey[];
+  takesFiles: boolean;
   onEdit: (event: NativeSyntheticEvent<CaretEvent & { text: string }>) => void;
   onCaret: (event: NativeSyntheticEvent<CaretEvent>) => void;
   onMenuKey: (event: NativeSyntheticEvent<{ key: MenuKey }>) => void;
   onEditorFocus?: (event: NativeSyntheticEvent<unknown>) => void;
   onEditorBlur?: () => void;
   onEditorSubmit?: () => void;
+  onEditorFiles: (event: NativeSyntheticEvent<{ batch: string }>) => void;
 };
 
 const NativeEditor = requireNativeView<NativeEditorProps>("CrowbarComposerEditor", "Editor");
@@ -113,6 +115,8 @@ export function ComposerInput({
   onFocus,
   onBlur,
   onSubmit,
+  takesFiles = false,
+  onFiles,
   label,
   placeholder,
   editable = true,
@@ -128,6 +132,10 @@ export function ComposerInput({
   readonly onBlur?: () => void;
   /** Command-Return on a hardware keyboard, or Return for those who chose that in Settings. */
   readonly onSubmit?: () => void;
+  /** Whether images can be pasted and dropped now. Otherwise only text is accepted. */
+  readonly takesFiles?: boolean;
+  /** Can still come right after `takesFiles` has ended, and the batch has to be used up or dropped. */
+  readonly onFiles?: (batch: string) => void;
   readonly label: string;
   readonly placeholder: string;
   readonly editable?: boolean;
@@ -167,6 +175,8 @@ export function ComposerInput({
       heightLimit={Math.min(MAX_HEIGHT, room / 2, maxHeight)}
       returnSubmits={returnSubmits}
       menuKeys={menuKeys}
+      takesFiles={takesFiles && editable}
+      onEditorFiles={({ nativeEvent }) => onFiles?.(nativeEvent.batch)}
       onEdit={({ nativeEvent }) => {
         const { text, count } = nativeEvent;
         edited.current = { text, count };

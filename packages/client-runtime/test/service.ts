@@ -11,6 +11,7 @@ import { WebSocket as NodeSocket } from "ws";
 import { DeviceList, PairingGrant } from "@crowbar/contracts";
 import { Auth, Cache, Client } from "../src/index.ts";
 import { nodePlatform } from "./auth-node.ts";
+import { sampleFile, sampleFiles } from "./files.ts";
 
 const binary = process.argv[2];
 assert(binary && existsSync(binary), "Pass the path to a Linux crowbar-remote binary.");
@@ -35,7 +36,7 @@ function write(socket: Socket, value: object) {
   socket.write(Buffer.concat([header, data]));
 }
 
-async function* messages(socket: Socket): AsyncGenerator<Record<string, unknown>> {
+async function* incoming(socket: Socket): AsyncGenerator<Record<string, unknown>> {
   let data = Buffer.alloc(0);
   for await (const bytes of socket) {
     data = Buffer.concat([data, bytes]);
@@ -51,7 +52,7 @@ async function control(command: object) {
   const socket = connect(controlPath);
   socket.setTimeout(5000, () => socket.destroy(new Error("Control timeout")));
   write(socket, { version: 1 });
-  for await (const { version, result, ...body } of messages(socket)) {
+  for await (const { version, result, ...body } of incoming(socket)) {
     if (version === 1) write(socket, command);
     else if (result === "error") throw new Error("Control failed: " + body.message);
     else return body;
@@ -61,14 +62,15 @@ async function control(command: object) {
 
 let desktop: Socket;
 const actions: string[] = [];
+const messages: { text: string; files: Buffer[] }[] = [];
 const secret = "integration-only-private-answer";
 const person = createServer(async (socket) => {
-  desktop = socket;
   write(socket, { version: 1 });
-  for await (const { op, version, values } of messages(socket)) {
+  for await (const { op, version, values, text, documents } of incoming(socket)) {
     if (version === 1) continue;
     switch (op) {
       case "projects":
+        desktop = socket;
         write(socket, { reply: op, projects: [{ id: "p", name: "Project", primary: "/project" }] });
         break;
       case "list":
@@ -130,6 +132,15 @@ const person = createServer(async (socket) => {
           turns: [{ turn: 1, state: "working", message: "Inspect", answer: "A" }],
         });
         break;
+      case "send": {
+        const paths = (documents as { path: string }[]).map(({ path }) => path);
+        messages.push({
+          text: String(text),
+          files: paths.map((path) => readFileSync(path.replace(runtime, dir))),
+        });
+        write(socket, { reply: "sent", thread: "t", turn: 2 });
+        break;
+      }
       case "seen":
       case "mark-unread":
         actions.push(op);
@@ -289,7 +300,8 @@ async function exercise(port: number, db: DatabaseSync) {
     all: (sql, ...args) => db.prepare(sql).all(...args),
   });
   const auth = new Auth(serve.platform);
-  const client = new Client(cache, auth);
+  const files = sampleFiles();
+  const client = new Client(cache, auth, files);
   const scopes = ["lever:read", "lever:operate", "lever:secrets"];
   const grant = PairingGrant.parse(await control({ action: "pair", scopes }));
   const registration = await client.pair({ host: grant.origin, code: grant.grant });
@@ -324,6 +336,24 @@ async function exercise(port: number, db: DatabaseSync) {
     assert.deepEqual(await machine.request(part), uploaded);
     assert.deepEqual(await machine.request(part), uploaded);
     await machine.request({ type: "cancel_upload", upload });
+
+    const { outbox } = machine;
+    const report = sampleFile("document", "report.txt", 600 * 1024);
+    files.batches.set("picked", [sampleFile("image", "Not a PNG.png", 64), report]);
+    await outbox.add("thread:t", "picked");
+    outbox.quote("thread:t", "One\n\nTwo");
+    outbox.comment("thread:t", "quote-1", "Is this right?");
+    machine.draft("thread:t", "Look at this");
+    const target = { type: "thread", thread: "t" } as const;
+    assert.equal(await outbox.deliver("thread:t", target), "kept");
+    const problem = outbox.get("thread:t");
+    assert(problem?.status === "problem" && problem.message.startsWith("This image is not a PNG."));
+    outbox.remove("thread:t", outbox.staged("thread:t").find(({ kind }) => kind === "image")!.id);
+    assert.deepEqual(await outbox.deliver("thread:t", target), { thread: "t" });
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0]!.text, "> One\n>\n> Two\n\nIs this right?\n\nLook at this");
+    assert.deepEqual(messages[0]!.files, [Buffer.from(report.data)]);
+    assert.equal(files.kept.size, 0);
     assert.equal(serve.sockets.length, 1);
     write(desktop, { event: "text", thread: "t", turn: 1, text: "B" });
     await waitFor("a streamed answer", () => answer() === "AB");
@@ -348,7 +378,7 @@ async function exercise(port: number, db: DatabaseSync) {
     await assert.rejects(machine.request({ type: "seen", thread: "t" }));
     write(desktop, { event: "text", thread: "t", turn: 1, text: "C" });
     machine.stop();
-    machine = new Client(cache, auth).machine(registration.id);
+    machine = new Client(cache, auth, files).machine(registration.id);
     const restored = state();
     assert.equal(restored.sync, "cached");
     assert.equal(restored.snapshot.turns[0].answer, "AB");
@@ -380,7 +410,7 @@ async function exercise(port: number, db: DatabaseSync) {
     );
     await assert.rejects(auth.renew(registration), { status: 401 });
     machine.stop();
-    const reader = new Client(cache, auth);
+    const reader = new Client(cache, auth, files);
     const read = PairingGrant.parse(await control({ action: "pair", scopes: ["lever:read"] }));
     const link =
       "crowbar-dev://pair?host=" + encodeURIComponent(read.origin) + "&code=" + read.grant;
@@ -411,7 +441,7 @@ async function run() {
     await control({ action: "enable" });
     await exercise(port, db);
     console.log(
-      "crowbar-remote passed pairing, features, uploads, streaming, Seen, private answer, offline cache, replay, foreground resync and revocation with simulated Serve and Lever.",
+      "crowbar-remote passed pairing, features, uploads, a message with a file and a quote, streaming, Seen, private answer, offline cache, replay, foreground resync and revocation with simulated Serve and Lever.",
     );
   } finally {
     if (service.pid && service.exitCode === null && !service.signalCode) {

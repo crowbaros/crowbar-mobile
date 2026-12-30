@@ -3,7 +3,7 @@ export type ComposerForm = "row" | "stacked";
 
 export const ACTION_SIZE = 44;
 /** Less room than this for the text is no better than cutting it off. */
-const NARROWEST_SLOT = 88;
+const NARROWEST_SLOT = 84;
 /** Room for one more wide letter, so the form changes before the text wraps and not after. */
 const BEFORE_WRAP = 16;
 /** Going back takes this much more room, so typing at the edge does not swing between the forms. */
@@ -28,12 +28,15 @@ export function composerForm(
     row,
     chip,
     text,
+    empty,
     padding,
     fontScale,
   }: {
     readonly row: number;
     readonly chip: number;
     readonly text: number;
+    /** `text` is the placeholder, which never grows, so it only has to fit. */
+    readonly empty: boolean;
     readonly padding: number;
     readonly fontScale: number;
   },
@@ -41,13 +44,14 @@ export function composerForm(
   const slot = row - chip - ACTION_SIZE - padding;
   const scale = Math.max(1, fontScale);
   if (slot < NARROWEST_SLOT * scale) return "stacked";
+  if (empty) return text > slot ? "stacked" : "row";
   return text + (current === "row" ? BEFORE_WRAP : TO_RETURN) * scale > slot ? "stacked" : "row";
 }
 
 /**
- * `compact` is only the text and the button. It takes over where a keyboard and large text leave no
- * room for the whole form, so that neither of those two is cut off. The hint goes first, because
- * the chip may be the only way to do what it says. All sizes are heights.
+ * What gives way where a keyboard and large text leave little room, from first to last: the hint,
+ * since the chip may be the only way to do what it says, the chip (`compact`), then the tray. One
+ * line then counts what a tap would send. The text and the button never go. All sizes are heights.
  */
 export function formInRoom(
   form: ComposerForm,
@@ -56,14 +60,33 @@ export function formInRoom(
     line,
     toolbar,
     hint,
+    tray,
+    count,
   }: {
     readonly room: number;
     readonly line: number;
     readonly toolbar: number;
     readonly hint: number;
+    /** 0 when nothing is attached. */
+    readonly tray: number;
+    readonly count: number;
   },
-): { readonly shown: ComposerForm | "compact"; readonly hinted: boolean } {
-  const needed = toolbar + (form === "stacked" ? line : 0);
-  if (needed > room) return { shown: "compact", hinted: false };
-  return { shown: form, hinted: hint > 0 && hint + needed <= room };
+): {
+  readonly shown: ComposerForm | "compact";
+  readonly hinted: boolean;
+  readonly trayed: boolean;
+  readonly counted: boolean;
+} {
+  const needed = toolbar + (form === "stacked" ? line : 0) + tray;
+  if (needed > room) {
+    const trayed = tray > 0 && line + tray <= room;
+    const counted = tray > 0 && !trayed && line + count <= room;
+    return { shown: "compact", hinted: false, trayed, counted };
+  }
+  return {
+    shown: form,
+    hinted: hint > 0 && hint + needed <= room,
+    trayed: tray > 0,
+    counted: false,
+  };
 }

@@ -94,10 +94,14 @@ const NativeSegmentedControl = hasNativeUI
   ? requireNativeView<NativeSegmentedProps>("CrowbarNativeUI", "SegmentedControl")
   : null;
 const NativeSelectionMenu = hasNativeUI
-  ? requireNativeView<ViewProps & { title: string; onSelect: () => void }>(
-      "CrowbarNativeUI",
-      "SelectionMenu",
-    )
+  ? requireNativeView<
+      ViewProps & {
+        title: string;
+        quoteTitle: string;
+        onSelect: () => void;
+        onQuote: (event: NativeSyntheticEvent<{ text: string }>) => void;
+      }
+    >("CrowbarNativeUI", "SelectionMenu")
   : null;
 const NativeMenuButton = hasNativeUI
   ? requireNativeView<NativeMenuButtonProps>("CrowbarNativeUI", "MenuButton")
@@ -346,19 +350,28 @@ export function MenuTrigger({
   );
 }
 
-/** Offers one more action in the menu that iOS shows for text selected inside `children`. */
+/** Offers more in the menu that iOS shows for text selected inside `children`. */
 export function SelectionMenu({
   title,
   onSelect,
+  onQuote,
   children,
 }: {
+  /** For all of the text. Empty leaves it out. */
   readonly title: string;
   readonly onSelect: () => void;
+  /** Gets the selected passage. */
+  readonly onQuote?: (text: string) => void;
   readonly children: ReactNode;
 }) {
   if (!NativeSelectionMenu) return children;
   return (
-    <NativeSelectionMenu title={title} onSelect={onSelect}>
+    <NativeSelectionMenu
+      title={title}
+      quoteTitle={onQuote ? "Quote" : ""}
+      onSelect={onSelect}
+      onQuote={({ nativeEvent }) => onQuote?.(nativeEvent.text)}
+    >
       {children}
     </NativeSelectionMenu>
   );

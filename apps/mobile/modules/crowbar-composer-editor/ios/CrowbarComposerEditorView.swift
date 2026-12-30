@@ -14,6 +14,7 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
   let onEditorFocus = EventDispatcher()
   let onEditorBlur = EventDispatcher()
   let onEditorSubmit = EventDispatcher()
+  let onEditorFiles = EventDispatcher()
 
   private static let insets = UIEdgeInsets(top: 12, left: 8, bottom: 12, right: 8)
   private static let minHeight: CGFloat = 44
@@ -50,6 +51,15 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
   }
   var returnSubmits = false { didSet { textView.returnSubmits = returnSubmits } }
   var menuKeys: [String] = [] { didSet { textView.menuKeys = Set(menuKeys) } }
+  var takesFiles = false {
+    didSet {
+      guard takesFiles != oldValue else { return }
+      textView.onImages =
+        takesFiles
+        ? { [weak self] in self?.onEditorFiles(["batch": AttachmentInbox.shared.put(arriving: $0)]) }
+        : nil
+    }
+  }
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)

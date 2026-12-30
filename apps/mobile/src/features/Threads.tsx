@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppState, View } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { hasDraft } from "@crowbar/client-runtime";
 import { useTheme } from "../design/tokens";
 import { Button, ComposerDock, Copy, KeyboardPage, Notice, styles } from "../components/ui";
 import { promptForText } from "../layout/platform";
@@ -29,6 +30,7 @@ import { seenForOpenThread } from "./content";
 import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
 import { MissedNotice } from "./MissedNotice";
 import { Prompts } from "./Prompts";
+import { QuoteProvider } from "./quoting";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
 import { RunCapsule } from "./RunCapsule";
 import { useStops } from "./stops";
@@ -37,7 +39,7 @@ import { Transcript, type TranscriptHandle } from "./Transcript";
 
 export function Threads({ navigation, route }: Screen<"Threads">) {
   const { live, operate, transport } = useAccess();
-  const drafted = useMachineValue((state) => state.drafts.has("new"));
+  const drafted = useMachineValue((state) => hasDraft(state.drafts, "new"));
   const { pending } = useAutoSelect({ navigation, route });
   const { metrics, sidebarOpen, toggleSidebar } = useWorkspaceLayout();
   const insets = useSafeAreaInsets();
@@ -311,7 +313,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       async () => {
         await stops.stopThread(id, turn);
       },
-      undefined,
+      "Could not confirm that the turn was stopped. Check the thread before you stop it again.",
       "stop",
     );
   }
@@ -337,15 +339,17 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       <StorageNotice />
       <Notice text={visibleSeenError} />
       <MissedNotice thread={id} dismissible />
-      <Transcript
-        key={id}
-        ref={transcript}
-        thread={id}
-        watching={focused && foreground}
-        onTouch={engage}
-        onInspect={setInspected}
-        onReadingBack={setReadingBack}
-      />
+      <QuoteProvider thread={id} watching={focused}>
+        <Transcript
+          key={id}
+          ref={transcript}
+          thread={id}
+          watching={focused && foreground}
+          onTouch={engage}
+          onInspect={setInspected}
+          onReadingBack={setReadingBack}
+        />
+      </QuoteProvider>
       <ComposerDock>
         {!showComposer && <Notice text={error} />}
         <Prompts

@@ -20,7 +20,11 @@ export function ComposerChip({
   accessibilityLabel,
   disabled,
   onPress,
-}: ComposerChipState) {
+  afterAdd = false,
+}: ComposerChipState & {
+  /** The add button before it already leaves space, and the text needs all it can get. */
+  readonly afterAdd?: boolean;
+}) {
   const theme = useTheme();
   return (
     <Pressable
@@ -35,6 +39,8 @@ export function ComposerChip({
         <View
           style={[
             chipStyles.pill,
+            // The amber of a warning needs space inside its edge.
+            afterAdd && !warning && { paddingLeft: spacing.xs },
             {
               backgroundColor: pressed
                 ? theme.bg.pressed

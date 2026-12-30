@@ -1138,6 +1138,57 @@ export const scenarios: readonly Scenario[] = [
     },
   },
   {
+    id: "composer-attachments",
+    summary:
+      "Remove an attachment, keep the draft through a refused upload, send it, and attach photos",
+    run(driver) {
+      const quote = /^Quote, It holds on both\./;
+      const text = /^Which of these fits the small screen\?$/;
+      const initial = openAndVerifyPreview(driver, "attachments", "dark", "It holds on both.");
+      assertCleanLayout(initial, "attachments-initial");
+      assertTextPresent(initial, quote, "attachments-initial");
+      assertTextPresent(initial, /^Image, Station\.png$/, "attachments-initial");
+      assertTextPresent(initial, /^Add attachment$/, "attachments-initial");
+
+      driver.press(findRef(initial, /^Remove It holds on both\.$/));
+      driver.waitForAbsent('label="Remove It holds on both."', 10_000);
+      const removed = snapshotInPreview(driver, "attachments", "dark");
+      assertTextAbsent(removed, quote, "after removing the quote");
+      assertTextPresent(removed, /^Image, Station\.png$/, "after removing the quote");
+      assertTextPresent(removed, /^File, timetable\.pdf, 184 KB$/, "after removing the quote");
+      assertCleanLayout(removed, "attachments-removed");
+
+      // The sample refuses the first upload.
+      driver.press(findRef(removed, /^Send$/));
+      driver.waitForText("Too many attachments are waiting", 10_000);
+      const refused = snapshotInPreview(driver, "attachments", "dark");
+      assertEditableValue(refused, /^Reply/, text, "after the refusal");
+      assertTextPresent(refused, /^Image, Station\.png$/, "after the refusal");
+      assertTextPresent(refused, /^File, timetable\.pdf, 184 KB$/, "after the refusal");
+      assertCleanLayout(refused, "attachments-refused");
+
+      driver.press(findRef(refused, /^Send$/));
+      driver.waitForAbsent('label="Remove Station.png"', 10_000);
+      driver.waitForText("This reply stays in the preview", 15_000);
+      const sent = snapshotInPreview(driver, "attachments", "dark");
+      assertTextAbsent(sent, /^Remove /, "after sending");
+      assertTextAbsent(sent, /^Too many attachments/, "after sending");
+      assertNonEditableTextPresent(sent, text, "after sending");
+      assertNonEditableTextPresent(sent, /^File, timetable\.pdf, 184 KB$/, "after sending");
+      if (editableFieldValue(sent, /^Reply$/, "after sending") !== "")
+        throw new Error("Expected an empty composer after sending");
+      assertCleanLayout(sent, "attachments-sent");
+
+      driver.press(findRef(sent, /^Add attachment$/));
+      driver.waitForText("Photo library", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Photo library$/));
+      driver.waitForText("Remove Station.png", 10_000);
+      const attached = snapshotInPreview(driver, "attachments", "dark");
+      findRef(attached, /^Send$/, (node) => node.enabled !== false);
+      assertCleanLayout(attached, "attachments-picked");
+    },
+  },
+  {
     id: "copy-whole-text",
     summary: "Copy a message and an answer the host cut, and be asked before only a part is copied",
     run(driver) {

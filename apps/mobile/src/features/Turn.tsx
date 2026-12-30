@@ -4,10 +4,11 @@ import type { TextSource, Turn } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
 import { Copy, MessageNote, SelectionMenu } from "../components/ui";
 import { Changes } from "./Changes";
-import { partKey, turnParts, turnText } from "./content";
+import { agentImages, partKey, turnParts, turnText } from "./content";
 import { Fold } from "./Fold";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
+import { QuoteAnswer, useQuote } from "./quoting";
 import { isLeftOver } from "./stateLabels";
 import { TextDetail } from "./TextDetail";
 import { CopyTextButton, useTextCopy } from "./TurnCopy";
@@ -37,14 +38,20 @@ export function TurnView({
   const running = turn.state === "running";
   // While it is being written there is no whole answer to copy.
   const canCopy = !running && Boolean(turn.answer);
-  const copyControl = canCopy ? <CopyTextButton copy={copyAnswer} place="below" /> : null;
+  const quote = useQuote();
+  const copyControl = canCopy ? (
+    <>
+      <CopyTextButton copy={copyAnswer} place="below" />
+      <QuoteAnswer turn={turn} source={answer} />
+    </>
+  ) : null;
   const besidePill = Boolean(statusPill(turn));
   const passages = parts.filter((part) => typeof part === "string" && part.trim());
   const lastPassage = parts.lastIndexOf(passages.at(-1) ?? "");
   const hasAgentContent =
     parts.length > 0 ||
     answer.cut ||
-    turn.images.length > 0 ||
+    agentImages(turn).length > 0 ||
     Boolean(turn.changes) ||
     turn.queued.some(isLeftOver) ||
     turn.state !== "done" ||
@@ -55,6 +62,7 @@ export function TurnView({
       <UserMessage
         turn={turn}
         source={message}
+        attachments={turn.attachments}
         onExpand={onExpandDisclosure}
         onShorten={onShortenMessage}
       >
@@ -85,7 +93,11 @@ export function TurnView({
             if (typeof part === "string")
               return (
                 <Fragment key={key}>
-                  <SelectionMenu title={canCopy ? copyAnswer.title : ""} onSelect={copyAnswer.run}>
+                  <SelectionMenu
+                    title={canCopy ? copyAnswer.title : ""}
+                    onSelect={copyAnswer.run}
+                    onQuote={quote}
+                  >
                     <Markdown
                       text={part}
                       streaming={last}
@@ -102,7 +114,13 @@ export function TurnView({
             if (part.type === "steer")
               return (
                 <View key={key} style={{ gap: spacing.xs }}>
-                  <UserMessage turn={turn} source={part} row={key} onExpand={onExpandDisclosure} />
+                  <UserMessage
+                    turn={turn}
+                    source={{ text: part.text }}
+                    attachments={part.attachments}
+                    row={key}
+                    onExpand={onExpandDisclosure}
+                  />
                   <MessageNote icon="arrow.turn.down.right">Steered</MessageNote>
                 </View>
               );
