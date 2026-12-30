@@ -84,7 +84,9 @@ export function RunCapsule({
             }
           : { accessibilityLabel: "Stop all work" };
       const stop = stopOf(`after ${latest.turn}`, latest.turn, labels);
-      return { label: "In the background", live, activity, stop };
+      // The longer button leaves less room for the name.
+      const label = waiting > 0 ? "Background" : "In the background";
+      return { label, live, activity, stop };
     }
     return held ? { label: "Waiting to send", live: false, activity } : undefined;
   }
