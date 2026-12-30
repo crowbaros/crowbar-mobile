@@ -33,7 +33,10 @@ function menuNote(list: CommandList | undefined, word: Word, staged: Staged, fou
     return list.problem ?? `Could not load commands. Type ${word.sigil} again to retry.`;
   // Anything else that nothing matches is more likely not a command at all.
   if (!command || word.query || word.tail) return undefined;
-  return list?.status === "ready" ? "This harness has no commands." : "Loading commands…";
+  if (list?.status !== "ready") return "Loading commands…";
+  return matching(list.commands, word, NOTHING_STAGED).length > 0
+    ? "None of this harness’s commands can go with what is attached."
+    : "This harness has no commands.";
 }
 
 /** Offers the harness's commands and skills at the caret of a composer. */
