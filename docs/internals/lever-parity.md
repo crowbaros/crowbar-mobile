@@ -16,7 +16,7 @@ This describes where Wave 1 ends up, not what is built today.
 ### Thread list / Sidebar
 
 - Project-grouped **inset rows** showing title, concise secondary metadata (model, draft badge, relative activity), and quiet status markers for **Unread**, **Working/Streaming**, and **Needs you** (pending prompt or desktop wait).
-- **The harness's mark** stands before the metadata, always, where the desktop shows it only in a row's details. Two harnesses of one kind look alike, so their names come first in the metadata. The desktop tells them apart by accent color, which has a meaning of its own here. **Finished** is a quiet pill and hides **Failed**, as on the desktop.
+- **The harness's mark** stands before the metadata, always, where the desktop shows it only in a row's details. Two harnesses of one kind look alike, so their names come first in the metadata. The desktop tells them apart by accent color, which has a meaning of its own here. **Finished** is a quiet pill and hides **Failed**, as on the desktop. **Failed** comes from `last_turn`, never from saved offline turns, which can predate a later success.
 - **Current / Archived** filter via a native segmented control or header filter menu—not stacked toggle buttons.
 - Native **swipe actions** on rows for Archive/Restore and Mark unread.
 - Native navigation bar with a compact machine/connection status indicator (not a noisy text paragraph pushed into every page), Settings icon, and New Thread icon.
@@ -38,6 +38,11 @@ This describes where Wave 1 ends up, not what is built today.
 - **A suggested message** from the harness is a chip above an empty composer. Tapping it puts the text into the composer and never sends it. Dismissing it, or sending anything, ends it for that turn.
 - **What a turn says about itself:** the time below a message is when the turn started. Steers and queued messages have none, because the host sends none. A refused act says **Declined** or **Withdrawn** in place of **Failed**, and isn't counted as a failure. That one was allowed shows only in the opened row, where the desktop has a check mark on the closed one. A compaction is one line that opens to nothing, because the host sends only its state and times.
 - **Queued messages and background commands** open from the counts on the run capsule, in one **Activity** sheet: **Take back** a message, or stop one command while the turn and its other work go on. The same Stop is on each command’s row in the transcript. The host’s `ok` only means that it has asked, so `packages/client-runtime/src/stops.ts` keeps each one under way until its turn says otherwise, with no timer. A message that had already left the queue is never shown as taken back. Stop on a thread whose turn is over ends all its commands, and Lever drops its queue with them, so that button asks first when messages wait.
+- **A failed turn ends in a card** with the reason in one sentence, what the harness wrote behind **Show technical details**, and the ways on: **Retry**, **Choose model**, or where to sign in on the desktop. An interrupted turn gets one only with a reason or an offer.
+  - **Retry is the host's `retry` request**, never the text sent again, so a message can't go out twice. The offer can sit on a turn that isn't the newest, and only a host with `details` makes one. Without it there is no Retry. `packages/client-runtime/src/retries.ts` ends a retry when the offer ends, not when an answer comes. A turn that is absent proves nothing, because a restarted host leaves it out until the thread is read.
+  - **Choose model sends nothing.** It opens the composer's sheet, and Retry then uses what the thread has.
+  - **The question before a repeat is a native alert**, not text in the card, where a second tap on Retry would land on **Retry anyway**. The host can ask even without a warning in the offer, while Lever compares files.
+  - The queue says that it waits for the person only when the reason shows that Lever holds it. Without `details`, or with such a reason but no offer, the app hedges, because Lever also holds the queue for a message it can't offer again.
 - Loading **Earlier turns** (`turns` pagination) preserves the visible turn's reading position; scrolling up while streaming disengages auto-follow, and a round button back to the latest turn parts from the run capsule.
 
 ### New thread flow
@@ -73,12 +78,12 @@ The gaps people reach for most:
 5. **Steer or queue:** `send` has no field for it, so Lever decides whether it steers the running turn or waits behind it. The Send button's long-press menu therefore has no **Queue**. Lever decides for a message that already waits too, so there is no **Steer now**: taking it back and sending it again could put it behind the others, and a lost reply in between could lose it.
 6. **Turns nobody typed:** The desktop leaves out the message of an automatic `/compact` and offers no suggestion after a turn that a wait or the harness started. No field says which turns those are, so mobile shows both.
 7. **Naming a delegate or a file with `@`:** The host lists delegates (`delegate_targets`), but `send` has no field for one, and no request lists files. So `@` stays ordinary text in the composer.
+8. **Retrying later or elsewhere:** The host's `retry` always sends now and in the same harness. The desktop's **Continue at** a reset time and **Continue in** another harness have no field, and neither does signing in, so the card says where to do that.
 
 ### What the pinned host offers and the app doesn't read yet
 
-These need no work in `crowbaros`. The app already negotiates `history` and `details` and has their schemas, so they lack only UI. The others also need both ([security-and-protocol.md](security-and-protocol.md) has the steps). The Wave 2 trackers hold the order.
+These need no work in `crowbaros`. The app already negotiates `history` and has its schemas, so it lacks only UI. The others also need both ([security-and-protocol.md](security-and-protocol.md) has the steps). The Wave 2 trackers hold the order.
 
-- **`history`:** Search in the text of messages and answers on the host (mobile searches titles, projects and models itself), and deleting, finishing, forking, retrying and retitling a thread.
-- **`details`:** Why a turn failed, and whether its message can be sent again. The app reads the rest. **Failed** in the list comes from `last_turn`, because a restarted host sends no turns for idle threads. Never fill it in from saved offline turns, which can predate a later success.
+- **`history`:** Search in the text of messages and answers on the host (mobile searches titles, projects and models itself), and deleting, finishing, forking and retitling a thread.
 - **`delegation`:** Tasks given to other threads, and waits. `withdraw_task` and `stop_group` already have schemas, but the app learns no task or group ID without this.
 - **`projects`:** Creating, pinning and archiving projects, their copies, actions and notes.

@@ -61,11 +61,13 @@ import {
 } from "../components/ui";
 import { ChangeKind, DesktopWait, QueuedState, State } from "@crowbar/contracts";
 import { composerAction } from "../features/composerAction";
+import type { QueueHold } from "../features/failure";
 import { Markdown } from "../features/Markdown";
 import { changeKinds, desktopWaits, stepState } from "../features/stateLabels";
 import { QueuedMessage, TurnStatus } from "../features/TurnStatus";
 import { DetailSpecimens } from "./DetailSpecimens";
 import { sampleDiffs } from "./diffs";
+import { FailureSpecimens } from "./FailureSpecimens";
 import { catalogMarkdown } from "./markdown";
 
 const themeOptions = [
@@ -147,11 +149,16 @@ const plain = (text: string) => [{ quoted: false, text }];
 
 const sampleTurn = { thread: "catalog", turn: "1" };
 
-const queuedSamples: readonly { readonly state: QueuedState; readonly newest: State }[] = [
-  ...QueuedState.options.map((state) => ({ state, newest: "running" as const })),
-  { state: "queued", newest: "interrupted" },
-  { state: "queued", newest: "failed" },
-  { state: "dropped", newest: "stopped" },
+const queuedSamples: readonly {
+  readonly state: QueuedState;
+  readonly turn?: State;
+  readonly hold?: QueueHold;
+}[] = [
+  ...QueuedState.options.map((state) => ({ state })),
+  { state: "queued", hold: "retry" },
+  { state: "queued", hold: "send" },
+  { state: "queued", hold: "unsure" },
+  { state: "dropped", turn: "stopped" },
 ];
 
 const sampleLog = Array.from(
@@ -1124,13 +1131,12 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               {State.options.map((state) => (
                 <TurnStatus key={state} turn={{ state, error: null }} />
               ))}
-              <TurnStatus turn={{ state: "failed", error: "The Model stopped responding." }} />
-              {queuedSamples.map(({ state, newest }) => (
+              {queuedSamples.map(({ state, turn = "running", hold }) => (
                 <QueuedMessage
-                  key={`${state}:${newest}`}
-                  turn={{ ...sampleTurn, state: newest }}
+                  key={`${state}:${turn}:${hold}`}
+                  turn={{ ...sampleTurn, state: turn }}
                   item={{ id: state, text: "Then check the spelling.", state }}
-                  newest={newest}
+                  hold={hold}
                 />
               ))}
               <DisclosureStack>
@@ -1173,6 +1179,8 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               })}
               <ReviewSpecimen />
             </View>
+
+            <FailureSpecimens />
 
             <View style={styles.group}>
               <Copy kind="label" accessibilityRole="header">

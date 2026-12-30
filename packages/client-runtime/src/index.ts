@@ -5,6 +5,7 @@ export type { CommandList, CommandPlace } from "./commands.ts";
 export { DiffCache, type FileDiffState } from "./diffs.ts";
 export { ImageCache, type ImageState, type ImageStore } from "./images.ts";
 export { readSelection, type NewThreadSelection } from "./newThread.ts";
+export { Retries } from "./retries.ts";
 export { canStop, Stops, type StopFailure, type StopSurprise, type StopTarget } from "./stops.ts";
 export {
   hasContent,

@@ -26,6 +26,7 @@ import {
 } from "./attachments";
 import { threadDetails, turnDetails } from "./details";
 import { detailThreads, markThreads } from "./detailThreads";
+import { failureThread, interruptedThread, stillChecking } from "./failures";
 import {
   dateTurns,
   directions,
@@ -71,6 +72,9 @@ const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] 
   ...detailThreads,
   ...runThreads,
   activity: runThreads.background,
+  failure: failureThread,
+  "failure-read-only": failureThread,
+  interrupted: interruptedThread,
   attachments: attachmentThread,
   quotes: quoteThread,
 };
@@ -137,7 +141,9 @@ export function sampleClient(cache: Cache, scene: Scene, held = false) {
       name: "Sample desktop",
       origin: "https://desktop.example.org",
       scopes:
-        scene === "read-only" ? ["lever:read"] : ["lever:read", "lever:operate", "lever:secrets"],
+        scene === "read-only" || scene === "failure-read-only"
+          ? ["lever:read"]
+          : ["lever:read", "lever:operate", "lever:secrets"],
       features,
     });
     cache.save(machineId, host.cursor(), host.snapshot(), [], features);
@@ -380,9 +386,34 @@ class SampleHost {
     if (!next) return;
     next.state = "sent";
     this.publish({ type: "turn", turn: behind });
+    this.startTurn(item, next.text);
+  }
+
+  private startTurn(item: Thread, message: string) {
     this.remaining.set(item.id, ticks(sampleReply));
     this.update(item, { working: true });
-    this.streamAnswer(item, this.respond(item, next.text, { answer: "", state: "running" }));
+    this.streamAnswer(item, this.respond(item, message, { answer: "", state: "running" }));
+  }
+
+  /** The host sends the turn again without its offer once the thread goes on. */
+  private endOffer({ id }: Thread) {
+    const row = this.data.turns.find(({ thread, details }) => thread === id && details?.retry);
+    if (!row?.details) return;
+    row.details.retry = null;
+    this.publish({ type: "turn", turn: row });
+  }
+
+  private retry(item: Thread, { turn: id, repeat }: Extract<Request, { type: "retry" }>): Reply {
+    const row = this.data.turns.find(({ thread, turn }) => thread === item.id && turn === id);
+    const offer = row?.details?.retry;
+    if (!row || !offer) return refused("The thread's newest message cannot be sent again.");
+    if (item.mode === chooseAccess) return refused(chooseFirst);
+    if (item.working) return working;
+    const ask = offer.warning ?? (item.id === "interrupted" ? stillChecking : null);
+    if (ask && !repeat) return { type: "confirm_retry", ask };
+    this.endOffer(item);
+    this.startTurn(item, row.message);
+    return { type: "sent", thread: item.id };
   }
 
   private touch(item: Thread, change: Partial<Thread> = {}) {
@@ -438,6 +469,7 @@ class SampleHost {
       this.publish({ type: "turn", turn: latest });
     } else {
       const images = attachments.flatMap((a) => (a.type === "image" ? [a.image] : []));
+      this.endOffer(item);
       this.respond(item, text, { ...sent, images });
     }
     return { type: "sent", thread: item.id };
@@ -637,6 +669,8 @@ class SampleHost {
         else this.stopRest(item);
         break;
       }
+      case "retry":
+        return this.retry(item, request);
       case "unqueue":
         return this.unqueue(turns, request.queued);
       case "stop_command":

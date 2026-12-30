@@ -31,6 +31,7 @@ import { InspectorActions, inspectorTitle, InspectorView, useInspected } from ".
 import { MissedNotice } from "./MissedNotice";
 import { Prompts } from "./Prompts";
 import { QuoteProvider } from "./quoting";
+import { RecoveryProvider } from "./recovery";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
 import { RunCapsule } from "./RunCapsule";
 import { useStops } from "./stops";
@@ -323,6 +324,11 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     closeInspectorAndRun(() => openActivity(navigation, id));
   }
 
+  function chooseModel() {
+    closeInspectorAndRun(() => openModelSheet(navigation, id));
+  }
+
+  const followSend = () => transcript.current?.followSend();
   const asked = Boolean(thread && (thread.pending.length || thread.desktop_waiting.length));
   const showComposer = Boolean(thread && operate && !thread.archived && transport !== "revoked");
 
@@ -340,15 +346,23 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       <Notice text={visibleSeenError} />
       <MissedNotice thread={id} dismissible />
       <QuoteProvider thread={id} watching={focused}>
-        <Transcript
-          key={id}
-          ref={transcript}
+        <RecoveryProvider
           thread={id}
-          watching={focused && foreground}
-          onTouch={engage}
-          onInspect={setInspected}
-          onReadingBack={setReadingBack}
-        />
+          inFront={() => navigation.isFocused() && AppState.currentState === "active"}
+          onEngage={engage}
+          onChooseModel={chooseModel}
+          followSend={followSend}
+        >
+          <Transcript
+            key={id}
+            ref={transcript}
+            thread={id}
+            watching={focused && foreground}
+            onTouch={engage}
+            onInspect={setInspected}
+            onReadingBack={setReadingBack}
+          />
+        </RecoveryProvider>
       </QuoteProvider>
       <ComposerDock>
         {!showComposer && <Notice text={error} />}
@@ -377,8 +391,8 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
               action={action}
               onEngage={engage}
               onStop={stop}
-              onChoose={() => closeInspectorAndRun(() => openModelSheet(navigation, id))}
-              followSend={() => transcript.current?.followSend()}
+              onChoose={chooseModel}
+              followSend={followSend}
             />
           ) : (
             // The capsule needs a dock below it, as VoiceOver finds nothing in one without a height.

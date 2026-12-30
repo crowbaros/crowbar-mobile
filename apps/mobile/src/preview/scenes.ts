@@ -19,6 +19,9 @@ export const scenes = [
   "commands",
   "changes",
   "changes-long",
+  "failure",
+  "failure-read-only",
+  "interrupted",
   "busy",
   "background",
   "background-held",
@@ -84,6 +87,8 @@ export function previewRoutes(scene: Scene): Route[] {
     case "offline":
     case "read-only":
       return [list, thread("thread")];
+    case "failure-read-only":
+      return [list, thread("failure")];
     case "markdown":
     case "markdown-stream":
       return [list, thread("markdown")];
@@ -100,6 +105,8 @@ export function previewRoutes(scene: Scene): Route[] {
     case "commands":
     case "changes":
     case "changes-long":
+    case "failure":
+    case "interrupted":
     case "permission":
     case "question":
     case "private":

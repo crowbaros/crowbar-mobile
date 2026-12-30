@@ -5,6 +5,7 @@ import { spacing } from "../design/tokens";
 import { Copy, MessageNote, SelectionMenu } from "../components/ui";
 import { Changes } from "./Changes";
 import { agentImages, partKey, turnParts, turnText } from "./content";
+import { showsFailure } from "./failure";
 import { Fold } from "./Fold";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
@@ -13,6 +14,7 @@ import { localTime } from "./localTime";
 import { isLeftOver } from "./stateLabels";
 import { TextDetail } from "./TextDetail";
 import { CopyTextButton, useTextCopy } from "./TurnCopy";
+import { TurnFailure } from "./TurnFailure";
 import { TurnImages } from "./TurnImages";
 import { AnswerCopy, QueuedMessages, statusPill, TurnStatus } from "./TurnStatus";
 import { UserMessage } from "./UserMessage";
@@ -153,7 +155,11 @@ export function TurnView({
           )}
           <TurnImages turn={turn} />
           <Changes turn={turn} onInspect={onInspect} onExpand={onExpandDisclosure} />
-          <TurnStatus turn={turn}>{copyControl}</TurnStatus>
+          {showsFailure(turn) ? (
+            <TurnFailure turn={turn} onExpand={onExpandDisclosure} />
+          ) : (
+            <TurnStatus turn={turn}>{copyControl}</TurnStatus>
+          )}
           {turn.queued.length > 0 && <QueuedMessages turn={turn} onExpand={onExpandDisclosure} />}
         </View>
       )}

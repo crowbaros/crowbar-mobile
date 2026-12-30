@@ -417,7 +417,17 @@ export function samples() {
       ),
       turn("failed", 1, "Translate the platform signs into Spanish.", "", {
         state: "failed",
-        error: "The sample model stopped responding.",
+        error: "401 Unauthorized",
+        details: turnDetails({
+          failure: {
+            cause: "not_signed_in",
+            reason: "Local agent needs you to sign in.",
+            harness: "Local agent",
+            resets_at: null,
+            sign_in: true,
+          },
+          retry: { warning: null, leaves_out: null, choose_model: true },
+        }),
       }),
       turn(
         "archive",
