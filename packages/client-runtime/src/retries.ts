@@ -103,11 +103,13 @@ export class Retries {
       entry.step = "doubtful";
       if (error instanceof RefusedError) entry.refusal = error.message;
     }
-    if (this.holds(entry)) this.publish();
+    // First, or a question that a new warning has overtaken would flash up.
     this.settle();
+    if (this.holds(entry)) this.publish();
     if (entry.agreedIn !== undefined) return "sent";
-    if (!this.holds(entry)) return "ended";
-    return entry.state.status === "asks" ? "asks" : "failed";
+    // That warning is then what to ask, so the entry's end doesn't matter.
+    if (entry.state.status === "asks") return this.offer(target) ? "asks" : "ended";
+    return this.holds(entry) ? "failed" : "ended";
   }
 
   private find({ thread, turn }: RetryTarget) {

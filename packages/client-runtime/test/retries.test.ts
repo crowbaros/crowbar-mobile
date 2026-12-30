@@ -452,6 +452,24 @@ test("the host's question outlasts a new copy of its turn, but not a new warning
   assert.equal(retries.asked(target), undefined);
 });
 
+test("a new warning that overtakes the host's question still leaves one to ask", async (t) => {
+  const { host, retries } = await desk(t);
+  const target = { thread: "t", turn: "2" };
+  host.begin();
+  host.fail(null, true);
+  while (host.deliver());
+  const seen = new Set<string | undefined>();
+  retries.subscribe(() => seen.add(retries.get(target)?.status));
+  const answer = retries.send(target, false);
+  host.process(host.pending[0]!);
+  host.compared("“Tests” ran in this turn.");
+  while (host.deliver());
+  await answerAll(host);
+  assert.equal(await answer, "asks");
+  assert.equal(retries.offer(target)?.warning, "“Tests” ran in this turn.");
+  assert.deepEqual(seen, new Set(["underWay", undefined]));
+});
+
 test("a lost retry stays under way while a restarted host leaves its turn out", async (t) => {
   const { host, retries, connect } = await desk(t);
   const target = { thread: "t", turn: "1" };
