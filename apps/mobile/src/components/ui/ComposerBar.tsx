@@ -314,6 +314,7 @@ export function ComposerBar({
             <ComposerTray
               {...tray}
               fontScale={fontScale}
+              room={row}
               inset={CAPSULE_PADDING}
               corner={CAPSULE_RADIUS}
             />

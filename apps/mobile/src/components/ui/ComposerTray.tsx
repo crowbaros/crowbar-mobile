@@ -30,6 +30,7 @@ export function ComposerTray({
   items,
   locked,
   fontScale,
+  room,
   inset,
   corner,
   onRemove,
@@ -38,6 +39,8 @@ export function ComposerTray({
   /** They are on their way, so nothing can be taken out. */
   readonly locked: boolean;
   readonly fontScale: number;
+  /** The width inside the capsule. No chip is wider, or its Remove button would be out of reach. */
+  readonly room: number;
   /** The capsule's padding and corner. Chips scroll through to its edge, so one that is cut looks cut. */
   readonly inset: number;
   readonly corner: number;
@@ -47,7 +50,9 @@ export function ComposerTray({
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const shown = useRef<ReadonlySet<string> | null>(null);
   const scale = scaleFor(fontScale);
-  const width = CHIP_WIDTH * scale;
+  // Without a Remove button the words would run to the edge.
+  const body = [trayStyles.body, locked && trayStyles.locked];
+  const width = Math.min(CHIP_WIDTH * scale, room || Infinity);
 
   /** A new chip can land in the middle, because quotes come first and images before documents. */
   function reveal() {
@@ -135,12 +140,12 @@ export function ComposerTray({
                 accessibilityLabel={accessibilityLabel}
                 disabled={locked}
                 onPress={onPress}
-                style={({ pressed }) => [trayStyles.body, { opacity: pressed ? 0.6 : 1 }]}
+                style={({ pressed }) => [...body, { opacity: pressed ? 0.6 : 1 }]}
               >
                 {face}
               </Pressable>
             ) : (
-              <View accessible accessibilityLabel={accessibilityLabel} style={trayStyles.body}>
+              <View accessible accessibilityLabel={accessibilityLabel} style={body}>
                 {face}
               </View>
             )}
@@ -179,6 +184,7 @@ const trayStyles = StyleSheet.create({
     gap: spacing.sm,
     paddingLeft: spacing.xs + 2,
   },
+  locked: { paddingRight: spacing.md },
   picture: {
     borderRadius: radius.lg,
     borderCurve: "continuous",
