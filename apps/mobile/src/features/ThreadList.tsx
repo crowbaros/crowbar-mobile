@@ -56,6 +56,7 @@ import { ProjectPill } from "./ProjectPill";
 import { ProjectSectionHeader } from "./ProjectSectionHeader";
 import { startFromList } from "./startInProject";
 import { ThreadProblem } from "./ThreadActionNotice";
+import { delegateActivity, rowOf } from "./delegates";
 import { useDeletions, useThreadActions, useThreadMenu, type OpenFork } from "./threadActions";
 import { choiceOf } from "./threadMenu";
 import { ThreadRow } from "./ThreadRow";
@@ -294,6 +295,16 @@ export function ThreadListContent({
 
   const canOperate = live && operate && transport !== "revoked";
   const sharedMarks = sharedHarnessMarks(threads);
+  const underWay = delegateActivity(threads);
+  const selectedRow =
+    selectedThreadId && !query ? rowOf(threads, selectedThreadId) : selectedThreadId;
+
+  function originOf({ delegation }: Thread) {
+    if (!delegation) return undefined;
+    if (delegation.independent) return "Independent";
+    const parent = threads.find(({ id }) => id === delegation.thread);
+    return parent ? `From “${threadTitle(parent)}”` : "From another thread";
+  }
 
   async function refresh() {
     setRefreshing(true);
@@ -556,8 +567,10 @@ export function ThreadListContent({
                   live={live}
                   deleting={deletions.get(item.id)?.status === "deleting"}
                   namesHarness={sharedMarks.has(item.details?.mark?.kind ?? "")}
+                  under={query || archived ? undefined : underWay.get(item.id)}
+                  origin={originOf(item)}
                   inSidebar={inSidebar}
-                  selected={selectedThreadId === item.id}
+                  selected={selectedRow === item.id}
                   swipe={swipe}
                   menu={menu}
                   onMenuSelect={(id) => selectMenu(item, id)}

@@ -10,6 +10,9 @@ import {
   activeThreadFromState,
   resetAfterThread,
   resetNewToThread,
+  hasDrilledIn,
+  resetToSelected,
+  resetWithDelegate,
   resetToThreadRoutes,
   resetWithoutAuto,
   threadRouteKey,
@@ -31,6 +34,8 @@ export function selectThread<Name extends keyof Routes>(
   const state = navigation.getState();
   const params = { id, match };
   const top = state.routes.at(-1);
+  if (hasDrilledIn(state.routes) && activeThreadFromState(state) !== id)
+    return navigation.dispatch(CommonActions.reset(resetToSelected(state.routes, id, match)));
   if (top?.name === "Thread") {
     if (activeThreadFromState(state) === id) navigation.dispatch(keepThread(top.key, match));
     else navigation.replace("Thread", params);
@@ -39,12 +44,35 @@ export function selectThread<Name extends keyof Routes>(
   navigation.dispatch(StackActions.push("Thread", params));
 }
 
+/** Opens a delegate on top of the thread that gave it its work, for somebody who is still there. */
+export function drillIntoThread(
+  navigation: StackNav<"Thread">,
+  id: string,
+  from: string,
+  match?: MatchTarget,
+): void {
+  if (navigation.isFocused())
+    navigation.dispatch(StackActions.push("Thread", { id, from, ...(match && { match }) }));
+}
+
+/** Moves a delegate from beside its parent to above it, also while a sheet is over both. */
+export function moveAboveParent(
+  navigation: StackNav<"Thread">,
+  parentKey: string,
+  delegate: Routes["Thread"],
+): void {
+  const next = resetWithDelegate(navigation.getState().routes, parentKey, delegate);
+  if (next) navigation.dispatch(CommonActions.reset(next));
+}
+
 export function selectThreadFromRoot(navigation: RootNav, id: string, match?: MatchTarget): void {
   if (!navigation.isReady()) return;
   const params = { id, match };
   const state = navigation.getRootState();
   const routes = state?.routes ?? [];
   const top = routes.at(-1);
+  if (hasDrilledIn(routes) && activeThreadFromState(state) !== id)
+    return navigation.dispatch(CommonActions.reset(resetToSelected(routes, id, match)));
   if (top?.name === "Thread") {
     if (activeThreadFromState(state) === id) navigation.dispatch(keepThread(top.key, match));
     else navigation.dispatch(StackActions.replace("Thread", params));
@@ -60,9 +88,7 @@ export function selectThreadFromRoot(navigation: RootNav, id: string, match?: Ma
     navigation.dispatch(StackActions.pop(1));
     return;
   }
-  navigation.dispatch(
-    CommonActions.reset(resetToThreadRoutes(routes, id, false, undefined, match)),
-  );
+  navigation.dispatch(CommonActions.reset(resetToSelected(routes, id, match)));
 }
 
 /** Opens a fork for somebody who is still on the screen where they asked for it, and says whether it did. */

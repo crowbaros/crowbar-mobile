@@ -48,6 +48,8 @@ interface CapsuleActivity {
   readonly waiting: number;
   /** Commands that run beside the turn. */
   readonly running: number;
+  /** What starts a turn later. */
+  readonly waits: number;
   /** Shows them. Without it the counts are only text. */
   readonly onPress?: () => void;
 }
@@ -225,12 +227,13 @@ function LatestButton({ onPress }: { readonly onPress?: () => void }) {
 
 const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
-function Counts({ waiting, running, onPress }: CapsuleActivity) {
+function Counts({ waiting, running, waits, onPress }: CapsuleActivity) {
   const theme = useTheme();
   const text = [capsuleStyles.text, capsuleStyles.count, { color: theme.text.primary }];
   const label = [
     waiting > 0 && `${counted(waiting, "message")} queued`,
     running > 0 && counted(running, "background command"),
+    waits > 0 && counted(waits, "wait"),
   ]
     .filter(Boolean)
     .join(", ");
@@ -248,13 +251,14 @@ function Counts({ waiting, running, onPress }: CapsuleActivity) {
       accessible
       accessibilityRole={onPress ? "button" : "text"}
       accessibilityLabel={label}
-      accessibilityHint={onPress && "Opens queued messages and background commands"}
+      accessibilityHint={onPress && "Opens what waits and what runs in the background"}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [capsuleStyles.counts, pressed && capsuleStyles.pressed]}
     >
       {count("text.bubble", waiting)}
       {count("terminal", running)}
+      {count("clock", waits)}
     </Pressable>
   );
 }
@@ -270,7 +274,8 @@ function Status({
   const theme = useTheme();
   const text = [capsuleStyles.text, { color: theme.text.primary }];
   const divider = <View style={[capsuleStyles.divider, { backgroundColor: theme.glass.edge }]} />;
-  const counts = activity && activity.waiting + activity.running > 0 ? activity : undefined;
+  const counts =
+    activity && activity.waiting + activity.running + activity.waits > 0 ? activity : undefined;
   return (
     <View style={capsuleStyles.content}>
       <View accessible style={[capsuleStyles.status, (counts || stop) && capsuleStyles.beforeMore]}>

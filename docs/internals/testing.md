@@ -38,6 +38,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
   - `commands-autocomplete`: filtering commands and skills between the bar and the composer, and picking one into the draft with the keyboard still up.
   - `stream-stop` & `stream-steer`: stopping a live streaming turn and steering an active turn in place from the docked composer.
   - `activity-take-back` & `activity-stop-one`: taking back one queued message, and stopping one background command of a subagent, while the other message, the other commands, the subagent and the turn go on. The host can't stop a subagent itself.
+  - `delegate-open-and-back` & `waits-stop`: steering a delegate, finding its parent at the same place, and stopping a group whose independent delegate goes on; and stopping one wait, keeping Claude Code's jobs at the question, then agreeing.
   - `stream-read-back`: reading back while a turn streams, holding the reading position until it finishes, and returning via `Latest turn`.
   - `stream-earlier-turns`: paging back to the first turn while a turn streams, holding the reading position until it finishes.
   - `prompts-permission`, `prompts-question`, & `prompts-private`: answering permission, structured question, and masked dummy private prompts above the composer and confirming they clear without leaking values.

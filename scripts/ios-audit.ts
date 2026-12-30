@@ -79,6 +79,15 @@ const STEPS: Record<string, Steps> = {
     sheet: { title: "Notes for Wayfinder", shows: "Close inspector" },
   },
   quotes: { press: [/^Show more$/], until: "Show less" },
+  delegates: {
+    press: [/^Keep the feed up to date, Independent, Next/],
+    until: "The feed is up to date",
+  },
+  waits: {
+    press: [/^3 waits$/],
+    until: "Stop wait, 9:00 on weekdays",
+    sheet: { title: "Activity", shows: "Stop wait, 9:00 on weekdays" },
+  },
   failure: { press: [/^Show technical details$/], until: "Hide technical details" },
 };
 const ORIENTATIONS: Record<string, string> = { portrait: "portrait", landscape: "landscape-left" };

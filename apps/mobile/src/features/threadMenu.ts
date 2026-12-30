@@ -48,14 +48,16 @@ export interface ThreadMenuState {
   readonly projectArchived?: boolean;
   /** The reply that Fork goes through, where that is known. */
   readonly reply?: string;
+  /** What Lever refuses because of who gave this thread its work, or whom it gave some. */
+  readonly delegate?: { readonly child: boolean; readonly hasAttached: boolean };
   /** The thread this one was forked from, if the list has it. */
   readonly original?: Pick<Thread, "title">;
 }
 
 /** The desktop's order and groups. What can't be done now stays in its place, dimmed. */
 export function threadMenu(thread: Thread, state: ThreadMenuState): MenuItem[] {
-  const { place, operate, held, advanced, queued, underWay, forking, deleting, projectArchived } =
-    state;
+  const { place, operate, held, advanced, queued, underWay, forking, deleting } = state;
+  const { projectArchived, delegate } = state;
   const { archived, details, history } = thread;
   const inHeader = place === "header";
   const waits = thread.pending.length > 0 || thread.desktop_waiting.length > 0;
@@ -119,10 +121,12 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): MenuItem[] {
             {
               id: state.reply ? idOf("fork", state.reply) : idOf("fork"),
               title: "Fork",
-              subtitle: state.reply && `Through reply ${state.reply}`,
+              subtitle: delegate?.child
+                ? "Not for a child thread"
+                : state.reply && `Through reply ${state.reply}`,
               icon: "arrow.triangle.branch",
             },
-            archived || noTurns || forking,
+            archived || noTurns || forking || Boolean(delegate?.child),
           ),
         ]
       : []),
@@ -156,12 +160,16 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): MenuItem[] {
             {
               id: idOf("delete"),
               title: "Delete",
-              subtitle: blocked,
+              subtitle:
+                blocked ??
+                (delegate?.hasAttached
+                  ? "Delete its delegates first. Search shows them."
+                  : undefined),
               icon: "trash",
               destructive: true,
               section: group,
             },
-            busy || underWay || projectArchived,
+            busy || underWay || projectArchived || Boolean(delegate?.hasAttached),
           ),
         ]
       : []),

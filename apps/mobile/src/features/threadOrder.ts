@@ -1,4 +1,5 @@
 import type { ThreadExit } from "../router/state";
+import { rowOf } from "./delegates";
 import { grouped, type ThreadIndex } from "./content";
 
 /** With a focus its threads come first and the others stay, so that a focus never closes a thread. */
@@ -14,7 +15,10 @@ function neighbors(snapshot: ThreadIndex, id: string, focused: string | null): s
   // The host may already have archived the thread, so place it where the list last showed it.
   const threads = snapshot.threads.map((t) => (t.id === id ? { ...t, archived: false } : t));
   const order = listOrder({ ...snapshot, threads }, focused);
-  const at = order.indexOf(id);
+  // A delegate gives way to the thread whose row stood for it.
+  const row = rowOf(threads, id);
+  const at = order.indexOf(row);
+  if (row !== id) return [row, ...order.filter((other) => other !== row)];
   return [...order.slice(at + 1), ...order.slice(0, Math.max(0, at)).reverse()];
 }
 

@@ -8,6 +8,9 @@ import { useThreadChange } from "./choices";
 import { waitingCount } from "./stateLabels";
 import { useStops } from "./stops";
 import { useQueueHeld } from "./useQueueHeld";
+import { useToday } from "./useToday";
+import { useWaits } from "./Waits";
+import { waitingLabel } from "./waitWords";
 
 /** What the thread is doing, above the composer, with the way back to its end. */
 export function RunCapsule({
@@ -55,7 +58,11 @@ export function RunCapsule({
   const held = useQueueHeld(thread);
   const { busy, pending } = action;
   const { change } = useThreadChange(thread);
-  const activity = { waiting, running, onPress: supported ? onActivity : undefined };
+  const { waits: known = [], supported: hasWaits } = useWaits(thread);
+  const today = useToday();
+  const waits = live ? known.length : 0;
+  const onPress = supported || hasWaits ? onActivity : undefined;
+  const activity = { waiting, running, waits, onPress };
 
   // A press that began on Stop turn must not end up stopping what goes on after it.
   function stopOf(id: string, accessibilityLabel: string, onPress: () => void) {
@@ -100,12 +107,13 @@ export function RunCapsule({
       return { label: "Working", live, since, activity, stop };
     }
     // What goes on after a turn is only for a host that can also show and stop it.
-    if (!latest || !supported) return undefined;
-    if (running > 0) {
+    if (latest && supported && running > 0) {
       const stop = stopOf(`after ${latest.turn}`, "Stop all work", () => stopRest(latest.turn));
       return { label: "In the background", live, activity, stop };
     }
-    return held ? { label: "Waiting to send", live: false, activity } : undefined;
+    if (latest && supported && held) return { label: "Waiting to send", live: false, activity };
+    const label = waits > 0 && waitingLabel(known, today);
+    return label ? { label, live: false, activity } : undefined;
   }
 
   return <FloatingCapsule status={status()} onLatest={onLatest} ownRow={belowPrompt} />;

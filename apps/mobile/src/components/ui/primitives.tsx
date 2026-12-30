@@ -320,6 +320,7 @@ export function Notice({
           alignItems: "flex-start",
           gap: spacing.sm,
           flex: stackAction && action ? undefined : 1,
+          alignSelf: action && !stackAction ? "center" : undefined,
         }}
       >
         <View style={{ paddingTop: 2 }}>

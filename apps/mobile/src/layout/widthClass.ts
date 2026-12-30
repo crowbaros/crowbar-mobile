@@ -23,6 +23,8 @@ const MEDIUM_SIDEBAR_IDEAL = 300;
 const EXPANDED_SIDEBAR_IDEAL = 310;
 const EXPANDED_INSPECTOR_IDEAL = 320;
 const MIN_INSPECTOR_COLUMN_WIDTH = 260;
+/** The transcript wraps to no less than this. */
+export const MIN_CONVERSATION_WIDTH = 280;
 
 export function classifyWidth(width: number): WidthClass {
   if (width >= EXPANDED_MIN_WIDTH) return "expanded";

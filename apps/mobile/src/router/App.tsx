@@ -81,7 +81,8 @@ function SidebarPane({
   readonly onNewThread: () => void;
   readonly onAddProject: () => void;
 }) {
-  const { selectedThreadId, closeSidebar, closeInspectorAndRun } = useWorkspaceLayout();
+  const { selectedThreadId, closeSidebar, closeInspectorAndRun, leaveBeside } =
+    useWorkspaceLayout();
   const threadExit = useThreadExit();
   return (
     <ThreadListContent
@@ -105,7 +106,10 @@ function SidebarPane({
       }}
       onLeaveThread={(id, reason) => {
         const leave = onLeaveThread(id);
-        return () => leave(threadExit(id, reason));
+        return () => {
+          leaveBeside(id);
+          leave(threadExit(id, reason));
+        };
       }}
       onNewThread={() => closeInspectorAndRun(onNewThread)}
       onAddProject={() => closeInspectorAndRun(onAddProject)}

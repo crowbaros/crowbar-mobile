@@ -10,6 +10,7 @@ export { ReturnSendsContext, type Caret, type MenuKey } from "./ComposerInput";
 export { ComposerMenu } from "./ComposerMenu";
 export { ConnectionIndicator } from "./ConnectionIndicator";
 export { CopyControl, useCopy } from "./CopyButton";
+export { DelegateRow } from "./DelegateRow";
 export { DisclosureList, DisclosureRow, DisclosureStack } from "./DisclosureRow";
 export type { TrayItem } from "./ComposerTray";
 export { FailureCard } from "./FailureCard";

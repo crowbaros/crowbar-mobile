@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AppState, View } from "react-native";
 import type { Thread } from "@crowbar/contracts";
-import { ComposerDock, KeyboardPage, Notice } from "../components/ui";
+import { Button, ComposerDock, KeyboardPage, Notice } from "../components/ui";
 import { StorageNotice, useAccess, useLatestTurn, type useAction } from "../layout/session";
 import type { MatchTarget } from "../router/match";
 import { seenForOpenThread } from "./content";
+import { ParentLink, WaitingDelegates } from "./DelegateNotices";
 import { ForkProvider } from "./forking";
 import type { InspectorPayload } from "./Inspector";
 import { MissedNotice } from "./MissedNotice";
@@ -16,6 +17,7 @@ import { useStops } from "./stops";
 import { ForkOrigin, ThreadEnding, ThreadProblem } from "./ThreadActionNotice";
 import type { OpenFork } from "./threadActions";
 import { ThreadComposer } from "./ThreadComposer";
+import { DelegateContext, useTaskWatch } from "./useTasks";
 import { Transcript, type TranscriptHandle } from "./Transcript";
 
 /** All of a live thread below its bar. What is around it knows the routes and columns, and this does not. */
@@ -28,10 +30,14 @@ export function Conversation({
   inFront,
   suppressSeenRef,
   action,
+  beside = false,
+  underParent = false,
+  openDelegate,
   notices,
   onEngage,
   onInspect,
   onOpenThread,
+  onOpenDelegate,
   onFork,
   onNewThread,
   onChooseModel,
@@ -50,11 +56,19 @@ export function Conversation({
   /** Set while the thread is about to be left unread. */
   readonly suppressSeenRef: RefObject<boolean>;
   readonly action: ReturnType<typeof useAction>;
+  /** Another conversation has the detail pane, and this one is quieter. */
+  readonly beside?: boolean;
+  /** It was opened from the thread that gave it its work, so nothing has to lead back there. */
+  readonly underParent?: boolean;
+  /** The delegate that is open beside this. */
+  readonly openDelegate?: string;
   /** Stands below what the thread says about itself. */
   readonly notices?: ReactNode;
   readonly onEngage: () => void;
   readonly onInspect: (payload: InspectorPayload) => void;
   readonly onOpenThread: (thread: string, turn: string) => void;
+  /** `turn` is where to open it, if not at its end. */
+  readonly onOpenDelegate: (thread: string, turn?: string) => void;
   readonly onFork: OpenFork;
   readonly onNewThread: () => void;
   readonly onChooseModel: () => void;
@@ -64,6 +78,7 @@ export function Conversation({
   const latest = useLatestTurn(id);
   const { stops } = useStops();
   const { run, error } = action;
+  const tasks = useTaskWatch(id);
   const transcript = useRef<TranscriptHandle>(null);
   const [readingBack, setReadingBack] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === "active");
@@ -132,6 +147,14 @@ export function Conversation({
       <ThreadProblem thread={id} opener={() => onFork} />
       {thread && <ThreadEnding thread={thread} action={action} />}
       {thread && <ForkOrigin thread={thread} onOpen={onOpenThread} />}
+      {thread?.delegation && !underParent && <ParentLink thread={thread} onOpen={onOpenThread} />}
+      <WaitingDelegates thread={id} open={openDelegate} onOpen={onOpenDelegate} />
+      {tasks.failed && (
+        <Notice
+          text="Could not load this thread’s delegates."
+          action={<Button title="Try again" variant="ghost" size="compact" onPress={tasks.retry} />}
+        />
+      )}
       {notices}
       <QuoteProvider thread={id} watching={focused}>
         <RecoveryProvider
@@ -142,16 +165,19 @@ export function Conversation({
           followSend={followSend}
         >
           <ForkProvider thread={id} watching={focused} onFork={onFork} onNewThread={onNewThread}>
-            <Transcript
-              key={id}
-              ref={transcript}
-              thread={id}
-              match={match}
-              watching={focused && foreground}
-              onTouch={onEngage}
-              onInspect={onInspect}
-              onReadingBack={setReadingBack}
-            />
+            <DelegateContext.Provider value={{ open: openDelegate, onOpen: onOpenDelegate }}>
+              <Transcript
+                key={id}
+                ref={transcript}
+                thread={id}
+                match={match}
+                // Only for haptics.
+                watching={!beside && focused && foreground}
+                onTouch={onEngage}
+                onInspect={onInspect}
+                onReadingBack={setReadingBack}
+              />
+            </DelegateContext.Provider>
           </ForkProvider>
         </RecoveryProvider>
       </QuoteProvider>

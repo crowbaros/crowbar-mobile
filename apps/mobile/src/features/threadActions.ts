@@ -13,6 +13,7 @@ import { useTheme } from "../design/tokens";
 import { announcePoliteHint } from "../layout/platform";
 import { useAccess, useHost, useMachineValue } from "../layout/session";
 import { useThreadsUnderWay } from "./choices";
+import { hasAttached } from "./delegates";
 import { latestReply } from "./latestReply";
 import { waitingCount } from "./stateLabels";
 import { threadMenu, type ThreadMenuState } from "./threadMenu";
@@ -213,6 +214,10 @@ export function useThreadMenu() {
         ({ id, details }) => id === thread.project && Boolean(details?.archived),
       ),
       reply,
+      delegate: {
+        child: thread.delegation !== undefined,
+        hasAttached: hasAttached(threads, thread.id),
+      },
       original: threads.find(({ id }) => id === thread.history?.fork_of?.thread),
     });
   };

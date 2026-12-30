@@ -84,7 +84,7 @@ async function retryTurn(target: TurnRef, way: Way, agreed?: string) {
 }
 
 function question(target: TurnRef, way: Way, ask: string) {
-  const { machine, retries, mode, setAsking } = way;
+  const { machine, retries, mode, inFront, setAsking } = way;
   const key = "thread:" + target.thread;
   const isEmpty = () => !hasDraft(machine.getState().drafts, key);
   function leave() {
@@ -101,7 +101,11 @@ function question(target: TurnRef, way: Way, ask: string) {
     "Retry this message?",
     ask,
     [
-      { text: "Retry anyway", onPress: () => void retryTurn(target, way, ask) },
+      {
+        text: "Retry anyway",
+        // The thread can have been left from under the question, which then waits in its turn.
+        onPress: () => void (inFront() ? retryTurn(target, way, ask) : setAsking(undefined)),
+      },
       ...(isEmpty() ? [{ text: "Continue instead", onPress: continueInstead }] : []),
       { text: "Cancel", style: "cancel", onPress: leave },
     ],

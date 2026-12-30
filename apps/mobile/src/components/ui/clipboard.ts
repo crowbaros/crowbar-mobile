@@ -5,7 +5,7 @@ type NativeClipboard = {
 };
 
 /** A copy whose text is still on its way, and how often the clipboard had changed when it was asked for. */
-export type PendingCopy = { changes: number | undefined };
+export type PendingCopy = { changes: number | undefined; readonly owner?: string };
 
 /**
  * The one way onto the system clipboard. The newest copy wins: whatever is copied while a text is
@@ -28,9 +28,9 @@ export function createClipboard(native: NativeClipboard | null) {
         watchers.delete(watcher);
       };
     },
-    /** Starts a copy whose text has yet to load. */
-    begin() {
-      const copy: PendingCopy = { changes: native?.clipboardChanges?.() };
+    /** Starts a copy whose text has yet to load. It can end together with its `owner`. */
+    begin(owner?: string) {
+      const copy: PendingCopy = { changes: native?.clipboardChanges?.(), owner };
       hold(copy);
       return copy;
     },
@@ -39,8 +39,10 @@ export function createClipboard(native: NativeClipboard | null) {
     /** Whether this copy may still ask or write by itself. */
     awaits: (copy: PendingCopy) =>
       copy === pending && copy.changes === native?.clipboardChanges?.(),
-    /** Forgets the copy that is still loading. */
-    drop: () => hold(null),
+    /** Forgets the copy that is still loading, or only one that belongs to `owner`. */
+    drop(owner?: string) {
+      if (owner === undefined || pending?.owner === owner) hold(null);
+    },
     /** `after` is the pending copy this text was loaded for, which gives way to a newer one. */
     async write(text: string, after?: PendingCopy): Promise<"copied" | "outdated" | "failed"> {
       hold(null);

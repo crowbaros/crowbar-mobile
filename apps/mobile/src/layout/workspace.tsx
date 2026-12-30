@@ -12,6 +12,7 @@ import { Keyboard, StyleSheet, View } from "react-native";
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import { IconButton } from "../components/ui";
 import { useTheme } from "../design/tokens";
+import { leaveBeside, type Beside } from "./besideThread";
 import { ImageViewerHost, imagesOf, MachineImages } from "./images";
 import { createImageViewer, type Gallery } from "./imageViewer";
 import { createInspectorStore } from "./inspectorStore";
@@ -23,9 +24,14 @@ import {
   WorkspaceSplit,
   type PaneHeader,
 } from "./split";
-import { deriveWorkspaceMetrics, type WidthClass, type WorkspaceMetrics } from "./widthClass";
+import {
+  deriveWorkspaceMetrics,
+  MIN_CONVERSATION_WIDTH,
+  type WidthClass,
+  type WorkspaceMetrics,
+} from "./widthClass";
 
-type InspectorContent = { readonly body: ReactNode; readonly actions: ReactNode };
+type InspectorContent = Beside & { readonly body: ReactNode; readonly actions: ReactNode };
 type InspectorStore = ReturnType<typeof createInspectorStore<InspectorContent>>;
 
 type WorkspaceLayoutValue = {
@@ -54,6 +60,10 @@ type WorkspaceLayoutValue = {
     action: () => void,
     options?: { readonly keep?: boolean; readonly beside?: boolean },
   ) => void;
+  /** Whether the column has room for a conversation, whose list needs a width of its own. */
+  readonly opensBeside: boolean;
+  /** Call when a thread is archived or marked unread, which would read it at once if it stayed. */
+  readonly leaveBeside: (thread: string) => void;
   readonly openImages: (gallery: Gallery) => void;
   readonly getInspectorScrollOffset: (key: string) => number | undefined;
   readonly setInspectorScrollOffset: (key: string, offset: number) => void;
@@ -95,12 +105,15 @@ function MachineContent({
 export function Inspector({
   open,
   title,
+  thread,
   onClose,
   actions,
   children,
 }: {
   readonly open: boolean;
   readonly title: string;
+  /** The thread whose whole conversation `children` is. */
+  readonly thread?: string;
   readonly onClose: () => void;
   readonly actions?: ReactNode;
   readonly children: ReactNode;
@@ -113,18 +126,24 @@ export function Inspector({
   useLayoutEffect(() => {
     if (open) {
       const content = {
+        thread,
         body: <MachineContent machine={machine}>{children}</MachineContent>,
         actions: actions ? <MachineContent machine={machine}>{actions}</MachineContent> : null,
       };
       store.publish({ owner, title, content, onClose });
     } else store.retract(owner);
-  }, [store, owner, open, title, machine, actions, children, onClose]);
+  }, [store, owner, open, title, thread, machine, actions, children, onClose]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- dismiss the native pane when its screen unmounts
   useLayoutEffect(() => () => store.retract(owner), [store, owner]);
 
   return null;
 }
+
+const PaneOpenContext = createContext(true);
+
+/** False while a pane that was closed slides out. It keeps its content, which nobody looks at any more. */
+export const usePaneOpen = () => useContext(PaneOpenContext);
 
 /** Only one host may mount the content, or a rotation would load it twice. */
 function InspectorPaneHost({
@@ -136,6 +155,7 @@ function InspectorPaneHost({
 }) {
   const store = useInspectorStore();
   const pane = useSyncExternalStore(store.subscribe, store.getShown);
+  const open = useSyncExternalStore(store.subscribe, store.isOpen);
   return (
     <PaneStack
       id={id}
@@ -154,7 +174,9 @@ function InspectorPaneHost({
         ),
       }}
     >
-      {ownsContent ? pane?.content.body : null}
+      <PaneOpenContext.Provider value={open}>
+        {ownsContent ? pane?.content.body : null}
+      </PaneOpenContext.Provider>
     </PaneStack>
   );
 }
@@ -400,6 +422,8 @@ export function WorkspaceShell({
         getThreadListOffset,
         setThreadListOffset,
         closeInspectorAndRun,
+        opensBeside: inspectorInColumn && metrics.inspectorWidth >= MIN_CONVERSATION_WIDTH,
+        leaveBeside: (thread) => leaveBeside(inspectorStore, thread),
         openImages,
         getInspectorScrollOffset,
         setInspectorScrollOffset,

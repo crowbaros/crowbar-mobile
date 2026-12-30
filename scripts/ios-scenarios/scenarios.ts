@@ -1003,6 +1003,87 @@ export const scenarios: readonly Scenario[] = [
     },
   },
   {
+    id: "delegate-open-and-back",
+    summary:
+      "Steer a delegate, find its parent as it was left, and stop all but the independent one",
+    run(driver) {
+      const row = /^Check the stops on line 4/;
+      const parent = openAndVerifyPreview(driver, "delegates", "dark", "5 delegates");
+      assertCleanLayout(parent, "delegate-parent");
+      const before = topOf(parent, row, "delegate-parent");
+      driver.press(findRef(parent, row));
+      driver.waitForSelector('label="Stop turn"', 10_000);
+      const opened = snapshotInPreview(driver, "delegates", "dark");
+      assertCleanLayout(opened, "delegate-opened");
+      driver.fill(findRef(opened, /Steer this turn/i, isEditableNode), "Name both platforms");
+      driver.press(findRef(snapshotInPreview(driver, "delegates", "dark"), /^Steer$/));
+      driver.waitForText("Steered", 10_000);
+
+      // In the column of a wide screen, and else above its parent.
+      driver.press(
+        findRef(snapshotInPreview(driver, "delegates", "dark"), /^(Back|Close inspector)$/),
+      );
+      driver.waitForAbsent('label="Stop turn"', 10_000);
+      const back = snapshotInPreview(driver, "delegates", "dark");
+      assertCleanLayout(back, "delegate-back");
+      assertHeld(before, back, row, "delegate-back");
+
+      chooseFrom(driver, /^More for 5 delegates$/, /^Stop group/);
+      // A delegate of the group runs Claude Code jobs, and the menu didn't say so.
+      driver.waitForText("Stop this group?", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Cancel$/));
+      driver.waitForAbsent('label="Stop this group?"', 10_000);
+      assertTextPresent(
+        snapshotInPreview(driver, "delegates", "dark"),
+        /^Compare the station names, Waiting for you/,
+        "delegate-stop-cancelled",
+      );
+      chooseFrom(driver, /^More for 5 delegates$/, /^Stop group/);
+      driver.waitForText("Stop this group?", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Stop group$/));
+      driver.waitForText("Write the summary, Stopped", 15_000);
+      driver.waitForText("Check the stops on line 4, Stopped", 15_000);
+      const stopped = snapshotInPreview(driver, "delegates", "dark");
+      assertCleanLayout(stopped, "delegate-stopped");
+      assertTextPresent(stopped, /^Compare the station names, Stopped/, "delegate-stopped");
+      assertTextPresent(stopped, /^Keep the feed up to date, Independent/, "delegate-goes-on");
+      assertTextAbsent(stopped, /^More for 5 delegates$/, "delegate-nothing-to-stop");
+      assertTextAbsent(stopped, /^Waiting for you/, "delegate-asks-no-more");
+    },
+  },
+  {
+    id: "waits-stop",
+    summary: "Stop one wait, keep the Claude Code jobs at the question, then agree to stop them",
+    run(driver) {
+      const jobs = /^Stop wait, Claude Code jobs$/;
+      const question = "Stop all Claude Code jobs in this thread?";
+      driver.press(findRef(openAndVerifyPreview(driver, "waits", "light", "Waiting"), /^3 waits$/));
+      driver.waitForText("Stop wait, When Preview closes", 10_000);
+      const opened = driver.snapshot();
+      assertCleanLayout(opened, "waits-opened");
+      driver.press(findRef(opened, /^Stop wait, When Preview closes$/));
+      driver.waitForAbsent('label="Stop wait, When Preview closes"', 10_000);
+
+      driver.press(findRef(driver.snapshot(), jobs));
+      driver.waitForText(question, 10_000);
+      driver.press(findRef(driver.snapshot(), /^Cancel$/));
+      driver.waitForAbsent('label="Stop all jobs"', 10_000);
+      const kept = driver.snapshot();
+      assertTextPresent(kept, jobs, "waits-cancelled");
+      driver.press(findRef(kept, jobs));
+      driver.waitForText(question, 10_000);
+      driver.press(findRef(driver.snapshot(), /^Stop all jobs$/));
+      driver.waitForAbsent('label="Stop wait, Claude Code jobs"', 10_000);
+      const left = driver.snapshot();
+      assertTextPresent(left, /^Stop wait, 9:00 on weekdays$/, "waits-one-left");
+      driver.press(findRef(left, /^Done$/));
+      driver.waitForText("Waiting · 9:00 on weekdays", 10_000);
+      const closed = snapshotInPreview(driver, "waits", "light");
+      assertCleanLayout(closed, "waits-closed");
+      assertTextPresent(closed, /^1 wait$/, "waits-closed");
+    },
+  },
+  {
     id: "stream-read-back",
     summary: "Read back while a turn streams, without being moved, then return to the latest text",
     run(driver) {

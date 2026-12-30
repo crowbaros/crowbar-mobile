@@ -15,6 +15,7 @@ import {
   type Work,
 } from "@crowbar/contracts";
 import { sampleCommands } from "./commands";
+import { delegateThreads, SampleDelegates, stopsAnswer, waitingThread } from "./delegates";
 import { diffPage, sampleDiffs } from "./diffs";
 import {
   attachmentThread,
@@ -227,6 +228,14 @@ class SampleHost {
     (event) => this.publish(event),
     () => this.publish({ type: "projects", projects: this.data.projects }),
   );
+  private delegates = new SampleDelegates({
+    data: () => this.data,
+    publish: (event) => this.publish(event),
+    stop: (item) => {
+      const row = this.data.turns.filter(({ thread }) => thread === item.id).at(-1);
+      if (row?.state === "running") this.finish(item, row, "stopped");
+    },
+  });
 
   constructor(
     private scene: Scene,
@@ -255,6 +264,21 @@ class SampleHost {
       const { threads, turns } = markThreads();
       this.data.threads.push(...threads);
       this.data.turns.push(...turns);
+    }
+    if (scene === "delegates" || scene === "delegate") {
+      const { threads, turns, tasks, waits } = delegateThreads();
+      this.data.threads.push(...threads);
+      this.data.turns.push(...turns);
+      this.delegates.add(tasks);
+      this.data.waits = waits;
+      // Word by word, so that there is time to steer it.
+      this.remaining.set("d-stops", stopsAnswer.match(/\S+\s*/g) ?? []);
+    }
+    if (scene === "waits") {
+      const { thread: item, turns, waits } = waitingThread();
+      this.data.threads.push(item);
+      this.data.turns.push(...turns);
+      this.data.waits = waits;
     }
     for (const item of this.data.threads)
       dateTurns(
@@ -344,6 +368,7 @@ class SampleHost {
   private update(item: Thread, change: Partial<Thread>) {
     Object.assign(item, change);
     this.publish({ type: "threads", threads: [item], removed: [] });
+    this.delegates.follow(item);
   }
 
   /** What changes in a thread's details, if it has any. */
@@ -695,6 +720,12 @@ class SampleHost {
         return this.projectRuns.run(request);
       case "stop_action":
         return this.projectRuns.stop(request.run);
+      case "waits":
+      case "end_wait":
+      case "tasks":
+      case "withdraw_task":
+      case "stop_group":
+        return this.delegates.reply(request, cursor);
     }
     if (!("thread" in request)) throw new Error("Unknown sample request");
     const item = this.data.threads.find((t) => t.id === request.thread);

@@ -22,13 +22,23 @@ import { useAccessProblem } from "./ModelSheet";
 import { heldLabel, queuedStanding } from "./stateLabels";
 import { useStop, useStops } from "./stops";
 import { useQueueHeld } from "./useQueueHeld";
+import { useWaits, Waits } from "./Waits";
 
-/** Messages that wait and commands that run beside the turn, each with its own way to end it. */
+/** Messages that wait, commands that run beside the turn and what starts a turn later, each with its own way to end it. */
 export function ActivitySheet({ route }: Screen<"Activity">) {
   const { thread: id } = route.params;
   const open = useMachineValue((state) =>
     state.snapshot.threads.some((thread) => thread.id === id && !thread.archived),
   );
+  // Lever holds the waits of an archived thread and keeps them.
+  const { waits } = useWaits(id);
+  if (!open && waits?.length) {
+    return (
+      <Page>
+        <Waits thread={id} />
+      </Page>
+    );
+  }
   if (!open) {
     return (
       <View style={{ padding: spacing.lg }}>
@@ -47,6 +57,7 @@ function ThreadActivity({ thread }: { readonly thread: string }) {
   const { messages, commands } = useMachineValue((state) => read(state.snapshot.turns));
   const problem = useAccessProblem();
   const { stops, offered, live } = useStops();
+  const { waits } = useWaits(thread);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tell the stop store that its notice was on screen once the sheet closes
   useEffect(() => () => stops.forgetMissed(thread), [stops, thread]);
@@ -94,7 +105,8 @@ function ThreadActivity({ thread }: { readonly thread: string }) {
           ))}
         </ListSection>
       ) : null}
-      {messages.length + commands.length === 0 ? (
+      <Waits thread={thread} />
+      {messages.length + commands.length === 0 && waits?.length === 0 ? (
         <Copy kind="note">
           {live
             ? "Nothing is waiting or running in the background."

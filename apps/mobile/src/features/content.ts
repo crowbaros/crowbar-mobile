@@ -13,6 +13,7 @@ import {
   type Work,
 } from "@crowbar/contracts";
 import { canStop } from "@crowbar/client-runtime";
+import { listedThreads, type UnderWay } from "./delegates";
 import { plainLine } from "./plainLine";
 import { turnAfter, type Read } from "./turnGaps";
 import { isRefused } from "./stateLabels";
@@ -68,12 +69,16 @@ export function grouped(
   const listed = new Map(projects.map((project) => [project.id, project]));
   const byProject = new Map<string | null, Thread[]>();
   let named = false;
-  for (const thread of [...threads].sort(compareThreads)) {
+  const titles = new Map(threads.map((thread) => [thread.id, thread.title]));
+  const searching = words.length > 0;
+  for (const thread of [...listedThreads(threads, { archived, searching })].sort(compareThreads)) {
     const project = thread.project === null ? undefined : listed.get(thread.project);
     // An archived project takes its threads along.
     if ((thread.archived || Boolean(project?.details?.archived)) !== archived) continue;
     const title = project?.name ?? (thread.project === null ? "No project" : "Other threads");
-    if (!matches(thread.title, title, thread.model)) continue;
+    // A delegate is also remembered by what its parent is called.
+    const parent = titles.get(thread.delegation?.thread ?? "") ?? null;
+    if (!matches(thread.title, title, thread.model, parent)) continue;
     if (!project && thread.project !== null) named = true;
     const key = project?.id ?? null;
     const group = byProject.get(key);
@@ -98,14 +103,16 @@ export function grouped(
 }
 
 /** Everything true of a thread, most pressing first. Rows show the first and announce them all. */
-export function threadStatuses(thread: Thread, latestFailed: boolean) {
-  const finished = Boolean(thread.details?.finished) && !thread.working;
+export function threadStatuses(thread: Thread, latestFailed: boolean, under?: UnderWay) {
+  const working = thread.working || Boolean(under?.working);
+  const finished = Boolean(thread.details?.finished) && !working;
   return [
-    thread.pending.length > 0 && ("Needs you" as const),
-    thread.desktop_waiting.length > 0 && ("Waiting on desktop" as const),
+    (thread.pending.length > 0 || Boolean(under?.needsYou)) && ("Needs you" as const),
+    (thread.desktop_waiting.length > 0 || Boolean(under?.onDesktop)) &&
+      ("Waiting on desktop" as const),
     Boolean(thread.history?.closing) && ("Waiting for windows to close" as const),
-    latestFailed && !thread.working && !finished && ("Failed" as const),
-    thread.working && ("Working" as const),
+    latestFailed && !working && !finished && ("Failed" as const),
+    working && ("Working" as const),
     finished && ("Finished" as const),
     thread.unread && ("Unread" as const),
   ].filter((status) => status !== false);
