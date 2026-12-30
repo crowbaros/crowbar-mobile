@@ -272,7 +272,6 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "prompts-queue",
     "prompts-private-retry",
     "catalog-themes",
-    "changes-review",
     "stream-steer",
     "draft-persistence",
     "prompts-private",
@@ -283,6 +282,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "copy-whole-text",
     "threads-swipe-archive",
     "thread-rotate",
+    "changes-review",
   ]) {
     const scenario = scenarios.find((s) => s.id === id);
     assert.ok(scenario, `expected scenario ${id}`);
