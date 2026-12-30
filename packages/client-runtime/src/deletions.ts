@@ -22,6 +22,8 @@ interface Entry {
   connection?: number;
   /** The thread has shown that it waits for windows. It takes a moment to, and may never do so. */
   closing?: boolean;
+  /** It has worked since, which keeps it. */
+  worked?: boolean;
 }
 
 const WAITING = "Waiting on desktop";
@@ -149,13 +151,18 @@ export class Deletions {
    * keeps a thread, and what Lever said on an earlier connection no longer counts.
    */
   private follow(id: string, entry: Entry, { working, history }: Thread, connection: number) {
-    if (entry.connection === undefined) return false;
+    entry.worked ||= working;
+    if (entry.connection === undefined) {
+      // Lever's answer can come after what it led to.
+      entry.closing ||= history?.closing;
+      return false;
+    }
     if (!working && history?.closing && entry.state?.status === "waiting") {
       entry.closing = true;
       entry.connection = connection;
       return false;
     }
-    if (working || entry.connection !== connection) return this.entries.delete(id);
+    if (entry.worked || entry.connection !== connection) return this.entries.delete(id);
     if (!entry.closing || !entry.state) return false;
     entry.state = undefined;
     return true;

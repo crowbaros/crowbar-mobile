@@ -168,3 +168,19 @@ async function run(t: TestContext, seed: number) {
   }
   machine.stop();
 }
+
+test("what shows before a late answer still counts: new work and a wait that is over", async (t) => {
+  for (const shown of ["working", "closing"]) {
+    const host = await desk(t, ["a"]);
+    const said: Deleted[] = [];
+    const deletions = new Deletions(host.machine, (deleted) => said.push(deleted));
+    const asked = deletions.ask("a");
+    host.list("a", { [shown]: true });
+    host.list("a");
+    host.pending()[0]!.settle(refused("Waiting on desktop"));
+    await asked;
+    assert.equal(deletions.all().get("a"), undefined, shown);
+    host.remove("a");
+    assert.equal(said.length, shown === "closing" ? 1 : 0, "only new work calls the delete off");
+  }
+});
