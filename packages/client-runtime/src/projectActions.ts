@@ -71,7 +71,7 @@ export interface ActionsState {
   readonly moreCopies: boolean;
   /** Oldest first. */
   readonly runs: readonly ActionRun[];
-  /** One for each place, oldest first. */
+  /** One for each place and text of an action, oldest first. */
   readonly asks: readonly ActionAsk[];
 }
 
@@ -90,8 +90,8 @@ interface Ask {
   readonly gaps: number;
   /** Every run of the project was known as it went out, so one that is new later is newer. */
   readonly complete: boolean;
-  /** Runs that came up in its place since it went out. */
-  readonly fresh: string[];
+  /** Runs that came up in its place since it went out, as last heard of, until an answer names one. */
+  readonly fresh: Map<string, { run: ProjectRun; heard: Heard; readonly maybe: boolean }>;
   shown: RunAsk;
   seen: boolean;
   /** Something ran or ended in its place since, so a refusal may no longer be true. */
@@ -114,10 +114,14 @@ interface Entry {
    */
   readonly known: Map<string, number>;
   reads: number;
-  readonly asks: Map<string, Ask>;
+  readonly asks: Map<number, Ask>;
+  /** The project is archived or gone. What is known of it still counts if it comes back. */
+  closed: boolean;
   readonly heard: Map<string, Heard>;
   /** What was listed for a run's action when the run came up. */
-  readonly origins: Map<string, ActionText | undefined>;
+  readonly origins: Map<string, { readonly text?: ActionText; readonly changes: number }>;
+  /** How often the host said that a project changed. */
+  changes: number;
   /** The list still holds, as far as the host has said. */
   current: boolean;
   /** Runs were listed since events could last go missing. */
@@ -153,7 +157,6 @@ export function isAtWork({ run, lost }: Pick<ActionRun, "run" | "lost">) {
 const sameText = (a: ActionText, b: ActionText) => a.name === b.name && a.command === b.command;
 const samePlace = (a: Omit<Place, "project">, b: Omit<Place, "project">) =>
   a.action === b.action && a.copy === b.copy;
-const placeKey = ({ action, copy }: Omit<Place, "project">) => JSON.stringify([action, copy]);
 
 /** Another has ended in its place since. The host keeps only that one. */
 const isSuperseded = (runs: readonly ActionRun[], item: ActionRun) =>
@@ -190,7 +193,8 @@ export class ProjectActions {
 
   /** The same object until something changes. */
   get(project: string): ActionsState {
-    return this.entries.get(project)?.state ?? IDLE;
+    const entry = this.entries.get(project);
+    return entry && !entry.closed ? entry.state : IDLE;
   }
 
   /** While its actions are open. Call the result when they are closed, not when they only move. */
@@ -213,7 +217,7 @@ export class ProjectActions {
 
   refresh(project: string) {
     const entry = this.entry(project);
-    if (!this.host.live()) return;
+    if (!this.host.live() || entry.closed) return;
     if (entry.read) entry.read.again = true;
     else void this.read(project, entry);
   }
@@ -242,17 +246,17 @@ export class ProjectActions {
   /** The same for what became of an ask. */
   seeAsk(project: string, id: number) {
     const entry = this.entries.get(project);
-    const ask = entry && Array.from(entry.asks.values()).find((other) => other.id === id);
-    if (!ask || ask.seen || ask.shown.status === "asked") return;
+    const ask = entry?.asks.get(id);
+    if (!entry || !ask || ask.seen || ask.shown.status === "asked") return;
     ask.seen = true;
     this.showAsks(entry);
   }
 
   putAwayAsk(project: string, id: number) {
     const entry = this.entries.get(project);
-    for (const [key, ask] of entry?.asks ?? [])
-      if (ask.id === id && ask.shown.status !== "asked") entry!.asks.delete(key);
-    if (entry) this.showAsks(entry);
+    if (!entry || entry.asks.get(id)?.shown.status === "asked") return;
+    entry.asks.delete(id);
+    this.showAsks(entry);
   }
 
   /** `as` is what the person has read of the action, and `revision` the one it was read at. */
@@ -263,8 +267,9 @@ export class ProjectActions {
   }: Place & { readonly revision: string; readonly as: ActionText }): Promise<void> {
     const { project, action, copy } = place;
     const entry = this.entries.get(project);
-    const key = placeKey(place);
-    if (!entry || !this.host.live() || entry.asks.get(key)?.shown.status === "asked") return;
+    if (!entry || entry.closed || !this.host.live()) return;
+    const before = Array.from(entry.asks.values()).filter((other) => samePlace(other.place, place));
+    if (before.some(({ shown }) => shown.status === "asked")) return;
     if (entry.state.runs.some((item) => isAtWork(item) && samePlace(item.run, place))) return;
     const ask: Ask = {
       id: ++this.asked,
@@ -273,15 +278,16 @@ export class ProjectActions {
       epoch: this.host.cursor()?.epoch ?? "",
       gaps: entry.gaps,
       complete: entry.complete,
-      fresh: [],
+      fresh: new Map(),
       shown: { status: "asked" },
       seen: false,
       outdated: false,
     };
-    entry.asks.delete(key);
-    entry.asks.set(key, ask);
+    // This one stands for the last ask of the same. One from before a change is told of by itself.
+    for (const other of before) if (sameText(other.as, as)) entry.asks.delete(other.id);
+    entry.asks.set(ask.id, ask);
     this.showAsks(entry);
-    const current = () => entry.asks.get(key) === ask && this.entries.get(project) === entry;
+    const current = () => entry.asks.get(ask.id) === ask && this.entries.get(project) === entry;
     try {
       const reply = await this.host.request({
         type: "run_action",
@@ -340,8 +346,14 @@ export class ProjectActions {
     let changed = false;
     for (const [project, entry] of this.entries) {
       entry.current = false;
+      entry.changes++;
       if (entry.read) entry.read.changed = true;
-      if (!open.has(project)) changed = this.entries.delete(project) || changed;
+      const closed = !open.has(project);
+      if (closed === entry.closed) continue;
+      changed = true;
+      entry.state = { ...entry.state, runs: this.doubted(entry) };
+      entry.closed = closed;
+      if (!closed) this.refresh(project);
     }
     // An action was perhaps edited: Lever says no more than that a project changed.
     for (const project of this.watchers.keys()) if (open.has(project)) this.refresh(project);
@@ -351,7 +363,6 @@ export class ProjectActions {
   /** For a connection that is live again, or a new snapshot. What happened before it can be missing. */
   startOver() {
     if (!this.host.live()) return this.drop();
-    const epoch = this.host.cursor()?.epoch;
     const projects = new Set([...this.entries.keys(), ...this.watchers.keys()]);
     for (const project of projects) {
       const entry = this.entry(project);
@@ -359,21 +370,23 @@ export class ProjectActions {
       entry.gaps++;
       entry.current = false;
       entry.complete = false;
-      this.set(entry, {
-        status: "idle",
-        copiesCurrent: false,
-        runs: entry.state.runs.map((item) =>
-          isAtWork(item) && entry.heard.get(item.run.id)?.epoch !== epoch
-            ? { ...item, unsure: true }
-            : item,
-        ),
-      });
+      this.set(entry, { status: "idle", copiesCurrent: false, runs: this.doubted(entry) });
       const unsure = Array.from(entry.asks.values()).some(
         ({ shown }) => shown.status === "unconfirmed",
       );
       if (this.watchers.has(project) || unsure || entry.state.runs.some(isAtWork))
         this.refresh(project);
     }
+  }
+
+  /** Only this host, since it started, can tell that a run goes on. */
+  private doubted({ state, heard }: Entry) {
+    const epoch = this.host.cursor()?.epoch;
+    return state.runs.map((item) =>
+      isAtWork(item) && !item.unsure && heard.get(item.run.id)?.epoch !== epoch
+        ? { ...item, unsure: true }
+        : item,
+    );
   }
 
   /** Without access, or on a host without actions. */
@@ -391,8 +404,10 @@ export class ProjectActions {
         known: new Map(),
         reads: 0,
         asks: new Map(),
+        closed: false,
         heard: new Map(),
         origins: new Map(),
+        changes: 0,
         current: false,
         complete: false,
         gaps: 0,
@@ -409,13 +424,17 @@ export class ProjectActions {
     return undefined;
   }
 
-  private started(entry: Entry, { place, gaps, epoch, as }: Ask, id: string) {
-    entry.asks.delete(placeKey(place));
+  private started(entry: Entry, ask: Ask, id: string) {
+    const { place, gaps, epoch, as } = ask;
+    entry.asks.delete(ask.id);
     this.showAsks(entry);
-    // It can have ended by now, and another one after it.
-    if (entry.known.has(id)) return this.change(entry, id, { mine: true, as });
+    if (entry.state.runs.some(({ run }) => run.id === id))
+      return this.change(entry, id, { mine: true, as });
+    const held = ask.fresh.get(id);
+    // Known from before the ask, and over.
+    if (!held && entry.known.has(id)) return;
     const { project, action, copy } = place;
-    const run: ProjectRun = {
+    const run: ProjectRun = held?.run ?? {
       id,
       project,
       action,
@@ -428,11 +447,21 @@ export class ProjectActions {
       stderr: "",
       cut: false,
     };
-    entry.known.set(id, entry.reads);
-    entry.heard.set(id, { epoch, gaps });
-    const unsure = epoch !== this.host.cursor()?.epoch;
+    if (!held) entry.known.set(id, entry.reads);
+    entry.heard.set(id, held?.heard ?? { epoch, gaps });
+    const unsure = !ENDED.has(run.status) && epoch !== this.host.cursor()?.epoch;
     const item = { ...this.item(entry, run), mine: true, as, unsure };
-    this.set(entry, { runs: this.withRun(entry.state.runs, item) });
+    const { runs } = entry.state;
+    // It can have ended by now, and another one after it.
+    const after = ENDED.has(run.status)
+      ? runs.findIndex((other) => !isAtWork(other) && samePlace(other.run, run))
+      : -1;
+    this.set(entry, {
+      runs:
+        after < 0
+          ? this.withRun(entry, runs, item)
+          : [...runs.slice(0, after), item, ...runs.slice(after)],
+    });
   }
 
   private item(entry: Entry, run: ProjectRun): ActionRun {
@@ -453,9 +482,9 @@ export class ProjectActions {
   }
 
   /** Only a list that still holds tells what a new run runs. Otherwise the next one is waited for. */
-  private origin({ origins, current, state }: Entry, { id, action }: ProjectRun) {
+  private origin({ origins, changes, current, state }: Entry, { id, action }: ProjectRun) {
     const listed = state.actions?.find((other) => other.id === action);
-    if (!origins.has(id)) origins.set(id, listed);
+    if (!origins.has(id)) origins.set(id, { text: listed, changes });
     return current ? (listed ?? null) : undefined;
   }
 
@@ -463,26 +492,29 @@ export class ProjectActions {
   private settled(entry: Entry, item: ActionRun, actions: readonly ProjectAction[]): ActionRun {
     if (item.mine || item.as === null) return item;
     const listed = actions.find(({ id }) => id === item.run.action);
-    const before = item.as ?? entry.origins.get(item.run.id);
-    if (!listed || (before && !sameText(before, listed))) return { ...item, as: null };
+    const origin = entry.origins.get(item.run.id);
+    const before = item.as ?? origin?.text;
+    const holds = before ? listed && sameText(before, listed) : origin?.changes === entry.changes;
+    if (!listed || !holds) return { ...item, as: null };
     // A list from before a change says nothing of a run that came up after it.
     if (!entry.current) return item;
     return { ...item, as: { name: listed.name, command: listed.command } };
   }
 
   /** How a run of this device ended stays until it was seen, and while the pane is open. */
-  private stays({ mine, seen, run }: ActionRun) {
-    return mine && (!seen || this.watchers.has(run.project));
+  private stays({ asks }: Entry, { mine, seen, run }: ActionRun) {
+    if (mine) return !seen || this.watchers.has(run.project);
+    return Array.from(asks.values()).some(({ maybe }) => maybe === run.id);
   }
 
   /** As on the host, a run that ends takes the place of the last one that ended there. */
-  private withRun(runs: readonly ActionRun[], next: ActionRun) {
+  private withRun(entry: Entry, runs: readonly ActionRun[], next: ActionRun) {
     const { run } = next;
     const ended = ENDED.has(run.status);
     const kept = (other: ActionRun) => {
       if (other.run.id === run.id) return false;
       if (!samePlace(other.run, run) || isAtWork(other)) return true;
-      return (!ended && !other.lost) || this.stays(other);
+      return (!ended && !other.lost) || this.stays(entry, other);
     };
     const at = runs.findIndex((other) => other.run.id === run.id);
     if (ended || at < 0) return [...runs.filter(kept), next];
@@ -497,7 +529,7 @@ export class ProjectActions {
     if (!entry.listed || !reached(entry.listed, cursor)) {
       entry.heard.set(run.id, heard);
       const next = { ...this.item(entry, run), startedAt: old?.startedAt ?? startedAt };
-      this.set(entry, { runs: this.withRun(entry.state.runs, next) });
+      this.set(entry, { runs: this.withRun(entry, entry.state.runs, next) });
     } else if (old && isLater(entry.heard.get(run.id), cursor)) {
       // The list came first, and has it as it stands.
       if (isAtWork(old) && old.startedAt === undefined) this.change(entry, run.id, { startedAt });
@@ -513,9 +545,9 @@ export class ProjectActions {
           samePlace(other.run, run) &&
           isLater(entry.heard.get(other.run.id), cursor),
       );
-      if (after < 0) this.set(entry, { runs: this.withRun(runs, next) });
+      if (after < 0) this.set(entry, { runs: this.withRun(entry, runs, next) });
       else {
-        const own = this.stays(next) ? [next] : [];
+        const own = this.stays(entry, next) ? [next] : [];
         this.set(entry, {
           runs: [...runs.slice(0, after), ...own, ...runs.slice(after)].filter((x) => x !== old),
         });
@@ -524,12 +556,21 @@ export class ProjectActions {
     this.meet(entry, run, cursor);
   }
 
-  /** Remembers the runs that an ask may have started, should its answer get lost. */
-  private meet(entry: Entry, run: ProjectRun, { epoch }: Cursor) {
-    if (entry.known.has(run.id)) return;
-    entry.known.set(run.id, entry.reads);
-    const ask = entry.asks.get(placeKey(run));
-    if (ask?.complete && ask.epoch === epoch) ask.fresh.push(run.id);
+  /** Remembers the runs that an ask may have started, even those that something has replaced. */
+  private meet(entry: Entry, run: ProjectRun, cursor: Cursor) {
+    const known = entry.known.has(run.id);
+    if (!known) entry.known.set(run.id, entry.reads);
+    const heard = { ...cursor, gaps: entry.gaps };
+    for (const ask of entry.asks.values()) {
+      const held = ask.fresh.get(run.id);
+      if (held && !ENDED.has(held.run.status)) Object.assign(held, { run, heard });
+      if (known || !samePlace(ask.place, run)) continue;
+      ask.fresh.set(run.id, {
+        run,
+        heard,
+        maybe: ask.complete && ask.epoch === cursor.epoch,
+      });
+    }
     this.findStarts(entry);
   }
 
@@ -539,7 +580,7 @@ export class ProjectActions {
     for (const ask of entry.asks.values()) {
       if (ask.shown.status !== "unconfirmed" || ask.maybe !== undefined) continue;
       const found = entry.state.runs.find(
-        ({ run, mine, as }) => ask.fresh.includes(run.id) && !mine && as && sameText(as, ask.as),
+        ({ run, mine, as }) => ask.fresh.get(run.id)?.maybe && !mine && as && sameText(as, ask.as),
       );
       if (!found) continue;
       ask.maybe = found.run.id;
@@ -606,7 +647,7 @@ export class ProjectActions {
       if (item.lost) return [item];
       if (!isAtWork(item))
         // The host leaves out how a run ended whose action was removed, and forgets all as it starts.
-        return removed || this.stays(item) || (item.mine && !sameEpoch) ? [item] : [];
+        return removed || this.stays(entry, item) || (item.mine && !sameEpoch) ? [item] : [];
       if ((entry.known.get(item.run.id) ?? 0) >= entry.reads) return [item];
       // It is over, or not yet listed. What tells is still on its way, unless events went missing.
       if (sameEpoch && heard.gaps === entry.gaps) return [item];
@@ -622,7 +663,7 @@ export class ProjectActions {
     entry.listed = cursor;
     for (const { id } of older) entry.heard.set(id, { ...cursor, gaps: entry.gaps });
     const merged = items.reduce<readonly ActionRun[]>(
-      (all, item) => this.withRun(all, item),
+      (all, item) => this.withRun(entry, all, item),
       unlisted,
     );
     this.set(entry, {

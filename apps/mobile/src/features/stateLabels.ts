@@ -369,6 +369,9 @@ export const runStates: Record<RunStatus, { readonly label: string; readonly wro
 export const actionChanged =
   "This action or its project changed. Review it again before running it.";
 
+export const folderChanged =
+  "This action, or the folder it runs in, may have changed. Review it again before running it.";
+
 /** The desktop's kinds in its order. The protocol leaves them open. */
 export const noteKinds: Readonly<Record<string, string>> = {
   decision: "Decisions",

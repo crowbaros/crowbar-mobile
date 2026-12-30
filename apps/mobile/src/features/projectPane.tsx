@@ -10,19 +10,13 @@ import type { MachineClient, RunPlace } from "@crowbar/client-runtime";
 import type { Snapshot } from "@crowbar/contracts";
 import { useSession } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
-import { paneAfter } from "./paneRules";
+import { paneAfter, type OpenAction } from "./paneRules";
 import type { PaneView } from "./projectMenu";
-
-export interface OpenAction {
-  readonly id: string;
-  readonly command: string;
-}
 
 /** Outside the pane, which is mounted anew between column and sheet. */
 export interface ProjectPane {
   readonly project: string;
   readonly view: PaneView;
-  /** The action that is open, with the command as the person was shown it. */
   readonly action?: OpenAction;
   /** None until the person has chosen, where there is a choice. */
   readonly copy?: RunPlace;

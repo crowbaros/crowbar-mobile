@@ -1,5 +1,18 @@
-import { isAtWork, type ActionRun, type RunPlace } from "@crowbar/client-runtime";
-import type { ProjectCopy } from "@crowbar/contracts";
+import {
+  isAtWork,
+  type ActionAsk,
+  type ActionRun,
+  type ActionText,
+  type RunPlace,
+} from "@crowbar/client-runtime";
+import type { ProjectAction, ProjectCopy } from "@crowbar/contracts";
+
+/** The row that is open, with what the person was shown in it. */
+export interface OpenAction {
+  readonly id: string;
+  readonly command: string;
+  readonly revision?: string;
+}
 
 /**
  * A tap meant for one project's command must not land on another's. So the pane closes once the
@@ -27,6 +40,48 @@ export function chosenPlace(
   if (chosen === undefined) return current && copies?.length === 0 ? null : undefined;
   return chosen === null || copies?.some(({ id }) => id === chosen) ? chosen : undefined;
 }
+
+/**
+ * Whether the person has to look again before this runs. An action can get another folder without a
+ * word, since the host sends none: only the project's revision tells. A copy's folder can't change.
+ */
+export function needsReview(
+  shown: OpenAction,
+  { command }: ActionText,
+  revision: string | undefined,
+  place: RunPlace | undefined,
+): "command" | "folder" | undefined {
+  if (shown.command !== command) return "command";
+  return place === null && shown.revision !== revision ? "folder" : undefined;
+}
+
+export const sameText = (a: ActionText, b: ActionText) =>
+  a.name === b.name && a.command === b.command;
+
+/** An ask belongs to the row that still shows what it was for. */
+const isAskOf = (
+  { action, as }: ActionAsk,
+  listed: ProjectAction,
+  opened: OpenAction | undefined,
+) =>
+  action === listed.id &&
+  (sameText(as, listed) || (opened?.id === action && opened.command === as.command));
+
+export const asksInRow = (
+  asks: readonly ActionAsk[],
+  action: ProjectAction,
+  opened: OpenAction | undefined,
+) => asks.filter((ask) => isAskOf(ask, action, opened));
+
+/** The others have a row each: their action was changed or removed since. */
+export const strayAsks = (
+  asks: readonly ActionAsk[],
+  actions: readonly ProjectAction[],
+  opened: OpenAction | undefined,
+) => asks.filter((ask) => !actions.some((action) => isAskOf(ask, action, opened)));
+
+/** Tells the row of a stray ask from those of actions and runs. */
+export const askRow = (id: number) => `ask ${id}`;
 
 /** Every run that the opened row of an action shows: those at work, the chosen place, the newest. */
 export function runsInRow(

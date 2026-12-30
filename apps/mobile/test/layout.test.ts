@@ -16,11 +16,14 @@ import {
 } from "../src/features/outputStore.ts";
 import { copyNames } from "../src/features/copyNames.ts";
 import {
+  asksInRow,
   chosenPlace,
   headline,
+  needsReview,
   paneAfter,
   removedRuns,
   runsInRow,
+  strayAsks,
 } from "../src/features/paneRules.ts";
 import { followGone, unlessGone } from "../src/features/threadGone.ts";
 import { rootSelection, threadExit } from "../src/features/threadOrder.ts";
@@ -1221,6 +1224,40 @@ test("every run of this device has a row to be read in, whatever is chosen or wa
     )!.run.status,
     "running",
   );
+});
+
+test("what was reviewed is what runs: another command, or perhaps another folder, is looked at again", () => {
+  const action = { id: "test", name: "Test", command: "make", copy_setup: false };
+  const shown = { id: "test", command: "make", revision: "r1" };
+  for (const place of [null, "c1", undefined]) {
+    assert.equal(needsReview(shown, action, "r1", place), undefined);
+    assert.equal(needsReview(shown, { ...action, command: "rm" }, "r2", place), "command");
+  }
+  assert.equal(needsReview(shown, action, "r2", null), "folder");
+  assert.equal(needsReview(shown, action, "r2", "c1"), undefined, "a copy is one folder");
+});
+
+test("every ask is in one row, under the name and command it was made with", () => {
+  const listed = { id: "test", name: "Publish", command: "pnpm publish", copy_setup: false };
+  const ask = (id: number, action: string, name: string, command: string) =>
+    ({
+      id,
+      action,
+      copy: null,
+      as: { name, command },
+      ask: { status: "asked" },
+      seen: false,
+    }) as const;
+  const now = ask(1, "test", "Publish", "pnpm publish");
+  const before = ask(2, "test", "Test", "pnpm test");
+  const asks = [now, before, ask(3, "gone", "Build", "make")];
+  const opened = { id: "test", command: "pnpm test" };
+  assert.deepEqual(asksInRow(asks, listed, undefined), [now]);
+  assert.deepEqual(asksInRow(asks, listed, opened), [now, before], "the row still shows that one");
+  for (const open of [undefined, opened]) {
+    const rows = [...asksInRow(asks, listed, open), ...strayAsks(asks, [listed], open)];
+    assert.deepEqual(rows.map(({ id }) => id).sort(), [1, 2, 3]);
+  }
 });
 
 test("no two copies in one list have the same name", () => {

@@ -11,6 +11,7 @@ import { Button, Notice, styles, visibleText } from "../components/ui";
 import { useAnnouncedOnce } from "../layout/platform";
 import { useHost } from "../layout/session";
 import { useActions } from "./ProjectActions";
+import { askRow, sameText, type OpenAction } from "./paneRules";
 import { useProjectPane } from "./projectPane";
 import { askWords, outcomeLine, runLabel } from "./runWords";
 
@@ -37,6 +38,7 @@ type News = {
   /** Nothing has come of it yet. */
   readonly open: boolean;
   readonly run?: string;
+  readonly ask?: number;
   readonly putAway: () => void;
 };
 
@@ -69,6 +71,7 @@ function askNews(
     as,
     text,
     open: ask.status === "asked",
+    ask: id,
     putAway: () => store.putAwayAsk(project, id),
   };
 }
@@ -106,8 +109,14 @@ export function ActionNotice({ project }: { readonly project: string }) {
   const text = shown && `${nameOf(shown.as)} · ${shown.text}`;
   useAnnouncedOnce(shown?.open ? undefined : text, shown?.key, spokenOn(machine));
   if (!shown || !text) return null;
-  const saved = state.actions?.find(({ id }) => id === shown.action);
-  const action = saved ?? (shown.run ? { id: shown.run, command: "" } : undefined);
+  /** The row that has these words. */
+  function rowOf({ action, as, run, ask }: News): OpenAction | undefined {
+    const saved = state.actions?.find(({ id }) => id === action);
+    if (saved && (run || (as && sameText(as, saved))))
+      return { id: saved.id, command: saved.command, revision: state.revision };
+    const id = run ?? (ask === undefined ? undefined : askRow(ask));
+    return id === undefined ? undefined : { id, command: "" };
+  }
   const sentence = !shown.run && !shown.open;
   return (
     <Notice
@@ -119,7 +128,7 @@ export function ActionNotice({ project }: { readonly project: string }) {
             title="Details"
             variant="ghost"
             size="compact"
-            onPress={() => open(project, "actions", action)}
+            onPress={() => open(project, "actions", rowOf(shown))}
           />
           {shown.open ? null : (
             <Button title="Dismiss" variant="ghost" size="compact" onPress={shown.putAway} />

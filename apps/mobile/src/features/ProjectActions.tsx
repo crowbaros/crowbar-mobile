@@ -27,9 +27,19 @@ import {
 import { useAccess } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import { copyNames } from "./copyNames";
-import { chosenPlace, headline, removedRuns, runsInRow } from "./paneRules";
+import {
+  askRow,
+  asksInRow,
+  chosenPlace,
+  headline,
+  needsReview,
+  removedRuns,
+  runsInRow,
+  strayAsks,
+  type OpenAction,
+} from "./paneRules";
 import type { ChangePane, ProjectPane } from "./projectPane";
-import { actionChanged } from "./stateLabels";
+import { actionChanged, folderChanged } from "./stateLabels";
 import {
   askWords,
   ITS_FOLDER,
@@ -80,8 +90,11 @@ export function ProjectActions({
   const failed = live && status === "failed";
   const removed = removedRuns(runs, actions ?? [], pane.action?.id);
 
+  const stray = strayAsks(state.asks, actions ?? [], pane.action);
+
   function toggle(id: string, command: string) {
-    change({ action: pane.action?.id === id ? undefined : { id, command } });
+    const { revision } = state;
+    change({ action: pane.action?.id === id ? undefined : { id, command, revision } });
   }
 
   return (
@@ -119,6 +132,28 @@ export function ProjectActions({
             onToggle={() => toggle(action.id, action.command)}
           />
         ))}
+        {actions &&
+          stray.map((item) => (
+            <DisclosureRow
+              key={askRow(item.id)}
+              title={visibleLines(item.as.name)}
+              icon="terminal"
+              alert={askWords(item.ask).label}
+              mutedAlert
+              expanded={pane.action?.id === askRow(item.id)}
+              onPress={() => toggle(askRow(item.id), "")}
+            >
+              <View style={{ gap: spacing.md, paddingBottom: spacing.md }}>
+                <CodeBlock inset>{visibleLines(item.as.command)}</CodeBlock>
+                <Asked
+                  item={item}
+                  project={project}
+                  runs={runs}
+                  place={placeName(item.copy, state.copies)}
+                />
+              </View>
+            </DisclosureRow>
+          ))}
         {actions &&
           removed.map((item) => (
             <DisclosureRow
@@ -159,7 +194,7 @@ function ActionRow({
   const place = chosenPlace(pane.copy, state.copies, state.copiesCurrent);
   const runs = runsInRow(state.runs, action.id, place);
   const named = copies.length > 0 || runs.some(({ run }) => run.copy !== null);
-  const asks = state.asks.filter((item) => item.action === action.id);
+  const asks = asksInRow(state.asks, action, pane.action);
   const last = asks.at(-1);
   const told = headline(runs, wentWrong);
   const wrong = told !== undefined && wentWrong(told);
@@ -187,7 +222,7 @@ function ActionRow({
           action={action}
           state={state}
           project={pane.project}
-          seen={pane.action?.command}
+          shown={expanded ? pane.action : undefined}
           place={place}
           asks={asks}
           change={change}
@@ -214,7 +249,7 @@ function Review({
   action,
   state,
   project,
-  seen,
+  shown,
   place,
   asks,
   change,
@@ -222,8 +257,7 @@ function Review({
   readonly action: ProjectAction;
   readonly state: ActionsState;
   readonly project: string;
-  /** The command as it was when the row was opened. */
-  readonly seen: string | undefined;
+  readonly shown: OpenAction | undefined;
   readonly place: RunPlace | undefined;
   /** One for each place at most. */
   readonly asks: readonly ActionAsk[];
@@ -243,21 +277,24 @@ function Review({
   const { id, command } = action;
   const names = copyNames(copies);
   const at = place === undefined ? undefined : { project, action: id, copy: place };
-  const starting = at && asks.some(({ copy, ask }) => copy === place && ask.status === "asked");
+  // Also for what this action was before, because the host counts both as one.
+  const starting = state.asks.some(
+    ({ action: other, copy, ask }) => other === id && copy === place && ask.status === "asked",
+  );
   const working = state.runs.some(
     (item) => isAtWork(item) && item.run.action === id && item.run.copy === place,
   );
-  const changed = seen !== undefined && seen !== command;
+  const changed = shown && needsReview(shown, action, revision, place);
   const named = copies.length > 0 || asks.some(({ copy }) => copy !== null);
 
   function reviewAgain() {
     for (const { id: ask, copy } of asks) if (copy === place) store.putAwayAsk(project, ask);
-    change({ action: { id, command } });
+    change({ action: { id, command, revision } });
   }
 
   return (
     <View style={{ gap: spacing.md }}>
-      <CodeBlock inset>{visibleLines(changed ? seen : command)}</CodeBlock>
+      <CodeBlock inset>{visibleLines(shown?.command ?? command)}</CodeBlock>
       {oneFolder ? (
         <Copy kind="note">Runs in its project folder.</Copy>
       ) : operate && reading && copies.length === 0 ? (
@@ -292,7 +329,7 @@ function Review({
       {changed ? (
         <Notice
           tone="warn"
-          text={actionChanged}
+          text={changed === "command" ? actionChanged : folderChanged}
           action={
             <Button title="Review again" variant="ghost" size="compact" onPress={reviewAgain} />
           }

@@ -138,7 +138,9 @@ async function run(t: TestContext, seed: number) {
       const out = of("run_action");
       calls += out.length - before;
       if (out.length > before) sentOn.set(out.at(-1)!.request, generation());
-      const keys = out.map(({ request }) => JSON.stringify(request));
+      const keys = out.flatMap(({ request }) =>
+        request.type === "run_action" ? [JSON.stringify([request.action, request.copy])] : [],
+      );
       assert.equal(new Set(keys).size, keys.length, `Two out for one place. ${at()}`);
     },
     "start, without an answer yet": () => {
@@ -194,6 +196,13 @@ async function run(t: TestContext, seed: number) {
       watched = !watched;
     },
     "pin the project": () => host.list(true),
+    "archive the project and restore it": async () => {
+      host.list(false);
+      host.deliver();
+      await flush();
+      host.list(true);
+      if (pick(2)) host.deliver();
+    },
     "edit an action": () => {
       const id = one(ACTIONS)!;
       edits++;
@@ -209,6 +218,7 @@ async function run(t: TestContext, seed: number) {
       const item = one(shown());
       if (item && !isAtWork(item)) {
         unread.delete(item.run.id);
+        read.add(item.run.id);
         if (pick(2)) actions.seeRun("p", item.run.id);
         else actions.putAwayRun("p", item.run.id);
       }
@@ -269,10 +279,14 @@ async function run(t: TestContext, seed: number) {
   let last: readonly ActionRun[] = [];
   /** Runs of this device that have ended, or whose end nobody knows, and that nobody has read of. */
   const unread = new Set<string>();
+  const read = new Set<string>();
+  /** Runs that a lost ask points to, which stay as long as it does. */
+  const pointed = new Set<string>();
   const check = () => {
     for (const { maybe, as } of actions.get("p").asks) {
       if (maybe === undefined) continue;
       maybes++;
+      pointed.add(maybe);
       assert.deepEqual(began.get(maybe)!.text, { name: as.name, command: as.command }, at());
     }
     if (shown() === last) return;
@@ -297,6 +311,8 @@ async function run(t: TestContext, seed: number) {
         assert.ok(item.unsure, `${item.run.id} is said to run. ${at()}`);
       if (item.mine && !isAtWork(item) && !item.seen) unread.add(item.run.id);
     }
+    // Nothing of a project shows while it is archived.
+    if (!machine.getState().snapshot.projects.length) return;
     for (const id of unread)
       assert.ok(
         last.some(({ run, seen }) => run.id === id && !seen),
@@ -363,14 +379,20 @@ async function run(t: TestContext, seed: number) {
   // How one of this device ended, or one whose action was removed, can stay longer than on the host.
   const known = shown().filter(
     ({ lost, run: item, mine }) =>
-      !lost && (onHost(item.id) || !isOver(item) || (!mine && texts.get(item.action))),
+      !lost &&
+      (onHost(item.id) ||
+        !isOver(item) ||
+        (!mine && !pointed.has(item.id) && texts.get(item.action))),
   );
   const stands = order(known.filter((item) => watched || isAtWork(item)).map((item) => item.run));
   if (watched) assert.deepEqual(stands, order(runs.filter(saved)), at());
   else for (const one of stands) assert.ok(order(runs).includes(one), `${one}? ${at()}`);
   for (const { run: item, lost } of shown())
     if (lost) assert.ok(!onHost(item.id), `Still listed. ${at()}`);
-  for (const item of known) if (mine.has(item.run.id)) assert.ok(item.mine, at());
+  for (const id of mine) {
+    const item = shown().find(({ run }) => run.id === id);
+    assert.ok(item ? item.mine : read.has(id), `Nobody was told of ${id}. ${at()}`);
+  }
   for (const action of ACTIONS)
     for (const copy of COPIES) assert.notEqual(askedAt(action, copy), "asked", at());
   machine.stop();
@@ -644,6 +666,71 @@ test("a list ahead of the events hides neither how a run ended nor what ended af
   actions.refresh("p");
   await answerList(null, []);
   assert.ok(runs().includes("next succeeded"), "the host leaves out the ends of a removed action");
+});
+
+test("an answer finds its run, whatever has replaced or removed that by then", async (t) => {
+  const { actions, runs, state, ask, tell, publish, deliver, answer, answerList, settled } =
+    await garden(t);
+  await ask();
+  tell({ id: "own" });
+  tell({ id: "own", status: "failed" });
+  tell({ id: "other", status: "succeeded" });
+  assert.deepEqual(runs(), ["other succeeded Test"], "nobody knows yet whose the first one was");
+  answer("own");
+  await settled();
+  assert.deepEqual(runs(), ["own failed Test", "other succeeded Test"]);
+  assert.deepEqual(
+    state().runs.map(({ mine, seen }) => [mine, seen]),
+    [
+      [true, false],
+      [false, false],
+    ],
+  );
+
+  // The list without its action is ahead of all its events, and those of its answer.
+  await ask();
+  publish({ id: "last" });
+  publish({ id: "last", status: "failed", stderr: "No space" });
+  actions.refresh("p");
+  await answerList(null, []);
+  deliver();
+  assert.ok(!runs().some((item) => item.startsWith("last")));
+  answer("last");
+  await settled();
+  assert.equal(state().runs.find(({ run }) => run.id === "last")?.run.stderr, "No space");
+});
+
+test("what was asked of a project still counts when it was archived and restored meanwhile", async (t) => {
+  const { runs, asks, ask, answer, settled, ...host } = await garden(t);
+  const sent = () => host.pending().filter(({ request }) => request.type === "run_action").length;
+  await ask();
+  host.list(false);
+  host.deliver();
+  assert.deepEqual([asks(), runs()], [[], []]);
+  await ask();
+  assert.equal(sent(), 1);
+  host.list(true);
+  host.deliver();
+  assert.deepEqual(asks(), ["test asked"]);
+  await ask();
+  assert.equal(sent(), 1, "it is still on its way");
+  answer("own");
+  await settled();
+  assert.deepEqual(runs(), ["own starting Test"]);
+});
+
+test("an ask says what it was for, also after the action was changed and asked for again", async (t) => {
+  const { actions, state, asks, ask } = await garden(t);
+  await ask(new AuthError(0));
+  await ask(new AuthError(0));
+  assert.equal(asks().length, 1, "the same again");
+  await ask(refused("No."), null, { name: "Publish", command: "pnpm publish" });
+  assert.deepEqual(
+    state().asks.map(({ as, ask: { status } }) => `${as.name} ${status}`),
+    ["Test unconfirmed", "Publish refused"],
+  );
+  actions.putAwayAsk("p", state().asks[0]!.id);
+  assert.deepEqual(asks(), ["test refused"]);
 });
 
 test("a refusal stays until it was read and the pane is closed, or until it is no longer true", async (t) => {
