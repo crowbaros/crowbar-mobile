@@ -10,14 +10,23 @@ export interface StopTarget {
   readonly id: string;
 }
 
+/** Why it is still there. Unless `unconfirmed`, a read after the host's answer has shown that. */
+export type StopFailure =
+  | { readonly cause: "refused"; readonly reason: string }
+  | { readonly cause: "unanswered" }
+  | { readonly cause: "unconfirmed" };
+
 type StopState =
   | { readonly status: "underWay" }
-  /** It is still there. `reason` is the host's own, when it gave one. */
-  | { readonly status: "failed"; readonly reason?: string };
+  | { readonly status: "failed"; readonly failure: StopFailure };
 
 /** An end that the person did not ask for. */
 export type StopSurprise =
-  | { readonly status: "failed"; readonly kind: StopTarget["kind"]; readonly reason?: string }
+  | {
+      readonly status: "failed";
+      readonly kind: StopTarget["kind"];
+      readonly failure: StopFailure;
+    }
   | { readonly status: "missed"; readonly text: string };
 
 type Machine = Pick<MachineClient, "request" | "history" | "getState" | "subscribe">;
@@ -26,8 +35,6 @@ interface Entry {
   readonly target: StopTarget;
   /** What a message said, as it is gone from its turn by the time that it was missed. */
   readonly text: string;
-  /** Its whole thread was stopped, which also ends a command that Lever gave up on. */
-  readonly withThread: boolean;
   /**
    * `waiting` has not been sent. `asked` waits for the host's answer, and `agreed` for the end that
    * the host agreed to. `doubtful` needs a read, because a refusal or a lost answer doesn't say how
@@ -37,6 +44,13 @@ interface Entry {
   refusal?: string;
   failedReads: number;
   state: StopState;
+}
+
+/** A stop that the host agreed to, with the commands it was for that have yet to end. */
+interface ThreadStop {
+  readonly thread: string;
+  readonly turn: string;
+  left: readonly string[];
 }
 
 /** Any change to the list of threads can cut a read off. */
@@ -67,12 +81,27 @@ function waitingMessage(turns: readonly Turn[], { thread, id }: StopTarget) {
     .find((item) => item.id === id && item.state === "queued");
 }
 
-function isOpen(turns: readonly Turn[], target: StopTarget, withThread = false) {
+function isOpen(turns: readonly Turn[], target: StopTarget) {
   if (target.kind === "message") return waitingMessage(turns, target) !== undefined;
   return turns
     .filter(({ thread }) => thread === target.thread)
     .flatMap(worksOf)
-    .some((work) => work.id === target.id && (withThread ? work.background : canStop(work)));
+    .some((work) => work.id === target.id && canStop(work));
+}
+
+/**
+ * The commands that a stop of `turn` ends. While that is the newest one, the host stops the whole
+ * thread, and even a command that Lever gave up on ends. Once a newer turn has begun, the host can
+ * have asked only the commands of `turn`, and it doesn't say whether it did.
+ */
+function endedWith({ thread, turn }: Omit<ThreadStop, "left">, turns: readonly Turn[]) {
+  const own = turns.filter((row) => row.thread === thread);
+  if (!own.some((row) => BigInt(row.turn) > BigInt(turn)))
+    return own.flatMap(worksOf).filter(({ background }) => background);
+  return own
+    .filter((row) => row.turn === turn)
+    .flatMap(worksOf)
+    .filter(canStop);
 }
 
 /**
@@ -82,6 +111,7 @@ function isOpen(turns: readonly Turn[], target: StopTarget, withThread = false) 
  */
 export class Stops {
   private entries = new Map<string, Entry>();
+  private threadStops = new Set<ThreadStop>();
   private missedIn = new Map<string, readonly string[]>();
   private listeners = new Set<() => void>();
 
@@ -100,8 +130,14 @@ export class Stops {
     };
   };
 
-  get(target: Omit<StopTarget, "turn">) {
-    return this.entries.get(keyOf(target))?.state;
+  get(target: Omit<StopTarget, "turn">): StopState | undefined {
+    return this.endsWithThread(target) ? UNDER_WAY : this.entries.get(keyOf(target))?.state;
+  }
+
+  private endsWithThread({ kind, thread, id }: Omit<StopTarget, "turn">) {
+    return Array.from(this.threadStops).some(
+      (stop) => kind === "command" && stop.thread === thread && stop.left.includes(id),
+    );
   }
 
   /** Whether the host still has it, by its own turns. A saved turn can be older. */
@@ -110,11 +146,10 @@ export class Stops {
     return sync === "live" && isOpen(snapshot.turns, target);
   }
 
-  /** Whether commands of a stopped thread have yet to end. */
-  stopping(thread: string) {
-    return Array.from(this.entries.values()).some(
-      ({ target, withThread }) => withThread && target.thread === thread,
-    );
+  /** How many commands have yet to end because their thread was stopped. */
+  ending(thread: string) {
+    const stops = Array.from(this.threadStops).filter((stop) => stop.thread === thread);
+    return new Set(stops.flatMap(({ left }) => left)).size;
   }
 
   /** Messages that had stopped waiting before they could be taken back, and may have gone out. */
@@ -132,26 +167,28 @@ export class Stops {
     if (!scopes.includes("lever:operate") || !features.includes("commands")) return;
     const entries = targets
       .filter((target) => this.has(target) && this.get(target)?.status !== "underWay")
-      .map((target) => this.add(target, "waiting"));
+      .map((target) => this.add(target));
     if (!entries.length) return;
     for (const { target } of entries) this.missedIn.delete(target.thread);
     this.publish();
     for (const entry of entries) if (this.holds(entry)) await this.send(entry);
   }
 
-  /** The host agreed to stop the whole thread, which its commands can outlast for a while. */
-  followStop(thread: string) {
-    const { sync, snapshot } = this.machine.getState();
-    if (sync !== "live") return;
-    for (const turn of snapshot.turns.filter((row) => row.thread === thread))
-      for (const { id, background } of worksOf(turn))
-        if (background) this.add({ kind: "command", thread, turn: turn.turn, id }, "agreed", true);
+  /**
+   * Stops `turn`, and with it the whole thread if that is the newest one. Its commands can outlast
+   * the host's answer. Only those that ran when this was asked for are followed.
+   */
+  async stopThread(thread: string, turn: string) {
+    const running = endedWith({ thread, turn }, this.machine.getState().snapshot.turns);
+    await this.machine.request({ type: "stop", thread, turn });
+    this.threadStops.add({ thread, turn, left: running.map(({ id }) => id) });
+    this.settle();
     this.publish();
   }
 
-  private add(target: StopTarget, step: Entry["step"], withThread = false) {
+  private add(target: StopTarget) {
     const text = waitingMessage(this.machine.getState().snapshot.turns, target)?.text ?? "";
-    const entry: Entry = { target, text, withThread, step, failedReads: 0, state: UNDER_WAY };
+    const entry: Entry = { target, text, step: "waiting", failedReads: 0, state: UNDER_WAY };
     this.entries.set(keyOf(target), entry);
     return entry;
   }
@@ -184,20 +221,29 @@ export class Stops {
 
   /** Runs for every machine state, so it does nothing while there is nothing to follow. */
   private settle() {
-    if (!this.entries.size && !this.missedIn.size) return;
+    if (!this.entries.size && !this.missedIn.size && !this.threadStops.size) return;
     const { sync, transport, snapshot } = this.machine.getState();
     if (transport === "revoked") {
       this.entries.clear();
+      this.threadStops.clear();
       this.missedIn.clear();
       return this.publish();
     }
     let changed = false;
+    for (const stop of sync === "live" ? this.threadStops : []) {
+      const running = endedWith(stop, snapshot.turns).map(({ id }) => id);
+      const left = stop.left.filter((id) => running.includes(id));
+      if (left.length > 0 && left.length === stop.left.length) continue;
+      stop.left = left;
+      if (!left.length) this.threadStops.delete(stop);
+      changed = true;
+    }
     for (const [key, entry] of this.entries) {
-      const { target, step, withThread, text } = entry;
+      const { target, step, text } = entry;
       // Nothing is sent later than it was asked for, and a saved turn doesn't tell how things stand.
       const unsent = step === "waiting" && sync !== "live";
       if (!unsent && (sync !== "live" || step === "asked")) continue;
-      if (!unsent && isOpen(snapshot.turns, target, withThread)) {
+      if (!unsent && isOpen(snapshot.turns, target)) {
         if (step === "doubtful") void this.read(entry);
         continue;
       }
@@ -227,9 +273,14 @@ export class Stops {
     // The host refuses a command that has already been asked to stop, and that one ends.
     if (read && kind === "command" && entry.refusal !== undefined) entry.step = "agreed";
     else {
+      const failure: StopFailure = !read
+        ? { cause: "unconfirmed" }
+        : entry.refusal === undefined
+          ? { cause: "unanswered" }
+          : { cause: "refused", reason: entry.refusal };
       entry.step = "failed";
-      entry.state = { status: "failed", reason: entry.refusal };
-      this.surprised({ ...entry.state, kind });
+      entry.state = { status: "failed", failure };
+      if (!this.endsWithThread(entry.target)) this.surprised({ ...entry.state, kind });
     }
     this.publish();
   }

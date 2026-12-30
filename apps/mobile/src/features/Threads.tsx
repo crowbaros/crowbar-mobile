@@ -309,12 +309,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     engage();
     void run(
       async () => {
-        await machine.request({
-          type: "stop",
-          thread: id,
-          turn,
-        });
-        stops.followStop(id);
+        await stops.stopThread(id, turn);
       },
       undefined,
       "stop",

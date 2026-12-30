@@ -53,9 +53,10 @@ const targets = [
   command("w1"),
   command("w2", "3"),
   command("w3", "3"),
+  command("w4", "5"),
 ];
 
-const isRunning = (work: Work) => Boolean(work.background);
+const isRunning = (work?: Work) => Boolean(work?.background);
 const isActive = ({ queued, rows }: Turn) =>
   queued.some(({ state }) => state === "queued") || rows.flatMap(worksIn).some(isRunning);
 
@@ -65,14 +66,15 @@ function worksIn(row: Turn["rows"][number]): Work[] {
   return row.items.flatMap((item) => (item.type === "work" ? [item.work] : []));
 }
 
+const work = (id: string): Work => ({
+  id,
+  title: id,
+  state: "running",
+  preview: "",
+  background: true,
+});
+
 function startingTurns(): Turn[] {
-  const work = (id: string): Work => ({
-    id,
-    title: id,
-    state: "running",
-    preview: "",
-    background: true,
-  });
   const waiting = (id: string): Queued => ({ id, text: `Text of ${id}`, state: "queued" });
   const turn = (n: string, change: Partial<Turn>): Turn => ({
     thread: "t",
@@ -133,9 +135,6 @@ class Host {
   stopping = new Set<string>();
   /** Of a thread that was stopped. These always end, even if Lever has given up on one before. */
   ending = new Set<string>();
-  reads = 0;
-  /** How many reads had been asked for when this client heard that a message was refused. */
-  refused = new Map<string, number>();
   /** Taken back because this client asked. */
   taken = new Set<string>();
   /** What was open at each point of the stream, which is all that the client may offer. */
@@ -223,6 +222,17 @@ class Host {
     });
   }
 
+  /** Lever goes on with something new, and takes the oldest waiting message for it if it can. */
+  begin(takes: boolean) {
+    const [next] = this.turns.flatMap(({ queued }) => queued);
+    if (takes && next) this.leave(next.id);
+    const n = this.turns.length + 1;
+    const rows: Turn["rows"] = n === 5 ? [{ type: "work", at: 0, work: work("w4") }] : [];
+    const turn: Turn = { ...this.turns.at(-1)!, turn: String(n), queued: [], rows };
+    this.turns.push(turn);
+    this.publish({ type: "turn", turn: structuredClone(turn) });
+  }
+
   deleteOther() {
     const removed = this.others.splice(0, 1);
     if (removed.length) this.publish({ type: "threads", threads: [], removed });
@@ -271,6 +281,15 @@ class Host {
         this.stopping.add(request.work);
         return { type: "ok" };
       case "stop":
+        // Once a newer turn has begun, only the named one is asked. The rest goes on, and waits.
+        if (request.turn !== this.turns.at(-1)!.turn) {
+          for (const { id } of this.turns
+            .filter(({ turn }) => turn === request.turn)
+            .flatMap(({ rows }) => rows)
+            .flatMap(worksIn))
+            if (isRunning(this.work(id)) && !this.isStopping(id)) this.stopping.add(id);
+          return { type: "ok" };
+        }
         for (const { id } of this.turns.flatMap(({ queued }) => queued)) this.leave(id);
         for (const work of this.turns.flatMap(({ rows }) => rows).flatMap(worksIn))
           if (isRunning(work)) this.ending.add(work.id);
@@ -283,7 +302,6 @@ class Host {
   request = (request: Request) => {
     if (request.type === "projects")
       return Promise.resolve<Reply>({ type: "projects", cursor: this.cursor(), projects: [] });
-    if (request.type === "turns") this.reads++;
     return new Promise<Reply>((resolve, reject) => {
       this.pending.push({ request, resolve, reject });
     });
@@ -295,8 +313,6 @@ class Host {
 
   answer(item: Pending) {
     this.process(item);
-    if (item.request.type === "unqueue" && item.reply?.type === "error")
-      this.refused.set(item.request.queued, this.reads);
     this.settle(item, () => item.resolve(item.reply!));
   }
 
@@ -381,11 +397,11 @@ async function desk(t: TestContext) {
   const stops = new Stops(machine, (surprise) => {
     said.push(surprise);
     if (surprise.status !== "failed") return;
-    const { kind, reason } = surprise;
+    const { kind, failure } = surprise;
     const shown = targets
       .filter((target) => target.kind === kind)
       .map((target) => stops.get(target));
-    if (!shown.some((state) => state?.status === "failed" && state.reason === reason))
+    if (!shown.some((state) => state?.status === "failed" && state.failure === failure))
       unfounded.push(surprise);
   });
   t.after(() => {
@@ -472,10 +488,8 @@ async function run(t: TestContext, seed: number) {
     "ask for all commands": () => ask(targets.filter(({ kind }) => kind === "command")),
     "stop the thread": () => {
       if (machine.getState().sync !== "live") return;
-      machine.request({ type: "stop", thread: "t", turn: "4" }).then(
-        () => stops.followStop("t"),
-        () => {},
-      );
+      const turn = machine.threadTurns("t").ids.at(-1)!;
+      void stops.stopThread("t", turn).catch(() => {});
     },
     process: () => {
       const item = one(host.pending);
@@ -491,8 +505,9 @@ async function run(t: TestContext, seed: number) {
     },
     deliver: () => void host.deliver(),
     leave: () => host.leave(one(["q1", "q2", "q3"])!),
-    end: () => host.end(one(["w1", "w2", "w3"])!),
-    "give up": () => host.giveUp(one(["w1", "w2", "w3"])!),
+    end: () => host.end(one(["w1", "w2", "w3", "w4"])!),
+    "give up": () => host.giveUp(one(["w1", "w2", "w3", "w4"])!),
+    "a newer turn begins": () => host.begin(pick(2) === 0),
     "delete another thread": () => host.deleteOther(),
     "read newest": () => void machine.history("t").catch(() => {}),
     "read older": () => void machine.history("t", one(["2", "3", "4"])).catch(() => {}),
@@ -549,10 +564,9 @@ async function run(t: TestContext, seed: number) {
         assert.ok(state, `${id} is still there, and nothing says so. ${at()}`);
       if (kind === "command") continue;
       assert.ok(reported(id) <= 1, `${id} was reported twice. ${at()}`);
-      if (state?.status !== "failed" || state.reason === undefined) continue;
-      // The host refuses only what has gone, so one read that arrives is enough to know.
-      const since = host.reads - host.refused.get(id)!;
-      assert.ok(since >= 3, `${id} was judged by an earlier read. ${at()}`);
+      // The host refuses only what has gone, so a read after the refusal never finds it waiting.
+      const refused = state?.status === "failed" && state.failure.cause === "refused";
+      assert.ok(!refused, `${id} was judged by an earlier read. ${at()}`);
     }
   }
 
@@ -612,9 +626,9 @@ test("a refusal shows the host's words only if a later read still has the messag
   await answerAll(host);
   assert.equal(stops.get(message("q1"))?.status, "underWay");
   await answerAll(host);
-  const failure = { status: "failed", reason: "The disk is full." };
-  assert.deepEqual(stops.get(message("q1")), failure);
-  assert.deepEqual(said, [{ ...failure, kind: "message" }]);
+  const failure = { cause: "refused", reason: "The disk is full." };
+  assert.deepEqual(stops.get(message("q1")), { status: "failed", failure });
+  assert.deepEqual(said, [{ status: "failed", kind: "message", failure }]);
 });
 
 test("a read that was out before a refusal doesn't judge it", async (t) => {
@@ -634,6 +648,28 @@ test("a read that was out before a refusal doesn't judge it", async (t) => {
   assert.deepEqual(said, [{ status: "missed", text: "Text of q1" }]);
 });
 
+test("a stop follows only what it can end, whenever a newer turn begins", async (t) => {
+  for (const when of ["before the host", "before the answer", "after the answer"]) {
+    const { host, stops } = await desk(t);
+    const begin = () => {
+      host.begin(false);
+      while (host.deliver());
+    };
+    void stops.stopThread("t", "4");
+    if (when === "before the host") begin();
+    host.process(host.pending[0]!);
+    if (when === "before the answer") begin();
+    await answerAll(host);
+    if (when === "after the answer") {
+      assert.equal(stops.ending("t"), 3);
+      begin();
+    }
+    assert.equal(stops.ending("t"), 0, when);
+    assert.equal(stops.get(command("w1")), undefined, when);
+    assert.equal(stops.get(command("w4", "5")), undefined, when);
+  }
+});
+
 test("a refused command stops for another device, unless no read can tell", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { host, stops } = await desk(t);
@@ -650,5 +686,8 @@ test("a refused command stops for another device, unless no read can tell", asyn
     await flush();
   }
   assert.equal(host.pending.length, 0);
-  assert.equal(stops.get(command("w3"))?.status, "failed");
+  assert.deepEqual(stops.get(command("w3")), {
+    status: "failed",
+    failure: { cause: "unconfirmed" },
+  });
 });

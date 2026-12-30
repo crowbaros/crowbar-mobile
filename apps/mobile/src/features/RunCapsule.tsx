@@ -31,10 +31,10 @@ export function RunCapsule({
   /** Something the Agent waits for is right above, whose buttons must stay clear. */
   readonly belowPrompt: boolean;
 }) {
-  const { live } = useHost();
+  const { machine, live } = useHost();
   const { mode } = useTheme();
   const { stops, supported } = useStops();
-  const stopping = useSyncExternalStore(stops.subscribe, () => stops.stopping(thread));
+  const ending = useSyncExternalStore(stops.subscribe, () => stops.ending(thread));
   const turn = latest?.state === "running" ? latest.turn : undefined;
   const since = useMachineValue((state) => {
     const start = state.runStarts.get(thread);
@@ -52,27 +52,35 @@ export function RunCapsule({
   const activity = { waiting, running, onPress: supported ? onActivity : undefined };
 
   // A press that began on Stop turn must not end up stopping what goes on after it.
-  function stopOf(id: string, accessibilityLabel: string, onPress: (stop: () => void) => void) {
-    if (!onStop || !latest) return undefined;
-    const underWay = pending === "stop" || (turn === undefined && stopping);
-    return {
-      id,
-      accessibilityLabel,
-      onPress: () => onPress(() => onStop(latest.turn)),
-      disabled: busy || underWay || change?.status === "sending",
-      loading: underWay,
-    };
+  function stopOf(id: string, accessibilityLabel: string, onPress: () => void) {
+    // Another one than was stopped keeps the button: the host may have stopped a single turn.
+    const underWay = pending === "stop" || (turn === undefined && running > 0 && ending >= running);
+    return (
+      onStop && {
+        id,
+        accessibilityLabel,
+        onPress,
+        disabled: busy || underWay || change?.status === "sending",
+        loading: underWay,
+      }
+    );
   }
 
-  /** Stopping the latest turn after its end stops all of the thread, and Lever drops its queue. */
-  function stopRest(stop: () => void) {
-    if (waiting === 0) return stop();
-    const messages = waiting === 1 ? "The queued message" : `The ${waiting} queued messages`;
+  /**
+   * Stops all of the thread after its latest turn, and Lever drops its queue then. A newer turn
+   * would limit the stop to `after`, so what is true now counts, also when the question is answered.
+   */
+  function stopRest(after: string, agreedTo = 0) {
+    const { turns } = machine.getState().snapshot;
+    if (machine.threadTurns(thread).ids.at(-1) !== after || !backgroundCount(thread, turns)) return;
+    const waits = waitingCount(thread, turns);
+    if (waits === 0 || waits === agreedTo) return onStop?.(after);
+    const messages = waits === 1 ? "The queued message" : `The ${waits} queued messages`;
     Alert.alert(
       "Stop all work?",
       `${messages} won’t be sent. To stop only a command, open the counts beside Stop.`,
       [
-        { text: "Stop all work", style: "destructive", onPress: stop },
+        { text: "Stop all work", style: "destructive", onPress: () => stopRest(after, waits) },
         { text: "Cancel", style: "cancel" },
       ],
       { userInterfaceStyle: mode === "Dark" ? "dark" : "light" },
@@ -82,13 +90,13 @@ export function RunCapsule({
   function status() {
     if (!live) return turn ? { label: "Last seen working", live } : undefined;
     if (turn) {
-      const stop = stopOf(turn, "Stop turn", (now) => now());
+      const stop = stopOf(turn, "Stop turn", () => onStop?.(turn));
       return { label: "Working", live, since, activity, stop };
     }
     // What goes on after a turn is only for a host that can also show and stop it.
     if (!latest || !supported) return undefined;
     if (running > 0) {
-      const stop = stopOf(`after ${latest.turn}`, "Stop all work", stopRest);
+      const stop = stopOf(`after ${latest.turn}`, "Stop all work", () => stopRest(latest.turn));
       return { label: "In the background", live, activity, stop };
     }
     return held ? { label: "Waiting to send", live: false, activity } : undefined;
