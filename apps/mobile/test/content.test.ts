@@ -614,7 +614,7 @@ test("the reader's turn outlives the newest page, whatever the snapshot has of t
   }
 });
 
-test("the reader's turn is asked for again with the newest page after a failure or a lost connection", async () => {
+test("the newest page waits for the reader's turn, also after a failure or a lost connection", async () => {
   const requests: (string | undefined)[] = [];
   const pages: HistoryPage[] = [];
   let failing = true;
@@ -633,7 +633,7 @@ test("the reader's turn is asked for again with the newest page after a failure 
   pager.cancel();
   await lost;
   await pager.resume(1, "12");
-  assert.deepEqual(requests, ["13", undefined, "13", "13", undefined]);
+  assert.deepEqual(requests, ["13", "13", "13", undefined]);
   assert.equal(pages.at(-1)!.status, "ready");
 });
 

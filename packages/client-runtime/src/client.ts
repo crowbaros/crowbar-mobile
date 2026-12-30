@@ -419,7 +419,10 @@ export class MachineClient {
     const generation = this.generation;
     return (credentialsRemoved: boolean) => {
       if (generation !== this.generation) return;
-      if (credentialsRemoved) this.update({ transport: "revoked", sync: "cached" });
+      if (credentialsRemoved) {
+        this.search.drop();
+        this.update({ transport: "revoked", sync: "cached" });
+      }
       if (restart) this.start();
     };
   }

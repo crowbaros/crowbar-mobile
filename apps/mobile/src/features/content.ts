@@ -509,7 +509,7 @@ export function historyPager(
       try {
         if (before === undefined && reader !== undefined) {
           // Ends with that turn, because the host always sends the last one, however long it is.
-          await readPage(turnAfter(reader, 1)).catch(() => {});
+          await readPage(turnAfter(reader, 1));
           if (request !== generation) return;
         }
         const next = await readPage(before);
