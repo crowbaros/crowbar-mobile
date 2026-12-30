@@ -364,6 +364,16 @@ test("two new projects of one name leave a lost answer unconfirmed, so nobody is
   assert.equal(said.length, 0);
   host.list("t");
   assert.equal(changes.get().adding?.status, "failed");
+  host.machine.stop();
+
+  const late = await setup(t, ["a"]);
+  const asked = late.changes.add({ type: "create_project", parent: "Projects", name: "garden" });
+  late.host.listProjects([...late.host.projects(), garden("theirs")]);
+  late.host.pending()[0]!.settle(late.host.lost());
+  assert.equal(await asked, true);
+  assert.equal(late.changes.get().news?.project, "theirs");
+  late.host.listProjects([...late.host.projects(), garden("ours")]);
+  assert.equal(late.changes.get().news, undefined, "a second one takes the offer away");
 });
 
 test("Undo of an archiving is offered only while that one stands", async (t) => {
@@ -388,16 +398,41 @@ test("Undo of an archiving is offered only while that one stands", async (t) => 
   }
 });
 
+test("no Undo is offered when a new snapshot came before the archiving was settled", async (t) => {
+  const { host, changes } = await setup(t, ["a"]);
+  const asked = changes.archive({ project: "a", name: "a", revision: "r", scope: nothing });
+  const [item] = host.pending();
+  // Another device restored it and archived it anew meanwhile.
+  host.setProjects([project("a", { archived: true })]);
+  host.restart();
+  item!.settle({ type: "ok" });
+  await asked;
+  assert.equal(changes.get().news, undefined);
+  assert.equal(changes.get().standings.size, 0);
+});
+
+test("a refused Undo is told although the list still trails the archiving", async (t) => {
+  const { host, changes } = await setup(t, ["a"]);
+  const asked = changes.archive({ project: "a", name: "a", revision: "r", scope: nothing });
+  host.setProjects([project("a", { archived: true })]);
+  host.pending()[0]!.settle({ type: "ok" });
+  await asked;
+  const undone = changes.change("a", { type: "restore" });
+  host.pending()[0]!.settle(refused("Could not save or read project details."));
+  await undone;
+  assert.equal(changes.get().standings.get("a")?.status, "failed");
+});
+
 test("a refusal says nothing when the list already shows what was asked for", async (t) => {
   const { host, changes } = await setup(t, ["a"]);
   // As when another device restored it a moment ago, and an old Undo is tapped.
-  changes.change("a", { type: "restore" });
+  const restored = changes.change("a", { type: "restore" });
   host.pending()[0]!.settle(refused("This project is not archived."));
-  await flush();
+  await restored;
   assert.equal(changes.get().standings.get("a"), undefined);
-  changes.change("a", { type: "update", pinned: true });
+  const pinned = changes.change("a", { type: "update", pinned: true });
   host.pending()[0]!.settle(refused("This project is not available."));
-  await flush();
+  await pinned;
   assert.equal(changes.get().standings.get("a")?.status, "failed", "but a real one is told");
 });
 

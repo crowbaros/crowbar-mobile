@@ -48,6 +48,12 @@ export interface ProjectsState {
 
 type Machine = Pick<MachineClient, "request" | "refresh" | "getState" | "subscribe">;
 
+/** A new project's folder, and the projects there were before it. */
+interface Addition {
+  readonly name: string;
+  readonly before: ReadonlySet<string>;
+}
+
 interface Entry {
   readonly name: string;
   /** Whether the host's list shows what was asked for. */
@@ -60,6 +66,8 @@ interface Entry {
   lost?: boolean;
   /** The connection and the start of Lever that told of a wait. */
   told?: string;
+  /** The snapshot this was asked under. */
+  snapshot?: number;
 }
 
 /** The host's exact words. It never says how the wait ended. */
@@ -109,10 +117,16 @@ function folderOf(request: AddProject) {
 export class ProjectChanges {
   private entries = new Map<string, Entry>();
   private adding?: Adding;
-  /** An addition that nobody knows the end of: its folder, and the projects there were before it. */
-  private unknown?: { readonly name: string; readonly before: ReadonlySet<string> };
-  /** The snapshot the news came with, and whether the list has shown it. The list can trail an answer. */
-  private told = { snapshot: 0, seen: false };
+  /** An addition that nobody knows the end of. */
+  private unknown?: Addition;
+  /**
+   * The snapshot the news came with, and whether the list has shown it. The list can trail an answer.
+   * With a `guess` only the list told of a new project, and another one of that name can still come.
+   */
+  private told: { snapshot: number; seen: boolean; guess?: Addition } = {
+    snapshot: 0,
+    seen: false,
+  };
   private listeners = new Set<() => void>();
   private state: ProjectsState = { standings: new Map() };
 
@@ -197,6 +211,7 @@ export class ProjectChanges {
     this.adding = adding;
     this.publish();
     let project: string | undefined;
+    let guess: Addition | undefined;
     try {
       const reply = await this.machine.request(request);
       if (reply.type !== "project_saved") throw new Error("Unexpected reply.");
@@ -207,7 +222,8 @@ export class ProjectChanges {
       if (refusal !== undefined) return failed(refusal);
       // Without an answer the list alone can tell.
       await this.machine.refresh();
-      project = this.appeared(name, before)?.id;
+      guess = { name, before };
+      project = this.appeared(guess)?.id;
     }
     if (this.adding !== adding) return false;
     if (!project) {
@@ -216,7 +232,7 @@ export class ProjectChanges {
     }
     this.adding = undefined;
     const listed = find(this.machine.getState(), project)?.name ?? name;
-    this.say({ type: before.has(project) ? "known" : "added", project, name: listed });
+    this.say({ type: before.has(project) ? "known" : "added", project, name: listed }, guess);
     return true;
   }
 
@@ -245,6 +261,7 @@ export class ProjectChanges {
     if (status !== undefined && status !== "failed") return false;
     const state = this.machine.getState();
     entry.open = !entry.wanted(find(state, id));
+    entry.snapshot = state.snapshotVersion;
     this.entries.set(id, entry);
     this.state = { ...this.state, news: undefined };
     if (state.sync !== "live") {
@@ -273,6 +290,9 @@ export class ProjectChanges {
         return this.settle();
       }
       if (refusal !== undefined) {
+        // A list that never showed anything else can be an old one.
+        if (!entry.open) await this.machine.refresh();
+        if (this.entries.get(id) !== entry) return;
         const now = this.machine.getState();
         // Such as by another device, just before. Then nothing is left to do or to say.
         if (now.sync === "live" && entry.wanted(find(now, id))) return this.end(id);
@@ -290,9 +310,11 @@ export class ProjectChanges {
     if (this.entries.get(id) === entry) this.done(id, entry);
   }
 
-  private done(id: string, { news, name }: Entry) {
+  private done(id: string, { news, name, snapshot }: Entry) {
     this.entries.delete(id);
-    if (news) this.say({ type: news, project: id, name });
+    // Somebody can have restored it and archived it anew between two snapshots.
+    const others = news === "archived" && this.machine.getState().snapshotVersion !== snapshot;
+    if (news && !others) this.say({ type: news, project: id, name });
     else this.publish();
   }
 
@@ -306,9 +328,9 @@ export class ProjectChanges {
     this.publish();
   }
 
-  private say(news: ProjectNews) {
+  private say(news: ProjectNews, guess?: Addition) {
     this.state = { ...this.state, news };
-    this.told = { snapshot: this.machine.getState().snapshotVersion, seen: false };
+    this.told = { snapshot: this.machine.getState().snapshotVersion, seen: false, guess };
     this.publish();
   }
 
@@ -321,7 +343,7 @@ export class ProjectChanges {
   }
 
   /** Lever allows equal names, so of two new ones nobody can tell which was asked for here. */
-  private appeared(name: string, before: ReadonlySet<string>) {
+  private appeared({ name, before }: Addition) {
     const { sync, snapshot } = this.machine.getState();
     const [found, another] = snapshot.projects.filter(
       (project) => project.name === name && !before.has(project.id),
@@ -341,14 +363,22 @@ export class ProjectChanges {
       this.state = { standings: new Map() };
       return this.publish();
     }
-    if (unknown && this.appeared(unknown.name, unknown.before)) this.forgetAdding();
+    if (unknown && this.appeared(unknown)) this.forgetAdding();
     for (const [id, entry] of entries) this.follow(id, entry, now);
     this.followNews(now);
   }
 
-  /** An archiving that was undone, or done anew by somebody else, is not this app's to undo. */
+  /**
+   * An archiving that was undone, or done anew by somebody else, is not this app's to undo. A new
+   * project that only the list told of stops being this app's once there are two of its name.
+   */
   private followNews(now: MachineState) {
     const { news } = this.state;
+    const { guess } = this.told;
+    if (news?.type === "added" && guess && now.sync === "live") {
+      if (this.appeared(guess)?.id !== news.project) this.forgetNews();
+      return;
+    }
     if (news?.type !== "archived") return;
     const stands = find(now, news.project)?.details?.archived === true;
     const { snapshot, seen } = this.told;
