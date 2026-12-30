@@ -7,7 +7,7 @@ export type LineCounts = { readonly added: number; readonly deleted: number };
 
 const MINUS = "\u2212";
 
-export function spokenCounts({ added, deleted }: LineCounts) {
+function spokenCounts({ added, deleted }: LineCounts) {
   return `${added} added, ${deleted} deleted`;
 }
 

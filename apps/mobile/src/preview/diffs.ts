@@ -2,7 +2,7 @@ import type { ChangedFile, FileDiff } from "@crowbar/contracts";
 
 type SampleFile = ChangedFile & {
   readonly diff: string | "binary" | "unavailable";
-  readonly truncated?: true;
+  readonly truncated?: boolean;
 };
 
 const PAGE = 32 * 1024;

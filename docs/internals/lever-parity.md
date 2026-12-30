@@ -24,7 +24,8 @@ This describes where Wave 1 ends up, not what is built today.
 ### Conversation and docked inline composer
 
 - Full-bleed calm transcript: subtle quiet surface for user turns, borderless prose for Agent responses, clear Markdown rendering (headings, code blocks, lists, inline code).
-- Compact **disclosure rows** for work items, reasoning, subagent groups, and changed-file summaries. Tapping expands compact inline details or opens an inspector sheet (or trailing column on Expanded widths) for long paged output (`read_text`) and changed file lists (`turn_changes`).
+- Compact **disclosure rows** for work items, reasoning, subagent groups, and changed-file summaries. Tapping expands compact inline details or opens an inspector sheet (or trailing column on Expanded widths) for long paged output (`read_text`) and changed files.
+- **Changed files open their diffs** where the host has the `diffs` feature: every file of the turn in one list, with sticky headers, the desktop's word marks, and syntax colors the desktop doesn't have. Lines always wrap, as on the desktop. `turn_changes` carries no line counts and doesn't say which files are binary, so those appear as each diff is read, and a total that can't be exact says **At least**. Lever keeps 64 KB of a file and 256 KB of a turn, and the app says where a diff was cut. There is no more context to expand, and no diff of a running turn or an archived thread.
 - Inline thumbnails for generated/attached turn images (`read_image`) opening a zoomable full-screen viewer.
 - **Docked inline composer** anchored above the keyboard (like desktop Lever and T3 Code), as a native Liquid Glass capsule that morphs between its resting and editing forms without losing the draft, selection, or focus:
   - Auto-growing multiline input with iOS dictation support and preserved per-thread drafts across navigation, rotation, and reconnects.
@@ -59,7 +60,6 @@ These gaps are what Wave 2 waits on, not a ceiling on the app. The pinned `v1` p
 1. **Composer attachments:** Uploading images or files from the phone into a new message or steer.
 2. **Queued-message editing:** Changing the text of a message that waits. It can only be taken back, which discards it with its attachments, as on the desktop.
 3. **Per-subagent stop:** A harness’s own subagent has no stop, on the desktop either. Only its background commands can be stopped one at a time. Never label a control as if it stopped the subagent.
-4. **Full file diff hunks:** Inspecting line-by-line diffs (`v1` `turn_changes` returns changed paths, change kinds, and summary counts only).
 5. **Server-side thread search and pinned threads:** Searching across full thread history on the host or pinning threads.
 6. **What a turn's images are:** `images` is a list of ids. It doesn't say which were generated, viewed, or attached, or give names and sizes, so mobile sizes them by count alone (one large preview, or a strip) and reserves fixed space.
 7. **Failed state of idle threads:** `v1` threads carry no failed state, and a restarted host sends no turns for idle threads, so **Failed** disappears after a host restart until the thread's turns are read again. Never fill it in from saved offline turns, which can predate a later success.

@@ -21,6 +21,7 @@ import {
   parseAuditEnvelope,
   parseSnapshotEnvelope,
   parseTextSize,
+  previewMarkerId,
   renderDiffReport,
   renderMarkdownReport,
   wasCaptured,
@@ -40,8 +41,19 @@ const SHEETS: Record<string, Sheet> = {
   model: { title: "Model and access", shows: "Codex, in use" },
   activity: { title: "Activity", shows: "Queued messages" },
 };
+type Steps = {
+  readonly press: readonly RegExp[];
+  readonly until: string;
+  /** What they open is this sheet where a column has no room. */
+  readonly sheet?: Sheet;
+};
 /** What a link can't do. The scene has to be up before these and still be up after them. */
-const STEPS: Record<string, { readonly press: readonly RegExp[]; readonly until: string }> = {
+const STEPS: Record<string, Steps> = {
+  changes: {
+    press: [/^8 changed files/, /^Open in inspector$/],
+    until: "Close inspector",
+    sheet: { title: "8 changed files", control: "Close inspector" },
+  },
   commands: { press: [/^Reply$/], until: "/compact" },
 };
 const ORIENTATIONS: Record<string, string> = { portrait: "portrait", landscape: "landscape-left" };
@@ -180,6 +192,7 @@ async function captureScene(input: {
       assertPreviewSceneLoaded(takeSnapshot(bin, forwarded), scene, theme, true);
       for (const label of steps.press) pressLabel(bin, forwarded, label);
       runAgentDevice(bin, ["wait", "text", steps.until, "10000"], forwarded);
+      runAgentDevice(bin, ["wait", "stable", "400", "10000"], forwarded);
     }
     return await captureScreen({
       bin,
@@ -187,7 +200,9 @@ async function captureScene(input: {
       screen,
       outDir,
       expect(snapshot) {
-        if (sheet) assertPreviewSheetLoaded(snapshot, sheet);
+        const marker = previewMarkerId(scene, theme, true);
+        const covering = snapshot.nodes.some((n) => n.identifier === marker) ? null : steps?.sheet;
+        if (sheet ?? covering) assertPreviewSheetLoaded(snapshot, (sheet ?? covering)!);
         else assertPreviewSceneLoaded(snapshot, scene, theme, true);
         if (steps) assertShows(snapshot, steps.until);
         if (scene === "reconnecting") assertConnecting(snapshot);

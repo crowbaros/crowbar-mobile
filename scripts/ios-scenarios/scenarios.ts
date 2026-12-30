@@ -18,6 +18,7 @@ export type ScenarioDriver = {
   ) => void;
   readonly snapshot: () => Snapshot;
   readonly press: (ref: string, options?: { readonly settle?: boolean }) => void;
+  readonly longPress: (ref: string) => void;
   readonly fill: (ref: string, text: string) => void;
   readonly scroll: (direction: "up" | "down" | "top" | "bottom", amount?: number) => void;
   readonly scrollTo: (selector: string) => void;
@@ -286,6 +287,9 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
     },
     press(ref, { settle = true } = {}) {
       run(["press", ref.startsWith("@") ? ref : `@${ref}`, ...(settle ? ["--settle"] : [])]);
+    },
+    longPress(ref) {
+      run(["longpress", ref.startsWith("@") ? ref : `@${ref}`, "800", "--settle"]);
     },
     fill(ref, text) {
       run(["fill", ref.startsWith("@") ? ref : `@${ref}`, text, "--settle"]);
@@ -704,6 +708,43 @@ export const scenarios: readonly Scenario[] = [
       const toggled = snapshotInPreview(driver, "catalog", "light");
       assertCleanLayout(toggled, "catalog-toggled-dark");
       assertSelected(toggled, /^(?:✓\s*)?Dark$/, "catalog-toggled-dark");
+    },
+  },
+  {
+    id: "changes-review",
+    summary: "Open a file's diff, go to another, load one that failed, filter, and copy a diff",
+    run(driver) {
+      for (const theme of ["light", "dark"] as const) {
+        const closed = openAndVerifyPreview(driver, "changes", theme, "8 changed files");
+        driver.press(findRef(closed, /^8 changed files/));
+        const listed = snapshotInPreview(driver, "changes", theme);
+        driver.press(findRef(listed, /^Board\.tsx, Modified, 6 added, 4 deleted/));
+        driver.waitForSelector('label="Close inspector"', 10_000);
+        const opened = driver.snapshot();
+        assertCleanLayout(opened, "review-opened");
+        assertTextPresent(opened, /^Board\.tsx, Modified/, "review-opened");
+        assertTextPresent(opened, /^Added, line \d+, const visibleRows = 8;$/, "review-opened");
+
+        driver.press(findRef(opened, /^Go to file$/));
+        driver.press(findRef(driver.snapshot(), /^fares\.ts/));
+        driver.waitForText("Could not load this diff.", 10_000);
+        driver.press(findRef(driver.snapshot(), /^Try again$/));
+        driver.waitForAbsent('label="Try again"', 10_000);
+        assertTextPresent(driver.snapshot(), /^Added, line 13, /, "review-retried");
+
+        driver.press(findRef(driver.snapshot(), /^Changes options$/));
+        driver.press(findRef(driver.snapshot(), /^Deleted \(1\)$/));
+        driver.waitForText("Deleted files only, 1 of 8", 10_000);
+        const filtered = driver.snapshot();
+        assertCleanLayout(filtered, "review-filtered");
+        assertTextAbsent(filtered, /^fares\.ts/, "review-filtered");
+        driver.longPress(findRef(filtered, /^clock\.js, Deleted/));
+        driver.waitForText("Copy diff", 10_000);
+        driver.press(findRef(driver.snapshot(), /^Copy diff$/));
+        const copied = driver.clipboard();
+        if (!copied.includes("@@ -1,6 +0,0 @@") || !copied.includes("-module.exports = { pad };"))
+          throw new Error(`Expected the whole diff on the clipboard, got "${copied}"`);
+      }
     },
   },
   {
