@@ -16,12 +16,13 @@ public final class CrowbarAttachmentsModule: Module {
     AsyncFunction("choose") { (source: String, limit: Int, promise: Promise) in
       MainActor.assumeIsolated {
         guard let presenter = self.appContext?.utilities?.currentViewController() else {
-          return promise.resolve(nil)
+          return promise.reject("unavailable", "There is nothing to present from.")
         }
         self.picker.choose(source, limit: limit, from: presenter) { result in
           switch result {
           case .success(let batch): promise.resolve(batch)
-          case .failure: promise.reject("camera_denied", "Camera access is off.")
+          case .failure(.cameraDenied): promise.reject("camera_denied", "Camera access is off.")
+          case .failure(.unavailable): promise.reject("unavailable", "It could not be presented.")
           }
         }
       }

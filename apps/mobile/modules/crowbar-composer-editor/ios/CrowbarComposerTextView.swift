@@ -48,7 +48,8 @@ final class CrowbarComposerTextView: UITextView {
 
   override func paste(_ sender: Any?) {
     guard pastesImages else { return super.paste(sender) }
-    onImages?(UIPasteboard.general.itemProviders.filter(Self.isImage).map(ArrivingImage.init))
+    let images = UIPasteboard.general.itemProviders.filter(Self.isImage)
+    if !images.isEmpty { onImages?(images.map(ArrivingImage.init)) }
   }
 
   private static func isImage(_ provider: NSItemProvider) -> Bool {

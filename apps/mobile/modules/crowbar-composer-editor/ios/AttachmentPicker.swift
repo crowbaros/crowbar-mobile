@@ -7,27 +7,39 @@ import UniformTypeIdentifiers
 /// a photo can include a download from iCloud.
 @MainActor
 final class AttachmentPicker: NSObject {
-  struct CameraDenied: Error {}
+  enum Problem: Error { case cameraDenied, unavailable }
 
-  private var settle: ((String?) -> Void)?
+  private var settle: ((Result<String?, Problem>) -> Void)?
+  /// What is on screen. The app can also dismiss it itself, and UIKit tells nobody about that.
+  private weak var picker: UIViewController?
+  private var asking = false
 
   func choose(
     _ source: String, limit: Int, from presenter: UIViewController,
-    then settle: @escaping (Result<String?, Error>) -> Void
+    then settle: @escaping (Result<String?, Problem>) -> Void
   ) {
-    finish(nil)
+    if self.settle != nil {
+      guard !asking, picker?.presentingViewController == nil else { return settle(.success(nil)) }
+      finish(nil)
+    }
+    self.settle = settle
     switch source {
     case "camera":
+      // UIKit throws where there is none.
+      guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+        return end(.failure(.unavailable))
+      }
+      asking = true
       Task {
         // Without access UIKit shows a black camera and doesn't say why.
-        guard await AVCaptureDevice.requestAccess(for: .video) else {
-          return settle(.failure(CameraDenied()))
-        }
+        let allowed = await AVCaptureDevice.requestAccess(for: .video)
+        asking = false
+        guard allowed else { return end(.failure(.cameraDenied)) }
         let picker = UIImagePickerController()
         picker.sourceType = .camera
         picker.mediaTypes = [UTType.image.identifier]
         picker.delegate = self
-        present(picker, from: presenter, then: settle)
+        present(picker, from: presenter)
       }
     case "photos":
       // Without a photo library it needs no permission, because the picker runs in its own process.
@@ -38,29 +50,33 @@ final class AttachmentPicker: NSObject {
       configuration.preferredAssetRepresentationMode = .current
       let picker = PHPickerViewController(configuration: configuration)
       picker.delegate = self
-      present(picker, from: presenter, then: settle)
+      present(picker, from: presenter)
     default:
       let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: true)
       picker.allowsMultipleSelection = limit > 1
       picker.delegate = self
-      present(picker, from: presenter, then: settle)
+      present(picker, from: presenter)
     }
   }
 
-  private func present(
-    _ picker: UIViewController, from presenter: UIViewController,
-    then settle: @escaping (Result<String?, Error>) -> Void
-  ) {
-    self.settle = { settle(.success($0)) }
+  private func present(_ picker: UIViewController, from presenter: UIViewController) {
+    self.picker = picker
+    // UIKit only logs that it can't, such as while something else is on its way out.
+    guard presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil else {
+      return end(.failure(.unavailable))
+    }
     presenter.present(picker, animated: true)
+    guard picker.presentingViewController != nil else { return end(.failure(.unavailable)) }
     // A picker that is swiped away must not leave the app waiting.
     picker.presentationController?.delegate = self
   }
 
-  private func finish(_ batch: String?) {
+  private func finish(_ batch: String?) { end(.success(batch)) }
+
+  private func end(_ result: Result<String?, Problem>) {
     let settle = settle
     self.settle = nil
-    settle?(batch)
+    settle?(result)
   }
 }
 
