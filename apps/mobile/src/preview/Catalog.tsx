@@ -189,7 +189,15 @@ function openSampleFiles(): ReviewFile[] {
   if (!canReviewDiffs) return [];
   const files = (sampleDiffs.changes ?? []).map(({ path, kind, diff }, index): ReviewFile => {
     const { icon, label, tone } = changeKinds[kind];
-    const file = { key: String(index), path, icon, kind: label, tone, folded: index > 3 };
+    const file = {
+      key: String(index),
+      path,
+      icon,
+      kind: label,
+      tone,
+      partial: false,
+      folded: index > 3,
+    };
     if (diff === "binary" || diff === "unavailable" || !diff)
       return { ...file, note: "Connect to load this diff." };
     const { document } = diffDocuments.open(path, diff);

@@ -85,17 +85,15 @@ export function Review({
         files={shown.map(({ path, kind, file, state }): ReviewFile => {
           const { label, icon, tone } = changeKinds[kind];
           const note = diffNote(state, { live, archived });
-          const document =
-            state.status === "ready" && state.diff.type === "text"
-              ? state.diff.document
-              : undefined;
+          const text = state.status === "ready" && state.diff.type === "text" ? state.diff : null;
           return {
             key: String(file),
             path,
             icon,
             kind: label,
             tone,
-            document,
+            document: text?.document,
+            partial: text?.truncated ?? false,
             counts: diffCounts(state),
             note: note?.text,
             action: note?.retry ? "Try again" : undefined,

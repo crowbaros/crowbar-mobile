@@ -59,6 +59,8 @@ export type ReviewFile = {
   readonly kind: string;
   readonly tone: "added" | "muted" | "danger";
   readonly document?: DiffDocument;
+  /** The document is only the start of the diff. */
+  readonly partial: boolean;
   readonly counts?: LineCounts | string;
   readonly note?: string;
   /** A button below the note. */
@@ -163,8 +165,10 @@ export function ReviewDiff({
         if (file) void copy(file.path);
       }}
       onCopyDiff={({ nativeEvent }) => {
-        const content = find(nativeEvent.key)?.document?.content;
-        if (content) void copy(content.source);
+        const file = find(nativeEvent.key);
+        const content = file?.document?.content;
+        if (content)
+          void copy(content.source, file.partial ? "Copied the partial diff" : undefined);
       }}
     />
   );
