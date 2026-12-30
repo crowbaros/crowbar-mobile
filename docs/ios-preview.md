@@ -32,6 +32,7 @@ Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-d
 | `timeline`, `compacting`                        | Compactions, declined work, a turn from another day and a suggested message, and a clock that began before the app connected |
 | `thread-marks`                                  | A list with a title being written, finished threads and two harnesses of one kind                                            |
 | `changes`, `changes-long`                       | Diffs of every kind, one that fails once, and as many changed lines as the host keeps for a turn                             |
+| `failure`, `failure-read-only`, `interrupted`   | Failure cards with every button, with none, and a question that only the host knows                                          |
 | `busy`                                          | A long answer to read back in, with thoughts, a subagent, a steer and queued messages                                        |
 | `background`, `activity`, `background-held`     | Stopping a background command, one that won’t stop, taking back a message, a held queue                                      |
 | `full-access`                                   | A thread that runs commands without asking                                                                                   |
