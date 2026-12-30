@@ -115,9 +115,11 @@ export const harnesses: readonly Instance[] = [
 /** A second harness of the same kind. Only one scene has it, as it changes how every Codex row reads. */
 export const workCodex: Instance = { ...harnesses[0]!, id: "codex-work", name: "Codex Work" };
 
+const everyHarness = [...harnesses, workCodex];
+
 /** What a thread says of its harness. */
 export function harnessDetails(instance: string | null) {
-  const found = [...harnesses, workCodex].find(({ id }) => id === instance);
+  const found = everyHarness.find(({ id }) => id === instance);
   return { harness: found?.name ?? null, mark: found?.mark ?? null };
 }
 
@@ -126,7 +128,7 @@ export const chooseAccess = "choose-access";
 
 /** The mode and effort that Lever leaves a thread with after it moves to another model. */
 export function afterMove(from: Thread, instance: string, model: string) {
-  const target = harnesses.find((h) => h.id === instance);
+  const target = everyHarness.find((h) => h.id === instance);
   const efforts = target?.models.find((m) => m.id === model)?.efforts;
   return {
     mode: modeAfterMove(from, target),
