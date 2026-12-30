@@ -127,7 +127,7 @@ function QuoteWhole({
   readonly mode: "Light" | "Dark";
   readonly readWhole: ReturnType<typeof useWholeText>;
 }) {
-  const loading = useSyncExternalStore(reader.subscribe, () => reader.reading() === turn.turn);
+  const reading = useSyncExternalStore(reader.subscribe, reader.reading);
 
   function run() {
     const { text } = source;
@@ -152,7 +152,8 @@ function QuoteWhole({
   return (
     <QuoteButton
       label={words ? `Quote answer, ${words}` : "Quote answer"}
-      loading={loading}
+      loading={reading === turn.turn}
+      disabled={reading !== undefined}
       onPress={run}
     />
   );
