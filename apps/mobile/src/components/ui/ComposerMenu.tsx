@@ -102,6 +102,22 @@ export function ComposerMenu({
     else reveal(highlighted);
   }, [toTop, reveal, highlighted, first]);
 
+  const line = note ? (
+    <View
+      accessible
+      style={[
+        menuStyles.note,
+        items.length > 0 && {
+          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopColor: theme.glass.edge,
+        },
+      ]}
+    >
+      {busy ? <ActivityIndicator size="small" color={color} /> : null}
+      <Text style={[menuStyles.detail, menuStyles.noteText, { color }]}>{note}</Text>
+    </View>
+  ) : null;
+
   return (
     <View
       pointerEvents="box-none"
@@ -154,23 +170,12 @@ export function ComposerMenu({
                   ) : null}
                 </Pressable>
               ))}
+              {/* It scrolls with them, or in tight room it would leave them none. */}
+              {line}
             </ScrollView>
-          ) : null}
-          {note ? (
-            <View
-              accessible
-              style={[
-                menuStyles.note,
-                items.length > 0 && {
-                  borderTopWidth: StyleSheet.hairlineWidth,
-                  borderTopColor: theme.glass.edge,
-                },
-              ]}
-            >
-              {busy ? <ActivityIndicator size="small" color={color} /> : null}
-              <Text style={[menuStyles.detail, menuStyles.noteText, { color }]}>{note}</Text>
-            </View>
-          ) : null}
+          ) : (
+            line
+          )}
         </View>
       </GlassSurface>
     </View>
