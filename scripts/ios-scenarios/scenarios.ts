@@ -1361,6 +1361,8 @@ export const scenarios: readonly Scenario[] = [
         const written = snapshotInPreview(driver, "failure", theme);
         assertEditableValue(written, /./, /^Continue from where you stopped\./, "failure-continue");
         assertTextAbsent(written, /^Working$/, "failure-continue-sends-nothing");
+        // The draft makes the composer taller, which moves the message above a small screen.
+        driver.scroll("top");
         // The message's own menu asks the same. With a draft there, only Retry and Cancel are left.
         chooseFrom(driver, /^More for message, Add both lines/, /^Retry$/);
         driver.waitForText("Retry this message?", 10_000);
