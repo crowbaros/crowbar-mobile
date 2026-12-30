@@ -43,6 +43,9 @@ export async function desk(t: TestContext, ids: readonly string[]) {
   let pending: Pending[] = [];
   let sequence = 0;
   let revoked = false;
+  let restarts = 0;
+  /** Nothing comes through the socket any more, and nobody has noticed yet. */
+  let silent = false;
   let socket: {
     onopen?: () => void;
     onclose?: () => void;
@@ -63,8 +66,17 @@ export async function desk(t: TestContext, ids: readonly string[]) {
     const history = { turns: 3, closing, fork_of: null };
     return { ...listed, id, title: id, working, history, ...(project && { project }) };
   }
-  const cursor = () => ({ epoch: "b".repeat(32), sequence: String(sequence) });
-  const receive = (frame: object) => socket.onmessage?.({ data: JSON.stringify(frame) });
+  const cursor = () => ({
+    epoch: restarts.toString(16).padStart(32, "b"),
+    sequence: String(sequence),
+  });
+  const receive = (frame: object) => {
+    if (!silent) socket.onmessage?.({ data: JSON.stringify(frame) });
+  };
+  function resync() {
+    const snapshot = { projects, threads: [...threads.values()], turns: [] };
+    receive({ type: "resync", cursor: cursor(), snapshot });
+  }
   const auth = {
     pair: async () => registration,
     forget: async () => {},
@@ -89,10 +101,7 @@ export async function desk(t: TestContext, ids: readonly string[]) {
     socket: async () => {
       socket = {
         // Always afresh, as from a host that no longer has what this client missed.
-        send() {
-          const snapshot = { projects, threads: [...threads.values()], turns: [] };
-          receive({ type: "resync", cursor: cursor(), snapshot });
-        },
+        send: resync,
         close() {},
       };
       return socket as unknown as WebSocket;
@@ -105,6 +114,7 @@ export async function desk(t: TestContext, ids: readonly string[]) {
   });
 
   async function connect() {
+    silent = false;
     machine.start();
     machine.reconnect();
     await flush();
@@ -133,10 +143,24 @@ export async function desk(t: TestContext, ids: readonly string[]) {
       await flush();
     },
     projects: () => projects,
+    /** The change is made, and only the event of it is still on its way. */
+    setProjects(next: readonly Project[]) {
+      projects = next;
+    },
     listProjects(next: readonly Project[]) {
       projects = next;
       send({ type: "projects", projects });
     },
+    goSilent() {
+      silent = true;
+    },
+    /** Lever starts anew, while the socket stays open. */
+    restart() {
+      restarts++;
+      sequence = 0;
+      resync();
+    },
+    restarts: () => restarts,
     list(id: string, shown?: Shown) {
       threads.set(id, entry(id, shown));
       publish([threads.get(id)!], []);

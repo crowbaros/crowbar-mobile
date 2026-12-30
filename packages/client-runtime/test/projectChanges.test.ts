@@ -77,8 +77,31 @@ async function run(t: TestContext, seed: number) {
   const seen = new Set<object>();
   const reviews: ArchiveReview[] = [];
   const revisions = new Set<string>();
+  /** What was last asked of each project, if the list didn't show it already. */
+  const wanted = new Map<string, (listed?: Project) => boolean>();
+  /** The start of Lever that said a project waits. */
+  const waits = new Map<string, number>();
   let confirmed = 0;
   let revision = 0;
+  const truth = (id: string) => host.projects().find((item) => item.id === id);
+  const listed = (id: string) => machine.getState().snapshot.projects.find((p) => p.id === id);
+  let heard: ProjectNews | undefined;
+  changes.subscribe(() => {
+    const { news } = changes.get();
+    if (!news || news === heard) return;
+    heard = news;
+    const { archived } = truth(news.project)?.details ?? {};
+    const real = { archived: true, restored: false, removed: undefined }[news.type as "removed"];
+    assert.equal(archived, real, `Said ${news.type}, which is not so. ${at()}`);
+  });
+  function want(id: string, wants: (listed?: Project) => boolean) {
+    confirmed++;
+    const status = changes.get().standings.get(id)?.status;
+    if (status !== undefined && status !== "failed") return;
+    if (wants(listed(id))) wanted.delete(id);
+    else wanted.set(id, wants);
+  }
+  const archived = (item?: Project) => item?.details?.archived === true;
 
   const some = () => ids[pick(ids.length)]!;
   const next = () => {
@@ -87,6 +110,8 @@ async function run(t: TestContext, seed: number) {
   };
   const reply = (item: NonNullable<ReturnType<typeof next>>): Reply => {
     const { request } = item;
+    if ("project" in request && !truth(request.project ?? ""))
+      return refused("This project is no longer in the list.");
     if (request.type === "preview_project_archive") {
       const cursor = machine.getState().cursor!;
       return { type: "archive_preview", cursor, revision: `r${++revision}`, scope: nothing };
@@ -97,25 +122,29 @@ async function run(t: TestContext, seed: number) {
   };
   const actions: Record<string, () => unknown> = {
     pin: () => {
-      confirmed++;
-      void changes.change(some(), { type: "update", pinned: pick(2) === 0 });
+      const [id, pinned] = [some(), pick(2) === 0];
+      want(id, (item) => item?.details?.pinned === pinned);
+      void changes.change(id, { type: "update", pinned });
     },
     restore: () => {
-      confirmed++;
-      void changes.change(some(), { type: "restore" });
+      const id = some();
+      want(id, (item) => item?.details?.archived === false);
+      void changes.change(id, { type: "restore" });
     },
     remove: () => {
-      confirmed++;
-      void changes.change(some(), { type: "remove" });
+      const id = some();
+      want(id, (item) => !item);
+      void changes.change(id, { type: "remove" });
     },
     review: () => {
-      confirmed++;
-      void changes.review(some()).then((review) => review && reviews.push(review));
+      const id = some();
+      want(id, archived);
+      void changes.review(id).then((review) => review && reviews.push(review));
     },
     archive: () => {
       const review = reviews.splice(pick(reviews.length || 1), 1)[0];
       if (!review) return;
-      confirmed++;
+      want(review.project, archived);
       revisions.add(review.revision);
       void changes.archive(review);
     },
@@ -128,9 +157,19 @@ async function run(t: TestContext, seed: number) {
     },
     "answer, then do": async () => {
       const item = next();
-      item?.settle(reply(item));
+      if (!item) return;
+      host.setProjects(apply(host.projects(), item));
+      item.settle(reply(item));
       await flush();
-      if (item) host.listProjects(apply(host.projects(), item));
+      host.listProjects(host.projects());
+    },
+    "do elsewhere, then refuse, then tell": async () => {
+      const item = next();
+      if (!item) return;
+      host.setProjects(apply(host.projects(), item));
+      item.settle(refused("This project changed. Review it again before archiving."));
+      await flush();
+      host.listProjects(host.projects());
     },
     lose: () => {
       const item = next();
@@ -141,8 +180,12 @@ async function run(t: TestContext, seed: number) {
     forbid: () => next()?.settle(new AuthError(403)),
     wait: () => {
       const item = next();
-      if (item?.request.type === "archive_project") item.settle(WAITING);
+      if (item?.request.type !== "archive_project") return;
+      waits.set(item.request.project, host.restarts());
+      item.settle(WAITING);
     },
+    restart: host.restart,
+    "go silent": host.goSilent,
     "change elsewhere": () =>
       host.listProjects(
         apply(host.projects(), {
@@ -170,7 +213,7 @@ async function run(t: TestContext, seed: number) {
     assert.ok(seen.size <= confirmed, `Asked again by itself. ${at()}`);
     assert.ok(said.length <= confirmed, `Said twice. ${at()}`);
   }
-  for (let step = 0; step < 25; step++) {
+  for (let step = 0; step < 30; step++) {
     const name = names[pick(names.length)]!;
     steps.push(name);
     await actions[name]!();
@@ -186,6 +229,9 @@ async function run(t: TestContext, seed: number) {
   check();
   for (const [id, { status }] of changes.get().standings) {
     assert.ok(status === "failed" || status === "waiting", `${id} is ${status}. ${at()}`);
+    if (status === "failed")
+      assert.ok(!wanted.get(id)?.(truth(id)), `${id} is as asked, and still failed. ${at()}`);
+    else assert.equal(waits.get(id), host.restarts(), `Nobody waits for ${id}. ${at()}`);
     assert.ok(
       host.projects().some((item) => item.id === id),
       `${id} is gone and still followed. ${at()}`,
@@ -242,8 +288,8 @@ test("an undo that beats the archived list waits for the host, not for the old l
   );
 });
 
-test("a wait for windows ends with the archiving, on a new connection, or when it is dismissed", async (t) => {
-  for (const end of ["archived", "connected anew", "dismissed"]) {
+test("a wait for windows ends with the archiving, on a new connection, after a restart, or when it is dismissed", async (t) => {
+  for (const end of ["archived", "connected anew", "restarted", "dismissed"]) {
     const { host, changes, said } = await setup(t, ["a"]);
     const asked = changes.archive({ project: "a", name: "a", revision: "r", scope: nothing });
     const [item] = host.pending();
@@ -255,7 +301,8 @@ test("a wait for windows ends with the archiving, on a new connection, or when i
     if (end === "connected anew") {
       host.drop();
       await host.connect();
-    } else if (end === "archived") host.listProjects(apply(host.projects(), item!));
+    } else if (end === "restarted") host.restart();
+    else if (end === "archived") host.listProjects(apply(host.projects(), item!));
     else changes.forget("a");
     assert.equal(changes.get().standings.size, 0, end);
     assert.equal(said.length, end === "archived" ? 1 : 0, end);

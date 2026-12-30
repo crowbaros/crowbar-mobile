@@ -58,8 +58,8 @@ interface Entry {
   open?: boolean;
   /** Nobody knows whether this was done. */
   lost?: boolean;
-  /** The connection on which Lever said that it waits. */
-  connection?: number;
+  /** The connection and the start of Lever that told of a wait. */
+  told?: string;
 }
 
 /** The host's exact words. It never says how the wait ended. */
@@ -72,6 +72,10 @@ const NEWS = { update: undefined, restore: "restored", remove: "removed" } as co
 
 function find({ snapshot }: MachineState, id: string) {
   return snapshot.projects.find((project) => project.id === id);
+}
+
+function teller({ liveGeneration, cursor }: MachineState) {
+  return `${liveGeneration} ${cursor?.epoch}`;
 }
 
 function wantedBy(change: ProjectChange): Entry["wanted"] {
@@ -260,14 +264,16 @@ export class ProjectChanges {
       const refusal = refusalOf(error);
       if (review && refusal === WAITING) {
         entry.standing = { status: "waiting" };
-        entry.connection = this.machine.getState().liveGeneration;
+        entry.told = teller(this.machine.getState());
         this.publish();
         return this.settle();
       }
       if (refusal !== undefined) return this.fail(entry, refusal, review);
       await this.machine.refresh();
       if (this.entries.get(id) !== entry) return;
-      if (!entry.wanted(find(this.machine.getState(), id))) {
+      // It also returns without a connection, and then the list is an old one.
+      const now = this.machine.getState();
+      if (now.sync !== "live" || !entry.wanted(find(now, id))) {
         entry.lost = true;
         return this.fail(entry, NO_ANSWER, review);
       }
@@ -329,12 +335,12 @@ export class ProjectChanges {
     const project = find(now, id);
     const wanted = entry.wanted(project);
     const failed = entry.standing.status === "failed";
+    const live = now.sync === "live";
     if (!wanted) entry.open = true;
-    else if (failed && entry.lost) return this.end(id);
+    else if (failed && live && (entry.lost || entry.open)) return this.end(id);
     else if (!failed && entry.open) return this.done(id, entry);
     if (!project) return this.end(id);
-    // What Lever said on an earlier connection is over.
-    const told = entry.connection !== undefined && now.sync === "live";
-    if (told && entry.connection !== now.liveGeneration) this.end(id);
+    // Neither another connection nor Lever itself after a restart knows of the wait.
+    if (live && entry.told !== undefined && entry.told !== teller(now)) this.end(id);
   }
 }
