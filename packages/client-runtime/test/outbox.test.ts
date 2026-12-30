@@ -244,19 +244,20 @@ test("a refusal, a cancel or a lost connection keeps the whole draft, and the ne
   assert.equal(await outbox.deliver(key, target), "kept");
   assert.equal(outbox.get(key)?.status, "problem");
   intact();
-  assert.equal(begun(), 2);
+  // The cancelled one began afresh.
+  assert.equal(begun(), 3);
 
   host.during = async () => {};
   host.refuse = ({ type }) => (type === "send" ? refused("Choose access first.") : undefined);
   assert.equal(await outbox.deliver(key, target), "kept");
-  assert.equal(begun(), 2);
+  assert.equal(begun(), 3);
   intact();
 
   // The host forgets files after ten minutes.
   host.refuse = () => undefined;
   host.uploads.clear();
   assert.deepEqual(await outbox.deliver(key, target), { thread: thread.id });
-  assert.equal(begun(), 3);
+  assert.equal(begun(), 4);
   assert.deepEqual(host.messages[0]!.send.quotes, [{ text: "A passage", comment: "" }]);
   assert.equal(Buffer.compare(host.messages[0]!.files[0]!, large.data), 0);
 });
@@ -397,4 +398,43 @@ test("a message that may have arrived is warned about, also after a restart, unt
   host.refuse = () => undefined;
   assert.deepEqual(await outbox.deliver(key, target), { thread: thread.id });
   assert.equal(outbox.unconfirmed(key), false);
+});
+test("a cancelled send leaves nothing on the host, not even a file whose name was still on its way", async (t) => {
+  const { host, outbox, connect, attach } = setup(t);
+  await connect();
+  await attach(small, large);
+  for (const type of ["begin_upload", "append_upload"]) {
+    for (const at of [1, 2]) {
+      let seen = 0;
+      host.during = async (request) => {
+        if (request.type === type && ++seen === at) outbox.cancel(key);
+      };
+      assert.equal(await outbox.deliver(key, target), "kept");
+      assert.equal(outbox.get(key), undefined);
+      await flush();
+      assert.equal(host.uploads.size, 0, `${type} ${at}`);
+      assert.equal(outbox.staged(key).length, 2);
+    }
+  }
+});
+
+test("cancelling neither waits for the host nor lets what it still has stop the next send", async (t) => {
+  const { host, outbox, connect, attach } = setup(t);
+  await connect();
+  await attach(large);
+  let arrive = () => {};
+  host.before = ({ type }) =>
+    type === "cancel_upload" ? new Promise<void>((resolve) => (arrive = resolve)) : undefined;
+  host.refuse = ({ type }) =>
+    type === "begin_upload" && host.uploads.size ? refused("Too many are waiting.") : undefined;
+  host.during = async ({ type }) => {
+    if (type === "append_upload") outbox.cancel(key);
+  };
+  assert.equal(await outbox.deliver(key, target), "kept");
+  assert.equal(host.uploads.size, 1);
+  host.during = async () => {};
+  const next = outbox.deliver(key, target);
+  await flush();
+  arrive();
+  assert.deepEqual(await next, { thread: thread.id });
 });

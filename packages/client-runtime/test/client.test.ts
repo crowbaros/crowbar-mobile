@@ -1606,7 +1606,8 @@ test("a first message in flight cannot be sent twice and a lost confirmation sta
 
   sends[0]!.reject(new Error("lost"));
   assert.equal(await first, null);
-  assert.equal(reopened().getState().newThread, "unconfirmed");
+  assert.equal(reopened().getState().newThread, "idle");
+  assert.equal(reopened().outbox.unconfirmed("new"), true);
   assert.equal(reopened().getState().drafts.get("new"), "Plan a walk");
 
   const again = reopened().sendNewThread(newTarget);

@@ -59,7 +59,7 @@ export interface MachineState extends View {
   sync: "cached" | "syncing" | "live";
   drafts: ReadonlyMap<string, string>;
   unsavedDrafts: ReadonlySet<string>;
-  newThread: "idle" | "sending" | "unconfirmed";
+  newThread: "idle" | "sending";
   /** When this client saw a turn start live, keyed by thread. v1 sends no start times. */
   runStarts: ReadonlyMap<string, RunStart>;
   /** From the host's own turns only. Saved offline turns can predate a later success. */
@@ -211,7 +211,7 @@ export class MachineClient {
       ...view,
       drafts,
       unsavedDrafts: new Set<string>(),
-      newThread: drafts.has(unconfirmedKey(newThreadText)) ? "unconfirmed" : "idle",
+      newThread: "idle",
       runStarts: new Map(),
       failedThreads: failedThreads(view.snapshot),
     };
@@ -278,11 +278,7 @@ export class MachineClient {
     if (text) drafts.set(key, text);
     else drafts.delete(key);
     this.pendingDrafts.add(key);
-    const emptied =
-      this.state.newThread === "unconfirmed" &&
-      !drafts.has(newThreadText) &&
-      !drafts.has(stagedKey(newThreadText));
-    this.saveDrafts(drafts, emptied ? "idle" : this.state.newThread);
+    this.saveDrafts(drafts, this.state.newThread);
     this.outbox.edited(key);
   }
 
@@ -307,8 +303,7 @@ export class MachineClient {
     this.update({ newThread: "sending" });
     const result = await this.outbox.deliver(newThreadText, target);
     if (typeof result === "object") return result.thread;
-    const unconfirmed = this.outbox.unconfirmed(newThreadText);
-    if (!this.removed) this.update({ newThread: unconfirmed ? "unconfirmed" : "idle" });
+    if (!this.removed) this.update({ newThread: "idle" });
     return null;
   }
 

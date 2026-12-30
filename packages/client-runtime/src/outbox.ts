@@ -126,6 +126,15 @@ function refusal(taken: readonly Taken[]): string | undefined {
   ].join(" ");
 }
 
+function unlessAborted<Value>(work: Promise<Value>, signal: AbortSignal): Promise<Value> {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(new Error("Given up."));
+    if (signal.aborted) return stop();
+    signal.addEventListener("abort", stop);
+    void work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
 /** The phone could not read its own copy, such as while it is locked. */
 class ReadError extends Error {}
 
@@ -150,6 +159,8 @@ export class Outbox {
   private readonly parsed = new Map<string, { raw: string; items: readonly Staged[] }>();
   /** The host's name for each file it has, or has a part of. */
   private readonly uploads = new Map<string, string>();
+  /** Uploads the host has been told to forget and has yet to answer for. */
+  private readonly releasing = new Set<Promise<unknown>>();
   private readonly listeners = new Set<() => void>();
   private discarded = false;
   private count = 0;
@@ -277,6 +288,7 @@ export class Outbox {
     const attempt = this.attempts.get(key);
     if (!attempt) return;
     attempt.controller.abort();
+    this.release(this.staged(key));
     this.end(key, attempt);
   }
 
@@ -489,14 +501,45 @@ export class Outbox {
   private drop(files: readonly StagedFile[]) {
     const ids = files.map(({ id }) => id);
     if (ids.length) this.files.remove(this.id, ids);
-    const live = this.machine.getState().sync === "live";
-    for (const id of ids) {
+    this.release(files);
+  }
+
+  /** Until they expire, uploads count toward what this device may have on the host in all threads. */
+  private release(items: readonly Staged[]) {
+    for (const { id } of items) {
       const upload = this.uploads.get(id);
       this.uploads.delete(id);
-      // It would expire by itself, but until then it counts toward what this device may have there.
-      if (upload !== undefined && live)
-        void this.machine.request({ type: "cancel_upload", upload }).catch(() => {});
+      if (upload !== undefined) this.forget(upload);
     }
+  }
+
+  /** Nothing waits for this, and what doesn't get through expires by itself. */
+  private forget(upload: string) {
+    if (this.machine.getState().sync !== "live") return;
+    const asked = this.machine
+      .request({ type: "cancel_upload", upload })
+      .catch(() => {})
+      .finally(() => this.releasing.delete(asked));
+    this.releasing.add(asked);
+  }
+
+  /** An upload that is given up before its ID arrives is forgotten as soon as it does. */
+  private async beginUpload(
+    { kind, name, bytes }: StagedFile,
+    attempt: Attempt,
+  ): Promise<{ readonly upload: string; readonly received: number }> {
+    await this.connected(attempt);
+    const { signal } = attempt.controller;
+    const asked = this.machine.request({ type: "begin_upload", kind, name, bytes });
+    asked.then(
+      (reply) => {
+        if (signal.aborted && reply.type === "upload") this.forget(reply.upload);
+      },
+      () => {},
+    );
+    const reply = await unlessAborted(asked, signal);
+    if (reply.type !== "upload") throw new Error("Unexpected reply.");
+    return reply;
   }
 
   private async upload(
@@ -519,11 +562,12 @@ export class Outbox {
         this.uploads.delete(file.id);
       }
     }
-    const { kind, name, bytes } = file;
-    const { upload, received } = await this.ask(
-      { type: "begin_upload", kind, name, bytes },
-      attempt,
-    );
+    const { upload, received } = await this.beginUpload(file, attempt).catch(async (error) => {
+      // What was just cancelled may still take up the room this one needs.
+      if (!(error instanceof RefusedError) || !this.releasing.size) throw error;
+      await unlessAborted(Promise.all(this.releasing), attempt.controller.signal);
+      return this.beginUpload(file, attempt);
+    });
     this.uploads.set(file.id, upload);
     return this.fill(file, upload, received, attempt, progress);
   }
