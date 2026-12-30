@@ -759,6 +759,11 @@ test("another page of matches never changes the groups above it, and archived or
       ["b", ["4"]],
     ],
   );
+  assert.deepEqual(
+    groupMatches(pages, index, "elsewhere"),
+    [],
+    "a thread that has left the searched project is not shown in it",
+  );
   const more = groupMatches([...pages, [match("gone", "1"), match("a", "1")]], index);
   assert.deepEqual(more.slice(0, 2), first);
   assert.equal(new Set(more.map(({ key }) => key)).size, 3);

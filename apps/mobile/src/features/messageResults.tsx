@@ -60,7 +60,7 @@ export function useMessageResults(
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const found =
     asked && !archived && state.text === query && state.project === within ? state : undefined;
-  const groups = groupMatches(found?.pages ?? [], { threads, projects });
+  const groups = groupMatches(found?.pages ?? [], { threads, projects }, within);
   const none = groups.length === 0;
   const over = found?.status === "ready" && none && !found.more;
   const nothing = over && !threadsFound && !away;

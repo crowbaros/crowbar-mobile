@@ -306,9 +306,9 @@ export function ThreadListContent({
     }
   }
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- start each search at the top, and restore the saved offset on mount, a filter switch or a cleared search
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- start each search and each focus at the top, and restore the saved offset on mount, a filter switch, a cleared search or the end of a focus
   useLayoutEffect(() => {
-    const target = query ? 0 : getThreadListOffset(archived);
+    const target = query || within ? 0 : getThreadListOffset(archived);
     if (target <= 0) {
       pendingRestoreRef.current = null;
       listRef.current?.getScrollResponder()?.scrollTo({ y: 0, animated: false });
@@ -316,7 +316,7 @@ export function ThreadListContent({
     }
     pendingRestoreRef.current = target;
     listRef.current?.getScrollResponder()?.scrollTo({ y: target, animated: false });
-  }, [archived, query, getThreadListOffset]);
+  }, [archived, query, within, getThreadListOffset]);
 
   const canOperate = live && operate && transport !== "revoked";
   const sharedMarks = sharedHarnessMarks(threads);
@@ -465,7 +465,9 @@ export function ThreadListContent({
     : !live
       ? "No saved threads here."
       : archived
-        ? "No archived threads."
+        ? focused
+          ? `No archived threads in ${focused.name}.`
+          : "No archived threads."
         : operate
           ? "Start a thread to ask the Agent."
           : "Threads started on your machine will appear here.";
@@ -525,7 +527,7 @@ export function ThreadListContent({
             pendingRestoreRef.current = null;
           }}
           onScroll={(event) => {
-            if (pendingRestoreRef.current === null && !query) {
+            if (pendingRestoreRef.current === null && !query && !within) {
               setThreadListOffset(archived, event.nativeEvent.contentOffset.y);
             }
           }}

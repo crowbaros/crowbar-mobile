@@ -156,6 +156,14 @@ function InspectorPaneHost({
   );
 }
 
+const neverChanges = () => () => {};
+
+function isFocusOver(machine: ReturnType<typeof useSession>["machine"], focus: string | null) {
+  if (!machine || focus === null) return false;
+  const { projects } = machine.getState().snapshot;
+  return !projects.some(({ id, details }) => id === focus && details?.archived === false);
+}
+
 export function WorkspaceShell({
   machineId,
   scopeId,
@@ -271,6 +279,11 @@ export function WorkspaceShell({
 
   const threadArchivedFilter = filterState.machineId === machineId ? filterState.archived : false;
   const projectFocus = focusState.machineId === machineId ? focusState.project : null;
+  const focusOver = useSyncExternalStore(machine?.subscribe ?? neverChanges, () =>
+    isFocusOver(machine, projectFocus),
+  );
+  // For good, so that restoring the project later doesn't hide the others again.
+  if (focusOver) setFocusState({ machineId, project: null });
   const threadQuery = queryState.machineId === machineId ? queryState.query : "";
 
   function ensureInspectorScroll() {

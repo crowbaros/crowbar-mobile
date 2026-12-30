@@ -92,6 +92,8 @@ export class SampleProjects {
     ["Projects/wayfinder", "app"],
     ["Projects/field-notes", "notes"],
   ]);
+  /** The threads that were archived with their project. Others were before, and stay so. */
+  private taken = new Map<string, Thread[]>();
   private refusedArchive = false;
   private lostProject = false;
   private made = 0;
@@ -191,7 +193,10 @@ export class SampleProjects {
   private setArchived(id: string, archived: boolean) {
     const item = this.desk.data().projects.find((known) => known.id === id);
     if (!item?.details) return;
-    const threads = this.desk.data().threads.filter(({ project: of }) => of === id);
+    const own = this.desk.data().threads.filter(({ project: of }) => of === id);
+    // The one that is archived from the start took all of its threads.
+    const threads = archived ? this.own(id) : (this.taken.get(id) ?? own);
+    this.taken.set(id, threads);
     for (const each of threads) Object.assign(each, { archived, working: false, pending: [] });
     this.show(id, { details: { ...item.details, archived } });
     this.desk.publish({ type: "threads", threads, removed: [] });
