@@ -272,7 +272,12 @@ export class ProjectChanges {
         this.publish();
         return this.settle();
       }
-      if (refusal !== undefined) return this.fail(entry, refusal, review);
+      if (refusal !== undefined) {
+        const now = this.machine.getState();
+        // Such as by another device, just before. Then nothing is left to do or to say.
+        if (now.sync === "live" && entry.wanted(find(now, id))) return this.end(id);
+        return this.fail(entry, refusal, review);
+      }
       await this.machine.refresh();
       if (this.entries.get(id) !== entry) return;
       // It also returns without a connection, and then the list is an old one.

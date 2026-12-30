@@ -388,6 +388,19 @@ test("Undo of an archiving is offered only while that one stands", async (t) => 
   }
 });
 
+test("a refusal says nothing when the list already shows what was asked for", async (t) => {
+  const { host, changes } = await setup(t, ["a"]);
+  // As when another device restored it a moment ago, and an old Undo is tapped.
+  changes.change("a", { type: "restore" });
+  host.pending()[0]!.settle(refused("This project is not archived."));
+  await flush();
+  assert.equal(changes.get().standings.get("a"), undefined);
+  changes.change("a", { type: "update", pinned: true });
+  host.pending()[0]!.settle(refused("This project is not available."));
+  await flush();
+  assert.equal(changes.get().standings.get("a")?.status, "failed", "but a real one is told");
+});
+
 test("a wait that a stopped Lever told of holds nothing up", async (t) => {
   const { host, changes } = await setup(t, ["a"]);
   const asked = changes.archive({ project: "a", name: "a", revision: "r", scope: nothing });
