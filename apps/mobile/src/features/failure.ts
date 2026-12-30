@@ -141,17 +141,12 @@ const holding: ReadonlySet<Cause> = new Set([
 
 /**
  * What the messages that wait in a thread wait for: a person's `retry` or next message (`send`), or
- * nothing, as Lever goes on by itself (`goes`). A host without `details` leaves that `unsure`.
+ * nothing, as Lever goes on by itself (`goes`). It is `unsure` where the host doesn't say.
  */
 export type QueueHold = "retry" | "send" | "goes" | "unsure";
 
 /** Undefined while a turn runs. Give it one thread's turns, oldest first. */
-export function queueHold(
-  turns: readonly Turn[],
-  /** From the host's own turns. A saved one has lost its offer. */
-  isCurrent: (turn: Turn) => boolean,
-  canRetry: boolean,
-): QueueHold | undefined {
+export function queueHold(turns: readonly Turn[], canRetry: boolean): QueueHold | undefined {
   const turn = turns.find(({ details }) => details?.retry) ?? turns.at(-1);
   if (!turn || turns.some(({ state }) => state === "running")) return undefined;
   const { state, details } = turn;
@@ -160,8 +155,9 @@ export function queueHold(
   if (state !== "failed") return "goes";
   if (!details) return "unsure";
   if (!details.failure || !holding.has(details.failure.cause)) return "goes";
-  if (details.retry) return held;
-  return isCurrent(turn) ? "goes" : "unsure";
+  // Lever can hold them without an offer, as for a message with a private file, and a saved turn has
+  // lost its own.
+  return details.retry ? held : "unsure";
 }
 
 export function threadQueueHold(machine: Machine, thread: string): QueueHold | undefined {
@@ -169,7 +165,6 @@ export function threadQueueHold(machine: Machine, thread: string): QueueHold | u
   const { snapshot } = state;
   return queueHold(
     Array.from(machine.threadTurns(thread).byId.values()),
-    (turn) => snapshot.turns.includes(turn),
     mayRetry(
       state,
       snapshot.threads.find(({ id }) => id === thread),

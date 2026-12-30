@@ -119,20 +119,19 @@ test("messages that wait are said to wait for the person exactly when Lever hold
     "rate_limited",
     "harness_missing",
   ]);
-  const hold = (turns: readonly Turn[], { current = true, canRetry = true } = {}) =>
-    queueHold(turns, () => current, canRetry);
+  const hold = (turns: readonly Turn[], canRetry = true) => queueHold(turns, canRetry);
   for (const cause of Cause.options) {
     const failure = failureOf(cause);
     const offered = [ended("failed", { failure, retry: offer })];
     // A report can follow the turn that carries the offer.
     for (const turns of [offered, [...offered, ended("done", {}, 2)]]) {
       assert.equal(hold(turns), held.has(cause) ? "retry" : "goes", cause);
-      assert.equal(hold(turns, { canRetry: false }), held.has(cause) ? "send" : "goes", cause);
+      assert.equal(hold(turns, false), held.has(cause) ? "send" : "goes", cause);
       assert.equal(hold([...turns, ended("running", {}, 3)]), undefined, cause);
     }
-    const over = [ended("failed", { failure })];
-    assert.equal(hold(over), "goes", cause);
-    assert.equal(hold(over, { current: false }), held.has(cause) ? "unsure" : "goes", cause);
+    // Lever also holds them for a message it can't offer again, such as one with a private file.
+    const without = [ended("failed", { failure })];
+    assert.equal(hold(without), held.has(cause) ? "unsure" : "goes", cause);
   }
   assert.equal(hold([ended("failed")]), "unsure");
   assert.equal(hold([ended("interrupted")]), "send");

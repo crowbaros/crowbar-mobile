@@ -42,7 +42,7 @@ This describes where Wave 1 ends up, not what is built today.
   - **Retry is the host's `retry` request**, never the text sent again, so a message can't go out twice. The offer can sit on a turn that isn't the newest, and only a host with `details` makes one. Without it there is no Retry. `packages/client-runtime/src/retries.ts` ends a retry when the offer ends, not when an answer comes. A turn that is absent proves nothing, because a restarted host leaves it out until the thread is read.
   - **Choose model sends nothing.** It opens the composer's sheet, and Retry then uses what the thread has.
   - **The question before a repeat is a native alert**, not text in the card, where a second tap on Retry would land on **Retry anyway**. The host can ask even without a warning in the offer, while Lever compares files.
-  - The queue says that it waits for the person only when the reason shows that Lever holds it. Without `details` the app hedges.
+  - The queue says that it waits for the person only when the reason shows that Lever holds it. Without `details`, or with such a reason but no offer, the app hedges, because Lever also holds the queue for a message it can't offer again.
 - Loading **Earlier turns** (`turns` pagination) preserves the visible turn's reading position; scrolling up while streaming disengages auto-follow, and a round button back to the latest turn parts from the run capsule.
 
 ### New thread flow
