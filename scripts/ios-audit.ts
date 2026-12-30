@@ -60,7 +60,6 @@ const STEPS: Record<string, Steps> = {
     press: [/^4 changed files/, /^Open in inspector$/],
     until: "Line 1, stop(1",
     mayBeCut: true,
-    sheet: { title: "4 changed files", shows: "Close inspector" },
   },
   commands: { press: [/^Reply$/], until: "/compact" },
 };
@@ -187,6 +186,15 @@ function assertShows(snapshot: Snapshot, start: string) {
     throw new Error(`Expected "${start}" on screen.`);
 }
 
+/** `wait text` doesn't look at a snapshot that was cut. */
+async function waitToShow(bin: string, forwarded: string[], start: string, tries = 5) {
+  const snapshot = takeSnapshot(bin, forwarded, { mayBeCut: true });
+  if (snapshot.nodes.some((node) => node.label?.startsWith(start))) return;
+  if (tries === 1) throw new Error(`Expected "${start}" on screen.`);
+  await setTimeout(2000);
+  await waitToShow(bin, forwarded, start, tries - 1);
+}
+
 /** A scene that fails is a failure in the report, and the next one still gets its turn. */
 async function captureScene(input: {
   bin: string;
@@ -218,8 +226,11 @@ async function captureScene(input: {
     if (steps) {
       assertPreviewSceneLoaded(takeSnapshot(bin, forwarded), scene, theme, true);
       for (const label of steps.press) pressLabel(bin, forwarded, label);
-      runAgentDevice(bin, ["wait", "text", steps.until, "10000"], forwarded);
-      runAgentDevice(bin, ["wait", "stable", "400", "10000"], forwarded);
+      if (steps.mayBeCut) await waitToShow(bin, forwarded, steps.until);
+      else {
+        runAgentDevice(bin, ["wait", "text", steps.until, "10000"], forwarded);
+        runAgentDevice(bin, ["wait", "stable", "400", "10000"], forwarded);
+      }
     }
     return await captureScreen({
       bin,
@@ -229,9 +240,11 @@ async function captureScene(input: {
       mayBeCut: steps?.mayBeCut,
       expect(snapshot) {
         const marker = previewMarkerId(scene, theme, true);
-        const covering = snapshot.nodes.some((n) => n.identifier === marker) ? null : steps?.sheet;
+        const marked = snapshot.nodes.some((n) => n.identifier === marker);
+        const covering = marked || steps?.mayBeCut ? null : steps?.sheet;
         if (sheet ?? covering) assertPreviewSheetLoaded(snapshot, (sheet ?? covering)!);
-        else assertPreviewSceneLoaded(snapshot, scene, theme, true);
+        // The marker or the sheet's bar can be past the cut. What has to show below then proves the scene.
+        else if (!steps?.mayBeCut) assertPreviewSceneLoaded(snapshot, scene, theme, true);
         if (steps) assertShows(snapshot, steps.until);
         if (scene === "reconnecting") assertConnecting(snapshot);
         if (orientation) assertOrientation(snapshot, orientation);
