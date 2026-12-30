@@ -9,6 +9,7 @@ import {
   Turn,
   type Cursor,
   type Request,
+  type Retry,
   type Snapshot,
 } from "@crowbar/contracts";
 import lever from "../../contracts/fixtures/v1/lever.json" with { type: "json" };
@@ -1684,4 +1685,28 @@ test("a confirmed first message clears its saved text and choices together or no
     machine.draft("new", "");
     machine.draft("thread:other", "");
   }
+});
+
+test("a saved turn that could be sent again goes once a snapshot lacks it, and a finished one stays", async (t) => {
+  const { start, machine } = setup(t);
+  const socket = await start();
+  const failed = (n: string, retry: Retry | null): Turn => ({
+    ...turn,
+    turn: n,
+    state: "failed",
+    details: { started: 1, ended: 2, failure: null, retry },
+  });
+  const offer = { warning: null, leaves_out: null, choose_model: true };
+  const compacting: Turn = {
+    ...turn,
+    turn: "3",
+    state: "done",
+    rows: [{ type: "compaction", at: 0, id: "c", state: "running", started: 1, ended: null }],
+  };
+  const turns = [failed("1", null), failed("2", offer), compacting];
+  socket.receive(initial(0, { ...snapshot, turns }));
+  socket.receive({ ...initial(0), cursor: cursor(0, "c".repeat(32)) });
+  machine.stop();
+  const shown = machine.getState().snapshot.turns.map((row) => row.turn);
+  assert.deepEqual(shown, Array.from(new Set(["1", turn.turn])).sort());
 });

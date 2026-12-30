@@ -45,6 +45,7 @@ Hosts update separately from the app, so each addition to `v1` is a named featur
 
 - **Name a feature only once the decoder reads all of it.** The host then sends its fields and events, and our schemas are strict, so one unknown field ends the connection.
 - **`registration.features` decides whether a control exists.** Without the feature the control is absent, not disabled. `MachineClient.request` also refuses to send such a request.
+- **A field that says "not known yet" is not a value.** `switches: null` on a thread and an absent `switches` on a Model mean that Lever has not read them. Never show either as off or as none.
 - **A saved view remembers the features it was read with.** When they change, its cursor is dropped and a fresh snapshot replaces it together with the saved turns, because a resumed stream never fills in the new fields of records it already sent.
 
 ## Preview build isolation

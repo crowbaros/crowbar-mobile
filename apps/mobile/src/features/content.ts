@@ -268,6 +268,7 @@ export function turnParts(turn: Pick<Turn, "answer" | "rows">): TurnPart[] {
       parts.push(part);
       continue;
     }
+    if (part.type === "compaction") continue;
     const last = parts.at(-1);
     const open = typeof last === "object" && last.type === "activity" ? last : undefined;
     const items = open ? [...open.items] : [];

@@ -72,7 +72,7 @@ The gaps people reach for most:
 
 ### What the pinned host offers and the app doesn't read yet
 
-These need no work in `crowbaros`. Negotiate the feature, add its schemas, then build the UI ([security-and-protocol.md](security-and-protocol.md) has the steps). The Wave 2 trackers hold the order.
+These need no work in `crowbaros`. The app already negotiates `history` and `details` and has their schemas, so they lack only UI. The others also need both ([security-and-protocol.md](security-and-protocol.md) has the steps). The Wave 2 trackers hold the order.
 
 - **`history`:** Search in the text of messages and answers on the host (mobile searches titles, projects and models itself), and deleting, finishing, forking, retrying and retitling a thread.
 - **`details`:** Among others `last_turn`, the **failed state of idle threads**. Until the app reads it, **Failed** disappears after a host restart until the thread's turns are read again, because a restarted host sends no turns for idle threads. Never fill it in from saved offline turns, which can predate a later success. It also has a harness's switches, when turns began and ended, and why one failed.

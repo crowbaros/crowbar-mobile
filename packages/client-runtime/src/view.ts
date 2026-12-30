@@ -59,20 +59,23 @@ export function turnsByThread(
 const onTheWay = new Set<QueuedState>(["queued", "steering", "confirming", "going"]);
 
 /**
- * Something of the turn still runs or waits, by the rule the host has for it. Its snapshots hold all
- * such turns, so in a saved one that a snapshot lacks, that has ended.
+ * Something of the turn still runs or waits, or it can be sent again, by the rule the host has for
+ * it. Its snapshots hold all such turns, so in a saved one that a snapshot lacks, that has ended.
  */
-export function isUnderWay({ state, queued, rows }: Turn) {
+export function isUnderWay({ state, details, queued, rows }: Turn) {
   return (
     state === "running" ||
+    !!details?.retry ||
     queued.some((item) => onTheWay.has(item.state)) ||
-    rows.some((row) =>
-      row.type === "work"
-        ? row.work.state === "running"
-        : row.type === "subagent" &&
-          (row.state === "running" ||
-            row.items.some((item) => item.type === "work" && item.work.state === "running")),
-    )
+    rows.some((row) => {
+      if (row.type === "work") return row.work.state === "running";
+      if (row.type === "compaction") return row.state === "running";
+      return (
+        row.type === "subagent" &&
+        (row.state === "running" ||
+          row.items.some((item) => item.type === "work" && item.work.state === "running"))
+      );
+    })
   );
 }
 

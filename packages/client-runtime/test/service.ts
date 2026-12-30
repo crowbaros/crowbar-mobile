@@ -62,11 +62,12 @@ async function control(command: object) {
 
 let desktop: Socket;
 const actions: string[] = [];
+let switches: object = {};
 const messages: { text: string; files: Buffer[] }[] = [];
 const secret = "integration-only-private-answer";
 const person = createServer(async (socket) => {
   write(socket, { version: 1 });
-  for await (const { op, version, values, text, documents } of incoming(socket)) {
+  for await (const { op, version, values, text, documents, ...rest } of incoming(socket)) {
     if (version === 1) continue;
     switch (op) {
       case "projects":
@@ -83,6 +84,7 @@ const person = createServer(async (socket) => {
               title: "Review",
               cwd: "/project",
               unread: true,
+              state: "working",
               working: true,
               waiting: true,
             },
@@ -129,8 +131,21 @@ const person = createServer(async (socket) => {
           reply: "resumed",
           thread: "t",
           working: true,
-          turns: [{ turn: 1, state: "working", message: "Inspect", answer: "A" }],
+          turns: [{ turn: 1, state: "working", message: "Inspect", answer: "A", started: 1 }],
+          switches,
         });
+        break;
+      case "search-history": {
+        const point = { turn: 1, message: "message" };
+        const link = { thread: "t", project: "p", point, position: { offset: 0, text: "Inspect" } };
+        const page = { matches: [{ link, excerpt: "Inspect" }], next: null };
+        write(socket, { reply: "history-results", request: rest.request, page });
+        break;
+      }
+      case "set-switch":
+        actions.push(op);
+        switches = { fast: rest.on };
+        write(socket, { reply: "switches-set", thread: "t", switches });
         break;
       case "send": {
         const paths = (documents as { path: string }[]).map(({ path }) => path);
@@ -319,7 +334,38 @@ async function exercise(port: number, db: DatabaseSync) {
     assert.deepEqual(state().snapshot.threads[0].desktop_waiting, ["root_ask", "window_share"]);
     assert.equal((await machine.request({ type: "projects" })).type, "projects");
     assert.deepEqual(await auth.renew(registration), registration);
-    assert.deepEqual(registration.features, ["commands", "diffs", "attachments"]);
+    assert.deepEqual(registration.features, [
+      "details",
+      "commands",
+      "history",
+      "diffs",
+      "attachments",
+    ]);
+    assert.equal(state().snapshot.threads[0].details?.last_turn, "running");
+    assert.equal(state().snapshot.threads[0].history?.closing, false);
+    assert.equal(state().snapshot.turns[0].details?.started, 1);
+    assert.deepEqual(
+      await machine.request({ type: "search", text: "inspect", project: null, cursor: null }),
+      {
+        type: "search_results",
+        matches: [
+          {
+            thread: "t",
+            project: "p",
+            turn: "1",
+            part: { type: "message" },
+            offset: 0,
+            excerpt: "Inspect",
+          },
+        ],
+        next: null,
+      },
+    );
+    await machine.request({ type: "set_switch", thread: "t", switch: "fast", on: true });
+    await waitFor(
+      "a switch on both sides",
+      () => state().snapshot.threads[0].details?.switches?.fast === true,
+    );
     const listed = await machine.request({ type: "commands", thread: "t", instance: null });
     assert(listed.type === "commands" && listed.commands.some(({ name }) => name === "review"));
     await machine.request({ type: "unqueue", thread: "t", queued: "q" });
@@ -388,7 +434,7 @@ async function exercise(port: number, db: DatabaseSync) {
     machine.start();
     await waitFor("cursor replay", () => state().sync === "live" && answer() === "ABC");
     assert.equal(serve.frames[start], "event");
-    assert.deepEqual(actions, ["unqueue", "seen", "mark-unread", "answer-secret"]);
+    assert.deepEqual(actions, ["set-switch", "unqueue", "seen", "mark-unread", "answer-secret"]);
     machine.resume();
     await waitFor(
       "foreground snapshot",
@@ -422,7 +468,7 @@ async function exercise(port: number, db: DatabaseSync) {
     await waitFor("read-only reconnection", () => state().sync === "live");
     assert.equal((await machine.request({ type: "projects" })).type, "projects");
     await assert.rejects(machine.request({ type: "seen", thread: "t" }), { status: 403 });
-    assert.deepEqual(actions, ["unqueue", "seen", "mark-unread", "answer-secret"]);
+    assert.deepEqual(actions, ["set-switch", "unqueue", "seen", "mark-unread", "answer-secret"]);
   } finally {
     machine.stop();
     for (const socket of serve.sockets) socket.terminate();
