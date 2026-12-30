@@ -168,12 +168,19 @@ export function Page({
   initialScrollOffset,
   onScrollOffset,
   jumpToEnd = false,
+  searched = false,
 }: {
   children: ReactNode;
   initialScrollOffset?: number;
   onScrollOffset?: (offset: number) => void;
   /** Offers a way to the end of content that is longer than the page. */
   jumpToEnd?: boolean;
+  /**
+   * Has a search field. A tap acts while the keyboard is up, and a drag puts that away. In the
+   * Inspector's sheet each touch arrives twice, and with `handled` the page takes the second one from
+   * the button that has the first.
+   */
+  searched?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const [end, setEnd] = useState<"fits" | "below" | "shown">("fits");
@@ -216,7 +223,8 @@ export function Page({
     >
       <ScrollView
         ref={scrollRef}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps={searched ? "always" : "handled"}
+        keyboardDismissMode={searched ? "on-drag" : "none"}
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={styles.page}
         scrollEventThrottle={64}

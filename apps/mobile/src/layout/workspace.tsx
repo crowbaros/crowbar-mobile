@@ -46,10 +46,13 @@ type WorkspaceLayoutValue = {
   readonly setThreadQuery: (query: string) => void;
   readonly getThreadListOffset: (archived: boolean) => number;
   readonly setThreadListOffset: (archived: boolean, offset: number) => void;
-  /** `keep` marks an action, such as a pairing link, that a later one must not replace. */
+  /**
+   * `keep` marks an action, such as a pairing link, that a later one must not replace. `beside` leaves
+   * a pane in the column open.
+   */
   readonly closeInspectorAndRun: (
     action: () => void,
-    options?: { readonly keep?: boolean },
+    options?: { readonly keep?: boolean; readonly beside?: boolean },
   ) => void;
   readonly openImages: (gallery: Gallery) => void;
   readonly getInspectorScrollOffset: (key: string) => number | undefined;
@@ -357,7 +360,10 @@ export function WorkspaceShell({
     ensureInspectorScroll().scrollOffsets.set(key, offset);
   }
 
-  function closeInspectorAndRun(action: () => void, options?: { readonly keep?: boolean }) {
+  function closeInspectorAndRun(
+    action: () => void,
+    options?: { readonly keep?: boolean; readonly beside?: boolean },
+  ) {
     setSidebarState(null);
     imageViewer.closeAndRun(() => inspectorStore.closeAndRun(action, options));
   }

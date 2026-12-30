@@ -77,6 +77,18 @@ This describes where Wave 1 ends up, not what is built today.
 - `fork_of` names a turn, but neither the message in it nor whether it was left out. So the app says **From turn 2**, never "from reply" or "edited from".
 - **Mark finished** sends the turn count of the menu that was opened, not the newest, so Lever can refuse it if something came in meanwhile.
 
+### Project actions and notes
+
+- **Actions… and Notes… belong to the project, not to the thread.** They are in the project's own menu in the list, and the first section of the thread's `...` menu, and open in the Inspector. The pane closes once the thread beside it is one of another project or of none, and never turns into that project's (`features/paneRules.ts`), because a tap meant for one project's command could land on another's.
+- **An opened row is the question the desktop asks before every run:** the whole command, where it runs, and that it has the person's full access. So a closed row has no Run, and there is no second alert. A command that changed since the row was opened has to be reviewed again. So does any change of the project's revision before a run in the project's own folder, because an action can get another folder and the host sends none. That asks once too often now and then. The app never calls an action safe.
+- **Where there are copies, the person chooses the place first.** The desktop preselects the thread's own copy, and mobile can't know it, so it preselects nothing. The same holds until the copies were read on this connection, with the pane open. Copies that read the same have a part of their ID beside the name (`features/copyNames.ts`).
+- **A run goes out once and is never repeated by the app** (`packages/client-runtime/src/projectActions.ts`), because the contract has no key for it and Lever would start another. After a lost answer a run that begins there may be this one, but the app only says so, since another device can start the same one. Run is not offered while one is at work in that place.
+- **What this device asked for and nobody saw end is a notice above the transcript:** a run, a refusal, or an answer that never came. It shows one thing at a time and is put away one at a time, as on the desktop. Runs of the desktop, the Agent and other devices show only in the pane.
+- **A result counts as read only while its own words are on screen,** not when a pane is open. Until then one of this device stays, even if the host has replaced or forgotten it. The opened row shows the last run of every place.
+- **A run says what the person read, not what its action is now.** The host keeps an action's ID when it is edited. For a run of another device the app gives no name once the action has changed.
+- **A run has a clock only if this device saw it start.** The host's `elapsed_ms` is as old as the last change of its status.
+- **Notes are read whole and searched on the phone,** by the desktop's own rule, so search works offline and at once. A list whose pages don't fit together is read again, never shown.
+
 ### Prompts and desktop-only waits
 
 - **Everything the Agent waits for sits in the dock, above the composer**, one at a time with a quiet `1 of 3`. It never scrolls away with the transcript. Only the text between a card's header and its buttons scrolls, and an error goes there too, so that nothing can push a button out. Where a keyboard leaves no room for a header, a line of text and a whole button, the buttons scroll with the text if the person is writing in the card, and the card is a chip if they are writing in the composer ([layout-and-navigation.md](layout-and-navigation.md)). A newcomer never takes the place of a request that can be answered, so nothing changes under a finger.
@@ -104,10 +116,12 @@ The gaps people reach for most:
 8. **Cloning a repository as a project, and project settings:** Neither has a request. **Add project** says to clone on the desktop.
 9. **Retrying later or elsewhere:** The host's `retry` always sends now and in the same harness. The desktop's **Continue at** a reset time and **Continue in** another harness have no field, and neither does signing in, so the card says where to do that.
 10. **Copies of a project:** The host says neither what a copy left out nor how far it is, can't remove one, and takes no files with the first message in one. A thread's record doesn't say which copy it works in, so nothing can show it once the thread is open.
+11. **Project actions:** Live output (it comes with the end of a run), an action's own folder, which copies fit an action, who started a run, its signal, and the name and command of a run whose action was removed. Nor can the app add or edit actions, or trust a copy's setup.
+12. **Project notes:** Keeping, editing and forgetting them, when one was first kept, and opening the file one names.
 
 ### What the pinned host offers and the app doesn't read yet
 
 These need no work in `crowbaros`. The app negotiates both features and has their schemas. The Wave 2 trackers hold the order.
 
 - **`delegation`:** Tasks given to other threads, and waits.
-- **`projects`:** The actions and notes of a project, copies older than the newest 16, adding a second folder to one (`open_project` with a `project`), and making a thread's work a project (`make_project`).
+- **`projects`:** Copies older than the newest 16, adding a second folder to a project (`open_project` with a `project`), and making a thread's work a project (`make_project`).

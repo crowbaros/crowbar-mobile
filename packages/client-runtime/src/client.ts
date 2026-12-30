@@ -40,6 +40,8 @@ import {
   type PlaceWork,
 } from "./outbox.ts";
 import { newThreadPlace, readPlace, type PlaceChoice } from "./newPlace.ts";
+import { ProjectActions } from "./projectActions.ts";
+import { ProjectNotes } from "./projectNotes.ts";
 import { MessageSearch } from "./search.ts";
 import {
   apply,
@@ -170,6 +172,13 @@ export class MachineClient {
     live: () => this.state.sync === "live" && this.state.registration.features.includes("history"),
     request: (request, signal) => this.request(request, signal),
   });
+  private readonly projects = {
+    live: () => this.state.sync === "live" && this.state.registration.features.includes("projects"),
+    cursor: () => this.state.cursor,
+    request: (request: Request) => this.request(request),
+  };
+  readonly actions = new ProjectActions(this.projects);
+  readonly notes = new ProjectNotes(this.projects);
   private state: MachineState;
   private listeners = new Set<Listener>();
   private active = false;
@@ -430,6 +439,7 @@ export class MachineClient {
     this.removed = true;
     this.stop();
     this.search.ask("", null);
+    this.dropProjects();
     this.pendingDrafts.clear();
     this.sentDrafts.clear();
     this.update({
@@ -449,10 +459,23 @@ export class MachineClient {
       if (generation !== this.generation) return;
       if (credentialsRemoved) {
         this.search.drop();
+        this.dropProjects();
         this.update({ transport: "revoked", sync: "cached" });
       }
       if (restart) this.start();
     };
+  }
+
+  private dropProjects() {
+    this.actions.drop();
+    this.notes.drop();
+  }
+
+  private followProjects() {
+    const { projects } = this.state.snapshot;
+    const open = new Set(projects.flatMap(({ id, details }) => (details?.archived ? [] : [id])));
+    this.actions.projectsChanged(open);
+    this.notes.projectsChanged(open);
   }
 
   private invalidateReads() {
@@ -494,6 +517,7 @@ export class MachineClient {
     }
     if (error instanceof RevokedError) {
       this.search.drop();
+      this.dropProjects();
       this.update({ transport: "revoked", sync: "cached" });
       return;
     }
@@ -632,7 +656,11 @@ export class MachineClient {
     const generation = this.generation;
     this.heartbeat = setTimeout(() => this.probe(generation), 30_000);
     this.update({ sync: "live", liveGeneration: generation });
-    if (anew) this.commands.startOver();
+    if (anew) {
+      this.commands.startOver();
+      this.actions.startOver();
+      this.notes.startOver();
+    }
     this.search.connected();
   }
 
@@ -721,6 +749,7 @@ export class MachineClient {
         this.bridged.clear();
       }
       this.save(snapshot, cursor, this.state.snapshotVersion + (unchanged ? 0 : 1));
+      this.followProjects();
       this.live(true);
       this.outbox.followThreads();
       return;
@@ -769,6 +798,9 @@ export class MachineClient {
       });
     } else this.save(snapshot, cursor);
     if (event.type === "threads") this.followCommands(threads, event);
+    if (event.type === "projects") this.followProjects();
+    if (event.type === "project_run") this.actions.receive(event.run, cursor);
+    if (event.type === "notes_changed") this.notes.changed(event.project);
     if (event.type === "commands_changed") this.commands.changed(event.thread);
     if (event.type === "threads") this.outbox.followThreads();
     if (this.target && reached(cursor, this.target)) this.live();

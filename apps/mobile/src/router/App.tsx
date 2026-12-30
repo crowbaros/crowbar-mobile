@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Appearance as NativeAppearance,
   AppState,
@@ -43,6 +43,8 @@ import { ActivitySheet } from "../features/ActivitySheet";
 import { ModelSheet } from "../features/ModelSheet";
 import { PlaceSheet } from "../features/PlaceSheet";
 import { DisclosureProvider } from "../features/disclosures";
+import { ProjectInspector } from "../features/ProjectInspector";
+import { ProjectPaneProvider } from "../features/projectPane";
 import {
   forkOpenerFromRoot,
   leaveThreadFromRoot,
@@ -187,6 +189,23 @@ function IncomingPairCoordinator({
   }, [incoming, ready, hasMachine, closeInspectorAndRun, openPairRoute]);
 
   return null;
+}
+
+/** What panes and transcript rows must not lose when they are mounted anew. */
+function PaneMemory({
+  thread,
+  covered,
+  children,
+}: {
+  readonly thread: string | null;
+  readonly covered: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <DisclosureProvider openThread={covered ? null : thread}>
+      <ProjectPaneProvider openThread={thread}>{children}</ProjectPaneProvider>
+    </DisclosureProvider>
+  );
 }
 
 type WorkspaceProps = {
@@ -334,7 +353,7 @@ export function Workspace({
           }}
         >
           <StatusBar style={dark ? "light" : "dark"} />
-          <DisclosureProvider openThread={navState.hasModal ? null : navState.threadId}>
+          <PaneMemory thread={navState.threadId} covered={navState.hasModal}>
             <WorkspaceShell
               machineId={selected ?? null}
               scopeId={navState.scopeId}
@@ -382,6 +401,13 @@ export function Workspace({
                   if (navigation.isReady()) navigation.navigate("Pair");
                 }}
               />
+              {machine && (
+                <ProjectInspector
+                  onOpenThread={(id, turn) =>
+                    selectThreadFromRoot(navigation, id, matchTarget(turn))
+                  }
+                />
+              )}
               <NavigationContainer
                 key={revision}
                 initialState={revision === 0 ? initialState : undefined}
@@ -491,7 +517,7 @@ export function Workspace({
                 </Stack.Navigator>
               </NavigationContainer>
             </WorkspaceShell>
-          </DisclosureProvider>
+          </PaneMemory>
         </SessionProvider>
       </ThemeContext.Provider>
     </SafeAreaProvider>

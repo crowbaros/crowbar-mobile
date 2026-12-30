@@ -19,7 +19,11 @@ export function iconChoices(project: Project) {
   return ICONS.map(({ id, title }) => ({ id, title, current: id === iconOf(project).id }));
 }
 
+const VIEWS = ["actions", "notes"] as const;
+export type PaneView = (typeof VIEWS)[number];
+
 type ProjectChoice =
+  | { readonly action: "open"; readonly view: PaneView }
   | { readonly action: "focus"; readonly on: boolean }
   | { readonly action: "pin"; readonly on: boolean }
   | { readonly action: "icon" | "rename" | "remove" | "archive" };
@@ -31,6 +35,19 @@ export function projectChoiceOf(id: string) {
   return JSON.parse(id) as ProjectChoice;
 }
 
+/** What the Inspector shows of a project, for its own menu and for the menu of a thread in it. */
+export function paneItems(section: string, running?: string): MenuItem[] {
+  const id = (view: PaneView) => idOf({ action: "open", view });
+  return [
+    { id: id("actions"), title: "Actions…", subtitle: running, icon: "play", section },
+    { id: id("notes"), title: "Notes…", icon: "note.text", section },
+  ];
+}
+
+/** The pane that an item of `paneItems` opens, or undefined for one of a thread's own. */
+export const paneViewOf = (item: string) =>
+  VIEWS.find((view) => idOf({ action: "open", view }) === item);
+
 /** The desktop's order and words. What can't be done now stays in its place, dimmed. */
 export function projectMenu(
   { details }: Project,
@@ -38,11 +55,17 @@ export function projectMenu(
     focused,
     operate,
     held,
+    access,
+    running,
   }: {
     readonly focused: boolean;
     readonly operate: boolean;
     /** Nothing can be asked for, such as without a connection or while a change is under way. */
     readonly held: boolean;
+    /** The machine still accepts this device. */
+    readonly access: boolean;
+    /** What the project's actions are at. */
+    readonly running?: string;
   },
 ): MenuItem[] {
   const pinned = Boolean(details?.pinned);
@@ -54,9 +77,10 @@ export function projectMenu(
     icon: focused ? "square.stack" : "scope",
     section: group,
   };
-  if (!operate) return [focus];
+  const first = details && access ? [focus, ...paneItems(group, running)] : [focus];
+  if (!operate) return first;
   return [
-    focus,
+    ...first,
     {
       id: idOf({ action: "pin", on: !pinned }),
       title: pinned ? "Unpin project" : "Pin project",

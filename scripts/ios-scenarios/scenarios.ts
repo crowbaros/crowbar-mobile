@@ -2005,6 +2005,128 @@ export const scenarios: readonly Scenario[] = [
       assertCleanLayout(snapshotInPreview(driver, "projects", "dark"), "projects-new-thread");
     },
   },
+  {
+    id: "project-action-run",
+    summary: "Run a project's action, follow it from the thread, and stop another",
+    run(driver) {
+      const scene = "project-actions";
+      const pane = (row: RegExp, shows: string) => {
+        driver.press(findRef(driver.snapshot(), row));
+        driver.waitForText(shows, 10_000);
+        return driver.snapshot();
+      };
+      const choose = () => {
+        driver.waitForSelector('label="Runs in, Choose where to run"', 10_000);
+        chooseFrom(driver, /^Runs in, Choose where to run$/, /^Its project folder$/);
+        driver.waitForSelector('label="Runs in, Its project folder"', 10_000);
+      };
+      const running = () =>
+        driver.snapshot().nodes.filter((n) => n.kind === "button" && n.label === "Stop action");
+      /** Within the pane, because a scroll of the screen can miss a sheet on an iPad. */
+      const toEnd = (row: RegExp) => {
+        const { x, y, width, height } = areaAround(driver.snapshot(), row, "action-pane");
+        const middle = x + width / 2;
+        for (let pass = 0; pass < 2; pass++)
+          driver.swipe(middle, y + height * 0.8, middle, y + height * 0.2);
+      };
+      const access = "It runs once with your access and can change files outside this folder.";
+
+      openAndVerifyPreview(driver, scene, "light", "Reply");
+      chooseFrom(driver, /^Thread actions$/, /^Actions…$/);
+      driver.waitForText("Build guide", 10_000);
+      const review = pane(/^Test, Succeeded/, access);
+      assertCleanLayout(review, "action-review");
+      const run = findNode(review, /^Run action$/, (n) => n.kind === "button");
+      if (run.enabled !== false) throw new Error("Run waits for a place (action-place)");
+      choose();
+      driver.press(findRef(driver.snapshot(), /^Run action$/));
+      driver.waitForSelector('role=button label="Stop action"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^Close inspector$/));
+      driver.waitForText("Test · Succeeded · 6s", 15_000);
+      assertCleanLayout(snapshotInPreview(driver, scene, "light"), "action-notice");
+      driver.press(findRef(driver.snapshot(), /^Details$/));
+      driver.waitForText("Succeeded · 6s", 10_000);
+      assertTextPresent(driver.snapshot(), /43 passed/, "action-output");
+
+      driver.press(findRef(driver.snapshot(), /^Test, Succeeded/));
+      pane(/^Format, /, access);
+      choose();
+      driver.press(findRef(driver.snapshot(), /^Run action$/));
+      driver.waitForSelector('role=button label="Stop action"', 10_000);
+      if (running().length !== 1) throw new Error("Expected one run (action-lost-reply)");
+      assertTextAbsent(driver.snapshot(), /^(Run action|Could not confirm)/, "action-lost-reply");
+      driver.waitForText("Succeeded · 6s", 15_000);
+      driver.press(findRef(driver.snapshot(), /^Format, /));
+
+      pane(/^Check links, Running/, "Stop action");
+      driver.press(findRef(driver.snapshot(), /^Stop action$/));
+      driver.waitForText("Stopped · 1m 15s", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Check links, Stopped/));
+
+      pane(/^Install, /, access);
+      driver.press(findRef(driver.snapshot(), /^Run action$/));
+      driver.waitForText("Review again", 10_000);
+      assertTextAbsent(driver.snapshot(), /^Run action$/, "action-changed");
+      driver.press(findRef(driver.snapshot(), /^Review again$/));
+      driver.waitForText("pnpm install --frozen-lockfile", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Run action$/));
+      driver.waitForSelector('role=button label="Stop action"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^Install, /));
+
+      // Its command fills the screen, and what may be run comes only after it.
+      pane(/^Draw every station map/, "set -e");
+      toEnd(/^Draw every station map/);
+      driver.press(findRef(driver.snapshot(), /^Run action$/));
+      driver.press(findRef(driver.snapshot(), /^Close inspector$/));
+      driver.waitForText("Too many copies or actions are at work", 15_000);
+      const told = snapshotInPreview(driver, scene, "light");
+      assertCleanLayout(told, "action-refused-later");
+      driver.press(findRef(told, /^Details$/));
+      driver.waitForText("Not started", 10_000);
+      toEnd(/^Draw every station map/);
+      driver.waitForText("Its project folder: Not started. Too many copies", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Close inspector$/));
+      driver.waitForAbsent('label="Close inspector"', 10_000);
+      assertTextAbsent(driver.snapshot(), /Too many copies/, "action-refusal-read");
+    },
+  },
+  {
+    id: "project-notes-read",
+    summary: "Read a project's notes, search them, and open the message one came from",
+    run(driver) {
+      const scene = "project-notes";
+      openAndVerifyPreview(driver, scene, "dark", "Reply");
+      chooseFrom(driver, /^Thread actions$/, /^Notes…$/);
+      driver.waitForText("Decisions", 10_000);
+      assertCleanLayout(driver.snapshot(), "notes-open");
+      const search = (text: string) =>
+        driver.fill(findRef(driver.snapshot(), /^Search notes$/, isEditableNode), text);
+      search("NORTH buses");
+      driver.waitForAbsent('label="Decisions"', 10_000);
+      const found = driver.snapshot();
+      assertTextPresent(found, /^Night buses leave from the north side/, "notes-found");
+      assertTextAbsent(found, /^Central Station has/, "notes-found");
+      search("snowplough");
+      driver.waitForText("None of the 29 notes matches. Try another word.", 10_000);
+      search("next departure");
+      driver.waitForText("Decisions", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Reply 8 in Next departure/));
+      // Hidden while the sheet still goes away.
+      driver.waitForSelector('label="Thread actions"', 10_000);
+      assertTextPresent(
+        snapshotInPreview(driver, scene, "dark"),
+        /^Put the next departure above the route map\.$/,
+        "notes-source",
+      );
+
+      // The project's own menu opens the same pane, with or without a thread beside it.
+      returnToThreads(driver, scene, "dark");
+      chooseFrom(driver, /^Wayfinder, pinned, project$/, /^Notes…$/);
+      driver.waitForText("Decisions", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Close inspector$/));
+      driver.waitForAbsent('label="Close inspector"', 10_000);
+    },
+  },
   // Last, because agent-device 0.22 gives up its simulator reader when a scenario after this one types, and what it
   // reads the screen with from then on takes plain text for controls.
   {

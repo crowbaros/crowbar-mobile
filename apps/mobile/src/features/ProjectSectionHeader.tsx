@@ -3,6 +3,9 @@ import type { ProjectStanding } from "@crowbar/client-runtime";
 import type { Project } from "@crowbar/contracts";
 import { Button, Copy, IconButton, ProjectHeading, type MenuItem } from "../components/ui";
 import { spacing } from "../design/tokens";
+import { useHost, useMachineValue } from "../layout/session";
+import { runningLabel } from "./ActionNotice";
+import { useActions } from "./ProjectActions";
 import { projectIcon, projectMenu } from "./projectMenu";
 
 const NO_MENU: readonly MenuItem[] = [];
@@ -30,6 +33,9 @@ export function ProjectSectionHeader({
   readonly onNewThread: (project: string) => void;
   readonly onRestore: (project: string) => void;
 }) {
+  const { machine, live } = useHost();
+  const running = runningLabel(useActions(machine, project.id), live);
+  const access = useMachineValue(({ transport }) => transport !== "revoked");
   const name = project.name || project.id;
   const archived = Boolean(project.details?.archived);
   const busy = standing === "changing" || standing === "reviewing";
@@ -68,7 +74,7 @@ export function ProjectSectionHeader({
       icon={projectIcon(project)}
       pinned={project.details?.pinned}
       busy={busy}
-      items={projectMenu(project, { focused, operate, held })}
+      items={projectMenu(project, { focused, operate, held, access, running })}
       onSelect={(item) => onSelect(project, item)}
       trailing={
         startsThreads ? (

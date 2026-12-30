@@ -21,6 +21,20 @@ export function useAnnounced(message: string | undefined) {
   }, [message]);
 }
 
+/** The same for news that several screens show, each time under one `key`. `spoken` remembers them. */
+export function useAnnouncedOnce(
+  message: string | undefined,
+  key: string | undefined,
+  spoken: Set<string>,
+) {
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- pass news that came up on screen to VoiceOver
+  useEffect(() => {
+    if (!message || !key || spoken.has(key)) return;
+    spoken.add(key);
+    announcePoliteHint(message);
+  }, [message, key, spoken]);
+}
+
 export function promptForText({
   title,
   message,

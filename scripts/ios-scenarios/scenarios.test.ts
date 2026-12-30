@@ -303,6 +303,8 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "thread-delete",
     "thread-fork",
     "thread-finish-title",
+    "project-action-run",
+    "project-notes-read",
     "thread-rotate",
     "changes-review",
   ]) {

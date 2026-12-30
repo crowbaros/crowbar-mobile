@@ -15,6 +15,7 @@ export function Button({
   loading = false,
   fullWidth = false,
   inSheet = false,
+  inText = false,
   accessibilityLabel,
 }: {
   readonly title: string;
@@ -27,6 +28,8 @@ export function Button({
   readonly fullWidth?: boolean;
   /** iOS draws a sheet that rests below the top a little smaller, and the target with it. */
   readonly inSheet?: boolean;
+  /** Starts where the text above it does. For a `ghost` that is `compact`. */
+  readonly inText?: boolean;
   readonly accessibilityLabel?: string;
 }) {
   const theme = useTheme();
@@ -89,6 +92,7 @@ export function Button({
         size === "compact" ? buttonStyles.compact : buttonStyles.regular,
         fullWidth && buttonStyles.fullWidth,
         inSheet && buttonStyles.inSheet,
+        inText && buttonStyles.inText,
         {
           backgroundColor: pressed && !isDisabled ? pressedBackgroundColor : backgroundColor,
           borderColor,
@@ -114,6 +118,7 @@ export function Button({
       <Text
         style={[
           size === "compact" ? buttonStyles.compactLabel : buttonStyles.label,
+          inText && buttonStyles.inTextLabel,
           { color: textColor },
         ]}
       >
@@ -256,6 +261,11 @@ const buttonStyles = StyleSheet.create({
   fullWidth: {
     width: "100%",
   },
+  inText: {
+    alignSelf: "flex-start",
+    marginLeft: -spacing.md,
+  },
+  inTextLabel: { textAlign: "left" },
   label: {
     ...typography.label,
     fontSize: 15,
