@@ -23,7 +23,7 @@ import type { InspectorPayload } from "./Inspector";
 import { MatchContext } from "./MatchNote";
 import { followStream } from "./streamHaptics";
 import { TurnView } from "./Turn";
-import { readAround, transcriptRows, type Gap } from "./turnGaps";
+import { transcriptRows, type Gap } from "./turnGaps";
 import { useLanding } from "./useLanding";
 
 /** Closer to the end than this, there is nothing worth going back to. */
@@ -118,10 +118,10 @@ function TurnRow({
   );
 }
 
-/** `around` gives what to read first when the snapshot was replaced, so the reader keeps their place. */
-function useHistory(thread: string, around: () => string | undefined) {
+/** `reader` gives the turn that the newest page may not take from under the reader. */
+function useHistory(thread: string, reader: () => string | undefined) {
   const { machine, live } = useHost();
-  const readFirst = useEffectEvent(around);
+  const readerNow = useEffectEvent(reader);
   const snapshotVersion = useMachineValue((state) => state.snapshotVersion);
   const [page, setPage] = useState<HistoryPage>({ status: "ready", reads: [] });
   const pagerRef = useRef<ReturnType<typeof historyPager> | null>(null);
@@ -139,11 +139,11 @@ function useHistory(thread: string, around: () => string | undefined) {
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- trigger history page fetch when connection becomes live or snapshot refreshes
   useLayoutEffect(() => {
     const pager = pagerRef.current;
-    if (live && pager) void pager.resume(snapshotVersion, readFirst());
+    if (live && pager) void pager.resume(snapshotVersion, readerNow());
     return () => pager?.cancel();
   }, [live, snapshotVersion, machine, thread]);
 
-  return { page, load: (before?: string) => void pagerRef.current?.load(before) };
+  return { page, load: (before?: string) => void pagerRef.current?.load(before, reader()) };
 }
 
 type TranscriptProps = {
@@ -190,9 +190,9 @@ export function Transcript({
 }: TranscriptProps & { readonly match?: MatchTarget }) {
   const { thread } = props;
   const turnIds = useTurnIds(thread);
-  /** The first turn on screen, and before there is one, the turn to start at. */
+  /** The first turn on screen, or the one to start at. None for a reader who follows the end. */
   const place = useRef(match?.turn);
-  const history = useHistory(thread, () => place.current && readAround(turnIds, place.current));
+  const history = useHistory(thread, () => place.current);
   const { at, reading, problem, retry, giveUp } = useLanding(thread, match, turnIds);
 
   if (reading)
@@ -344,7 +344,9 @@ function Turns({
       // The list counts what is covered as part of its content.
       const below = state.contentLength - Math.max(0, state.scroll) - state.scrollLength;
       onReadingBack(!state.isFollowingEnd && below > AWAY_DISTANCE);
-      onPlace(firstOnScreen());
+      const turn = firstOnScreen();
+      if (state.isFollowingEnd) onPlace(undefined);
+      else if (turn) onPlace(turn);
       setFollowsEnd(state.isFollowingEnd);
     });
   }

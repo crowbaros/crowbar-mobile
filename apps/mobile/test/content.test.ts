@@ -1,6 +1,9 @@
 import { strict as assert } from "node:assert";
-import { test } from "node:test";
-import type { Row, State, TextSource, Thread } from "@crowbar/contracts";
+import { DatabaseSync } from "node:sqlite";
+import { test, type TestContext } from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
+import { Cache, Client } from "@crowbar/client-runtime";
+import type { Reply, Request, Row, State, TextSource, Thread } from "@crowbar/contracts";
 import {
   agentImages,
   decodeOptionId,
@@ -34,9 +37,9 @@ import { bubbleStart } from "../src/components/ui/bubbleStart";
 import { LINE_BREAK } from "../src/components/ui/composerForm";
 import { groupMatches } from "../src/features/messageGroups";
 import { messageParts, ownWords } from "../src/features/messageParts";
-import { readAround, transcriptRows, type Read } from "../src/features/turnGaps";
+import { transcriptRows, type Read } from "../src/features/turnGaps";
 import { offeredSuggestion } from "../src/features/suggestion";
-import { composeMessage } from "../src/preview/attachments";
+import { composeMessage, sampleFiles } from "../src/preview/attachments";
 import { threadDetails } from "../src/preview/details";
 import { turn as sampleTurn } from "../src/preview/fixtures";
 
@@ -535,42 +538,103 @@ test("a foreground probe preserves the earlier page boundary until the stream is
   assert.deepEqual(requests, [undefined, "11", undefined]);
 });
 
-test("before the newest page is read anew, the turns around the reader are, and a failure of that is no failure", async () => {
-  for (const lost of [false, true]) {
-    const requests: (string | undefined)[] = [];
-    const pages: HistoryPage[] = [];
-    const pager = historyPager(
-      async (before) => {
-        requests.push(before);
-        if (lost && before) throw new Error();
-        return "90";
-      },
-      (page) => pages.push(page),
+/**
+ * A client that has turns 81 to 100 of a thread saved, after a new snapshot from a desktop that is at
+ * turn 200. The snapshot has the newest turn of the thread, or none of an idle one.
+ */
+async function savedTurns(t: TestContext, { idle, atOnce }: { idle: boolean; atOnce: number }) {
+  const db = new DatabaseSync(":memory:");
+  const cache = new Cache({
+    run: (sql, ...args) => void db.prepare(sql).run(...args),
+    all: (sql, ...args) => db.prepare(sql).all(...args),
+  });
+  const registration = {
+    id: "a".repeat(32),
+    name: "Desk",
+    origin: "https://desk.example.org",
+    scopes: ["lever:read" as const],
+    features: ["history" as const],
+  };
+  cache.register(registration);
+  const at = (epoch: string) => ({ epoch: epoch.repeat(32), sequence: "0" });
+  // The desktop itself lacks turn 88.
+  const turns = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => sampleTurn("t", from + i, "", "")).filter(
+      ({ turn }) => turn !== "88",
     );
-    await pager.resume(1, "12");
-    assert.deepEqual(requests, ["12", undefined]);
-    assert.deepEqual(pages.at(-1), {
-      status: "ready",
-      before: "90",
-      reads: [{ from: "90", to: undefined }],
-    });
+  const socket = { send() {}, close() {} } as unknown as WebSocket;
+  const asked: (string | null)[] = [];
+  const connection = {
+    pair: async () => registration,
+    forget: async () => {},
+    renew: async () => registration,
+    socket: async () => socket,
+    request: async (_: unknown, request: Request): Promise<Reply> => {
+      assert.ok(request.type === "turns");
+      asked.push(request.before);
+      const end = request.before === null ? 200 : Number(request.before) - 1;
+      const from = Math.max(1, end - atOnce + 1);
+      return { type: "turns", cursor: at("c"), turns: turns(from, end), more: from > 1 };
+    },
+  };
+  const machine = new Client(cache, connection, sampleFiles()).machine(registration.id);
+  t.after(() => {
+    machine.stop();
+    db.close();
+  });
+  machine.start();
+  await flush();
+  socket.onopen?.({} as Event);
+  for (const [epoch, sent] of [
+    ["b", turns(81, 100)],
+    ["c", idle ? [] : turns(200, 200)],
+  ] as const) {
+    const snapshot = { projects: [], threads: [thread("t", null, "1")], turns: sent };
+    const data = JSON.stringify({ type: "resync", cursor: at(epoch), snapshot });
+    socket.onmessage?.({ data } as MessageEvent);
+  }
+  return { machine, asked, ids: () => machine.threadTurns("t").ids };
+}
+
+test("the reader's turn outlives the newest page, whatever the snapshot has of the thread and however long its turns are", async (t) => {
+  for (const idle of [false, true]) {
+    for (const atOnce of [64, 5]) {
+      const { machine, asked, ids } = await savedTurns(t, { idle, atOnce });
+      const pages: HistoryPage[] = [];
+      const pager = historyPager(
+        (before) => machine.history("t", before),
+        (page) => pages.push(page),
+      );
+      await pager.resume(machine.getState().snapshotVersion, "90");
+      assert.ok(ids().includes("90"), `idle ${idle}, ${atOnce} at once: ${ids().join()}`);
+      assert.deepEqual(asked, ["91", null]);
+      const { gaps } = transcriptRows(ids(), pages.at(-1)!.reads);
+      assert.deepEqual([...gaps.keys()], ["gap:90"], "88 is known to be missing on the desktop");
+    }
   }
 });
 
-test("turns around the reader are asked for again when the connection went before they came", async () => {
+test("the reader's turn is asked for again with the newest page after a failure or a lost connection", async () => {
   const requests: (string | undefined)[] = [];
+  const pages: HistoryPage[] = [];
+  let failing = true;
   const pager = historyPager(
     async (before) => {
       requests.push(before);
+      if (failing) throw new Error();
       return "90";
     },
-    () => {},
+    (page) => pages.push(page),
   );
-  const lost = pager.resume(1, "12");
+  await pager.resume(1, "12");
+  assert.equal(pages.at(-1)!.status, "failed");
+  failing = false;
+  const lost = pager.load(undefined, "12");
   pager.cancel();
   await lost;
   await pager.resume(1, "12");
-  assert.deepEqual(requests, ["12", "12", undefined]);
+  assert.deepEqual(requests, ["13", undefined, "13", "13", undefined]);
+  assert.equal(pages.at(-1)!.status, "ready");
 });
 
 test("missing turns always show, each is offered until it was asked for, and never after", () => {
@@ -609,8 +673,6 @@ test("missing turns always show, each is offered until it was asked for, and nev
       reads.push({ from: more ? String(page[0]) : "0", to: before });
     }
   }
-  assert.equal(readAround(["3", "4", "5"], "4"), undefined);
-  assert.equal(readAround(["3", "4", "9"], "4"), "12");
 });
 
 test("an offset in bytes finds the passage of the answer that holds it", () => {

@@ -22,7 +22,7 @@ Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-d
 | `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                                                             |
 | `work`                                          | A long run of steps folded into one row, a failure in it, and long output that loads in pages                                |
 | `commands`                                      | Commands and skills above the composer once you tap Reply, and picking one into the draft                                    |
-| `search`, `search-match`                        | Messages the desktop found below the threads, and a thread opened at one, with turns missing after it |
+| `search`, `search-match`                        | Messages the desktop found below the threads, and a thread opened at one, with turns missing after it                        |
 | `model`                                         | The sheet for harness, model, effort and mode, over its thread                                                               |
 | `stream`                                        | Streaming text, steering, stopping and completion                                                                            |
 | `markdown`, `markdown-stream`                   | Every Markdown element, code in several languages, refused links, and the same text while streaming                          |

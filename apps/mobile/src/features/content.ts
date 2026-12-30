@@ -13,7 +13,7 @@ import {
 } from "@crowbar/contracts";
 import { canStop } from "@crowbar/client-runtime";
 import { plainLine } from "./plainLine";
-import type { Read } from "./turnGaps";
+import { turnAfter, type Read } from "./turnGaps";
 import { isRefused } from "./stateLabels";
 
 export const NULL_MENU_ID = "none";
@@ -488,29 +488,32 @@ export function historyPager(
     show(current);
   }
   return {
-    /** The newest page drops saved turns it doesn't reach, so what the reader is `around` comes first. */
-    async resume(snapshotVersion: number, around?: string) {
+    /** After a replaced snapshot everything is read anew, after a mere drop only what it cut off. */
+    async resume(snapshotVersion: number, reader?: string) {
       if (version !== snapshotVersion) {
-        reads = [];
-        if (around) {
-          const request = ++generation;
-          publish({ status: "loading" });
-          await read(around).catch(() => {});
-          if (request !== generation) return;
-        }
         version = snapshotVersion;
-        return this.load();
+        reads = [];
+        return this.load(undefined, reader);
       }
-      if (current?.status === "loading") return this.load(current.before);
+      if (current?.status === "loading") return this.load(current.before, reader);
     },
-    async load(before?: string) {
+    /** The newest page drops saved turns it doesn't reach, so the turn the `reader` is at comes first. */
+    async load(before?: string, reader?: string) {
       const request = ++generation;
+      async function readPage(to?: string) {
+        const next = await read(to);
+        if (request === generation) reads = [...reads, { from: next ?? "0", to }];
+        return next;
+      }
       publish({ status: "loading", before });
       try {
-        const next = await read(before);
-        if (request !== generation) return;
-        reads = [...reads, { from: next ?? "0", to: before }];
-        publish({ status: "ready", before: next });
+        if (before === undefined && reader !== undefined) {
+          // Ends with that turn, because the host always sends the last one, however long it is.
+          await readPage(turnAfter(reader, 1)).catch(() => {});
+          if (request !== generation) return;
+        }
+        const next = await readPage(before);
+        if (request === generation) publish({ status: "ready", before: next });
       } catch {
         if (request === generation) publish({ status: "failed", before });
       }

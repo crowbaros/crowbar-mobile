@@ -586,10 +586,13 @@ class SampleHost {
     if (request.text === "busy" && !this.refusedSearch) {
       this.refusedSearch = true;
       return refused("Search is busy. Try again.");
+    }
+    return searchSamples(this.data, request);
+  }
+
   private instances() {
     return this.scene === "thread-marks" ? [...harnesses, workCodex] : [...harnesses];
   }
-    return searchSamples(this.data, request);
 
   private reply(request: Request): Reply {
     const cursor = this.cursor();

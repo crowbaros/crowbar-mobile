@@ -35,11 +35,3 @@ export function transcriptRows(ids: readonly string[], reads: readonly Read[]) {
   const whole = first === undefined || BigInt(first) <= 1n || complete(0n, BigInt(first));
   return { rows, gaps, older: whole ? undefined : first };
 }
-
-/** What to read so that `turn` and the turns around it are here, unless all that follow it are. */
-export function readAround(ids: readonly string[], turn: string) {
-  const at = ids.indexOf(turn);
-  if (at < 0) return undefined;
-  const following = BigInt(ids.length - 1 - at);
-  return BigInt(ids.at(-1)!) - BigInt(turn) === following ? undefined : turnAfter(turn, 8);
-}
