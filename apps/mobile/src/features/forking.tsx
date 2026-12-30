@@ -130,6 +130,10 @@ export function ForkProvider({
   );
 }
 
+/** A text can have no words to tell it by, such as one that is only a rule. */
+const moreLabel = (noun: string, words: string) =>
+  words ? `More for ${noun}, ${words}` : `More for ${noun}`;
+
 const branchItem = (disabled: boolean): MenuItem => ({
   id: "branch",
   title: "Branch from here",
@@ -143,7 +147,7 @@ export function ReplyMenu({ turn, text }: { readonly turn: TurnRef; readonly tex
   if (!forking || !text.trim()) return null;
   return (
     <MoreButton
-      label={`More for reply, ${openingWords(text)}`}
+      label={moreLabel("reply", openingWords(text))}
       place="below"
       items={[branchItem(forking.disabled)]}
       onSelect={() => forking.branch(turn, { type: "reply" })}
@@ -172,7 +176,7 @@ export function MessageMenu({
   const noun = part.type === "steer" ? "follow-up" : "message";
   return (
     <MoreButton
-      label={words ? `More for ${noun}, ${words}` : `More for ${noun}`}
+      label={moreLabel(noun, words)}
       place="beside"
       loading={copy.loading || reading === partName(turn, part)}
       confirmed={copy.copied}
