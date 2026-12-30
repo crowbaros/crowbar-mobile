@@ -40,16 +40,21 @@ import {
 import { afterMove, chooseAccess, harnessDetails, harnesses, workCodex } from "./harnesses";
 import { sampleImages } from "./images";
 import { markdownSample, streamedMarkdown } from "./markdown";
+import { longThread } from "./longThread";
 import { runAnswers, runThreads } from "./runs";
 import type { Scene } from "./scenes";
+import { searchSamples } from "./search";
 
 const machineId = "a".repeat(32);
 const pageSize = 3;
+/** The host's own, for the one thread that is long enough. */
+const longPage = 64;
 const textPageSize = 16_000;
 const connectDelay: Partial<Record<Scene, number>> = { reconnecting: 5500, offline: 1500 };
 /** Below the time that `ios:audit` waits for a screen to settle. */
 const choicesDelay = 300;
 const commandsDelay = 200;
+const searchDelay = 300;
 /** Long enough to see how far an upload is, and to take it back. */
 const uploadDelay = 600;
 /** Long enough to leave the sheet and try to send while a change is on its way. */
@@ -76,6 +81,8 @@ const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] 
   "failure-read-only": failureThread,
   interrupted: interruptedThread,
   attachments: attachmentThread,
+  search: longThread,
+  "search-match": longThread,
   quotes: quoteThread,
 };
 const noChanges = { files: 0, incomplete: false, with_others: 0 };
@@ -176,6 +183,7 @@ class SampleHost {
   private asleep: boolean;
   private refusedSecret = false;
   private refusedChange = false;
+  private refusedSearch = false;
   private failedImages = new Set<string>();
   private commandReads = new Map<string, number>();
   private stopsAsked = new Set<string>();
@@ -524,6 +532,9 @@ class SampleHost {
     if (request.type === "commands") {
       await new Promise((resolve) => setTimeout(resolve, commandsDelay));
     }
+    if (request.type === "search") {
+      await new Promise((resolve) => setTimeout(resolve, searchDelay));
+    }
     if (request.type === "append_upload" && request.data_base64) {
       await new Promise((resolve) => setTimeout(resolve, uploadDelay));
     }
@@ -570,9 +581,15 @@ class SampleHost {
     return { type: "commands", cursor: this.cursor(), commands, known, more: false };
   }
 
+  /** "busy" is refused once, as when other devices search too. */
+  private search(request: Extract<Request, { type: "search" }>): Reply {
+    if (request.text === "busy" && !this.refusedSearch) {
+      this.refusedSearch = true;
+      return refused("Search is busy. Try again.");
   private instances() {
     return this.scene === "thread-marks" ? [...harnesses, workCodex] : [...harnesses];
   }
+    return searchSamples(this.data, request);
 
   private reply(request: Request): Reply {
     const cursor = this.cursor();
@@ -595,6 +612,8 @@ class SampleHost {
         return this.send(request);
       case "commands":
         return this.commands(request);
+      case "search":
+        return this.search(request);
       case "begin_upload":
       case "append_upload":
       case "cancel_upload":
@@ -610,11 +629,12 @@ class SampleHost {
         const page = turns.filter((t) => !before || BigInt(t.turn) < BigInt(before));
         const current = page.at(-1);
         if (current?.state === "running") this.streamAnswer(item, current);
+        const size = item.id === "search-match" ? longPage : pageSize;
         return {
           type: "turns",
           cursor,
-          turns: page.slice(-pageSize),
-          more: page.length > pageSize,
+          turns: page.slice(-size),
+          more: page.length > size,
         };
       }
       case "read_text":
