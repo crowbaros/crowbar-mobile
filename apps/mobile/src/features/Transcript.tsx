@@ -277,7 +277,9 @@ function Turns({
 
   function firstOnScreen() {
     const state = list.current?.getState();
-    return (state?.data as readonly string[] | undefined)?.slice(state?.start).find(isTurn);
+    // -1 until the list has worked out what is on screen.
+    if (!state || state.start < 0) return undefined;
+    return (state.data as readonly string[]).slice(state.start).find(isTurn);
   }
 
   /** Keeps the held turn where it is, whatever grows around it, until the next scroll. */
