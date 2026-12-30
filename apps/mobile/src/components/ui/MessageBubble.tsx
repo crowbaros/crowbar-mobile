@@ -91,24 +91,29 @@ export function MessageBubble({
   );
 }
 
-/** A line under the bubble that says what became of the message. */
+/** A line under the bubble that says when it was sent or what became of it. */
 export function MessageNote({
   icon,
   tone = "muted",
+  spoken,
   children,
 }: {
-  readonly icon: string;
+  readonly icon?: string;
   readonly tone?: "muted" | "warn";
+  /** For VoiceOver, where the line alone doesn't say what it is about. */
+  readonly spoken?: string;
   readonly children: string;
 }) {
   const { fontScale } = useWindowDimensions();
   const size = 13 * Math.min(fontScale, 2);
   return (
     <View style={bubbleStyles.note}>
-      <View style={{ height: styles.note.lineHeight * fontScale, justifyContent: "center" }}>
-        <SFSymbol name={icon} size={size} tone={tone} />
-      </View>
-      <Copy kind="note" style={bubbleStyles.noteText}>
+      {icon ? (
+        <View style={{ height: styles.note.lineHeight * fontScale, justifyContent: "center" }}>
+          <SFSymbol name={icon} size={size} tone={tone} />
+        </View>
+      ) : null}
+      <Copy kind="note" accessibilityLabel={spoken} style={bubbleStyles.noteText}>
         {children}
       </Copy>
     </View>

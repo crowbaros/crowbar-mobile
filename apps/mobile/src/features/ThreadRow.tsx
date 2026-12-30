@@ -1,0 +1,117 @@
+import type { Thread } from "@crowbar/contracts";
+import {
+  HarnessMark,
+  ListRow,
+  StatusDot,
+  StatusPill,
+  SwipeableRow,
+  type MenuItem,
+  type SwipeAction,
+} from "../components/ui";
+import { relativeActivity, threadStatuses } from "./content";
+import { threadTitle } from "./threadTitle";
+
+const STATUS_STYLE = {
+  "Needs you": { tone: "warn", label: "Needs you" },
+  "Waiting on desktop": { tone: "warn", label: "Desktop" },
+  Failed: { tone: "danger", label: "Failed" },
+  Working: { tone: "working", label: "Working" },
+  Finished: { tone: undefined, label: "Finished" },
+  Unread: { tone: "unread", label: undefined },
+} as const;
+
+/** One thread in the list, with what a swipe and a long press offer. */
+export function ThreadRow({
+  thread,
+  failed,
+  drafted,
+  now,
+  startedAt,
+  live,
+  namesHarness,
+  inSidebar,
+  selected,
+  swipe,
+  menu,
+  onMenuSelect,
+  disabled,
+  onPress,
+}: {
+  readonly thread: Thread;
+  /** Its latest turn failed. */
+  readonly failed: boolean;
+  readonly drafted: boolean;
+  readonly now: number;
+  /** When its running turn started, if that is known. */
+  readonly startedAt?: number;
+  readonly live: boolean;
+  /** Another harness in the list has the same mark, so the mark alone doesn't tell them apart. */
+  readonly namesHarness: boolean;
+  readonly inSidebar: boolean;
+  readonly selected: boolean;
+  readonly swipe: readonly SwipeAction[];
+  readonly menu: readonly MenuItem[];
+  readonly onMenuSelect: (id: string) => void;
+  /** Nothing can be changed about the thread now. It still opens. */
+  readonly disabled: boolean;
+  readonly onPress: () => void;
+}) {
+  const { details } = thread;
+  const statuses = threadStatuses(thread, failed);
+  const [status] = statuses;
+  const shown = status && STATUS_STYLE[status];
+  const dot = statuses.map((each) => STATUS_STYLE[each].tone).find((tone) => tone !== undefined);
+  // A saved list can say this of a title that was finished long ago.
+  const titling = live && Boolean(details?.titling);
+  const harness = details?.harness;
+  const subtitle = [
+    namesHarness && harness,
+    thread.model,
+    drafted && "Draft",
+    relativeActivity(thread.updated, now),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const spoken = [
+    ...statuses,
+    status === "Finished" && failed && "Last turn failed",
+    titling && "a title is being written",
+  ];
+  const pill = shown?.label ? (
+    <StatusPill
+      label={shown.label}
+      tone={shown.tone ?? "neutral"}
+      since={live && status === "Working" ? startedAt : undefined}
+    />
+  ) : undefined;
+  return (
+    <SwipeableRow actions={swipe} menuItems={menu} onMenuSelect={onMenuSelect} disabled={disabled}>
+      <ListRow
+        title={threadTitle(thread)}
+        titling={titling}
+        mark={
+          harness
+            ? {
+                icon: (
+                  <HarnessMark kind={details.mark?.kind} name={harness} size={14} tone="muted" />
+                ),
+                // The subtitle says it when it names the harness.
+                label: namesHarness ? undefined : `on ${harness}`,
+              }
+            : undefined
+        }
+        subtitle={subtitle || undefined}
+        statusLabel={spoken.filter(Boolean).join(" · ") || undefined}
+        leading={dot && <StatusDot tone={dot} />}
+        meta={inSidebar ? pill : undefined}
+        trailing={inSidebar ? undefined : pill}
+        emphasis={thread.unread ? "strong" : status === "Working" ? "quiet" : "default"}
+        selected={inSidebar ? selected : undefined}
+        selectionStyle={inSidebar ? "highlight" : "checkmark"}
+        chevron={!inSidebar}
+        onPress={onPress}
+        holdOpensMenu={!disabled}
+      />
+    </SwipeableRow>
+  );
+}

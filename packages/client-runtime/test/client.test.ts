@@ -560,7 +560,7 @@ test("after connecting anew only what the host has by then makes the machine liv
   assert.equal(sockets.length, 2);
 });
 
-test("a run start is known only for a turn seen starting live, and lasts until that turn ends", async (t) => {
+test("a run start comes from this device or the host, and stays the same until that turn ends", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 5000 });
   const { machine, start } = setup(t);
   const starts = () => Array.from(machine.getState().runStarts);
@@ -587,6 +587,20 @@ test("a run start is known only for a turn seen starting live, and lasts until t
   assert.deepEqual(starts(), known);
   socket.receive(event(6, { ...running(first + 1), state: "done" }));
   assert.deepEqual(starts(), []);
+
+  const timed = (n: number, started: number): Turn => ({
+    ...running(n),
+    details: { started, ended: null, failure: null, retry: null },
+  });
+  socket.receive(initial(7, { ...snapshot, turns: [timed(first + 2, 4)] }));
+  assert.deepEqual(starts(), [[thread.id, { turn: String(first + 2), at: 4000 }]]);
+  socket.receive(event(8, { ...timed(first + 2, 4), state: "done" }));
+  socket.receive(event(9, timed(first + 3, 2)));
+  const seen = [[thread.id, { turn: String(first + 3), at: 7000 }]];
+  assert.deepEqual(starts(), seen, "this device's own time wins, so no clock can start behind");
+  const map = machine.getState().runStarts;
+  socket.receive(initial(10, { ...snapshot, turns: [timed(first + 3, 2)] }));
+  assert.equal(machine.getState().runStarts, map);
 });
 
 test("failed follows the host's latest turn and never a saved offline one", async (t) => {
@@ -623,6 +637,25 @@ test("failed follows the host's latest turn and never a saved offline one", asyn
   const reopened = new Client(cache, auth, sampleFiles()).machine(registration.id).getState();
   assert.equal(reopened.snapshot.turns.at(-1)?.state, "failed");
   assert.equal(reopened.failedThreads.size, 0);
+
+  // A host with `details` says it for idle threads too, and is right where a turn is out of date.
+  const last = (state: Turn["state"]): Thread => ({
+    ...thread,
+    details: {
+      finished: false,
+      titling: false,
+      last_turn: state,
+      harness: null,
+      mark: null,
+      switches: null,
+      suggestion: null,
+    },
+  });
+  const third = await start();
+  third.receive(initial(0, { ...snapshot, threads: [last("failed")], turns: [] }));
+  assert.deepEqual(failed(), [thread.id]);
+  third.receive(initial(1, { ...snapshot, threads: [last("done")], turns: [row(11, "failed")] }));
+  assert.deepEqual(failed(), []);
 });
 
 test("a cold open uses SQLite immediately, with no credentials or private answers in its rows", async (t) => {
@@ -1565,12 +1598,26 @@ test("New thread choices survive a restart per machine and clear only with the m
   const { cache, client, machine, auth, db, sockets } = setup(t);
   const other = { ...registration, id: "c".repeat(32) };
   cache.register(other);
-  const chosen = { project: "p1", harness: "h", model: "m", effort: "high", mode: "plan" };
-  const none = { project: null, harness: null, model: null, effort: null, mode: null };
+  const chosen = {
+    project: "p1",
+    harness: "h",
+    model: "m",
+    effort: "high",
+    mode: "plan",
+    switches: ["fast"],
+  };
+  const none = {
+    project: null,
+    harness: null,
+    model: null,
+    effort: null,
+    mode: null,
+    switches: [],
+  };
   const saved = (id = registration.id) => readSelection(cache.drafts(id));
   machine.draft("new", "Plan a walk");
   machine.chooseNewThread({ project: "p1", harness: "h", model: "m" });
-  machine.chooseNewThread({ effort: "high", mode: "plan" });
+  machine.chooseNewThread({ effort: "high", mode: "plan", switches: ["fast"] });
 
   const restart = new Client(cache, auth, sampleFiles());
   const restored = restart.machine(registration.id);
@@ -1613,6 +1660,9 @@ test("New thread choices survive a restart per machine and clear only with the m
     );
     assert.deepEqual(saved(), none);
   }
+  const { switches: _, ...older } = chosen;
+  cache.draft(registration.id, "new:choices", JSON.stringify(older));
+  assert.deepEqual(saved(), { ...chosen, switches: [] }, "saved by an app before switches");
 });
 
 test("a first message in flight cannot be sent twice and a lost confirmation stays visible until a deliberate resend", async (t) => {

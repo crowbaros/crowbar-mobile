@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, FlatList, View } from "react-native";
+import { ActivityIndicator, FlatList, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { readSelection, UnsupportedVersion } from "@crowbar/client-runtime";
 import type { Thread } from "@crowbar/contracts";
@@ -11,6 +11,7 @@ import {
   ListMenuRow,
   ListRow,
   ListSection,
+  ListSwitchRow,
   Notice,
   SearchField,
 } from "../components/ui";
@@ -29,6 +30,8 @@ import {
   newThreadUse,
   offers,
   searchModels,
+  shownSwitches,
+  threadUse,
   type Choice,
   type InUse,
 } from "./modelChoice";
@@ -82,16 +85,17 @@ function ThreadChoices({ thread }: { readonly thread: Thread }) {
   const underWay = change?.status === "changing" ? change : null;
   const changing = underWay?.choice ?? null;
   const running = thread.working || latest?.state === "running";
+  const inUse = threadUse(thread);
 
   return (
     <Choices
       choices={choices}
-      inUse={applyChoice(thread, changing)}
+      inUse={applyChoice(inUse, changing)}
       changing={changing}
-      error={change?.status === "failed" ? changeProblem(choices.names, thread, change.choice) : ""}
+      error={change?.status === "failed" ? changeProblem(choices.names, inUse, change.choice) : ""}
       locked={
         underWay?.step === "checking"
-          ? changeUnderWay(choices.names, thread, underWay)
+          ? changeUnderWay(choices.names, inUse, underWay)
           : (accessProblem ??
             (running ? "Lever can change this once the current turn ends." : uploadProblem))
       }
@@ -100,7 +104,8 @@ function ThreadChoices({ thread }: { readonly thread: Thread }) {
       moveHint={(name) => `Choose a model to move this thread to ${name}.`}
       onChoose={(choice) => {
         const now = machine.getState().snapshot.threads.find((t) => t.id === thread.id);
-        if (now && offers(choices.now(), now, choice)) void changes.choose(thread.id, choice);
+        if (now && offers(choices.now(), threadUse(now), choice))
+          void changes.choose(thread.id, choice);
       }}
     />
   );
@@ -116,7 +121,8 @@ function NewThreadChoices() {
   const choices = useChoices(project, null, true);
   const accessProblem = useAccessProblem();
   const uploadProblem = useUploadProblem("new");
-  const inUse = newThreadUse(projects, choices.known, selection);
+  const offered = choices.failed ? choices.instances : choices.known;
+  const inUse = newThreadUse(projects, offered, selection);
 
   return (
     <Choices
@@ -175,10 +181,18 @@ function Choices({
   const names = nameChoices(instances, inUse);
   const missing = gone && !active;
   const moving = changing?.type === "model" && inUse.mode === null;
-  const off = disabled || locked !== undefined || offered.length === 0;
+  const held = disabled || locked !== undefined;
+  const off = held || offered.length === 0;
   const searchable = (shown?.models.length ?? 0) > SEARCHED_LENGTH;
   const models = shown ? searchModels(shown.models, searchable ? query : "") : [];
   const modes = active?.modes.filter((m) => m.id.trim()) ?? [];
+  const browsing = shown !== active;
+  // A missing harness has no place in the rail, so what it left on shows beside every other one, and
+  // also when none answered.
+  const switches =
+    moving || (active && browsing) || (!shown && !failed)
+      ? []
+      : shownSwitches(instances, inUse, changing);
 
   return (
     <View style={{ flex: 1, paddingLeft: insets.left, paddingRight: insets.right }}>
@@ -213,6 +227,7 @@ function Choices({
             items={instances.map((i) => ({
               id: i.id,
               name: i.name || i.id,
+              kind: i.mark?.kind,
               active: i === active,
             }))}
             shown={shown?.id}
@@ -245,7 +260,7 @@ function Choices({
                 </View>
               ) : locked && !shown && names.model ? (
                 <Copy kind="note" style={{ padding: spacing.sm }}>
-                  {`In use: ${[names.harness, names.model, names.effort, names.mode].filter(Boolean).join(", ")}.`}
+                  {`In use: ${[names.harness, names.model, names.effort, ...names.switches, names.mode].filter(Boolean).join(", ")}.`}
                 </Copy>
               ) : shown ? (
                 <Copy kind="note" style={{ padding: spacing.sm }}>
@@ -274,16 +289,19 @@ function Choices({
           />
         </View>
       </View>
-      <View
-        style={{
+      <ScrollView
+        style={{ flexGrow: 0, maxHeight: "60%" }}
+        contentContainerStyle={{
           paddingHorizontal: spacing.lg,
           paddingTop: spacing.sm,
           paddingBottom: Math.max(insets.bottom, spacing.lg),
+          gap: spacing.sm,
         }}
+        alwaysBounceVertical={false}
+        keyboardShouldPersistTaps="handled"
       >
-        {shown && shown !== active ? (
-          <Copy kind="note">{moveHint(shown.name || shown.id)}</Copy>
-        ) : active ? (
+        {shown && browsing ? <Copy kind="note">{moveHint(shown.name || shown.id)}</Copy> : null}
+        {(active && !browsing) || switches.length > 0 ? (
           <ListSection>
             {model && model.efforts.length > 0 ? (
               <ListMenuRow
@@ -302,6 +320,17 @@ function Choices({
                 onSelect={(id) => onChoose({ type: "effort", effort: decodeOptionId(id) })}
               />
             ) : null}
+            {switches.map(({ id, name, description, on }) => (
+              <ListSwitchRow
+                key={"switch:" + id}
+                title={name}
+                subtitle={description}
+                value={on}
+                loading={changing?.type === "switch" && changing.id === id}
+                disabled={failed ? held : off}
+                onChange={(next) => onChoose({ type: "switch", id, on: next })}
+              />
+            ))}
             {modes.length > 0 ? (
               <ListMenuRow
                 title="Mode"
@@ -319,7 +348,7 @@ function Choices({
             ) : null}
           </ListSection>
         ) : null}
-      </View>
+      </ScrollView>
     </View>
   );
 }

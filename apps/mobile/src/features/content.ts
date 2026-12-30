@@ -1,6 +1,7 @@
 import {
   compareThreads,
   type Instance,
+  type Outcome,
   type SubagentItem,
   type Row,
   type Snapshot,
@@ -12,6 +13,7 @@ import {
 } from "@crowbar/contracts";
 import { canStop } from "@crowbar/client-runtime";
 import { plainLine } from "./plainLine";
+import { isRefused } from "./stateLabels";
 
 export const NULL_MENU_ID = "none";
 
@@ -61,13 +63,28 @@ export function grouped({ threads, projects }: ThreadIndex, archived: boolean, q
 
 /** Everything true of a thread, most pressing first. Rows show the first and announce them all. */
 export function threadStatuses(thread: Thread, latestFailed: boolean) {
+  const finished = Boolean(thread.details?.finished) && !thread.working;
   return [
     thread.pending.length > 0 && ("Needs you" as const),
     thread.desktop_waiting.length > 0 && ("Waiting on desktop" as const),
-    latestFailed && !thread.working && ("Failed" as const),
+    latestFailed && !thread.working && !finished && ("Failed" as const),
     thread.working && ("Working" as const),
+    finished && ("Finished" as const),
     thread.unread && ("Unread" as const),
   ].filter((status) => status !== false);
+}
+
+/** Kinds of harness that more than one of the machine's harnesses in `threads` is. */
+export function sharedHarnessMarks(threads: readonly Thread[]): ReadonlySet<string> {
+  const instances = new Map<string, string | null>();
+  const shared = new Set<string>();
+  for (const { instance, details } of threads) {
+    const kind = details?.mark?.kind;
+    if (kind === undefined) continue;
+    if (!instances.has(kind)) instances.set(kind, instance);
+    else if (instances.get(kind) !== instance) shared.add(kind);
+  }
+  return shared;
 }
 
 export function relativeActivity(updated: string, nowMs: number): string {
@@ -230,13 +247,17 @@ export type Step = {
   readonly preview: string;
   /** It runs beside the turn and can be stopped by itself. */
   readonly background: boolean;
+  /** What became of the permission it asked for. */
+  readonly outcome?: Outcome;
 };
 
 type SubagentRow = Extract<Row, { type: "subagent" }>;
+type CompactionRow = Extract<Row, { type: "compaction" }>;
 
 export type Activity =
   | { readonly type: "steps"; readonly key: string; readonly steps: readonly Step[] }
-  | { readonly type: "subagent"; readonly key: string; readonly row: SubagentRow };
+  | { readonly type: "subagent"; readonly key: string; readonly row: SubagentRow }
+  | { readonly type: "compaction"; readonly key: string; readonly row: CompactionRow };
 
 export type ActivityPart = {
   readonly type: "activity";
@@ -247,9 +268,10 @@ export type ActivityPart = {
 export type TurnPart = string | Extract<Row, { type: "steer" }> | ActivityPart;
 
 function workStep(work: Work, source: TextSource): Step {
-  const { title, state, preview } = work;
+  const { title, state, preview, outcome } = work;
   const background = canStop(work);
-  return { key: sourceKey(source), kind: "work", title, source, state, preview, background };
+  const key = sourceKey(source);
+  return { key, kind: "work", title, source, state, preview, background, outcome };
 }
 
 function rowStep(row: Extract<Row, { type: "work" | "thought" }>): Step {
@@ -269,10 +291,7 @@ function rowStep(row: Extract<Row, { type: "work" | "thought" }>): Step {
 /** The turn in reading order, with everything the Agent did between two passages kept together. */
 export function turnParts(turn: Pick<Turn, "answer" | "rows">): TurnPart[] {
   const parts: TurnPart[] = [];
-  const { answer } = turn;
-  // Not drawn yet, and a passage must not break where one is.
-  const rows = turn.rows.filter((row) => row.type !== "compaction");
-  for (const part of interleave({ answer, rows })) {
+  for (const part of interleave(turn)) {
     if (typeof part === "string" || part.type === "steer") {
       parts.push(part);
       continue;
@@ -282,6 +301,8 @@ export function turnParts(turn: Pick<Turn, "answer" | "rows">): TurnPart[] {
     const items = open ? [...open.items] : [];
     if (part.type === "subagent") {
       items.push({ type: "subagent", key: "subagent:" + part.id, row: part });
+    } else if (part.type === "compaction") {
+      items.push({ type: "compaction", key: "compaction:" + part.id, row: part });
     } else {
       const step = rowStep(part);
       const burst = items.at(-1);
@@ -420,8 +441,9 @@ export function lastStep(steps: readonly Step[], matches: (step: Step) => boolea
   return steps.filter(matches).at(-1);
 }
 
-export function countFailures(steps: readonly { readonly state: State | null }[]) {
-  return steps.filter(({ state }) => state === "failed").length;
+/** What the person said no to did not fail. */
+export function countFailures(steps: readonly Pick<Step, "state" | "outcome">[]) {
+  return steps.filter(({ state, outcome }) => state === "failed" && !isRefused(outcome)).length;
 }
 
 export function subagentItems(items: SubagentItem[]) {

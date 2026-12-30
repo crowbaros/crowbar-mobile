@@ -64,6 +64,7 @@ import { composerAction } from "../features/composerAction";
 import { Markdown } from "../features/Markdown";
 import { changeKinds, desktopWaits, stepState } from "../features/stateLabels";
 import { QueuedMessage, TurnStatus } from "../features/TurnStatus";
+import { DetailSpecimens } from "./DetailSpecimens";
 import { sampleDiffs } from "./diffs";
 import { catalogMarkdown } from "./markdown";
 
@@ -554,6 +555,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 onChange={() => {}}
               />
             </ListSection>
+            <DetailSpecimens since={openedAt} />
             <ActionToast
               message="Archived “Next departure on the route card”"
               actionLabel="Undo"
@@ -882,7 +884,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 placeholder="Reply…"
                 chip={{
                   model: activeModelLabel,
-                  effort: activeEffortLabel,
+                  settings: activeEffortLabel,
                   accessibilityLabel: "Sample model and access",
                   disabled: false,
                   onPress: () => setFullAccess(!fullAccess),

@@ -24,7 +24,7 @@ import { useAttachments } from "./attachments";
 import { useChoices } from "./choices";
 import { CANCEL, cancelAction } from "./composerAction";
 import { decodeOptionId, encodeOptionId, NULL_MENU_ID } from "./content";
-import { newThreadChoices, newThreadTarget } from "./firstMessage";
+import { newThreadChoices, newThreadTarget, turnedOn } from "./firstMessage";
 import { chipState } from "./modelChoice";
 import { useCommandMenu } from "./useCommandMenu";
 
@@ -45,8 +45,8 @@ export function New({ navigation }: Screen<"New">) {
     retry,
     now: choicesNow,
   } = useChoices(savedProject, null);
-  const { project, projectGone, harnessGone, instance, model, activeMode, level, hint } =
-    newThreadChoices(projects, instances, selection);
+  const { hint, harnessGone, ...chosenNow } = newThreadChoices(projects, instances, selection);
+  const { project, projectGone, instance, activeMode } = chosenNow;
   // What was offered before keeps the chip in place while the choices arrive, and only then.
   const likely = newThreadChoices(projects, choicesLoading ? names : instances, selection);
   const files = useAttachments("new", { thread: null, instance: instance?.id ?? null });
@@ -109,18 +109,14 @@ export function New({ navigation }: Screen<"New">) {
     draft: text,
     staged: files.staged,
   });
-  const ready =
-    live &&
-    operate &&
-    !sending &&
-    newThreadTarget({ project, projectGone, instance, model, activeMode, level }) !== null;
+  const ready = live && operate && !sending && newThreadTarget(chosenNow) !== null;
 
   /** What a message would be sent with now, unless that is no longer what is on screen. */
   function target() {
     const { drafts: saved, snapshot, newThread: state } = machine.getState();
     const now = newThreadChoices(snapshot.projects, choicesNow(), readSelection(saved));
     const chosen = newThreadTarget(now);
-    const shown = newThreadTarget({ project, projectGone, instance, model, activeMode, level });
+    const shown = newThreadTarget(chosenNow);
     const same = JSON.stringify(chosen) === JSON.stringify(shown);
     return state !== "sending" && same ? chosen : null;
   }
@@ -218,6 +214,7 @@ export function New({ navigation }: Screen<"New">) {
                   model: null,
                   effort: null,
                   mode: null,
+                  switches: [],
                 });
               }}
             />
@@ -241,6 +238,7 @@ export function New({ navigation }: Screen<"New">) {
                 model: likely.model?.id ?? selection.model,
                 effort: likely.level,
                 mode: likely.activeMode ?? (likely.instance ? null : selection.mode),
+                switches: turnedOn(likely.switches),
               },
               instance && !activeMode ? "Choose access" : undefined,
             ),

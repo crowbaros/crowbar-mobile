@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
-import { RefusedError, type MachineClient, type MachineState } from "@crowbar/client-runtime";
+import { RefusedError, type MachineState } from "@crowbar/client-runtime";
 import type { Instance, Reply, Request, Thread } from "@crowbar/contracts";
 import { createChoiceStore } from "../src/features/choiceStore";
 import { tapped } from "../src/features/composerAction";
 import { createThreadChanges } from "../src/features/threadChanges";
 import { harnesses } from "../src/preview/harnesses";
+import { threadDetails } from "../src/preview/details";
 import { thread } from "../src/preview/fixtures";
 
-type Machine = Pick<MachineClient, "request" | "reopen" | "getState" | "subscribe" | "threadTurns">;
+type Machine = Parameters<typeof createThreadChanges>[0];
 
 /** A host whose answers and events come when the test says so. */
 function desk(change: Partial<Thread> = {}) {
@@ -22,6 +23,7 @@ function desk(change: Partial<Thread> = {}) {
     /** Nobody knows whether the host did it. */
     lose: () => void;
   }[] = [];
+  const reads: { end: () => void; fail: () => void }[] = [];
   let reopened = 0;
   let running = false;
   let state = {
@@ -51,6 +53,10 @@ function desk(change: Partial<Thread> = {}) {
           lose: () => reject(new Error("The connection changed.")),
         });
       }),
+    history: () =>
+      new Promise((resolve, reject) => {
+        reads.push({ end: () => resolve(undefined), fail: () => reject(new Error("Lost")) });
+      }),
     reopen() {
       reopened++;
       update({ sync: "cached", transport: "connecting" });
@@ -67,6 +73,7 @@ function desk(change: Partial<Thread> = {}) {
   return {
     machine,
     asked,
+    reads,
     update,
     show,
     reopened: () => reopened,
@@ -258,6 +265,62 @@ test("a refusal says nothing about a change before it whose outcome is unknown",
   await flush();
   void changes.choose("t", mode("unrestricted"));
   assert.equal(asked.length, 3);
+});
+
+test("a switch that a restarted host has not read is checked by reading the thread, never taken as off", async () => {
+  const unread = { details: threadDetails({ switches: null }) };
+  const fast = (on: boolean) => ({ details: threadDetails({ switches: { fast: on } }) });
+  const turn = (on: boolean) => ({ type: "switch", id: "fast", on }) as const;
+
+  const unsure = desk(unread);
+  void createThreadChanges(unsure.machine).choose("t", turn(false));
+  assert.equal(unsure.asked.length, 1, "what is not known may still be on");
+
+  type End = (host: ReturnType<typeof desk>) => void;
+  const endings: Record<string, [End, string | undefined]> = {
+    "it was made": [(host) => (host.show(fast(true)), host.reads[0]!.end()), undefined],
+    "it was not made": [(host) => (host.show(fast(false)), host.reads[0]!.end()), "failed"],
+    "still not read": [(host) => host.reads[0]!.end(), "failed"],
+    "a read that failed": [(host) => host.reads[0]!.fail(), "failed"],
+  };
+  for (const [name, [end, expected]] of Object.entries(endings)) {
+    const host = desk(fast(false));
+    const changes = createThreadChanges(host.machine);
+    void changes.choose("t", turn(true));
+    host.asked[0]!.lose();
+    await flush();
+    host.fresh(unread);
+    host.show({ title: "Renamed" });
+    assert.deepEqual([host.reads.length, changes.get("t")?.status], [1, "changing"], name);
+    assert.equal(sends(changes), false, name);
+    end(host);
+    await flush();
+    assert.equal(changes.get("t")?.status, expected, name);
+    assert.equal(sends(changes), true, name);
+  }
+
+  const host = desk(fast(false));
+  const changes = createThreadChanges(host.machine);
+  void changes.choose("t", turn(true));
+  host.asked[0]!.lose();
+  await flush();
+  host.fresh(unread);
+  host.update({ sync: "cached", transport: "offline" });
+  host.reads[0]!.fail();
+  await flush();
+  assert.equal(changes.get("t")?.status, "changing", "a lost connection answers nothing");
+  host.update({ liveGeneration: 2 });
+  host.fresh({});
+  assert.equal(host.reads.length, 2, "the next one asks again");
+  host.update({ sync: "cached", transport: "offline" });
+  host.update({ liveGeneration: 3 });
+  host.fresh({});
+  assert.equal(host.reads.length, 3, "also while a read of the last one hangs");
+  host.reads[1]!.end();
+  await flush();
+  assert.equal(changes.get("t")?.status, "changing", "which then answers nothing");
+  host.show(fast(true));
+  assert.equal(changes.get("t"), undefined);
 });
 
 test("after a refusal the choice in use needs no request, and takes the failure away", async () => {

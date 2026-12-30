@@ -4,7 +4,7 @@ import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 import { AuthError, Cache, Stops } from "@crowbar/client-runtime";
 import { directions, draft, history } from "../src/preview/fixtures";
-import { harnesses } from "../src/preview/harnesses";
+import { harnesses, workCodex } from "../src/preview/harnesses";
 import { sampleClient } from "../src/preview/host";
 import { backgroundCommands } from "../src/features/activity";
 import { waitingCount } from "../src/features/stateLabels";
@@ -56,7 +56,7 @@ test("every sample route opens with only its own data, and only preview links se
     }
     const { snapshot, registration } = machine.getState();
     for (const { id, instance, model, effort, mode } of snapshot.threads) {
-      const offered = harnesses.find((h) => h.id === instance);
+      const offered = [...harnesses, workCodex].find((h) => h.id === instance);
       const efforts = offered?.models.find((m) => m.id === model)?.efforts;
       assert.ok(efforts, id);
       assert.ok(effort === null || efforts.some((e) => e.id === effort), id);
@@ -222,7 +222,10 @@ test("steering preserves the running turn and stopping prevents further deltas",
   ]);
   await machine.request({ type: "stop", thread: "stream", turn: before.turn });
   await tick(t, 30000);
-  assert.deepEqual(turns().at(-1), { ...steered, state: "stopped" });
+  const { details, ...stopped } = turns().at(-1)!;
+  const { details: earlier, ...rest } = steered;
+  assert.deepEqual(stopped, { ...rest, state: "stopped" });
+  assert.equal(details?.started, earlier?.started);
   assert.equal(
     machine.getState().snapshot.threads.find((row) => row.id === "stream")?.working,
     false,

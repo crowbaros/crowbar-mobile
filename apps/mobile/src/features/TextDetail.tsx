@@ -7,7 +7,7 @@ import { openingLine, openingWords, telling, textWindow, turnText, type Step } f
 import { useExpanded, useTurnText } from "./disclosures";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
-import { emptyLabel, missingLabel, stepState } from "./stateLabels";
+import { emptyLabel, missingLabel, permissionLabel, stepStanding } from "./stateLabels";
 import { useStop } from "./stops";
 
 const PAGE = 8000;
@@ -184,7 +184,8 @@ export function StepRow({
   readonly onToggle?: () => void;
 }) {
   const [expanded, setExpanded] = useExpanded(turn, step.key);
-  const { status, label } = stepState(step.state);
+  const { status, label } = stepStanding(step);
+  const permission = permissionLabel(step.outcome);
   const thought = step.kind === "thought";
   const running = thought ? live : status === "running";
   const line = thought
@@ -227,6 +228,7 @@ export function StepRow({
       }
     >
       {stop.problem ? <Copy kind="note">{stop.problem}</Copy> : null}
+      {permission ? <Copy kind="note">{permission}</Copy> : null}
       <StepOutput turn={turn} step={step} live={running} onInspect={inspect} />
     </DisclosureRow>
   );

@@ -1,6 +1,6 @@
 import { RefusedError, type MachineClient } from "@crowbar/client-runtime";
 import { canOperate } from "./choiceStore";
-import { CHOOSE_ACCESS, choiceRequest, inUseAlready, type Choice } from "./modelChoice";
+import { CHOOSE_ACCESS, choiceRequest, inUseAlready, threadUse, type Choice } from "./modelChoice";
 
 /** How long the thread may take to show a change the host agreed to, before this asks again. */
 const SHOWN_WITHIN = 5000;
@@ -22,10 +22,15 @@ export type ThreadChange =
  * change, never time or an old copy. A failed one stays until the next action or until it shows.
  */
 export function createThreadChanges(
-  machine: Pick<MachineClient, "request" | "reopen" | "getState" | "subscribe" | "threadTurns">,
+  machine: Pick<
+    MachineClient,
+    "request" | "reopen" | "getState" | "subscribe" | "threadTurns" | "history"
+  >,
 ) {
   const changes = new Map<string, ThreadChange>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The connection each read was asked on. */
+  const reading = new Map<string, number>();
   const listeners = new Set<() => void>();
 
   function set(id: string, change: ThreadChange | null) {
@@ -40,7 +45,7 @@ export function createThreadChanges(
 
   function shows(id: string, choice: Choice) {
     const thread = find(id);
-    return thread !== undefined && inUseAlready(thread, choice);
+    return thread !== undefined && inUseAlready(threadUse(thread), choice);
   }
 
   function runningTurn(id: string) {
@@ -58,12 +63,34 @@ export function createThreadChanges(
       else if (change.status === "sending") continue;
       else if (change.status === "changing" && change.step === "asked") continue;
       else if (change.status === "failed" || change.step === "agreed") {
-        if (inUseAlready(thread, change.choice)) set(id, null);
+        if (inUseAlready(threadUse(thread), change.choice)) set(id, null);
       } else if (sync === "live") {
         const { choice } = change;
-        set(id, inUseAlready(thread, choice) ? null : { status: "failed", choice, certain: false });
+        const now = threadUse(thread);
+        if (inUseAlready(now, choice)) set(id, null);
+        else if (choice.type === "switch" && now.switches === null) readSwitches(id, change);
+        else set(id, { status: "failed", choice, certain: false });
       }
     }
+  }
+
+  /** A host that has just restarted doesn't know a thread's switches until its turns are read. */
+  function readSwitches(id: string, change: Extract<ThreadChange, { status: "changing" }>) {
+    const { liveGeneration } = machine.getState();
+    if (reading.get(id) === liveGeneration) return;
+    reading.set(id, liveGeneration);
+    function done() {
+      // A later connection has asked since.
+      if (reading.get(id) !== liveGeneration) return;
+      reading.delete(id);
+      const now = machine.getState();
+      // Whatever this read said, it no longer answers for the change that is being checked.
+      if (changes.get(id) !== change || now.liveGeneration !== liveGeneration) return settle();
+      // The next live connection asks again.
+      if (now.sync !== "live") return;
+      set(id, { status: "failed", choice: change.choice, certain: false });
+    }
+    void machine.history(id).then(done, done);
   }
   machine.subscribe(settle);
 
@@ -106,12 +133,12 @@ export function createThreadChanges(
       if (!thread || thread.archived || thread.working) return;
       const last = changes.get(id);
       const certain = last?.status !== "failed" || last.certain;
-      if (certain && inUseAlready(thread, choice)) {
+      if (certain && inUseAlready(threadUse(thread), choice)) {
         if (last) set(id, null);
         return;
       }
       // To undo a change that may have been made, what the thread shows already proves nothing.
-      const undoes = inUseAlready(thread, choice);
+      const undoes = inUseAlready(threadUse(thread), choice);
       const asked: ThreadChange = { status: "changing", step: "asked", choice };
       set(id, asked);
       const answer = await machine.request(choiceRequest(id, choice)).then(

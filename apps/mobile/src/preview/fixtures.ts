@@ -1,6 +1,7 @@
 import { Snapshot, type Row, type State, type Thread, type Turn } from "@crowbar/contracts";
 import { importFiles } from "./diffs";
-import { harnesses } from "./harnesses";
+import { threadDetails, turnDetails } from "./details";
+import { harnessDetails, harnesses } from "./harnesses";
 
 const [harness] = harnesses;
 export const claude = {
@@ -32,6 +33,10 @@ export function thread(id: string, title: string, options: Partial<Thread> = {})
     working: false,
     pending: [],
     desktop_waiting: [],
+    details: threadDetails({
+      ...harnessDetails(options.instance ?? harness.id),
+      last_turn: options.working ? "running" : "done",
+    }),
     ...options,
   };
 }
@@ -55,8 +60,23 @@ export function turn(
     error: null,
     images: [],
     changes: null,
+    details: turnDetails(),
     ...options,
   };
+}
+
+const RAN_FOR = 95;
+const APART = 420;
+
+/** Gives the turns of a thread the times they lack, counted back from when it last changed. */
+export function dateTurns({ updated }: Thread, turns: readonly Turn[]) {
+  turns.forEach((row, i) => {
+    if (!row.details || row.details.started !== null) return;
+    const running = row.state === "running";
+    const end = running ? Math.floor(Date.now() / 1000) : Number(updated);
+    const started = end - RAN_FOR - (turns.length - 1 - i) * APART;
+    row.details = { ...row.details, started, ended: running ? null : started + RAN_FOR };
+  });
 }
 
 export const draft =
@@ -346,6 +366,7 @@ export function samples() {
         mode: "ask-first",
         model: "local/coder-14b",
         effort: null,
+        details: threadDetails({ ...harnessDetails("local"), last_turn: "failed" }),
       }),
       thread("archive", "Sort the spring trip notes", {
         project: "notes",
@@ -431,7 +452,9 @@ function outcomeThread() {
     thread: thread("outcomes", "Load the spring timetable", {
       project: "notes",
       updated: ago({ days: 3 }),
+      details: threadDetails({ last_turn: "stopped" }),
     }),
+    // As from a host without `details`.
     turns: [
       turn(
         "outcomes",
@@ -439,6 +462,7 @@ function outcomeThread() {
         "Load the spring timetable.",
         "I found the file and started with the weekday trips.",
         {
+          details: undefined,
           state: "interrupted",
           rows: [
             step("spring-1", "Read spring.csv", "1,204 rows"),
@@ -447,6 +471,7 @@ function outcomeThread() {
         },
       ),
       turn("outcomes", 2, "Try it again, with someone on each region.", "", {
+        details: undefined,
         state: "failed",
         rows: [
           {
@@ -468,6 +493,7 @@ function outcomeThread() {
         "Leave the regions. Just load the weekday trips.",
         "The weekday trips are in:\n\n- Blue line, 412 trips\n- Red line, 388 trips\n- Green line, 97 trips\n- Airport line, 64 trips\n\nHolidays are next.",
         {
+          details: undefined,
           state: "stopped",
           rows: [step("weekdays", "Checked the holiday trips", "", "stopped")],
           queued: [

@@ -19,12 +19,12 @@ const STATUS_ANNOUNCEMENTS: Record<DisclosureStatus, string | undefined> = {
 
 const TARGET = 44;
 const LINE = 28;
-const ICON_SLOT = 18;
+export const ICON_SLOT = 18;
 /** An open row shows what was run, short of a pasted script. The Inspector has all of it. */
 const OPEN_TITLE_LINES = 8;
 
 /** Symbols grow with the text beside them, up to where they would take its room. */
-function useSymbolScale() {
+export function useSymbolScale() {
   const { fontScale } = useWindowDimensions();
   return Math.min(Math.max(fontScale, 1), 2);
 }
@@ -57,6 +57,7 @@ export function DisclosureRow({
   spokenKind,
   summary,
   alert,
+  mutedAlert = false,
   status = "neutral",
   icon,
   expanded = false,
@@ -72,6 +73,8 @@ export function DisclosureRow({
   readonly spokenKind?: string;
   readonly summary?: string;
   readonly alert?: string;
+  /** The alert is no failure of the row itself, which keeps its icon. */
+  readonly mutedAlert?: boolean;
   readonly status?: DisclosureStatus;
   /** Stands in for the status mark while there is nothing to report. */
   readonly icon?: string;
@@ -100,7 +103,7 @@ export function DisclosureRow({
   const alertColor =
     status === "warn"
       ? theme.status.warn
-      : status === "stopped"
+      : status === "stopped" || mutedAlert
         ? theme.text.muted
         : theme.status.danger;
   const stopping = stop?.stopping ? "Stopping…" : undefined;

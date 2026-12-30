@@ -3,6 +3,7 @@ import type {
   ChangeKind,
   Changes,
   DesktopWait,
+  Outcome,
   Queued,
   QueuedState,
   State,
@@ -300,3 +301,54 @@ export function idLabel(id: string) {
   const words = id.replace(/[-_]+/g, " ").trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+const outcomes: Record<Outcome, { readonly label: string; readonly refused: boolean }> = {
+  allowed: { label: "Allowed", refused: false },
+  always_allowed: { label: "Always allowed", refused: false },
+  answered: { label: "Answered", refused: false },
+  declined: { label: "Declined", refused: true },
+  withdrawn: { label: "Withdrawn", refused: true },
+};
+
+/** Whether the act was not done because its permission was not given. */
+export function isRefused(outcome: Outcome | undefined) {
+  return outcome !== undefined && outcomes[outcome].refused;
+}
+
+type Act = { readonly state: StepState; readonly outcome?: Outcome };
+
+/** A refusal says more than the state it left the act in, which is mostly `failed`. */
+export function stepStanding({ state, outcome }: Act) {
+  if (outcome && isRefused(outcome) && state !== "running")
+    return { status: "stopped" as const, label: outcomes[outcome].label };
+  return stepState(state);
+}
+
+/** Only for an opened row, because a permission that was given is no news. */
+export function permissionLabel(outcome: Outcome | undefined) {
+  return outcome && !isRefused(outcome) ? outcomes[outcome].label : undefined;
+}
+
+export function refusalLabel(steps: readonly Act[]) {
+  const ended = steps.filter(({ state }) => state !== "running");
+  const count = (which: Outcome) => ended.filter(({ outcome }) => outcome === which).length;
+  const declined = count("declined");
+  const withdrawn = count("withdrawn");
+  return (
+    [declined && `${declined} declined`, withdrawn && `${withdrawn} withdrawn`]
+      .filter(Boolean)
+      .join(" · ") || undefined
+  );
+}
+
+export const compactionIcon = "arrow.down.right.and.arrow.up.left";
+
+/** The host turns a state it does not know into `interrupted`, so that one claims nothing. */
+export const compactionStates: Record<State, { readonly label: string; readonly tone?: "danger" }> =
+  {
+    running: { label: "Compacting…" },
+    done: { label: "Context compacted" },
+    failed: { label: "Compaction failed", tone: "danger" },
+    stopped: { label: "Compaction cancelled" },
+    interrupted: { label: "Context compaction" },
+  };

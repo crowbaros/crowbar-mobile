@@ -4,7 +4,8 @@ import { SFSymbol } from "./NativeControls";
 
 export type ComposerChipState = {
   readonly model: string;
-  readonly effort?: string;
+  /** Effort, and every switch that is on. */
+  readonly settings?: string;
   /** Said in amber below the model, for access or a missing choice that needs the person's attention. */
   readonly warning?: string;
   readonly accessibilityLabel: string;
@@ -15,7 +16,7 @@ export type ComposerChipState = {
 /** How the Agent will work on the next message. It opens the sheet where that is chosen. */
 export function ComposerChip({
   model,
-  effort,
+  settings,
   warning,
   accessibilityLabel,
   disabled,
@@ -53,7 +54,7 @@ export function ComposerChip({
           <View style={chipStyles.lines}>
             <Text numberOfLines={2} style={[chipStyles.model, { color: theme.text.primary }]}>
               {model}
-              {effort ? <Text style={chipStyles.effort}>{` · ${effort}`}</Text> : null}
+              {settings ? <Text style={chipStyles.settings}>{` · ${settings}`}</Text> : null}
             </Text>
             {warning ? (
               <Text numberOfLines={2} style={[chipStyles.warning, { color: theme.status.warn }]}>
@@ -93,6 +94,6 @@ const chipStyles = StyleSheet.create({
   },
   lines: { flexShrink: 1 },
   model: { ...typography.label, fontSize: 13, lineHeight: 17 },
-  effort: { ...typography.body },
+  settings: { ...typography.body },
   warning: { ...typography.label, fontSize: 11, lineHeight: 14 },
 });

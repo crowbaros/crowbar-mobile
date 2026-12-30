@@ -249,6 +249,9 @@ function topOf(snapshot: Snapshot, pattern: RegExp, context: string): number {
   return rect.y;
 }
 
+/** The capsule above the composer, with or without how long the turn has run. */
+const WORKING = /^Working(, \d.*)?$/;
+
 const READING_TOLERANCE = 1;
 
 /** What the composer itself may leave below its Send button. */
@@ -286,8 +289,7 @@ function reachAbove(
   for (let scrolls = 0; scrolls < 8; scrolls++) {
     const shown = snapshotInPreview(driver, scene, theme);
     const row = shown.nodes.find((n) => n.kind === "button" && button.test(n.label ?? ""))?.rect;
-    if (row && row.height >= 44 && row.y + row.height <= topOf(shown, /^Working$/, scene))
-      return shown;
+    if (row && row.height >= 44 && row.y + row.height <= topOf(shown, WORKING, scene)) return shown;
     driver.scroll(direction, 0.2);
   }
   throw new Error(`Could not bring ${button} into reach (${scene})`);
@@ -596,13 +598,17 @@ export const scenarios: readonly Scenario[] = [
         const streaming = openAndVerifyPreview(driver, "stream", theme, "Stop");
         assertCleanLayout(streaming, "stream-running");
         // The sample turn was already running, so there is no honest time to show.
-        assertTextPresent(streaming, /^Working$/, "stream-running");
+        assertTextPresent(streaming, WORKING, "stream-running");
 
         driver.press(findRef(streaming, /^Stop turn$/));
         driver.waitForAbsent('label="Stop turn"', 10_000);
         const stopped = snapshotInPreview(driver, "stream", theme);
         assertCleanLayout(stopped, "stream-stopped");
-        assertTextAbsent(stopped, /^(Stop|Stop turn|Working|Latest turn)$/, "stream-stopped");
+        assertTextAbsent(
+          stopped,
+          /^(Stop|Stop turn|Working(, \d.*)?|Latest turn)$/,
+          "stream-stopped",
+        );
         assertTextPresent(stopped, /^Stopped$/, "stream-stopped");
         assertTextPresent(stopped, /Reply/i, "stream-stopped-thread");
       }
@@ -862,7 +868,7 @@ export const scenarios: readonly Scenario[] = [
         const after = snapshotInPreview(driver, "background", theme);
         assertCleanLayout(after, "take-back-after");
         assertTextPresent(after, /^1 message queued, 3 background commands$/, "take-back-after");
-        assertTextPresent(after, /^Working$/, "take-back-turn-runs-on");
+        assertTextPresent(after, WORKING, "take-back-turn-runs-on");
         assertTextPresent(after, /^Stop turn$/, "take-back-turn-runs-on");
       }
     },
@@ -913,7 +919,7 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForAbsent('label="Stop turn"', 60_000);
       const finished = snapshotInPreview(driver, "stream", "dark");
       assertHeld(before, finished, reading, "read-back-finished");
-      assertTextAbsent(finished, /^Working$/, "read-back-finished");
+      assertTextAbsent(finished, WORKING, "read-back-finished");
       assertTextAbsent(finished, /17 minutes/, "read-back-finished");
 
       driver.press(findRef(finished, /^Latest turn$/));
@@ -1175,7 +1181,7 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "thread-composer-menu",
-    summary: "Change Effort, Mode and Model from the composer's sheet while it stays open",
+    summary: "Change Effort, a switch, Mode and Model from the composer's sheet",
     run(driver) {
       const chip = /^Model and access, /;
       const initial = openAndVerifyPreview(driver, "thread", "dark", "Model and access");
@@ -1191,10 +1197,25 @@ export const scenarios: readonly Scenario[] = [
       driver.press(findRef(driver.snapshot(), /^Medium$/));
       driver.waitForSelector('label="Effort, Medium"', 10_000);
 
+      driver.press(findRef(driver.snapshot(), /^Fast$/));
+      driver.waitForAbsent('label="Fast, changing"', 10_000);
+
       driver.press(findRef(driver.snapshot(), /^Mode, Workspace write$/));
       driver.waitForSelector('label="Full access"', 10_000);
       driver.press(findRef(driver.snapshot(), /^Full access$/));
       driver.waitForSelector('label="Mode, Full access"', 10_000);
+
+      driver.press(findRef(driver.snapshot(), /^Done$/));
+      driver.waitForAbsent('label="Done"', 10_000);
+      const fast = snapshotInPreview(driver, "thread", "dark");
+      assertCleanLayout(fast, "composer-menu-switched");
+      assertTextPresent(
+        fast,
+        /^Model and access, Codex, GPT-6.3, Medium, Fast, Full access$/,
+        "composer-menu-switched",
+      );
+      driver.press(findRef(fast, chip));
+      driver.waitForSelector('label="Effort, Medium"', 10_000);
 
       driver.press(findRef(driver.snapshot(), /^Claude Code$/));
       driver.waitForText("Choose a model to move this thread to Claude Code", 10_000);
@@ -1217,6 +1238,27 @@ export const scenarios: readonly Scenario[] = [
         /^Model and access, Codex, GPT-6.3 Mini, Medium, Full access$/,
         "composer-menu-updated",
       );
+    },
+  },
+  {
+    id: "suggestion-take",
+    summary: "Put a suggested message into the composer, where it waits to be sent and stays away",
+    run(driver) {
+      const offer = /^Insert suggested message: Now add the night buses/;
+      const offered = openAndVerifyPreview(driver, "timeline", "light", "Model and access");
+      assertCleanLayout(offered, "suggestion-offered");
+      driver.press(findRef(offered, offer));
+      driver.waitForAbsent('label="Dismiss suggestion"', 10_000);
+
+      const taken = snapshotInPreview(driver, "timeline", "light");
+      assertCleanLayout(taken, "suggestion-taken");
+      assertEditableValue(taken, /^Reply$/, /^Now add the night buses/, "suggestion-taken");
+      assertTextAbsent(taken, /This reply stays in the preview/, "suggestion-not-sent");
+
+      driver.fill(findRef(taken, /^Reply$/, isEditableNode), "");
+      const cleared = snapshotInPreview(driver, "timeline", "light");
+      assertTextAbsent(cleared, /^Now add the night buses/, "suggestion-cleared");
+      assertTextAbsent(cleared, offer, "suggestion-stays-away");
     },
   },
   {

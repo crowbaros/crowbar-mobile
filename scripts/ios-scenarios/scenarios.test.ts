@@ -289,6 +289,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "thread-paging-and-disclosure",
     "work-burst-and-paged-output",
     "thread-composer-menu",
+    "suggestion-take",
     "thread-access-change",
     "composer-attachments",
     "quote-into-message",

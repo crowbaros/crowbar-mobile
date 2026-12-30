@@ -12,6 +12,9 @@ export const scenes = [
   "attachments",
   "quotes",
   "outcomes",
+  "timeline",
+  "compacting",
+  "thread-marks",
   "queued",
   "commands",
   "changes",
@@ -91,6 +94,8 @@ export function previewRoutes(scene: Scene): Route[] {
     case "attachments":
     case "quotes":
     case "outcomes":
+    case "timeline":
+    case "compacting":
     case "queued":
     case "commands":
     case "changes":
