@@ -769,6 +769,7 @@ export const scenarios: readonly Scenario[] = [
       }
       const start = openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
       const upright = start.viewport.width < start.viewport.height;
+      const home = upright ? "portrait" : "landscape-left";
       try {
         if (!upright) {
           turn("portrait");
@@ -789,9 +790,11 @@ export const scenarios: readonly Scenario[] = [
             throw new Error(`Expected a width of ${width}, not ${now} (${context})`);
           assertHeld(top, back, reading, context);
         }
-      } finally {
-        driver.rotate(upright ? "portrait" : "landscape-left");
+      } catch (error) {
+        driver.rotate(home);
+        throw error;
       }
+      turn(home);
     },
   },
   {
