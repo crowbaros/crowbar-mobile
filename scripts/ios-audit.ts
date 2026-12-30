@@ -68,6 +68,16 @@ const STEPS: Record<string, Steps> = {
   },
   "projects-archived": { press: [/^Archived$/], until: "Restore project Winter guide" },
   commands: { press: [/^Reply$/], until: "/compact" },
+  "project-actions": {
+    press: [/^Thread actions$/, /^Actions…$/, /^Test, /],
+    until: "It runs once with your access",
+    sheet: { title: "Actions for Wayfinder", shows: "Close inspector" },
+  },
+  "project-notes": {
+    press: [/^Thread actions$/, /^Notes…$/],
+    until: "Decisions",
+    sheet: { title: "Notes for Wayfinder", shows: "Close inspector" },
+  },
   quotes: { press: [/^Show more$/], until: "Show less" },
   failure: { press: [/^Show technical details$/], until: "Hide technical details" },
 };

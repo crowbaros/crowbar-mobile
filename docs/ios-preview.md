@@ -38,6 +38,7 @@ Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-d
 | `busy`                                          | A long answer to read back in, with thoughts, a subagent, a steer and queued messages                                        |
 | `background`, `activity`, `background-held`     | Stopping a background command, one that won’t stop, taking back a message, a held queue                                      |
 | `thread-actions`, `fork`, `closing`             | Deleting, forking (the first answer is lost), a fork that can’t be deleted, a wait for windows                               |
+| `project-actions`, `project-notes`              | Actions that ran, fail, run on, change and lose their first answer, and notes of every kind and source                       |
 | `full-access`                                   | A thread that runs commands without asking                                                                                   |
 | `permission`, `question`, `private`, `desktop`  | Decisions, custom answers, masked dummy input and desktop-only requests                                                      |
 | `prompts`, `questions`, `approval`              | Several requests at once, a long set of questions, and a long command in the middle of a turn                                |
