@@ -1,4 +1,7 @@
-import { LINE_END, type BubblePart as MessagePart } from "../components/ui/bubbleStart";
+import type { BubblePart as MessagePart } from "../components/ui/bubbleStart";
+
+/** Everything Markdown ends a line at, so a quote never seems to go on where it does not. */
+const LINE_END = /\r\n?|\n/;
 
 /** Backticks after backticks on one line are inline code. */
 const FENCE = /^ {0,3}(?:(`{3,})([^`]*)|(~{3,})(.*))$/;

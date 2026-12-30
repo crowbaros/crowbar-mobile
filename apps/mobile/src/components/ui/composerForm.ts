@@ -11,7 +11,7 @@ const TO_RETURN = 40;
 /** Longer drafts never fit beside the chip, so there is no need to lay one out to know. */
 const LONGEST_ROW = 200;
 /** Everything UIKit starts a new line at. */
-const LINE_BREAK = /[\n\f\r\u0085\u2028\u2029]/;
+export const LINE_BREAK = /\r\n|[\n\f\r\u0085\u2028\u2029]/;
 
 /** Whether a draft needs the full width however wide the row is, which is known before it is laid out. */
 export function alwaysStacked(draft: string): boolean {

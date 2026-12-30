@@ -29,6 +29,7 @@ import {
   threadStatuses,
 } from "../src/features/content";
 import { bubbleStart } from "../src/components/ui/bubbleStart";
+import { LINE_BREAK } from "../src/components/ui/composerForm";
 import { messageParts, ownWords } from "../src/features/messageParts";
 import { composeMessage } from "../src/preview/attachments";
 import { turn as sampleTurn } from "../src/preview/fixtures";
@@ -551,24 +552,41 @@ test("a collapsed bubble mounts all of an ordinary message, and little of one th
   for (const text of ordinary) assert.deepEqual(start(text), messageParts(text));
 
   // Each has 64 KB or more, in short lines, in many parts, or without a place to break.
-  const large = ["a\nb\n", "a\rb\r", "a\r\nb\r\n", "> a\nb\n", "> a\n", "word ", "x", "\u{1f63a}"];
+  const other = "a\u2028b\u2029a\u0085b\f";
+  const large = [
+    other,
+    "a\nb\n",
+    "a\rb\r",
+    "a\r\nb\r\n",
+    "> a\nb\n",
+    "> a\n",
+    "word ",
+    "x",
+    "\u{1f63a}",
+  ];
   for (const unit of large) {
     const text = unit.repeat(70_000 / unit.length);
     const parts = messageParts(text);
     const mounted = start(text);
-    const lines = mounted.flatMap((part) => part.text.split(/\r\n?|\n/));
+    const lines = mounted.flatMap((part) => part.text.split(LINE_BREAK));
     const chars = lines.join("").length;
     assert.ok(lines.length <= 11 && chars <= 2000, JSON.stringify([unit, lines.length, chars]));
     assert.ok(lines.length === 11 || chars >= 1200, JSON.stringify([unit, lines.length, chars]));
     mounted.forEach((part, at) => {
       assert.equal(part.quoted, parts[at]!.quoted);
-      assert.ok(parts[at]!.text.replace(/\r\n?/g, "\n").startsWith(part.text));
+      assert.ok(parts[at]!.text.split(LINE_BREAK).join("\n").startsWith(part.text));
     });
   }
 });
 
 test("a cut never goes through a letter or an emoji", () => {
-  for (const letter of ["\u{1f63a}", "e\u0301", "\u{1f44d}\u{1f3fd}", "\u{1f469}\u200d\u{1f680}"]) {
+  for (const letter of [
+    "\u{1f1e8}\u{1f1e6}",
+    "\u{1f63a}",
+    "e\u0301",
+    "\u{1f44d}\u{1f3fd}",
+    "\u{1f469}\u200d\u{1f680}",
+  ]) {
     for (let before = 1990; before <= 2000; before++) {
       const text = "a".repeat(before) + letter.repeat(20_000);
       const [cut] = bubbleStart([{ quoted: false, text }], 10);
