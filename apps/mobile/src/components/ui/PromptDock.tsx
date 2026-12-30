@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { TextInput, useWindowDimensions, View } from "react-native";
 import { arrangeDock, DOCK_GAP, hasStatusRoom, type DockFocus } from "./dockArrangement";
-import { useDockRoom } from "./ComposerDock";
+import { useDockCovered, useDockRoom } from "./ComposerDock";
 
 /** What the dock grants a card, and how the card's fields say that they went. */
 const PromptPlaceContext = createContext({
@@ -60,6 +60,7 @@ export function PromptDock({
   const chipped = waiting && !now.card;
   const beside = chipped && now.chip === "beside";
   const aside = waiting && !now.composer;
+  const covered = useDockCovered();
 
   // Both wait a frame, for the next field to take over and for the room to follow the keyboard.
   function fieldGone() {
@@ -86,6 +87,8 @@ export function PromptDock({
       {waiting ? (
         <View
           pointerEvents="box-none"
+          // Beside the composer it is clear of the menu.
+          {...(beside ? {} : covered)}
           onTouchStart={onUse}
           onFocus={() => {
             // Buttons take focus as well, from a hardware keyboard.

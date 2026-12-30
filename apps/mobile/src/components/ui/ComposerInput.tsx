@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type Ref } from "react";
+import { createContext, useContext, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Keyboard, type NativeSyntheticEvent, type ViewProps } from "react-native";
 import { TextInputState, type FocusedInput } from "react-native/react-private-interface";
 import { requireNativeView } from "expo";
@@ -6,8 +6,43 @@ import { useTheme } from "../../design/tokens";
 import { useDockRoom } from "./ComposerDock";
 import { ComposerFocusContext } from "./PromptDock";
 
+/** The keys of a hardware keyboard that a menu above the text can take over. */
+export type MenuKey = "up" | "down" | "tab" | "return" | "escape";
+
+/** Where the caret is. Text and caret change in one step, so a menu never blinks between keys. */
+export interface Caret {
+  /** The text it was in. Its offset is meant for no other. */
+  readonly text: string;
+  /** In UTF-16 units. */
+  readonly at: number;
+  readonly count: number;
+  /** An edit put it here, not a tap or an arrow key. */
+  readonly typed: boolean;
+  /** A hardware keyboard is connected. */
+  readonly hardware: boolean;
+}
+
+/** An edit for the text that a caret was in. It does nothing once there is newer text. */
+export interface Replacement {
+  readonly from: number;
+  readonly to: number;
+  readonly text: string;
+  readonly count: number;
+}
+
+export interface ComposerInputHandle {
+  readonly replace: (edit: Replacement) => void;
+}
+
+/** `caret` is -1 for a selection, for text an input method still composes, and without focus. */
+type CaretEvent = { count: number; caret: number; hardware: boolean };
+
+interface NativeEditorHandle {
+  replaceText: (from: number, to: number, text: string, count: number) => Promise<void>;
+}
+
 type NativeEditorProps = ViewProps & {
-  ref?: Ref<unknown>;
+  ref?: Ref<NativeEditorHandle>;
   text: string;
   editCount: number;
   label: string;
@@ -18,7 +53,10 @@ type NativeEditorProps = ViewProps & {
   editable: boolean;
   heightLimit: number;
   returnSubmits: boolean;
-  onEdit: (event: NativeSyntheticEvent<{ text: string; count: number }>) => void;
+  menuKeys: readonly MenuKey[];
+  onEdit: (event: NativeSyntheticEvent<CaretEvent & { text: string }>) => void;
+  onCaret: (event: NativeSyntheticEvent<CaretEvent>) => void;
+  onMenuKey: (event: NativeSyntheticEvent<{ key: MenuKey }>) => void;
   onEditorFocus?: (event: NativeSyntheticEvent<unknown>) => void;
   onEditorBlur?: () => void;
   onEditorSubmit?: () => void;
@@ -28,12 +66,14 @@ const NativeEditor = requireNativeView<NativeEditorProps>("CrowbarComposerEditor
 
 const MIN_HEIGHT = 44;
 const MAX_HEIGHT = 128;
+const NO_KEYS: readonly MenuKey[] = [];
 
 /**
- * Tells React Native that the editor has the keyboard, as its own text input does. Without this a
+ * The native view. Tells React Native that it has the keyboard, as its own text input does. Without this a
  * tap on the transcript and `Keyboard.dismiss` would leave the keyboard up.
  */
-function keyboardOwner() {
+function createEditor() {
+  let view: NativeEditorHandle | null = null;
   let owner: FocusedInput | null = null;
   function release() {
     if (owner === null) return;
@@ -48,8 +88,17 @@ function keyboardOwner() {
       TextInputState.focusInput(input);
     },
     release,
-    /** A ref, because an editor that goes while it has focus sends no blur. */
-    untilUnmount: () => release,
+    /** The ref. It also releases, because an editor that goes while it has focus sends no blur. */
+    attach(mounted: NativeEditorHandle | null) {
+      view = mounted;
+      return () => {
+        view = null;
+        release();
+      };
+    },
+    replace({ from, to, text, count }: Replacement) {
+      void view?.replaceText(from, to, text, count);
+    },
   };
 }
 
@@ -58,6 +107,7 @@ export const ReturnSendsContext = createContext(false);
 
 /** The composer's text. Everything about editing belongs here, everything around it in the bar. */
 export function ComposerInput({
+  ref,
   value,
   onChangeText,
   onFocus,
@@ -67,7 +117,11 @@ export function ComposerInput({
   placeholder,
   editable = true,
   maxHeight = MAX_HEIGHT,
+  menuKeys = NO_KEYS,
+  onCaret,
+  onMenuKey,
 }: {
+  readonly ref?: Ref<ComposerInputHandle>;
   readonly value: string;
   readonly onChangeText: (text: string) => void;
   readonly onFocus?: () => void;
@@ -79,17 +133,27 @@ export function ComposerInput({
   readonly editable?: boolean;
   /** What the bar has left for the text. One line always shows. */
   readonly maxHeight?: number;
+  readonly menuKeys?: readonly MenuKey[];
+  /** Null when there is no single place to type at. */
+  readonly onCaret?: (caret: Caret | null) => void;
+  readonly onMenuKey?: (key: MenuKey) => void;
 }) {
   const theme = useTheme();
   const returnSubmits = useContext(ReturnSendsContext);
-  const [{ take, release, untilUnmount }] = useState(keyboardOwner);
+  const [{ attach, take, release, replace }] = useState(createEditor);
   const room = useDockRoom();
   const dock = useContext(ComposerFocusContext);
   const [editCount, setEditCount] = useState(0);
+  const edited = useRef({ text: "", count: 0 });
+  useImperativeHandle(ref, () => ({ replace }), [replace]);
+
+  function reportCaret(text: string, { count, caret, hardware }: CaretEvent, typed: boolean) {
+    onCaret?.(caret < 0 ? null : { text, at: caret, count, typed, hardware });
+  }
 
   return (
     <NativeEditor
-      ref={untilUnmount}
+      ref={attach}
       style={{ minHeight: MIN_HEIGHT }}
       text={value}
       editCount={editCount}
@@ -102,11 +166,21 @@ export function ComposerInput({
       // A few lines, and less where the keyboard leaves little room, but never less than one.
       heightLimit={Math.min(MAX_HEIGHT, room / 2, maxHeight)}
       returnSubmits={returnSubmits}
-      onEdit={({ nativeEvent: { text, count } }) => {
+      menuKeys={menuKeys}
+      onEdit={({ nativeEvent }) => {
+        const { text, count } = nativeEvent;
+        edited.current = { text, count };
         // The value goes first, because the count says that the value has caught up with the edit.
         onChangeText(text);
         setEditCount(count);
+        reportCaret(text, nativeEvent, true);
       }}
+      onCaret={({ nativeEvent }) => {
+        // An edit can arrive that is not rendered yet. After that, the app may have set the value.
+        const { text, count } = edited.current;
+        reportCaret(count > editCount ? text : value, nativeEvent, false);
+      }}
+      onMenuKey={({ nativeEvent }) => onMenuKey?.(nativeEvent.key)}
       onEditorFocus={({ currentTarget }) => {
         take(currentTarget);
         dock.took(() => Keyboard.dismiss());
@@ -115,6 +189,7 @@ export function ComposerInput({
       onEditorBlur={() => {
         release();
         dock.left();
+        onCaret?.(null);
         onBlur?.();
       }}
       onEditorSubmit={onSubmit}

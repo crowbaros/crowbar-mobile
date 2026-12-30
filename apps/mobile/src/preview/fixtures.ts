@@ -530,7 +530,30 @@ export const sceneThreads = {
   images: imageThread,
   outcomes: outcomeThread,
   queued: queuedThread,
+  commands: commandThread,
 };
+
+function commandThread() {
+  return {
+    thread: thread("commands", "Prepare the spring release", {
+      updated: ago({ minutes: 20 }),
+    }),
+    turns: [
+      turn(
+        "commands",
+        1,
+        "What is left before the spring release?",
+        "The holiday trips are in and the signs are checked. The notes for riders are still missing.",
+      ),
+      turn(
+        "commands",
+        2,
+        "Are the walking times final?",
+        "Yes. Every walk was measured twice, once with a suitcase.",
+      ),
+    ],
+  };
+}
 
 function imageThread() {
   return {

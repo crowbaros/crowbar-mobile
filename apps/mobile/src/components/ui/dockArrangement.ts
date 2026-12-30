@@ -34,6 +34,27 @@ export function leastCard(fontScale: number) {
 export const hasStatusRoom = (room: number, composer: number) =>
   composer + DOCK_GAP + STATUS_HEIGHT <= room;
 
+/** About six rows. More would hide the conversation that a command is about. */
+const MENU_MOST = 336;
+
+/** One row with its two lines. */
+const leastMenu = (fontScale: number) => Math.max(44, 40 * fontScale + 12);
+
+/** What the menu may take between the composer and the bar, or 0 when not even one row fits. */
+export function menuHeight({
+  room,
+  composer,
+  fontScale,
+}: {
+  readonly room: number;
+  /** The height of the whole capsule. */
+  readonly composer: number;
+  readonly fontScale: number;
+}) {
+  const left = room - composer - 2 * DOCK_GAP;
+  return left < leastMenu(fontScale) ? 0 : Math.min(left, MENU_MOST);
+}
+
 /** Up to this height the dock may take all the room there is, as it must above a keyboard. */
 const ALWAYS = 420;
 const SHARE = 0.7;

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   Keyboard,
   StyleSheet,
@@ -12,8 +12,15 @@ import { requireNativeView } from "expo";
 import { spacing, typography, useTheme } from "../../design/tokens";
 import { ComposerAction, type ComposerActionState } from "./ComposerAction";
 import { ComposerChip, type ComposerChipState } from "./ComposerChip";
-import { ComposerInput } from "./ComposerInput";
-import { useDockRoom } from "./ComposerDock";
+import {
+  ComposerInput,
+  type Caret,
+  type ComposerInputHandle,
+  type MenuKey,
+  type Replacement,
+} from "./ComposerInput";
+import { ComposerMenu, type ComposerMenuState } from "./ComposerMenu";
+import { DockAside, DockCoverContext, useDockRoom } from "./ComposerDock";
 import {
   ACTION_SIZE,
   alwaysStacked,
@@ -21,6 +28,7 @@ import {
   formInRoom,
   type ComposerForm,
 } from "./composerForm";
+import { menuHeight } from "./dockArrangement";
 import { GlassSurface } from "./Glass";
 import { hasNativeUI } from "./NativeControls";
 import { Notice } from "./primitives";
@@ -81,6 +89,15 @@ function Capsule({
   );
 }
 
+/** What completes the word at the caret. A `Replacement` it gives goes into the text. */
+export interface ComposerCompletion {
+  readonly menu: ComposerMenuState | null;
+  readonly onCaret: (caret: Caret | null) => void;
+  readonly onKey: (key: MenuKey) => Replacement | null;
+  readonly onPick: (id: string) => Replacement | null;
+  readonly onClose: () => void;
+}
+
 export function ComposerBar({
   value,
   onChangeText,
@@ -94,6 +111,7 @@ export function ComposerBar({
   onAction,
   onSubmit,
   error,
+  completion,
 }: {
   readonly value: string;
   readonly onChangeText: (text: string) => void;
@@ -109,10 +127,30 @@ export function ComposerBar({
   /** A hardware keyboard sends. The draft may be newer than the one this was rendered with. */
   readonly onSubmit: () => void;
   readonly error?: string;
+  readonly completion?: ComposerCompletion;
 }) {
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
-  const room = useDockRoom() - 2 * CAPSULE_PADDING;
+  const dockRoom = useDockRoom();
+  const room = dockRoom - 2 * CAPSULE_PADDING;
+  const input = useRef<ComposerInputHandle>(null);
+  const { cover } = useContext(DockCoverContext);
+  const [height, setHeight] = useState(0);
+  const menuRoom = height > 0 ? menuHeight({ room: dockRoom, composer: height, fontScale }) : 0;
+  const menu = menuRoom > 0 ? completion?.menu : undefined;
+  const open = Boolean(menu);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tell the dock, which lays out what the menu lies over
+  useLayoutEffect(() => {
+    if (!open) return;
+    cover(true);
+    return () => cover(false);
+  }, [open, cover]);
+
+  function apply(edit: Replacement | null | undefined) {
+    if (edit) input.current?.replace(edit);
+  }
+
   const [focused, setFocused] = useState(false);
   const [row, setRow] = useState(0);
   const [chipSize, setChipSize] = useState({ width: 0, height: ACTION_SIZE });
@@ -151,7 +189,11 @@ export function ComposerBar({
   const compact = shown === "compact";
   return (
     <View style={composerStyles.wrapper}>
-      {error ? <Notice text={error} tone="error" /> : null}
+      {error ? (
+        <DockAside>
+          <Notice text={error} tone="error" />
+        </DockAside>
+      ) : null}
       <View accessibilityElementsHidden pointerEvents="none" style={composerStyles.ruler}>
         <Text
           style={composerStyles.measure}
@@ -168,89 +210,107 @@ export function ComposerBar({
           </Text>
         ) : null}
       </View>
-      <Capsule
-        form={settled ? shown : ""}
-        chipWidth={chipSize.width}
-        focused={focused}
-        onWidth={(width) => setRow(width - 2 * CAPSULE_PADDING)}
+      <View
+        collapsable={false}
+        pointerEvents="box-none"
+        onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
       >
-        <GlassSurface style={composerStyles.surface} />
-        {/* The chip and the button keep their place at the bottom in both forms. */}
-        <View
-          pointerEvents="box-none"
-          collapsable={false}
-          style={[composerStyles.leading, { minHeight: toolbar }]}
+        <Capsule
+          form={settled ? shown : ""}
+          chipWidth={chipSize.width}
+          focused={focused}
+          onWidth={(width) => setRow(width - 2 * CAPSULE_PADDING)}
         >
-          {/* Laid out even where it does not show, because its size decides whether it can. */}
+          <GlassSurface style={composerStyles.surface} />
+          {/* The chip and the button keep their place at the bottom in both forms. */}
           <View
-            pointerEvents={compact ? "none" : "auto"}
-            accessibilityElementsHidden={compact}
-            style={[composerStyles.chip, compact && { opacity: 0 }]}
-            onLayout={({ nativeEvent: { layout } }) =>
-              setChipSize({ width: layout.width, height: layout.height })
-            }
+            pointerEvents="box-none"
+            collapsable={false}
+            style={[composerStyles.leading, { minHeight: toolbar }]}
           >
-            <ComposerChip
-              {...chip}
-              onPress={() => {
-                // It would stay up over the sheet, which has nothing to type in at first.
-                Keyboard.dismiss();
-                chip.onPress();
-              }}
-            />
+            {/* Laid out even where it does not show, because its size decides whether it can. */}
+            <View
+              pointerEvents={compact ? "none" : "auto"}
+              accessibilityElementsHidden={compact}
+              style={[composerStyles.chip, compact && { opacity: 0 }]}
+              onLayout={({ nativeEvent: { layout } }) =>
+                setChipSize({ width: layout.width, height: layout.height })
+              }
+            >
+              <ComposerChip
+                {...chip}
+                onPress={() => {
+                  // It would stay up over the sheet, which has nothing to type in at first.
+                  Keyboard.dismiss();
+                  chip.onPress();
+                }}
+              />
+            </View>
           </View>
-        </View>
-        {statusHint && hinted ? (
-          <Text
-            // The input may already be named by it, and VoiceOver should say it once.
-            accessible={!inputLabel.includes(statusHint)}
-            style={[composerStyles.statusHint, { color: theme.text.primary }]}
-          >
-            {statusHint}
-          </Text>
-        ) : null}
-        {/* The text stays the same view, so focus, selection and dictation go on. In the row it
+          {statusHint && hinted ? (
+            <Text
+              // The input may already be named by it, and VoiceOver should say it once.
+              accessible={!inputLabel.includes(statusHint)}
+              style={[composerStyles.statusHint, { color: theme.text.primary }]}
+            >
+              {statusHint}
+            </Text>
+          ) : null}
+          {/* The text stays the same view, so focus, selection and dictation go on. In the row it
               always has one line, whatever height the input still reports for the last text. Never
               collapsable, because React Native drops a view that draws nothing, and the input would
               lose focus as it moved to another parent. */}
-        <View
-          collapsable={false}
-          style={
-            shown === "row"
-              ? {
-                  height: line,
-                  overflow: "hidden",
-                  marginVertical: (toolbar - line) / 2,
-                  marginLeft: chipSize.width,
-                  marginRight: ACTION_SIZE,
-                }
-              : compact
-                ? { marginRight: ACTION_SIZE }
-                : { marginBottom: toolbar }
-          }
-        >
-          <ComposerInput
-            label={inputLabel}
-            placeholder={placeholder}
-            editable={editable}
-            maxHeight={shown === "stacked" ? room - toolbar - hint : room}
-            value={value}
-            onChangeText={onChangeText}
-            onFocus={() => {
-              setFocused(true);
-              onFocus?.();
-            }}
-            onBlur={() => setFocused(false)}
-            onSubmit={onSubmit}
+          <View
+            collapsable={false}
+            style={
+              shown === "row"
+                ? {
+                    height: line,
+                    overflow: "hidden",
+                    marginVertical: (toolbar - line) / 2,
+                    marginLeft: chipSize.width,
+                    marginRight: ACTION_SIZE,
+                  }
+                : compact
+                  ? { marginRight: ACTION_SIZE }
+                  : { marginBottom: toolbar }
+            }
+          >
+            <ComposerInput
+              ref={input}
+              menuKeys={menu?.keys}
+              onCaret={completion?.onCaret}
+              onMenuKey={(key) => apply(completion?.onKey(key))}
+              label={inputLabel}
+              placeholder={placeholder}
+              editable={editable}
+              maxHeight={shown === "stacked" ? room - toolbar - hint : room}
+              value={value}
+              onChangeText={onChangeText}
+              onFocus={() => {
+                setFocused(true);
+                onFocus?.();
+              }}
+              onBlur={() => setFocused(false)}
+              onSubmit={onSubmit}
+            />
+          </View>
+          <View
+            collapsable={false}
+            style={[composerStyles.trailing, { height: compact ? line : toolbar }]}
+          >
+            <ComposerAction state={action} onAction={onAction} />
+          </View>
+        </Capsule>
+        {menu && completion ? (
+          <ComposerMenu
+            menu={menu}
+            height={menuRoom}
+            onPick={(id) => apply(completion.onPick(id))}
+            onClose={completion.onClose}
           />
-        </View>
-        <View
-          collapsable={false}
-          style={[composerStyles.trailing, { height: compact ? line : toolbar }]}
-        >
-          <ComposerAction state={action} onAction={onAction} />
-        </View>
-      </Capsule>
+        ) : null}
+      </View>
     </View>
   );
 }

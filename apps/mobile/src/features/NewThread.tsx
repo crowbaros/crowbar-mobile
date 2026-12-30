@@ -6,6 +6,7 @@ import {
   ComposerBar,
   ComposerDock,
   Copy,
+  DockAside,
   KeyboardPage,
   MenuPill,
   Notice,
@@ -23,6 +24,7 @@ import { useChoices } from "./choices";
 import { decodeOptionId, encodeOptionId, NULL_MENU_ID } from "./content";
 import { newThreadChoices, newThreadTarget } from "./firstMessage";
 import { chipState } from "./modelChoice";
+import { useCommandMenu } from "./useCommandMenu";
 
 export function New({ navigation }: Screen<"New">) {
   const { machine, live, operate } = useAccess();
@@ -95,6 +97,7 @@ export function New({ navigation }: Screen<"New">) {
   ]);
 
   const text = drafts.get("new") ?? "";
+  const commands = useCommandMenu({ thread: null, instance: instance?.id ?? null, draft: text });
   const ready =
     live &&
     operate &&
@@ -185,28 +188,32 @@ export function New({ navigation }: Screen<"New">) {
         </ScrollView>
       </UnderDock>
       <ComposerDock>
-        <View style={{ flexDirection: "row" }}>
-          <MenuPill
-            label={activeProjectLabel}
-            icon="folder"
-            menuTitle="Project"
-            tone={projectGone ? "warn" : "default"}
-            disabled={busy}
-            items={projectItems}
-            onSelect={(selected) => {
-              const nextProject = decodeOptionId(selected);
-              if (nextProject === selection.project) return;
-              machine.chooseNewThread({
-                project: nextProject,
-                harness: null,
-                model: null,
-                effort: null,
-                mode: null,
-              });
-            }}
-          />
-        </View>
+        <DockAside>
+          <View style={{ flexDirection: "row" }}>
+            <MenuPill
+              label={activeProjectLabel}
+              icon="folder"
+              menuTitle="Project"
+              tone={projectGone ? "warn" : "default"}
+              disabled={busy}
+              items={projectItems}
+              onSelect={(selected) => {
+                const nextProject = decodeOptionId(selected);
+                if (nextProject === selection.project) return;
+                machine.chooseNewThread({
+                  project: nextProject,
+                  harness: null,
+                  model: null,
+                  effort: null,
+                  mode: null,
+                });
+              }}
+            />
+          </View>
+        </DockAside>
         <ComposerBar
+          completion={commands.completion}
+          statusHint={live ? commands.note : undefined}
           value={text}
           onChangeText={(value) => machine.draft("new", value)}
           inputLabel="Message"

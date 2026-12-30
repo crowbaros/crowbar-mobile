@@ -1,0 +1,131 @@
+import { useEffect, useState, useSyncExternalStore } from "react";
+import type { CommandList } from "@crowbar/client-runtime";
+import type { Command } from "@crowbar/contracts";
+import type { Caret, ComposerCompletion, MenuKey } from "../components/ui";
+import { announcePoliteHint, useAnnounced } from "../layout/platform";
+import { useHost, useMachineValue } from "../layout/session";
+import {
+  commandNote,
+  insertion,
+  matching,
+  typedName,
+  wordAt,
+  type Staged,
+  type Word,
+} from "./commandMenu";
+
+/** The host can list a thousand. Nobody scrolls that far with a keyboard at hand. */
+const MOST_ROWS = 40;
+const NOTHING_STAGED: Staged = { quotes: false, files: false };
+const none: readonly Command[] = [];
+
+/** What the menu says below its rows, or instead of them. Without either there is no menu. */
+function menuNote(list: CommandList | undefined, word: Word, found: number) {
+  if (found > MOST_ROWS) return "Keep typing to see more.";
+  if (found > 0) {
+    if (list?.status === "asking") return "Looking for more commands…";
+    return list?.more ? "Only the first 1,024 commands are listed." : undefined;
+  }
+  // In a sentence, or once a name is typed, it is more likely not a command at all.
+  if (word.sigil !== "/" || !word.alone || word.query) return undefined;
+  if (list?.status === "failed")
+    return list.problem ?? "Could not load commands. Type / again to retry.";
+  return list?.status === "ready" ? "This harness has no commands." : "Loading commands…";
+}
+
+/** Offers the harness's commands and skills at the caret of a composer. */
+export function useCommandMenu({
+  thread,
+  instance,
+  draft,
+  staged = NOTHING_STAGED,
+}: {
+  /** One of the two, or neither while the harness is not known yet. */
+  readonly thread: string | null;
+  readonly instance: string | null;
+  readonly draft: string;
+  readonly staged?: Staged;
+}): { readonly completion?: ComposerCompletion; readonly note?: string } {
+  const { machine, live } = useHost();
+  const supported = useMachineValue((state) => state.registration.features.includes("commands"));
+  const [caret, setCaret] = useState<Caret | null>(null);
+  const [closed, setClosed] = useState<Caret | null>(null);
+  /** The row the arrow keys went to. It counts only for the word it was chosen for. */
+  const [chosen, setChosen] = useState<{ word: string; id: string } | null>(null);
+  const { commands } = machine;
+  const list = useSyncExternalStore(commands.subscribe, () => commands.get({ thread, instance }));
+
+  const usable = live && supported && (thread ?? instance) !== null;
+  // The draft can be a step ahead of the caret, so the word comes from the text the caret was in.
+  const word = usable && caret && caret !== closed ? wordAt(caret.text, caret.at) : null;
+  const wanted = word !== null;
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- keep the host's list fresh while the menu is wanted
+  useEffect(() => {
+    if (wanted) return commands.watch({ thread, instance });
+  }, [wanted, commands, thread, instance]);
+
+  const found = word ? matching(list?.commands ?? none, word, staged) : [];
+  const rows = found.slice(0, MOST_ROWS);
+  const note = word ? menuNote(list, word, found.length) : undefined;
+  const wordKey = word ? `${word.from}:${word.query}` : "";
+  const moved = chosen?.word === wordKey && rows.some((row) => typedName(row) === chosen.id);
+  const highlighted = moved ? chosen.id : rows[0] && typedName(rows[0]);
+  const count = found.length === 1 ? "1 match" : `${found.length} matches`;
+  useAnnounced(rows.length > 0 ? count : note);
+
+  if (!supported) return {};
+
+  const keys: MenuKey[] = ["escape"];
+  if (rows.length > 0) {
+    keys.push("tab");
+    // After a tap into an old word these still belong to the text.
+    if (caret?.typed || moved) keys.push("up", "down");
+    if ((word?.alone && caret?.typed) || moved) keys.push("return");
+  }
+
+  function pick(id: string | undefined) {
+    const command = rows.find((row) => typedName(row) === id);
+    if (!word || !caret || !command) return null;
+    announcePoliteHint(`${typedName(command)} added`);
+    return { ...insertion(caret.text, word, command), count: caret.count };
+  }
+
+  function move(step: 1 | -1) {
+    const at = rows.findIndex((row) => typedName(row) === highlighted);
+    const next = rows[Math.min(Math.max(at + step, 0), rows.length - 1)];
+    if (!next) return;
+    setChosen({ word: wordKey, id: typedName(next) });
+    announcePoliteHint([typedName(next), next.description].filter(Boolean).join(", "));
+  }
+
+  return {
+    note: usable && !staged.quotes ? commandNote(list?.commands ?? none, draft) : undefined,
+    completion: {
+      menu:
+        word && (rows.length > 0 || note)
+          ? {
+              word: wordKey,
+              items: rows.map((row) => ({
+                id: typedName(row),
+                title: typedName(row),
+                hint: row.hint ?? undefined,
+                detail: row.description || undefined,
+              })),
+              note,
+              busy: !list || list.status === "asking",
+              highlighted: caret?.hardware || moved ? highlighted : undefined,
+              keys,
+            }
+          : null,
+      onCaret: setCaret,
+      onKey(key) {
+        if (key === "escape") setClosed(caret);
+        else if (key === "up" || key === "down") move(key === "up" ? -1 : 1);
+        else return pick(highlighted);
+        return null;
+      },
+      onPick: pick,
+      onClose: () => setClosed(caret),
+    },
+  };
+}

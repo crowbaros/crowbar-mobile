@@ -38,6 +38,10 @@ const SHEETS: Record<string, Sheet> = {
   settings: { title: "Settings", control: "Sample desktop, https://desktop.example.org" },
   model: { title: "Model and access", control: "Codex, in use" },
 };
+/** What a link can't do. The scene is checked before these, so what they open belongs to it. */
+const STEPS: Record<string, { readonly press: readonly RegExp[]; readonly until: string }> = {
+  commands: { press: [/^Reply$/], until: "/compact" },
+};
 const ORIENTATIONS: Record<string, string> = { portrait: "portrait", landscape: "landscape-left" };
 
 const usage = `pnpm ios:audit <capture|sweep|compare|report> [options] [-- <agent-device target args...>]
@@ -131,6 +135,17 @@ async function captureScreen(input: {
   return capture;
 }
 
+function pressLabel(bin: string, forwarded: string[], label: RegExp) {
+  const node = takeSnapshot(bin, forwarded).nodes.find((n) => n.ref && label.test(n.label ?? ""));
+  if (!node?.ref) throw new Error(`Found nothing to press for ${label}.`);
+  runAgentDevice(bin, ["press", `@${node.ref.replace(/^@/, "")}`, "--settle"], forwarded);
+}
+
+function assertShows(snapshot: Snapshot, start: string) {
+  if (!snapshot.nodes.some((node) => node.label?.startsWith(start)))
+    throw new Error(`Expected "${start}" on screen.`);
+}
+
 /** A scene that fails is a failure in the report, and the next one still gets its turn. */
 async function captureScene(input: {
   bin: string;
@@ -143,6 +158,7 @@ async function captureScene(input: {
 }): Promise<AuditCapture> {
   const { bin, forwarded, scene, theme, screen, outDir, orientation } = input;
   const sheet = SHEETS[scene];
+  const steps = STEPS[scene];
   function show(name: string) {
     // Held, because a turn that keeps writing never settles.
     const url = `crowbar-dev://preview/${name}/${theme}/held`;
@@ -158,6 +174,11 @@ async function captureScene(input: {
     }
     show(scene);
     if (sheet) runAgentDevice(bin, ["wait", "text", sheet.control, "10000"], forwarded);
+    if (steps) {
+      assertPreviewSceneLoaded(takeSnapshot(bin, forwarded), scene, theme, true);
+      for (const label of steps.press) pressLabel(bin, forwarded, label);
+      runAgentDevice(bin, ["wait", "text", steps.until, "10000"], forwarded);
+    }
     return await captureScreen({
       bin,
       forwarded,
@@ -165,6 +186,7 @@ async function captureScene(input: {
       outDir,
       expect(snapshot) {
         if (sheet) assertPreviewSheetLoaded(snapshot, sheet);
+        else if (steps) assertShows(snapshot, steps.until);
         else assertPreviewSceneLoaded(snapshot, scene, theme, true);
         if (scene === "reconnecting") assertConnecting(snapshot);
         if (orientation) assertOrientation(snapshot, orientation);

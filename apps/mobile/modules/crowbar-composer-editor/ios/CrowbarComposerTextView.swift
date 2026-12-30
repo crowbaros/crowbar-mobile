@@ -3,6 +3,14 @@ import UIKit
 final class CrowbarComposerTextView: UITextView {
   var onSubmit: (() -> Void)?
   var returnSubmits = false
+  var onMenuKey: ((String) -> Void)?
+  /// The keys that a menu above the text wants now, by their names in `menuInputs`.
+  var menuKeys: Set<String> = []
+
+  private static let menuInputs = [
+    "up": UIKeyCommand.inputUpArrow, "down": UIKeyCommand.inputDownArrow, "tab": "\t",
+    "return": "\r", "escape": UIKeyCommand.inputEscape,
+  ]
 
   init() {
     super.init(frame: .zero, textContainer: nil)
@@ -19,9 +27,12 @@ final class CrowbarComposerTextView: UITextView {
     let inherited = super.keyCommands ?? []
     // While an input method is composing, Return belongs to it.
     guard isEditable, markedTextRange == nil else { return inherited }
-    var commands = [command("Send", [.command], #selector(submit))]
+    var commands = Self.menuInputs.compactMap { name, input in
+      menuKeys.contains(name) ? menuCommand(name, input) : nil
+    }
+    commands.append(command("Send", [.command], #selector(submit)))
     if returnSubmits {
-      commands.append(command("Send", [], #selector(submit)))
+      if !menuKeys.contains("return") { commands.append(command("Send", [], #selector(submit))) }
       commands.append(command("New Line", [.shift], #selector(insertLine)))
     }
     return inherited + commands
@@ -34,6 +45,19 @@ final class CrowbarComposerTextView: UITextView {
     command.discoverabilityTitle = title
     command.wantsPriorityOverSystemBehavior = true
     return command
+  }
+
+  private func menuCommand(_ name: String, _ input: String) -> UIKeyCommand {
+    let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(menuKey))
+    command.wantsPriorityOverSystemBehavior = true
+    if name == "tab" { command.discoverabilityTitle = "Insert Command" }
+    if name == "escape" { command.discoverabilityTitle = "Close Commands" }
+    return command
+  }
+
+  @objc private func menuKey(_ command: UIKeyCommand) {
+    guard let name = Self.menuInputs.first(where: { $0.value == command.input })?.key else { return }
+    onMenuKey?(name)
   }
 
   @objc private func submit() { onSubmit?() }

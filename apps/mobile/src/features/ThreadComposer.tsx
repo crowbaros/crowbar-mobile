@@ -5,6 +5,7 @@ import { useAccess, useMachineValue, type useAction, type useLatestTurn } from "
 import { useChoices, useThreadChange } from "./choices";
 import { composerAction, SEND, tapped } from "./composerAction";
 import { replyControls } from "./content";
+import { useCommandMenu } from "./useCommandMenu";
 import { changeProblem, changeUnderWay, CHOOSE_ACCESS, chipState } from "./modelChoice";
 
 /** Writes to a thread and shows how the Agent works on it. */
@@ -87,6 +88,7 @@ export function ThreadComposer({
   // The sheet shows these too and leaves the saying to this, which stays mounted beneath it.
   useAnnounced(changing);
   useAnnounced(problem);
+  const commands = useCommandMenu({ thread: id, instance: null, draft: text });
   const saved = unsaved ? "Unsaved draft — free up storage" : "Draft saved on this device";
   return (
     <ComposerBar
@@ -98,8 +100,9 @@ export function ThreadComposer({
       onFocus={onEngage}
       inputLabel={!live ? saved : waiting ? "Message. The request keeps waiting." : field}
       placeholder={waiting ? "Message…" : stopTurn ? "Steer…" : "Reply…"}
-      statusHint={changing ?? (live ? note : saved)}
+      statusHint={changing ?? (live ? (note ?? commands.note) : saved)}
       error={problem}
+      completion={commands.completion}
       chip={{
         ...chipState(names, thread, gone ? "Not available" : undefined),
         disabled: !live,
