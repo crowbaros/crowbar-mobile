@@ -441,7 +441,6 @@ class SampleHost {
   private respond(item: Thread, message: string, change?: Partial<Turn>) {
     const running = change?.state === "running";
     const last_turn = running ? ("running" as const) : ("done" as const);
-    this.touch(item, this.detail(item, { last_turn, suggestion: null, finished: false }));
     const count = this.data.turns.filter((t) => t.thread === item.id).length;
     const started = seconds();
     const row = turn(item.id, count + 1, message, sampleReply, {
@@ -449,6 +448,8 @@ class SampleHost {
       ...change,
     });
     this.data.turns.push(row);
+    // After the turn is there, because the thread tells how many it has.
+    this.touch(item, this.detail(item, { last_turn, suggestion: null, finished: false }));
     this.publish({ type: "turn", turn: row });
     return row;
   }
