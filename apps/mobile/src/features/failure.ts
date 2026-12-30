@@ -1,5 +1,5 @@
 import type { MachineClient, MachineState } from "@crowbar/client-runtime";
-import type { Cause, Failure, Thread, Turn } from "@crowbar/contracts";
+import type { Cause, Failure, State, Thread, Turn } from "@crowbar/contracts";
 import { localTime } from "./localTime";
 import { CHOOSE_ACCESS } from "./modelChoice";
 
@@ -144,14 +144,21 @@ const holding: ReadonlySet<Cause> = new Set([
  */
 export type QueueHold = "retry" | "send" | "goes" | "unsure";
 
-/** Undefined while a turn runs. Give it one thread's turns, oldest first. */
-export function queueHold(turns: readonly Turn[], canRetry: boolean): QueueHold | undefined {
+/**
+ * Undefined while a turn runs. Give it one thread's turns, oldest first, and the state Lever goes
+ * by, because a harness's report can follow the message that failed.
+ */
+export function queueHold(
+  turns: readonly Turn[],
+  canRetry: boolean,
+  last?: State | null,
+): QueueHold | undefined {
   const turn = turns.find(({ details }) => details?.retry) ?? turns.at(-1);
   if (!turn || turns.some(({ state }) => state === "running")) return undefined;
   const { state, details } = turn;
   const held = details?.retry && canRetry ? "retry" : "send";
   if (state === "interrupted") return held;
-  if (state !== "failed") return "goes";
+  if (state !== "failed") return last === "failed" || last === "interrupted" ? "unsure" : "goes";
   if (!details) return "unsure";
   if (!details.failure || !holding.has(details.failure.cause)) return "goes";
   // Lever can hold them without an offer, as for a message with a private file, and a saved turn has
@@ -161,12 +168,10 @@ export function queueHold(turns: readonly Turn[], canRetry: boolean): QueueHold 
 
 export function threadQueueHold(machine: Machine, thread: string): QueueHold | undefined {
   const state = machine.getState();
-  const { snapshot } = state;
+  const found = state.snapshot.threads.find(({ id }) => id === thread);
   return queueHold(
     Array.from(machine.threadTurns(thread).byId.values()),
-    mayRetry(
-      state,
-      snapshot.threads.find(({ id }) => id === thread),
-    ),
+    mayRetry(state, found),
+    found?.details?.last_turn,
   );
 }

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Cause, type Failure, type Feature, type Retry, type Turn } from "@crowbar/contracts";
+import {
+  Cause,
+  type Failure,
+  type Feature,
+  type Retry,
+  type State,
+  type Turn,
+} from "@crowbar/contracts";
 import { describeFailure, failureSummary, queueHold, recoveryFor } from "../src/features/failure";
 import { CHOOSE_ACCESS } from "../src/features/modelChoice";
 import { thread as sampleThread, turn as sampleTurn } from "../src/preview/fixtures";
@@ -117,7 +124,8 @@ test("messages that wait are said to wait for the person exactly when Lever hold
     "rate_limited",
     "harness_missing",
   ]);
-  const hold = (turns: readonly Turn[], canRetry = true) => queueHold(turns, canRetry);
+  const hold = (turns: readonly Turn[], canRetry = true, last?: State) =>
+    queueHold(turns, canRetry, last);
   for (const cause of Cause.options) {
     const failure = failureOf(cause);
     const offered = [ended("failed", { failure, retry: offer })];
@@ -130,6 +138,8 @@ test("messages that wait are said to wait for the person exactly when Lever hold
     // Lever also holds them for a message it can't offer again, such as one with a private file.
     const without = [ended("failed", { failure })];
     assert.equal(hold(without), held.has(cause) ? "unsure" : "goes", cause);
+    // Then the report hides it, and only the thread still says that it failed.
+    assert.equal(hold([...without, ended("done", {}, 2)], true, "failed"), "unsure", cause);
   }
   assert.equal(hold([ended("failed")]), "unsure");
   assert.equal(hold([ended("interrupted")]), "send");
