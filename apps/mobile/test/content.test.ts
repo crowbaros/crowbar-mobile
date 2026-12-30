@@ -29,7 +29,7 @@ import {
   threadStatuses,
 } from "../src/features/content";
 import { bubbleStart } from "../src/components/ui/bubbleStart";
-import { messageParts } from "../src/features/messageParts";
+import { messageParts, ownWords } from "../src/features/messageParts";
 import { composeMessage } from "../src/preview/attachments";
 import { turn as sampleTurn } from "../src/preview/fixtures";
 
@@ -532,6 +532,14 @@ test("a message of nothing but short quotes makes few parts and loses no line", 
   );
   const shown = parts.flatMap(({ text }) => text.split("\n")).map((line) => line.replace("> ", ""));
   assert.equal(shown.join(""), "ab".repeat(64 * 128));
+});
+
+test("a message is named by the person's words, however many quotes come before them", () => {
+  const quotes = Array.from({ length: 200 }, (_, i) => `> quote ${i}`).join("\n\n");
+  assert.equal(ownWords(`${quotes}\n\nMy own words`), "My own words");
+  // Blank lines between quotes are no parts, so an ordinary number of quotes stays whole.
+  const few = messageParts(quotes.split("\n\n").slice(0, 40).join("\n\n"));
+  assert.equal(few.filter(({ quoted }) => quoted).length, 40);
 });
 
 test("a collapsed message mounts little, whatever it holds, and still fills its bubble", () => {
