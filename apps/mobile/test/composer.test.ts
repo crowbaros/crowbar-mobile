@@ -45,39 +45,46 @@ test("large text or a long model name gives the text the full width", () => {
 });
 
 test("only the text and the button stay where a keyboard and large text leave no room for more", () => {
-  const largest = { line: 87, toolbar: 151, hint: 54, tray: 0 };
+  const largest = { line: 87, toolbar: 151, hint: 54, tray: 0, count: 20 };
   assert.equal(formInRoom("stacked", { ...largest, room: 142 }).shown, "compact");
   assert.equal(formInRoom("row", { ...largest, room: 142 }).shown, "compact");
   assert.equal(formInRoom("stacked", { ...largest, room: 400 }).shown, "stacked");
-  const usual = { line: 44, toolbar: 44, hint: 20, tray: 0, room: 142 };
+  const usual = { line: 44, toolbar: 44, hint: 20, tray: 0, count: 20, room: 142 };
   assert.equal(formInRoom("stacked", usual).shown, "stacked");
   assert.equal(formInRoom("row", usual).shown, "row");
   // The hint gives way before the chip that it speaks of.
-  const tight = { line: 97, toolbar: 174, hint: 62, tray: 0, room: 288 };
+  const tight = { line: 97, toolbar: 174, hint: 62, tray: 0, count: 20, room: 288 };
   assert.deepEqual(formInRoom("stacked", tight), {
     shown: "stacked",
     hinted: false,
     trayed: false,
+    counted: false,
   });
   assert.deepEqual(formInRoom("stacked", { ...tight, room: 333 }), {
     shown: "stacked",
     hinted: true,
     trayed: false,
+    counted: false,
   });
 });
 
 test("whatever is attached, the text and the button fit, and the tray goes only after the chip", () => {
-  const sizes = { line: 44, toolbar: 60, hint: 20, tray: 52 };
+  const sizes = { line: 44, toolbar: 60, hint: 20, tray: 52, count: 20 };
   for (const form of ["row", "stacked"] as const) {
     let before = { chip: false, trayed: false };
     for (let room = sizes.line; room < 300; room++) {
-      const { shown, hinted, trayed } = formInRoom(form, { ...sizes, room });
+      const { shown, hinted, trayed, counted } = formInRoom(form, { ...sizes, room });
       const chip = shown !== "compact";
       const text = shown === "row" ? 0 : sizes.line;
       const height =
-        text + (chip ? sizes.toolbar : 0) + (hinted ? sizes.hint : 0) + (trayed ? sizes.tray : 0);
+        text +
+        (chip ? sizes.toolbar : 0) +
+        (hinted ? sizes.hint : 0) +
+        (trayed ? sizes.tray : 0) +
+        (counted ? sizes.count : 0);
       assert.ok(height <= room, `${form} at ${room}`);
       assert.ok(trayed || !chip, `${form} at ${room}`);
+      assert.equal(trayed || counted, room >= sizes.line + sizes.count, `${form} at ${room}`);
       assert.ok((chip || !before.chip) && (trayed || !before.trayed), "more room never hides more");
       before = { chip, trayed };
     }

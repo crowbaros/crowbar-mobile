@@ -218,15 +218,18 @@ export function ComposerBar({
 
   const line = Math.max(ACTION_SIZE, Math.ceil(TEXT_LINE * fontScale) + TEXT_PADDING);
   const toolbar = Math.max(chipSize.height, line);
-  const hintHeight = statusHint ? Math.ceil(HINT_LINE * fontScale) + spacing.xs : 0;
-  const { shown, hinted, trayed } = formInRoom(wanted, {
+  const oneNote = Math.ceil(HINT_LINE * fontScale) + spacing.xs;
+  const hintHeight = statusHint ? oneNote : 0;
+  const attached = tray?.items.length ?? 0;
+  const { shown, hinted, trayed, counted } = formInRoom(wanted, {
     room,
     line,
     toolbar,
     hint: hintHeight,
-    tray: tray?.items.length ? trayHeight(fontScale) : 0,
+    tray: attached ? trayHeight(fontScale) : 0,
+    count: oneNote,
   });
-  const textRoom = room - (trayed ? trayHeight(fontScale) : 0);
+  const textRoom = room - (trayed ? trayHeight(fontScale) : counted ? oneNote : 0);
   const hint = hinted ? hintHeight : 0;
   const compact = shown === "compact";
   return (
@@ -311,6 +314,15 @@ export function ComposerBar({
               corner={CAPSULE_RADIUS}
             />
           </View>
+        ) : null}
+        {counted ? (
+          <Text
+            // The input's own label says it too.
+            accessible={false}
+            style={[composerStyles.statusHint, { color: theme.text.primary }]}
+          >
+            {attached === 1 ? "1 attachment" : `${attached} attachments`}
+          </Text>
         ) : null}
         {statusHint && hinted ? (
           <Text

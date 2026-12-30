@@ -11,7 +11,7 @@ export type StagedFile = {
   readonly name: string;
   readonly bytes: number;
 };
-export type StagedQuote = Quote & { readonly kind: "quote"; readonly id: string };
+type StagedQuote = Quote & { readonly kind: "quote"; readonly id: string };
 export type Staged = StagedFile | StagedQuote;
 
 export type Taken =

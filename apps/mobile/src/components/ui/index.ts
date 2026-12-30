@@ -50,6 +50,7 @@ export {
   type ReviewFile,
   type ReviewPlace,
 } from "./ReviewDiff";
+export { QuoteButton } from "./QuoteButton";
 export { SearchField } from "./SearchField";
 export { Prose } from "./Prose";
 export { SwipeableRow, type SwipeAction } from "./SwipeableRow";

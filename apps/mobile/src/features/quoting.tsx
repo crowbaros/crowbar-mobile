@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { Alert } from "react-native";
-import { IconButton } from "../components/ui";
+import { QuoteButton } from "../components/ui";
 import { useTheme } from "../design/tokens";
 import { announcePoliteHint } from "../layout/platform";
 import { useHost, useMachineValue } from "../layout/session";
@@ -76,11 +76,6 @@ export function QuoteAnswer({
   }
 
   return (
-    <IconButton
-      icon="text.quote"
-      accessibilityLabel={`Quote answer, ${openingWords(source.text)}`}
-      variant="quiet"
-      onPress={() => void run()}
-    />
+    <QuoteButton label={`Quote answer, ${openingWords(source.text)}`} onPress={() => void run()} />
   );
 }
