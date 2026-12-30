@@ -20,6 +20,16 @@ export {
 } from "./projectChanges.ts";
 export { copyRefuses, readPlace, sameChoice, type NewPlace, type PlaceChoice } from "./newPlace.ts";
 export { ProjectPlaces, type CopiesState, type StartState } from "./places.ts";
+export {
+  isAtWork,
+  type ActionAsk,
+  type ActionRun,
+  type ActionText,
+  type ActionsState,
+  type RunAsk,
+  type RunPlace,
+} from "./projectActions.ts";
+export type { NotesState } from "./projectNotes.ts";
 export { MessageSearch, type SearchState } from "./search.ts";
 export { Retries } from "./retries.ts";
 export { canStop, Stops, type StopFailure, type StopSurprise, type StopTarget } from "./stops.ts";
