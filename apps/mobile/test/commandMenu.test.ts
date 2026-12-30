@@ -14,8 +14,16 @@ const everyKind = CommandKind.options.map((kind) => command(kind, `re-${kind}`))
 const befores = ["", " ", "Please ", "Erst\n", "a\t", "b\u00a0", "c\u3000", "👩‍🚀 "];
 const afters = ["", " ", " before lunch", "\nthen stop", "\u3000d"];
 
-test("a slash in a path, an address or another word never opens the menu", () => {
-  const words = ["/tmp/foo", "https://x/re", "//re", "a/re", "(/re", "/re+", "x$re", "@re", "/"];
+test("a skill can have a name in any script", () => {
+  for (const name of ["発表", "заметки", "über-prüfung"]) {
+    const word = wordAt(`Use $${name}`, 6)!;
+    assert.equal(matching([command("skill", name)], word, nothing).length, 1, name);
+  }
+});
+
+test("a path, an address, an amount or another word never opens the menu", () => {
+  const names = ["/tmp/foo", "https://x/re", "//re", "a/re", "(/re", "/re+", "x$re", "@re", "/"];
+  const words = [...names, "$20", "$1,000.50", "$２０", "$foo/bar"];
   for (const word of words) {
     for (const before of befores) {
       for (const after of afters) {

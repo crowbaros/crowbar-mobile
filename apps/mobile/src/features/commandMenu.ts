@@ -3,6 +3,11 @@ import type { Command } from "@crowbar/contracts";
 const SPACE = /\s/;
 /** What Lever takes for the name of a `/` command. */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
+/**
+ * A skill's name can be in any script. An amount or a path is left out, because asking for the list
+ * can start a harness. A skill whose name starts with a digit is still among those after a `/`.
+ */
+const SKILL = /^[^\p{Nd}/\\][^/\\]*$/u;
 
 /** The word at the caret, if it can name a command. Offsets are UTF-16, as in the editor. */
 export interface Word {
@@ -33,7 +38,7 @@ export function wordAt(text: string, at: number): Word | null {
   const sigil = text[from];
   if (from === at || (sigil !== "/" && sigil !== "$")) return null;
   const name = text.slice(from + 1, to);
-  if (sigil === "/" && name && !NAME.test(name)) return null;
+  if (name && !(sigil === "/" ? NAME : SKILL).test(name)) return null;
   return {
     sigil,
     from,
