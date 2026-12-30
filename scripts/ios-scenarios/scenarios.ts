@@ -1136,6 +1136,114 @@ export const scenarios: readonly Scenario[] = [
     },
   },
   {
+    id: "failure-retry",
+    summary: "Read why a turn failed, then cancel, continue instead, and retry its message once",
+    run(driver) {
+      const times = (shown: Snapshot) =>
+        shown.nodes.filter((n) => /^Copy message, Add both lines/.test(n.label ?? "")).length;
+      for (const theme of ["light", "dark"] as const) {
+        const failed = openAndVerifyPreview(driver, "failure", theme, "Show technical details");
+        assertCleanLayout(failed, "failure-initial");
+        assertTextAbsent(failed, /429|\/home\//, "failure-hides-the-raw-error");
+        assertTextPresent(failed, /^Waiting, because.*Retry it or send/, "failure-queue");
+        if (times(failed) !== 1) throw new Error("Expected the message once (failure-initial)");
+        driver.press(findRef(failed, /^Show technical details$/));
+        driver.waitForText("429 usage_limit_reached", 10_000);
+        const opened = snapshotInPreview(driver, "failure", theme);
+        assertHeld(
+          topOf(failed, /^Retry$/, "failure-details"),
+          opened,
+          /^Retry$/,
+          "failure-details",
+        );
+        driver.press(findRef(opened, /^Hide technical details$/));
+        driver.waitForAbsent('label="Hide technical details"', 10_000);
+
+        const ask = () => {
+          driver.press(findRef(snapshotInPreview(driver, "failure", theme), /^Retry$/));
+          driver.waitForText("Retry this message?", 10_000);
+          return driver.snapshot();
+        };
+        driver.press(findRef(ask(), /^Cancel$/));
+        driver.waitForAbsent('label="Retry anyway"', 10_000);
+        const cancelled = snapshotInPreview(driver, "failure", theme);
+        assertTextPresent(cancelled, /^Retry$/, "failure-cancelled");
+        assertTextAbsent(cancelled, /^(Working|Retrying…)$/, "failure-cancelled");
+
+        driver.press(findRef(ask(), /^Continue instead$/));
+        driver.waitForAbsent('label="Retry anyway"', 10_000);
+        const written = snapshotInPreview(driver, "failure", theme);
+        assertEditableValue(written, /./, /^Continue from where you stopped\./, "failure-continue");
+        assertTextAbsent(written, /^Working$/, "failure-continue-sends-nothing");
+        // With a draft there, only Retry and Cancel are left to choose from.
+        const again = ask();
+        assertTextAbsent(again, /^Continue instead$/, "failure-keeps-the-draft");
+        driver.press(findRef(again, /^Retry anyway$/));
+        driver.waitForAbsent('label="Retry"', 10_000);
+        driver.waitForText("This reply stays in the preview", 10_000);
+        const sent = snapshotInPreview(driver, "failure", theme);
+        assertCleanLayout(sent, "failure-retried");
+        assertTextAbsent(sent, /^(Retry|Retrying…|Choose model)$/, "failure-retried");
+        if (![1, 2].includes(times(sent)))
+          throw new Error("Expected the message once more (failure-retried)");
+      }
+    },
+  },
+  {
+    id: "failure-choose-model",
+    summary: "Choose another model on a failure card, which sends nothing, then retry with it",
+    run(driver) {
+      const failed = openAndVerifyPreview(driver, "failure", "dark", "Choose model");
+      driver.press(findRef(failed, /^Choose model$/));
+      driver.waitForSelector('label="GPT-6.3 Mini"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^GPT-6.3 Mini$/));
+      driver.waitForSelector('label="GPT-6.3 Mini" selected=true', 10_000);
+      driver.press(findRef(driver.snapshot(), /^Done$/));
+      driver.waitForAbsent('label="Done"', 10_000);
+      const chosen = snapshotInPreview(driver, "failure", "dark");
+      assertCleanLayout(chosen, "choose-model-chosen");
+      assertTextPresent(chosen, /^Model and access, Codex, GPT-6.3 Mini, /, "choose-model-chosen");
+      assertTextAbsent(chosen, /^Working$/, "choose-model-sends-nothing");
+
+      driver.press(findRef(chosen, /^Retry$/));
+      driver.waitForText("Retry this message?", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Retry anyway$/));
+      driver.waitForAbsent('label="Retry"', 10_000);
+      driver.waitForText("This reply stays in the preview", 10_000);
+      const sent = snapshotInPreview(driver, "failure", "dark");
+      assertTextPresent(sent, /^Model and access, Codex, GPT-6.3 Mini, /, "choose-model-retried");
+    },
+  },
+  {
+    id: "interrupted-confirm",
+    summary: "Retry an interrupted turn whose question only the host knows, and agree to it",
+    run(driver) {
+      const initial = openAndVerifyPreview(driver, "interrupted", "light", "Choose model");
+      assertCleanLayout(initial, "interrupted-initial");
+      assertTextPresent(initial, /^Not finished\. It was interrupted\.$/, "interrupted-initial");
+      const ask = () => {
+        driver.press(findRef(snapshotInPreview(driver, "interrupted", "light"), /^Retry$/));
+        driver.waitForText("Lever is still checking", 10_000);
+        return driver.snapshot();
+      };
+      driver.press(findRef(ask(), /^Cancel$/));
+      driver.waitForAbsent('label="Retry anyway"', 10_000);
+      // The question must not pass through the card, or the thread ends up behind the composer.
+      assertHeld(
+        topOf(initial, /^Retry$/, "interrupted-cancelled"),
+        snapshotInPreview(driver, "interrupted", "light"),
+        /^Retry$/,
+        "interrupted-cancelled",
+      );
+      driver.press(findRef(ask(), /^Retry anyway$/));
+      driver.waitForAbsent('label="Retry"', 10_000);
+      driver.waitForText("This reply stays in the preview", 10_000);
+      const sent = snapshotInPreview(driver, "interrupted", "light");
+      assertCleanLayout(sent, "interrupted-retried");
+      assertTextAbsent(sent, /^(Retry|Retrying…|Choose model)$/, "interrupted-retried");
+    },
+  },
+  {
     id: "work-burst-and-paged-output",
     summary:
       "Open a folded burst to its failure, then page long output in the Inspector with a retry",

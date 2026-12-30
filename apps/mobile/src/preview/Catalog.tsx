@@ -67,6 +67,7 @@ import { changeKinds, desktopWaits, stepState } from "../features/stateLabels";
 import { QueuedMessage, TurnStatus } from "../features/TurnStatus";
 import { DetailSpecimens } from "./DetailSpecimens";
 import { sampleDiffs } from "./diffs";
+import { FailureSpecimens } from "./FailureSpecimens";
 import { catalogMarkdown } from "./markdown";
 
 const themeOptions = [
@@ -1178,6 +1179,8 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               })}
               <ReviewSpecimen />
             </View>
+
+            <FailureSpecimens />
 
             <View style={styles.group}>
               <Copy kind="label" accessibilityRole="header">

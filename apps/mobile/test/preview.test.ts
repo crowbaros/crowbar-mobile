@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
-import { AuthError, Cache, Stops } from "@crowbar/client-runtime";
+import { AuthError, Cache, Retries, Stops } from "@crowbar/client-runtime";
 import { directions, draft, history } from "../src/preview/fixtures";
 import { harnesses, workCodex } from "../src/preview/harnesses";
 import { sampleClient } from "../src/preview/host";
@@ -365,5 +365,26 @@ test("offline, reconnecting, revoked and read-only samples enforce real client r
       }
     }
     machine.stop();
+  }
+});
+
+test("a sample retry asks first, goes out once, and takes the offer with it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  for (const scene of ["failure", "interrupted"] as const) {
+    const { machine } = setup(t, scene);
+    machine.start();
+    await tick(t);
+    const turns = () => machine.getState().snapshot.turns.filter(({ thread }) => thread === scene);
+    const failed = turns().at(-1)!;
+    const retries = new Retries(machine);
+    assert.equal(await retries.send(failed, false), "asks", scene);
+    assert.ok(retries.asked(failed), scene);
+    assert.equal(turns().at(-1)!.turn, failed.turn, scene);
+    assert.equal(await retries.send(failed, true), "sent", scene);
+    assert.equal(retries.offer(failed), null, scene);
+    assert.equal(retries.get(failed), undefined, scene);
+    assert.equal(await retries.send(failed, true), "ended", scene);
+    assert.equal(turns().at(-1)!.message, failed.message, scene);
+    assert.equal(turns().at(-1)!.turn, String(Number(failed.turn) + 1), scene);
   }
 });

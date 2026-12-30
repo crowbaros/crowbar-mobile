@@ -63,6 +63,7 @@ const STEPS: Record<string, Steps> = {
   },
   commands: { press: [/^Reply$/], until: "/compact" },
   quotes: { press: [/^Show more$/], until: "Show less" },
+  failure: { press: [/^Show technical details$/], until: "Hide technical details" },
 };
 const ORIENTATIONS: Record<string, string> = { portrait: "portrait", landscape: "landscape-left" };
 
