@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CommandKind, type Command } from "@crowbar/contracts";
-import { heldBack, insertion, matching, typedName, wordAt } from "../src/features/commandMenu.ts";
+import { insertion, matching, typedName, wordAt } from "../src/features/commandMenu.ts";
 
 const nothing = { quotes: false, files: false };
 const command = (kind: CommandKind, name: string): Command => ({
@@ -103,20 +103,5 @@ test("what is staged beside a draft leaves out the commands that would lose it",
       .map(({ kind }) => kind)
       .sort();
   assert.deepEqual(kinds({ quotes: true, files: false }), ["skill"]);
-  const files = { quotes: false, files: true };
-  assert.deepEqual(kinds(files), ["skill", "slash"]);
-  // Files can also join a command that is there already, or was typed without the menu.
-  for (const item of everyKind) {
-    const name = typedName(item);
-    const loses = !kinds(files).includes(item.kind);
-    const held = (draft: string, staged = files) =>
-      heldBack(everyKind, draft, staged) !== undefined;
-    for (const draft of [name, `\n${name} `]) assert.equal(held(draft), loses, draft);
-    const switches = item.kind === "planning" || item.kind === "speed";
-    assert.equal(held(`${name} on`), switches, name);
-    // These run no command, so the files arrive.
-    assert.equal(held(`${name} the route card`), false);
-    assert.equal(held(name, { quotes: true, files: true }), false);
-    assert.equal(held(name, nothing), false);
-  }
+  assert.deepEqual(kinds({ quotes: false, files: true }), ["skill", "slash"]);
 });

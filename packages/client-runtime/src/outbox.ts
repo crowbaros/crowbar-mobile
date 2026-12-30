@@ -1,7 +1,9 @@
 import type { Quote, Reply, Request, Target, UploadKind } from "@crowbar/contracts";
 import { AuthError, InvalidError } from "./auth.ts";
 import type { MachineClient } from "./client.ts";
+import type { CommandPlace } from "./commands.ts";
 import { RefusedError } from "./errors.ts";
+import { heldBack } from "./standing.ts";
 
 export type AttachmentSource = "photos" | "camera" | "files";
 export type StagedFile = {
@@ -120,6 +122,11 @@ function compose(
   };
 }
 
+const placeOf = (target: Target): CommandPlace =>
+  target.type === "thread"
+    ? { thread: target.thread, instance: null }
+    : { thread: null, instance: target.instance };
+
 const tooLarge = (request: Send) => size(JSON.stringify(request)) > BODY_BYTES;
 
 /** The host turned the request itself down, so Lever never saw it. */
@@ -192,7 +199,7 @@ type Attempt = {
   asked: boolean;
 };
 
-type Machine = Pick<MachineClient, "request" | "getState" | "subscribe" | "draft">;
+type Machine = Pick<MachineClient, "request" | "getState" | "subscribe" | "draft" | "commands">;
 
 /**
  * What a draft holds besides its text, and the way out of it. Files are uploaded only once the
@@ -293,6 +300,15 @@ export class Outbox {
     this.end(attempt, refusal(taken));
   }
 
+  /** Why the draft can't go out with its files, by its text and whatever list is at hand. */
+  heldBack(key: string, place: CommandPlace): string | undefined {
+    const staged = this.staged(key);
+    // The host reads a message with a quote as prose.
+    if (!staged.some(isFile) || !staged.every(isFile)) return undefined;
+    const text = this.machine.getState().drafts.get(key) ?? "";
+    return heldBack(text, this.machine.commands.get(place)?.commands);
+  }
+
   quote(key: string, passage: string): "added" | "busy" | "refused" {
     // The rest of a long answer can arrive after its thread was deleted.
     if (this.gone(key)) return "refused";
@@ -354,6 +370,11 @@ export class Outbox {
     if (this.busy(key) || this.discarded || !hasContent(drafts, key)) return "kept";
     if (staged.length && !registration.features.includes("attachments")) {
       this.fail(key, "This machine can’t take attachments. Remove them to send.");
+      return "kept";
+    }
+    const held = this.heldBack(key, placeOf(target));
+    if (held) {
+      this.fail(key, held);
       return "kept";
     }
     if (this.thread(key)?.archived) {
@@ -431,6 +452,8 @@ export class Outbox {
     if (!hasContent(sent, key)) return "kept";
     const request = compose(target, sent.get(key), staged, uploads);
     if (tooLarge(request)) throw new LocalError(tooLong);
+    const held = this.heldBack(key, placeOf(target));
+    if (held) throw new LocalError(held);
     this.show(key, { status: "sending" });
     const doubted = sent.has(unconfirmedKey(key));
     // Before it goes, because the app can end while it is on its way.

@@ -49,7 +49,7 @@ export function New({ navigation }: Screen<"New">) {
     newThreadChoices(projects, instances, selection);
   // What was offered before keeps the chip in place while the choices arrive, and only then.
   const likely = newThreadChoices(projects, choicesLoading ? names : instances, selection);
-  const files = useAttachments("new");
+  const files = useAttachments("new", { thread: null, instance: instance?.id ?? null });
   // From the tap on, what the message is addressed with stays as it is.
   const sending = newThread === "sending";
   // Files can take minutes to go up, and the person can leave or go on writing meanwhile.
@@ -113,7 +113,6 @@ export function New({ navigation }: Screen<"New">) {
     live &&
     operate &&
     !sending &&
-    commands.held === undefined &&
     newThreadTarget({ project, projectGone, instance, model, activeMode, level }) !== null;
 
   /** What a message would be sent with now, unless that is no longer what is on screen. */
@@ -128,8 +127,7 @@ export function New({ navigation }: Screen<"New">) {
 
   function send() {
     // An edit reaches the store at once, but this screen only with its next render.
-    const { drafts: written } = machine.getState();
-    if (!hasContent(written, "new") || commands.holds(written.get("new") ?? "")) return;
+    if (!hasContent(machine.getState().drafts, "new")) return;
     const chosen = target();
     if (!chosen) return;
     void machine.sendNewThread(chosen).then((thread) => {
@@ -230,7 +228,7 @@ export function New({ navigation }: Screen<"New">) {
           value={text}
           onChangeText={(value) => machine.draft("new", value)}
           inputLabel={"Message" + files.spoken}
-          statusHint={files.hint ?? (live ? (commands.held ?? commands.note) : undefined)}
+          statusHint={files.hint ?? (live ? commands.note : undefined)}
           {...files.bar}
           placeholder="Ask Lever…"
           editable={!busy}

@@ -236,6 +236,48 @@ test("a refusal, a cancel or a lost connection keeps the whole draft, and the ne
   assert.equal(Buffer.compare(host.messages[0]!.files[0]!, large.data), 0);
 });
 
+test("a command typed while files go up is kept with them, and any other word lets both go", async (t) => {
+  const { host, machine, outbox, connect, files } = setup(t);
+  await connect();
+  const fresh = {
+    type: "new" as const,
+    project: null,
+    instance: "h1",
+    model: "quick",
+    effort: null,
+    mode: "default",
+  };
+  const ways = [
+    [key, () => outbox.deliver(key, target)],
+    ["new", () => machine.sendNewThread(fresh)],
+  ] as const;
+  for (const [draft, send] of ways) {
+    host.messages.length = 0;
+    files.batches.set("picked", [small]);
+    await outbox.add(draft, "picked");
+    machine.draft(draft, "Look at this");
+    host.during = async ({ type }) => {
+      if (type === "append_upload") machine.draft(draft, "/compact ");
+    };
+    await send();
+    const message = "/compact can’t take attachments. Remove them first.";
+    assert.deepEqual(outbox.get(draft), { status: "problem", message }, draft);
+    assert.equal(outbox.staged(draft).length, 1);
+    assert.equal(files.kept.size, 1);
+    await send();
+    assert.equal(host.requests.filter(({ type }) => type === "send").length, draft === key ? 0 : 1);
+
+    host.during = async () => {};
+    machine.draft(draft, "/compact this");
+    await send();
+    assert.deepEqual(
+      host.messages.map(({ send: { text: sent }, files: { length } }) => [sent, length]),
+      [["/compact this", 1]],
+    );
+    assert.equal(files.kept.size, 0);
+  }
+});
+
 test("a plain message never needs the attachments feature, and what can't go is never left out of one", async (t) => {
   const { host, auth, machine, outbox, connect, attach } = setup(t);
   await connect();

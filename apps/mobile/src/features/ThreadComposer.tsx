@@ -40,14 +40,13 @@ export function ThreadComposer({
   const key = "thread:" + id;
   const text = useMachineValue((state) => state.drafts.get(key) ?? "");
   const unsaved = useMachineValue((state) => state.unsavedDrafts.has(key));
-  const files = useAttachments(key, forgetError);
+  const files = useAttachments(key, { thread: id, instance: null }, forgetError);
   const current = instances.find((i) => i.id === thread.instance);
   const gone = instances.length > 0 && Boolean(thread.instance) && !current;
 
   function send() {
     // An edit reaches the store at once, but this screen only with its next render.
-    const { drafts } = machine.getState();
-    if (!hasContent(drafts, key) || commands.holds(drafts.get(key) ?? "")) return;
+    if (!hasContent(machine.getState().drafts, key)) return;
     forgetError();
     onEngage();
     const follow = followSend();
@@ -107,9 +106,7 @@ export function ThreadComposer({
         (!live ? saved : waiting ? "Message. The request keeps waiting." : field) + files.spoken
       }
       placeholder={waiting ? "Message…" : stopTurn ? "Steer…" : "Reply…"}
-      statusHint={
-        changing ?? files.hint ?? (live ? (commands.held ?? note ?? commands.note) : saved)
-      }
+      statusHint={changing ?? files.hint ?? (live ? (note ?? commands.note) : saved)}
       {...files.bar}
       error={[doubt, problem, files.problem].filter(Boolean).join("\n")}
       completion={commands.completion}
@@ -130,7 +127,7 @@ export function ThreadComposer({
         live: live && operate,
         busy: busy || change?.status === "sending",
         changing: underWay !== null,
-        blocked: blocked || files.blocked || commands.held !== undefined,
+        blocked: blocked || files.blocked,
         pending: files.sending ? "send" : pending,
       })}
       onAction={act}
