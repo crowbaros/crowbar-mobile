@@ -22,6 +22,8 @@ import { TurnFailure } from "./TurnFailure";
 import { TurnImages } from "./TurnImages";
 import { AnswerCopy, QueuedMessages, statusPill, TurnStatus } from "./TurnStatus";
 import { UserMessage } from "./UserMessage";
+import { TurnTasks } from "./TurnTasks";
+import { useTurnTasks } from "./useTasks";
 import { useToday } from "./useToday";
 
 const MESSAGE = { type: "message" } as const;
@@ -42,6 +44,7 @@ export function TurnView({
   readonly onShortenMessage?: () => void;
 }) {
   const parts = turnParts(turn);
+  const groups = useTurnTasks(turn);
   const today = useToday();
   const started = turn.details?.started ?? null;
   const sent = started === null ? undefined : localTime(started, today);
@@ -67,6 +70,7 @@ export function TurnView({
   const matchedAt = passage && passageAt(turn, passage.offset);
   const hasAgentContent =
     parts.length > 0 ||
+    groups.length > 0 ||
     answer.cut ||
     agentImages(turn).length > 0 ||
     Boolean(turn.changes) ||
@@ -168,6 +172,7 @@ export function TurnView({
               onInspect={onInspect}
             />
           )}
+          <TurnTasks thread={turn.thread} groups={groups} />
           <TurnImages turn={turn} />
           <Changes turn={turn} onInspect={onInspect} onExpand={onExpandDisclosure} />
           {failed ? (

@@ -4,6 +4,7 @@ export * from "./client.ts";
 export type { CommandList, CommandPlace } from "./commands.ts";
 export { Deletions, type Deleted, type Deletion } from "./deletions.ts";
 export { DiffCache, type FileDiffState } from "./diffs.ts";
+export { Endings, type EndingState, type EndingTarget } from "./endings.ts";
 export { FolderBrowser, type FolderView } from "./folders.ts";
 export { Forks, type ForkPoint } from "./forks.ts";
 export { ImageCache, type ImageState, type ImageStore } from "./images.ts";
@@ -33,6 +34,7 @@ export type { NotesState } from "./projectNotes.ts";
 export { MessageSearch, type SearchState } from "./search.ts";
 export { Retries } from "./retries.ts";
 export { canStop, Stops, type StopFailure, type StopSurprise, type StopTarget } from "./stops.ts";
+export { isActive, Tasks, type TaskGroup, type TasksStatus } from "./tasks.ts";
 export {
   hasContent,
   hasDraft,

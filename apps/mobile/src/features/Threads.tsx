@@ -1,16 +1,18 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { AppState, View } from "react-native";
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused, useNavigationState } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { hasDraft, type MachineClient } from "@crowbar/client-runtime";
 import type { Snapshot } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
-import { Button, Copy, styles } from "../components/ui";
+import { Button, Copy, IconButton, styles } from "../components/ui";
 import { promptForText } from "../layout/platform";
 import { ConnectionTitle, useAccess, useAction, useMachineValue } from "../layout/session";
 import { Inspector, useWorkspaceLayout } from "../layout/workspace";
 import {
+  drillIntoThread,
   leaveThread,
+  moveAboveParent,
   openActivity,
   openAddProject,
   openForkFrom,
@@ -19,13 +21,21 @@ import {
   openSettings,
   selectThread,
 } from "../router/navigation";
-import { matchTarget } from "../router/match";
+import { matchTarget, type MatchTarget } from "../router/match";
 import { headerActions, headerMenu, sidebarToggle } from "../router/headerItems";
 import type { Screen } from "../router/routes";
 import { ActionNotice } from "./ActionNotice";
+import { isAboveThread } from "../router/state";
 import { useAutoSelect, useThreadExit } from "./autoSelect";
 import { Conversation } from "./Conversation";
-import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
+import { DelegatePane } from "./DelegatePane";
+import {
+  InspectorActions,
+  inspectorTitle,
+  InspectorView,
+  useInspected,
+  type InspectorPayload,
+} from "./Inspector";
 import { knownReply } from "./latestReply";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
 import { useThreadActions, useThreadMenu } from "./threadActions";
@@ -33,6 +43,7 @@ import { followGone, unlessGone } from "./threadGone";
 import { choiceOf } from "./threadMenu";
 import { useStartThread } from "./useStartThread";
 import { useProjectMenu } from "./useProjectMenu";
+import { threadTitle } from "./threadTitle";
 
 export function Threads({ navigation, route }: Screen<"Threads">) {
   const { live, operate, transport } = useAccess();
@@ -143,6 +154,8 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
   );
 }
 
+type OpenDelegate = { readonly id: string; readonly match?: MatchTarget };
+
 /** Closing the Inspector takes a moment, in which the fork can be deleted. */
 function forkOpener(
   navigation: Screen<"Thread">["navigation"],
@@ -154,11 +167,27 @@ function forkOpener(
 }
 
 export function Thread({ navigation, route }: Screen<"Thread">) {
-  const { id, auto, match } = route.params;
+  const { id, auto, match, from } = route.params;
   const { machine } = useAccess();
-  const { metrics, sidebarOpen, toggleSidebar, closeInspectorAndRun } = useWorkspaceLayout();
+  // Without the thread that it was opened from, a delegate is one like any other.
+  const drilledIn = useNavigationState(({ routes }) => isAboveThread(routes, route.key, from));
+  const { metrics, sidebarOpen, toggleSidebar, closeInspectorAndRun, opensBeside } =
+    useWorkspaceLayout();
+  const ownScreen = metrics.showSidebar && !drilledIn;
   const threadExit = useThreadExit();
   const [inspected, setInspected] = useInspected();
+  const [delegate, setDelegate] = useState<OpenDelegate | null>(null);
+  /** The last one that lost its column. */
+  const [folded, setFolded] = useState<OpenDelegate | null>(null);
+  const beside = useMachineValue(
+    (state) => delegate && state.snapshot.threads.find((t) => t.id === delegate.id),
+  );
+  // It was deleted, here or on another device.
+  if (delegate && !beside) setDelegate(null);
+  else if (delegate && !opensBeside) {
+    setFolded(delegate);
+    setDelegate(null);
+  }
   const theme = useTheme();
   const thread = useMachineValue((state) => state.snapshot.threads.find((t) => t.id === id));
   const action = useAction();
@@ -174,7 +203,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const { items: projectItems, choose: chooseProject } = useProjectMenu(thread?.project);
   const { confirmDelete, fork, finish, openOriginal, retitle } = useThreadActions();
   const reply = useMachineValue(() => knownReply(machine, id));
-  const threadTitle = thread?.title ?? "";
+  const title = thread?.title ?? "";
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync thread title, sidebar toggle, and native overflow menu into navigation header
   useLayoutEffect(() => {
@@ -188,11 +217,11 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       closeInspectorAndRun(() => {
         promptForText({
           title: "Rename thread",
-          defaultValue: threadTitle,
+          defaultValue: title,
           confirmLabel: "Rename",
           appearance: theme.mode,
           onConfirm: (nextTitle) => {
-            if (nextTitle !== threadTitle) {
+            if (nextTitle !== title) {
               void run(async () => {
                 await machine.request({ type: "rename", thread: id, title: nextTitle });
               });
@@ -247,19 +276,19 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     }
 
     navigation.setOptions({
-      title: threadTitle || "Thread",
+      title: title || "Thread",
       headerTitle: sidebarOpen
         ? undefined
         : () => (
             <ConnectionTitle
-              title={threadTitle || "Thread"}
+              title={title || "Thread"}
               barButtons={1 + Math.min(1, items.length)}
               onSettings={() => closeInspectorAndRun(() => openSettings(navigation))}
             />
           ),
-      animation: metrics.showSidebar ? "none" : "default",
-      headerBackVisible: !metrics.showSidebar,
-      gestureEnabled: !metrics.showSidebar,
+      animation: ownScreen ? "none" : "default",
+      headerBackVisible: !ownScreen,
+      gestureEnabled: !ownScreen,
       ...sidebarToggle(metrics.canToggleSidebar ? toggleSidebar : undefined),
       ...headerMenu("Thread actions", items, select),
     });
@@ -270,7 +299,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     auto,
     route.key,
     thread,
-    threadTitle,
+    title,
     theme.mode,
     busy,
     reply,
@@ -282,7 +311,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     finish,
     openOriginal,
     retitle,
-    metrics.showSidebar,
+    ownScreen,
     metrics.canToggleSidebar,
     sidebarOpen,
     toggleSidebar,
@@ -303,15 +332,81 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   useEffect(() => followGone(machine, id, leaveGone), [machine, id]);
 
   const openFork = forkOpener(navigation, machine, closeInspectorAndRun);
+  const inFront = () => navigation.isFocused() && AppState.currentState === "active";
+
+  function inspect(payload: InspectorPayload) {
+    setDelegate(null);
+    setInspected(payload);
+  }
+
+  function push(child: string, at?: MatchTarget) {
+    engage();
+    // It must not stand in the column and in the detail pane at once.
+    closeInspectorAndRun(() => drillIntoThread(navigation, child, id, at));
+  }
+
+  function openDelegate(child: string, turn?: string) {
+    const at = turn === undefined ? undefined : matchTarget(turn);
+    if (!opensBeside) return push(child, at);
+    engage();
+    setInspected(null);
+    setDelegate({ id: child, match: at });
+  }
+
+  const pushFolded = useEffectEvent(() => {
+    if (folded) moveAboveParent(navigation, route.key, { ...folded, from: id });
+  });
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- push the delegate that stood in UIKit's column once a fold or a narrower window has taken that away
+  useEffect(() => pushFolded(), [folded]);
+
   return (
     <>
       <Inspector
-        open={inspected !== null}
-        title={inspected ? inspectorTitle(inspected) : ""}
-        onClose={() => setInspected(null)}
-        actions={inspected ? <InspectorActions payload={inspected} /> : null}
+        open={inspected !== null || (opensBeside && Boolean(beside))}
+        title={inspected ? inspectorTitle(inspected) : beside ? threadTitle(beside) : ""}
+        thread={inspected ? undefined : delegate?.id}
+        onClose={() => {
+          setInspected(null);
+          setDelegate(null);
+        }}
+        actions={
+          inspected ? (
+            <InspectorActions payload={inspected} />
+          ) : delegate ? (
+            <IconButton
+              icon="arrow.up.left.and.arrow.down.right"
+              accessibilityLabel="Open as thread"
+              variant="plain"
+              onPress={() => push(delegate.id)}
+            />
+          ) : null
+        }
       >
-        {inspected ? <InspectorView payload={inspected} /> : null}
+        {inspected ? (
+          <InspectorView payload={inspected} />
+        ) : delegate ? (
+          <DelegatePane
+            key={delegate.id}
+            id={delegate.id}
+            match={delegate.match}
+            focused={focused}
+            inFront={inFront}
+            onInspect={inspect}
+            onOpenThread={(other, turn) =>
+              closeInspectorAndRun(() => selectThread(navigation, other, matchTarget(turn)))
+            }
+            onOpenDelegate={openDelegate}
+            onFork={openFork}
+            onNewThread={() => closeInspectorAndRun(() => openNewThread(navigation))}
+            onChooseModel={() =>
+              closeInspectorAndRun(() => openModelSheet(navigation, delegate.id), { beside: true })
+            }
+            onActivity={() =>
+              closeInspectorAndRun(() => openActivity(navigation, delegate.id), { beside: true })
+            }
+          />
+        ) : null}
       </Inspector>
       <Conversation
         id={id}
@@ -319,17 +414,24 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         match={match}
         auto={auto}
         focused={focused}
-        inFront={() => navigation.isFocused() && AppState.currentState === "active"}
+        inFront={inFront}
         suppressSeenRef={suppressSeenRef}
         action={action}
         notices={thread?.project ? <ActionNotice project={thread.project} /> : null}
         onEngage={engage}
-        onInspect={setInspected}
-        onOpenThread={(from, turn) => selectThread(navigation, from, matchTarget(turn))}
+        underParent={drilledIn}
+        openDelegate={delegate?.id}
+        onInspect={inspect}
+        onOpenThread={(other, turn) => selectThread(navigation, other, matchTarget(turn))}
+        onOpenDelegate={openDelegate}
         onFork={openFork}
         onNewThread={() => closeInspectorAndRun(() => openNewThread(navigation))}
-        onChooseModel={() => closeInspectorAndRun(() => openModelSheet(navigation, id))}
-        onActivity={() => closeInspectorAndRun(() => openActivity(navigation, id))}
+        onChooseModel={() =>
+          closeInspectorAndRun(() => openModelSheet(navigation, id), { beside: true })
+        }
+        onActivity={() =>
+          closeInspectorAndRun(() => openActivity(navigation, id), { beside: true })
+        }
       />
     </>
   );

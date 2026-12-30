@@ -25,7 +25,7 @@ export function useTextCopy(turn: TurnRef, source: CopySource, noun: "message" |
 
   async function run() {
     if (!source.source || !source.cut) return copy(source.text);
-    const started = clipboard.begin();
+    const started = clipboard.begin(turn.thread);
     const wanted = () => clipboard.awaits(started);
     setPending(started);
     const whole = await readWhole(turn, source.source, source, wanted);

@@ -1,12 +1,20 @@
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
-import { Thread, type Project, type Reply, type Request } from "@crowbar/contracts";
+import {
+  Thread,
+  type Event,
+  type Feature,
+  type Project,
+  type Reply,
+  type Request,
+  type Wait,
+} from "@crowbar/contracts";
 import lever from "../../contracts/fixtures/v1/lever.json" with { type: "json" };
 import { AuthError, Cache, Client, RevokedError, type Registration } from "../src/index.ts";
 import { sampleFiles } from "./files.ts";
 
-const registration: Registration = {
+const paired: Registration = {
   id: "a".repeat(32),
   name: "Desk",
   origin: "https://example.org",
@@ -29,7 +37,17 @@ export function random(seed: number) {
 }
 
 /** A real client on a host whose list the test changes, and whose answers come when it says so. */
-export async function desk(t: TestContext, ids: readonly string[]) {
+export async function desk(
+  t: TestContext,
+  ids: readonly string[],
+  /** `waits` gives the snapshot's. `replays` sends what was missed instead of a new snapshot. */
+  options: {
+    readonly features?: Feature[];
+    readonly waits?: () => Wait[];
+    readonly replays?: boolean;
+  } = {},
+) {
+  const registration = { ...paired, features: options.features ?? paired.features };
   const db = new DatabaseSync(":memory:");
   const cache = new Cache({
     run: (sql, ...args) => {
@@ -46,11 +64,15 @@ export async function desk(t: TestContext, ids: readonly string[]) {
   let restarts = 0;
   /** Nothing comes through the socket any more, and nobody has noticed yet. */
   let silent = false;
+  /** What is on its way to the client while its events lag behind the answers. */
+  let lagging: string[] | undefined;
+  /** What has been sent since the last start. */
+  let sent: object[] = [];
   let socket: {
     onopen?: () => void;
     onclose?: () => void;
     onmessage?: (message: { data: string }) => void;
-    send: () => void;
+    send: (message: string) => void;
     close: () => void;
   };
 
@@ -71,10 +93,13 @@ export async function desk(t: TestContext, ids: readonly string[]) {
     sequence: String(sequence),
   });
   const receive = (frame: object) => {
-    if (!silent) socket.onmessage?.({ data: JSON.stringify(frame) });
+    const data = JSON.stringify(frame);
+    if (lagging) lagging.push(data);
+    else if (!silent) socket.onmessage?.({ data });
   };
   function resync() {
-    const snapshot = { projects, threads: [...threads.values()], turns: [] };
+    const waits = options.waits && { waits: options.waits() };
+    const snapshot = { projects, threads: [...threads.values()], turns: [], ...waits };
     receive({ type: "resync", cursor: cursor(), snapshot });
   }
   const auth = {
@@ -100,8 +125,12 @@ export async function desk(t: TestContext, ids: readonly string[]) {
           }),
     socket: async () => {
       socket = {
-        // Always afresh, as from a host that no longer has what this client missed.
-        send: resync,
+        // Afresh, as from a host that no longer has what this client missed.
+        send(message) {
+          const { after } = JSON.parse(message);
+          if (!options.replays || after?.epoch !== cursor().epoch) return resync();
+          sent.slice(Number(after.sequence)).forEach(receive);
+        },
         close() {},
       };
       return socket as unknown as WebSocket;
@@ -115,15 +144,18 @@ export async function desk(t: TestContext, ids: readonly string[]) {
 
   async function connect() {
     silent = false;
+    lagging = undefined;
     machine.start();
     machine.reconnect();
     await flush();
     socket.onopen?.();
     await flush();
   }
-  function send(event: object) {
+  function send(event: Event) {
     sequence++;
-    receive({ type: "event", cursor: cursor(), event });
+    const frame = { type: "event", cursor: cursor(), event };
+    sent.push(frame);
+    receive(frame);
   }
   const publish = (changed: Thread[], removed: string[]) =>
     send({ type: "threads", threads: changed, removed });
@@ -135,7 +167,23 @@ export async function desk(t: TestContext, ids: readonly string[]) {
     connect,
     pending: () => pending,
     lost: () => new AuthError(0),
-    drop: () => socket.onclose?.(),
+    drop() {
+      lagging = undefined;
+      socket.onclose?.();
+    },
+    lag() {
+      lagging ??= [];
+    },
+    catchUp() {
+      const late = lagging ?? [];
+      lagging = undefined;
+      for (const data of late) socket.onmessage?.({ data });
+    },
+    emit: send,
+    cursor,
+    allow() {
+      revoked = false;
+    },
     async revoke() {
       revoked = true;
       socket.onclose?.();
@@ -149,7 +197,7 @@ export async function desk(t: TestContext, ids: readonly string[]) {
     },
     listProjects(next: readonly Project[]) {
       projects = next;
-      send({ type: "projects", projects });
+      send({ type: "projects", projects: [...projects] });
     },
     goSilent() {
       silent = true;
@@ -158,7 +206,14 @@ export async function desk(t: TestContext, ids: readonly string[]) {
     restart() {
       restarts++;
       sequence = 0;
+      sent = [];
       resync();
+    },
+    /** The same while there is no connection, so the next one finds out. */
+    restartUnseen() {
+      restarts++;
+      sequence = 0;
+      sent = [];
     },
     restarts: () => restarts,
     list(id: string, shown?: Shown) {

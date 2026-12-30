@@ -3,7 +3,8 @@ import type { MatchTarget } from "./match";
 
 export type Routes = {
   Threads: { archiving?: readonly string[] } | undefined;
-  Thread: { id: string; auto?: true; match?: MatchTarget };
+  /** `from` is the thread below that gave it its work. */
+  Thread: { id: string; auto?: true; match?: MatchTarget; from?: string };
   Settings: undefined;
   Pair: undefined;
   New: undefined;

@@ -31,6 +31,7 @@ import { createColumnChange } from "../src/layout/columnChange.ts";
 import { connectionCopy, SettledConnection } from "../src/layout/connection.ts";
 import type { ImageState } from "@crowbar/client-runtime";
 import { createImageViewer } from "../src/layout/imageViewer.ts";
+import { leaveBeside } from "../src/layout/besideThread";
 import { createInspectorStore } from "../src/layout/inspectorStore.ts";
 import {
   classifyWidth,
@@ -43,7 +44,10 @@ import { matchTarget } from "../src/router/match.ts";
 import {
   activeThreadFromState,
   hasModalRoute,
+  isAboveThread,
   resetAfterThread,
+  resetToSelected,
+  resetWithDelegate,
   resetNewToThread,
   resetToThreadRoutes,
   resetWithoutAuto,
@@ -463,6 +467,50 @@ test("wide layouts fill the detail pane in the order the list shows", () => {
   assert.deepEqual(gone(about, settings), [bare, settings]);
 });
 
+test("a delegate leads back to its parent, and to no other thread once something else is opened", () => {
+  const root = { key: "root", name: "Threads" };
+  const parent = { key: "p", name: "Thread", params: { id: "parent", auto: true as const } };
+  const child = { key: "c", name: "Thread", params: { id: "child", from: "parent" } };
+  const about = { key: "m", name: "Model", params: { thread: "child" } };
+  const settings = { key: "s", name: "Settings" };
+  const stack = [root, parent, child];
+  const exit = { next: ["other"] };
+
+  assert.deepEqual(resetAfterThread(stack, "child", exit, "c")?.routes, [root, parent]);
+  assert.deepEqual(
+    resetAfterThread([...stack, about, settings], "child", exit, "c")?.routes,
+    [root, parent, settings],
+    "a sheet about it goes with it",
+  );
+  assert.deepEqual(
+    resetAfterThread(stack, "parent", exit, "p")?.routes,
+    [root, child],
+    "it stays when only its parent goes",
+  );
+  const moved = resetWithDelegate([root, parent, about, settings], "p", child.params);
+  assert.deepEqual(
+    moved?.routes,
+    [root, parent, { name: "Thread", params: child.params }, about, settings],
+    "a fold under a sheet leaves the person in the delegate once that is closed",
+  );
+  assert.equal(resetWithDelegate(stack, "p", child.params), null, "it is there already");
+  assert.equal(resetWithDelegate(stack, "gone", child.params), null);
+  assert.ok(isAboveThread(stack, "c", "parent"));
+  assert.ok(
+    !isAboveThread(resetAfterThread(stack, "parent", exit, "p")!.routes, "c", "parent"),
+    "Back would lead elsewhere",
+  );
+  assert.deepEqual(resetToSelected(stack, "other").routes, [
+    root,
+    { name: "Thread", params: { id: "other" } },
+  ]);
+  assert.deepEqual(
+    resetToSelected([...stack, settings], "parent").routes,
+    [root, { ...parent, params: { id: "parent" } }],
+    "the same screen, which nobody has to wait for",
+  );
+});
+
 test("an open thread is left once it is deleted, and never while it is still on its way", () => {
   const listeners = new Set<() => void>();
   let state = {
@@ -803,6 +851,11 @@ test("a slow copy never replaces a newer one, or lands after it was dropped", as
   const left = clipboard.begin();
   clipboard.drop();
   assert.deepEqual([clipboard.awaits(left), clipboard.holds(left)], [false, false]);
+  const parents = clipboard.begin("parent");
+  clipboard.drop("delegate");
+  assert.equal(clipboard.holds(parents), true, "a delegate that closes takes only its own copy");
+  clipboard.drop("parent");
+  assert.equal(clipboard.holds(parents), false);
 
   refuse = true;
   assert.equal(await clipboard.write("lost"), "failed");
@@ -975,6 +1028,34 @@ test("the image viewer loads only nearby pages and holds other presentations unt
   openAfterSheet();
   inspector.sheetDismissed();
   assert.equal(viewer.getView()?.open, true);
+});
+
+test("leaving a thread closes the pane that is this thread, and no other pane", () => {
+  const store = createInspectorStore<{ readonly thread?: string }>();
+  store.setHost("column");
+  let closed = 0;
+  const show = (thread?: string) =>
+    store.publish({ owner: "parent", title: "", content: { thread }, onClose: () => closed++ });
+  show("delegate");
+  leaveBeside(store, "parent");
+  assert.equal(closed, 0);
+  leaveBeside(store, "delegate");
+  assert.equal(closed, 1);
+  assert.equal(store.isOpen(), false, "or it would read the thread that was just marked unread");
+  store.retract("parent");
+  show(undefined);
+  leaveBeside(store, "delegate");
+  assert.equal(closed, 1, "its output has taken its place");
+
+  show("delegate");
+  let actionsClosed = 0;
+  const onClose = () => actionsClosed++;
+  store.publish({ owner: "project", title: "", content: {}, onClose });
+  assert.equal(closed, 2, "a project's actions take the place of the delegate");
+  leaveBeside(store, "delegate");
+  assert.equal(actionsClosed, 0, "and stay when that one is left");
+  show("delegate");
+  assert.deepEqual([closed, actionsClosed], [2, 1], "the newest wins the other way round too");
 });
 
 test("inspector sheet reopens only after its outstanding dismissal, so one event settles it", () => {

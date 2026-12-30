@@ -37,6 +37,8 @@ Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-d
 | `failure`, `failure-read-only`, `interrupted`   | Failure cards with every button, with none, and a question that only the host knows                                          |
 | `busy`                                          | A long answer to read back in, with thoughts, a subagent, a steer and queued messages                                        |
 | `background`, `activity`, `background-held`     | Stopping a background command, one that won’t stop, taking back a message, a held queue                                      |
+| `delegates`, `delegate`                         | Work given to delegates in every stage, one of them live beside or above its parent, and stopping a group                    |
+| `waits`                                         | What wakes an idle thread later, one of them held, and the question before Claude Code’s jobs end                            |
 | `thread-actions`, `fork`, `closing`             | Deleting, forking (the first answer is lost), a fork that can’t be deleted, a wait for windows                               |
 | `project-actions`, `project-notes`              | Actions that ran, fail, run on, change and lose their first answer, and notes of every kind and source                       |
 | `full-access`                                   | A thread that runs commands without asking                                                                                   |
@@ -70,6 +72,7 @@ Some findings stay in the report and need no fix, because iOS draws or measures 
 - Sheets: `elementDetection` without a name or a place is the text of the app behind the sheet.
 - "Not human-readable" is said of names that are what they should be: model names such as `GPT-6.3`, and images named after their file, such as `Station.png`. The second can come without the name.
 - The contrast of the system's search field, whose glass the audit can't see through.
+- `delegates` in the iPad’s landscape: `Add attachment` and `Model and access` are there twice, once in each conversation. The bar above each column says whose they are.
 - Links within a sentence, which are as high as their line.
 
 If most messages, code lines or `Toggle sidebar` turn up as findings at once, look at `warnings` in `snapshot --json`. After a very long screen such as `changes-long`, `agent-device` can give up its simulator reader until the app is relaunched (`circuit-disabled`), and XCTest, which it reads with instead, lists plain text as controls. Relaunch the app and repeat the sweep. The unfolded iPhone Duo is always read by XCTest, which can’t read `changes-long` at all: look at that one yourself.

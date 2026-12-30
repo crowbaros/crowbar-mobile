@@ -66,6 +66,7 @@ import { Markdown } from "../features/Markdown";
 import { changeKinds, desktopWaits, stepState } from "../features/stateLabels";
 import { QueuedMessage, TurnStatus } from "../features/TurnStatus";
 import { ActionSpecimens } from "./ActionSpecimens";
+import { DelegateSpecimens } from "./DelegateSpecimens";
 import { DetailSpecimens } from "./DetailSpecimens";
 import { sampleDiffs } from "./diffs";
 import { FailureSpecimens } from "./FailureSpecimens";
@@ -302,14 +303,14 @@ function RunCapsules({ since }: { readonly since: number }) {
         </View>
       </View>
       <Copy kind="note">
-        Unknown start, queued, sending Stop, busy, after the turn, not connected
+        Unknown start, queued, sending Stop, busy, after the turn, waits, not connected
       </Copy>
       <FloatingCapsule status={{ ...working, stop }} />
       <FloatingCapsule
         status={{
           ...working,
           since,
-          activity: { waiting: 2, running: 1, onPress: () => {} },
+          activity: { waiting: 2, running: 1, waits: 0, onPress: () => {} },
           stop,
         }}
         onLatest={() => {}}
@@ -322,7 +323,7 @@ function RunCapsules({ since }: { readonly since: number }) {
         status={{
           label: "In the background",
           live: true,
-          activity: { waiting: 0, running: 1, onPress: () => {} },
+          activity: { waiting: 0, running: 1, waits: 0, onPress: () => {} },
           stop: { ...stop, accessibilityLabel: "Stop all work" },
         }}
       />
@@ -330,7 +331,14 @@ function RunCapsules({ since }: { readonly since: number }) {
         status={{
           label: "Waiting to send",
           live: false,
-          activity: { waiting: 2, running: 0, onPress: () => {} },
+          activity: { waiting: 2, running: 0, waits: 0, onPress: () => {} },
+        }}
+      />
+      <FloatingCapsule
+        status={{
+          label: "Waiting · 3 waits (1 held)",
+          live: false,
+          activity: { waiting: 0, running: 0, waits: 3, onPress: () => {} },
         }}
       />
       <FloatingCapsule status={{ label: "Last seen working", live: false }} />
@@ -678,6 +686,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
             </View>
 
             <ActionSpecimens />
+            <DelegateSpecimens />
 
             <View style={styles.group}>
               <Copy kind="label" accessibilityRole="header">

@@ -59,7 +59,10 @@ export function ForkProvider({
       transport !== "revoked" &&
       features.includes("history") &&
       scopes.includes("lever:operate") &&
-      snapshot.threads.some(({ id, archived }) => id === thread && !archived),
+      // Lever forks no delegate.
+      snapshot.threads.some(
+        ({ id, archived, delegation }) => id === thread && !archived && !delegation,
+      ),
   );
   const [reader] = useState(createReader);
   const reading = useSyncExternalStore(reader.subscribe, reader.reading);

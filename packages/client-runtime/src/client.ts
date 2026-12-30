@@ -43,6 +43,7 @@ import { newThreadPlace, readPlace, type PlaceChoice } from "./newPlace.ts";
 import { ProjectActions } from "./projectActions.ts";
 import { ProjectNotes } from "./projectNotes.ts";
 import { MessageSearch } from "./search.ts";
+import { Tasks } from "./tasks.ts";
 import {
   apply,
   compareTurns,
@@ -179,6 +180,12 @@ export class MachineClient {
   };
   readonly actions = new ProjectActions(this.projects);
   readonly notes = new ProjectNotes(this.projects);
+  readonly tasks = new Tasks({
+    live: () =>
+      this.state.sync === "live" && this.state.registration.features.includes("delegation"),
+    reached: (cursor) => reached(this.state.cursor, cursor),
+    request: (request) => this.request(request),
+  });
   private state: MachineState;
   private listeners = new Set<Listener>();
   private active = false;
@@ -440,6 +447,7 @@ export class MachineClient {
     this.stop();
     this.search.ask("", null);
     this.dropProjects();
+    this.tasks.clear();
     this.pendingDrafts.clear();
     this.sentDrafts.clear();
     this.update({
@@ -460,6 +468,7 @@ export class MachineClient {
       if (credentialsRemoved) {
         this.search.drop();
         this.dropProjects();
+        this.tasks.clear();
         this.update({ transport: "revoked", sync: "cached" });
       }
       if (restart) this.start();
@@ -518,6 +527,7 @@ export class MachineClient {
     if (error instanceof RevokedError) {
       this.search.drop();
       this.dropProjects();
+      this.tasks.clear();
       this.update({ transport: "revoked", sync: "cached" });
       return;
     }
@@ -660,6 +670,7 @@ export class MachineClient {
       this.commands.startOver();
       this.actions.startOver();
       this.notes.startOver();
+      this.tasks.startOver();
     }
     this.search.connected();
   }
@@ -802,6 +813,9 @@ export class MachineClient {
     if (event.type === "project_run") this.actions.receive(event.run, cursor);
     if (event.type === "notes_changed") this.notes.changed(event.project);
     if (event.type === "commands_changed") this.commands.changed(event.thread);
+    if (event.type === "task") this.tasks.changed(event.thread, event.task, cursor.sequence);
+    if (event.type === "threads") for (const id of event.removed) this.tasks.forget(id);
+    this.tasks.caughtUp();
     if (event.type === "threads") this.outbox.followThreads();
     if (this.target && reached(cursor, this.target)) this.live();
   }

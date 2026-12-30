@@ -3,7 +3,17 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 import { Cache, Client, type MachineClient } from "@crowbar/client-runtime";
-import type { Reply, Request, Row, State, TextSource, Thread, Turn } from "@crowbar/contracts";
+import type {
+  Reply,
+  Request,
+  Row,
+  State,
+  Task,
+  TextSource,
+  Thread,
+  Turn,
+  Wait,
+} from "@crowbar/contracts";
 import {
   agentImages,
   decodeOptionId,
@@ -33,6 +43,13 @@ import {
   seenForOpenThread,
   threadStatuses,
 } from "../src/features/content";
+import { listedThreads, rowOf, taskStanding, waitsFor } from "../src/features/delegates";
+import {
+  groupQuestion,
+  groupStop,
+  groupStopLabel,
+  type GroupStop,
+} from "../src/features/groupStop";
 import { bubbleStart } from "../src/components/ui/bubbleStart";
 import { LINE_BREAK } from "../src/components/ui/composerForm";
 import { knownReply, latestReply } from "../src/features/latestReply";
@@ -942,4 +959,122 @@ test("a fork goes through the newest whole reply, whatever part of the thread is
       assert.equal("turn" in found ? found.turn : undefined, newest, at);
     }
   }
+});
+
+test("every current thread is a row or stands under one that is, whatever its parents are", () => {
+  let state = 7;
+  const pick = (below: number) => {
+    state = (state * 48_271) % 2_147_483_647;
+    return state % below;
+  };
+  for (let round = 0; round < 500; round++) {
+    const threads = Array.from({ length: 1 + pick(7) }, (_, i) => ({
+      ...thread(`t${i}`, null, String(i)),
+      archived: pick(4) === 0,
+      // Also itself, a thread that is gone, and parents in a circle.
+      ...(pick(3) > 0 && {
+        delegation: {
+          thread: `t${pick(8)}`,
+          turn: "1",
+          task: `d${i}`,
+          independent: pick(4) === 0,
+        },
+      }),
+    }));
+    const at = () =>
+      JSON.stringify(threads.map(({ id, archived, delegation }) => [id, archived, delegation]));
+    const rows = listedThreads(threads, { archived: false, searching: false })
+      .filter(({ archived }) => !archived)
+      .map(({ id }) => id);
+    for (const { id, archived, delegation } of threads) {
+      if (archived) continue;
+      assert.ok(rows.includes(rowOf(threads, id)), `${id} is nowhere. ${at()}`);
+      if (!delegation || delegation.independent) assert.ok(rows.includes(id), at());
+    }
+    const searched = grouped({ threads, projects: [] }, false, "t").flatMap(({ data }) => data);
+    assert.equal(searched.length, threads.filter(({ archived }) => !archived).length, at());
+  }
+});
+
+const givenTask = (change: Partial<Task> = {}): Task => ({
+  ...{ id: "d", group: "g", turn: "1", position: 0, purpose: null, state: "working" },
+  ...{ start_status: null, instance: "h", model: "m", effort: null, paired: null },
+  ...{ child: { thread: "t", turn: "1" }, waiting: true, independent: false, activity: null },
+  ...{ excerpt: null, error: null, started: "1800000000", ended: null },
+  ...change,
+});
+const under = (parent: string, independent = false) => ({
+  delegation: { thread: parent, turn: "1", task: "d", independent },
+});
+
+test("a delegate that only the desktop can help is never said to wait for the person", () => {
+  const prompt = { type: "permission", id: "p", title: "", detail: "", answers: [] };
+  const asks = { pending: [prompt] } as unknown as Partial<Thread>;
+  const parent = thread("parent", null, "3");
+  const status = (own: Partial<Thread>, below: Partial<Thread> = {}) => {
+    const child = { ...thread("t", null, "2"), ...under("parent"), ...own };
+    const threads = [parent, child, { ...thread("u", null, "1"), ...under("t"), ...below }];
+    return taskStanding(givenTask(), child, true, 0, waitsFor(threads, "t")).status;
+  };
+  assert.equal(status({ desktop_waiting: ["root_ask"] }), "Waiting on desktop");
+  assert.equal(status({ desktop_waiting: ["window_share"], ...asks }), "Waiting for you");
+  assert.equal(status({}, { desktop_waiting: ["root_ask"] }), "Waiting on desktop");
+  assert.equal(status({ desktop_waiting: ["root_ask"] }, asks), "Waiting for you");
+});
+
+test("stopping a group asks first when that ends more than the person was shown", () => {
+  const jobs = (id: string, note = "Stop ends all jobs.\nWatch the build"): Wait => ({
+    ...{ id: `session-${id}`, thread: id, on: "session", what: "Claude Code jobs", note },
+    ...{ repeat: false, held: null, next: null, ends_session_jobs: true },
+  });
+  const threads = [
+    { ...thread("t", null, "3"), ...under("parent") },
+    { ...thread("below", null, "2"), ...under("t") },
+    { ...thread("free", null, "1"), ...under("t", true) },
+    { ...thread("over", null, "1"), ...under("parent") },
+    { ...thread("below-over", null, "1"), ...under("over") },
+  ];
+  const done = givenTask({ id: "done", state: "done", child: { thread: "over", turn: "1" } });
+  const own = [givenTask(), done];
+  const shown = { tasks: ["d"], jobs: [] };
+  const ask = (
+    waits: Wait[] | undefined,
+    tasks = own,
+    agreed: Pick<GroupStop, "tasks" | "jobs"> = shown,
+  ) => groupQuestion(groupStop({ threads, waits }, tasks), agreed);
+  assert.equal(ask([]), undefined);
+  assert.equal(ask([jobs("free"), jobs("elsewhere")]), undefined);
+  assert.equal(ask([jobs("over")]), undefined, "a finished task's thread is left alone");
+  const below = ask([
+    jobs("t", "Stop ends all.\nSure"),
+    jobs("below-over", "Stop ends all.\nUnsure"),
+  ])!;
+  assert.match(
+    below,
+    /also ends[^]*:\nSure\n\n[^]*may end too:\nUnsure$/,
+    "the work below it can go",
+  );
+  assert.match(ask([jobs("t")])!, /Watch the build/);
+  assert.match(ask([jobs("below")])!, /Watch the build/);
+  assert.match(ask(undefined)!, /could not read/);
+  assert.match(ask([], [...own, givenTask({ id: "new" })])!, /are now 2/);
+  const agreed = groupStop({ threads, waits: [jobs("t")] }, own);
+  assert.equal(ask([jobs("t")], own, agreed), undefined);
+  assert.match(ask([jobs("t", "Stop ends all jobs.\nAnother")], own, agreed)!, /Another/);
+  assert.match(ask([jobs("below")], own, agreed)!, /Watch/, "other jobs with the same words");
+  assert.equal(ask([], own, agreed), undefined, "the jobs ended by themselves");
+  assert.equal(ask(undefined, own, groupStop({ threads, waits: undefined }, own)), undefined);
+});
+
+test("the stop of a group names every machine that is only asked, once", () => {
+  const paired = (id: string, machine: string, state = "Working") =>
+    givenTask({ id, child: null, paired: { machine, state } });
+  const both = groupStopLabel([
+    paired("a", "Attic"),
+    paired("b", "Workshop"),
+    paired("c", "Attic"),
+  ]);
+  assert.match(both, /Attic and Workshop are asked/);
+  assert.match(groupStopLabel([paired("a", "Attic"), givenTask()]), /Attic is asked/);
+  assert.doesNotMatch(groupStopLabel([{ ...paired("a", "Attic"), state: "done" }]), /Attic/);
 });

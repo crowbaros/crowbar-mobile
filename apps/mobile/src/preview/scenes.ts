@@ -35,6 +35,9 @@ export const scenes = [
   "project-actions",
   "project-notes",
   "activity",
+  "delegates",
+  "delegate",
+  "waits",
   "full-access",
   "permission",
   "question",
@@ -107,6 +110,12 @@ export function previewRoutes(scene: Scene): Route[] {
       return [list, thread("thread"), { name: "Model", params: { thread: "thread" } }];
     case "activity":
       return [list, thread("background"), { name: "Activity", params: { thread: "background" } }];
+    case "delegate":
+      return [
+        list,
+        thread("delegates"),
+        { name: "Thread", params: { id: "d-stops", from: "delegates" } },
+      ];
     case "composer":
     case "project-actions":
     case "project-notes":
@@ -151,6 +160,8 @@ export function previewRoutes(scene: Scene): Route[] {
     case "thread-actions":
     case "fork":
     case "closing":
+    case "delegates":
+    case "waits":
     case "full-access":
     case "prompts":
     case "questions":

@@ -89,6 +89,15 @@ This describes where Wave 1 ends up, not what is built today.
 - **A run has a clock only if this device saw it start.** The host's `elapsed_ms` is as old as the last change of its status.
 - **Notes are read whole and searched on the phone,** by the desktop's own rule, so search works offline and at once. A list whose pages don't fit together is read again, never shown.
 
+### Delegates and waits
+
+- **Work given to delegates stands below the answer**, in groups, because the host names no place in the text for it. The rows follow the desktop's order of states and its words. A delegate is a live thread, so it opens as one: beside its parent or above it ([layout-and-navigation.md](layout-and-navigation.md)).
+- **An attached delegate has no row in the list, as on the desktop.** Its topmost parent stands for it, with the most pressing state of the threads below it and **1 task waiting** or **2 tasks working**. Search and **Archived** list it with **From “…”**, and so does the list once its parent is gone. An independent one is always a row. Lever refuses to delete a thread that still has attached delegates, so Delete is dimmed and says where to find them.
+- **A paired machine's word is shown as it came** and is never matched on. It has no time, so the row says **Last reported** and has no clock. There is no fleet screen: the host says no more of other machines than this.
+- **Stops go out once** (`packages/client-runtime/src/endings.ts`). A wait of kind `session` can come back with the same ID, so a second request could end new jobs. A refusal or a lost answer leads to a read, and only a read that still shows the target is a failure. **Stop group** asks first when it would end Claude Code jobs of the delegates below it (of a Side below them the phone knows nothing), when Lever could not read their waits, or when the group has grown since its menu was opened. A group on a machine that is out of reach stays at **Stopping…**, because only that machine can confirm.
+- **Waits** are on the run capsule once nothing else goes on, and in the Activity sheet. The word is **Stop**, as on the desktop. Only the one that ends every Claude Code job in its thread asks first. **Stop** on a thread ends its jobs too and doesn’t ask, as on the desktop.
+- Tasks aren't saved on the phone. After a cold start without a connection the turns have no task rows, while the list still groups delegates.
+
 ### Prompts and desktop-only waits
 
 - **Everything the Agent waits for sits in the dock, above the composer**, one at a time with a quiet `1 of 3`. It never scrolls away with the transcript. Only the text between a card's header and its buttons scrolls, and an error goes there too, so that nothing can push a button out. Where a keyboard leaves no room for a header, a line of text and a whole button, the buttons scroll with the text if the person is writing in the card, and the card is a chip if they are writing in the composer ([layout-and-navigation.md](layout-and-navigation.md)). A newcomer never takes the place of a request that can be answered, so nothing changes under a finger.
@@ -119,9 +128,11 @@ The gaps people reach for most:
 11. **Project actions:** Live output (it comes with the end of a run), an action's own folder, which copies fit an action, who started a run, its signal, and the name and command of a run whose action was removed. Nor can the app add or edit actions, or trust a copy's setup.
 12. **Project notes:** Keeping, editing and forgetting them, when one was first kept, and opening the file one names.
 
+13. **More about delegates and waits:** A group's purpose, and whether its report is pending or on hold. Which work below a finished task still belongs to its group, so **Stop group** can only say that jobs there may end. Why a delegate was chosen, what it may do, and **Resume**, **Send again** and **Make independent**. When a paired machine last reported, a list of those machines, and a way to stop or answer one task there. That a wait has come, and how often. Side threads carry no mark, so they are ordinary rows, and **Stop group** can’t warn of Claude Code jobs in one.
+
 ### What the pinned host offers and the app doesn't read yet
 
-These need no work in `crowbaros`. The app negotiates both features and has their schemas. The Wave 2 trackers hold the order.
+These need no work in `crowbaros`. The Wave 2 trackers hold the order.
 
-- **`delegation`:** Tasks given to other threads, and waits.
+- **`delegate_targets` and `task_evidence`** of `delegation`: a picker needs a field in `send` for its choice (see above), and evidence only says that an answer may be out of date, without a way to check it again.
 - **`projects`:** Copies older than the newest 16, adding a second folder to a project (`open_project` with a `project`), and making a thread's work a project (`make_project`).

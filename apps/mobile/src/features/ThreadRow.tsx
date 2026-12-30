@@ -9,6 +9,7 @@ import {
   type SwipeAction,
 } from "../components/ui";
 import { relativeActivity, threadStatuses } from "./content";
+import { underWayLabel, type UnderWay } from "./delegates";
 import { threadTitle } from "./threadTitle";
 
 const STATUS_STYLE = {
@@ -32,6 +33,8 @@ export function ThreadRow({
   live,
   deleting,
   namesHarness,
+  under,
+  origin,
   inSidebar,
   selected,
   swipe,
@@ -52,6 +55,10 @@ export function ThreadRow({
   readonly deleting: boolean;
   /** Another harness in the list has the same mark, so the mark alone doesn't tell them apart. */
   readonly namesHarness: boolean;
+  /** What goes on in the delegates that this row stands for. */
+  readonly under?: UnderWay;
+  /** Who gave a delegate its work, where it has a row of its own. */
+  readonly origin?: string;
   readonly inSidebar: boolean;
   readonly selected: boolean;
   readonly swipe: readonly SwipeAction[];
@@ -62,7 +69,7 @@ export function ThreadRow({
   readonly onPress: () => void;
 }) {
   const { details } = thread;
-  const statuses = threadStatuses(thread, failed);
+  const statuses = threadStatuses(thread, failed, under);
   const [status] = statuses;
   const shown = deleting ? DELETING : status && STATUS_STYLE[status];
   const dot = deleting
@@ -72,10 +79,12 @@ export function ThreadRow({
   const titling = live && Boolean(details?.titling);
   const harness = details?.harness;
   const subtitle = [
+    origin,
     namesHarness && harness,
     thread.model,
     drafted && "Draft",
     relativeActivity(thread.updated, now),
+    underWayLabel(under),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -89,7 +98,7 @@ export function ThreadRow({
     <StatusPill
       label={shown.label}
       tone={shown.tone ?? "neutral"}
-      since={live && !deleting && status === "Working" ? startedAt : undefined}
+      since={live && !deleting && thread.working && status === "Working" ? startedAt : undefined}
     />
   ) : undefined;
   return (

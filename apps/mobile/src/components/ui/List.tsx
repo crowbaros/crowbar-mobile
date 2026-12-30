@@ -155,6 +155,7 @@ export function ListRow({
   trailing,
   chevron = false,
   answer = false,
+  wholeSubtitle = false,
   selected,
   showCheckmark = true,
   selectionStyle = "checkmark",
@@ -182,6 +183,8 @@ export function ListRow({
   readonly chevron?: boolean;
   /** The title is an answer to read, so it is never cut short and leaves the weight to its question. */
   readonly answer?: boolean;
+  /** For a note that nothing else shows in full. */
+  readonly wholeSubtitle?: boolean;
   readonly selected?: boolean;
   readonly showCheckmark?: boolean;
   readonly selectionStyle?: "checkmark" | "highlight";
@@ -251,7 +254,7 @@ export function ListRow({
             ) : null}
             <Text
               style={[listStyles.rowSubtitle, listStyles.besideMark, { color: theme.text.muted }]}
-              numberOfLines={stackDetail ? 4 : 2}
+              numberOfLines={wholeSubtitle ? undefined : stackDetail ? 4 : 2}
             >
               {subtitle}
             </Text>
