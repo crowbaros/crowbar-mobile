@@ -149,6 +149,19 @@ function wordChanges(lines: readonly DiffLine[], shown: readonly string[]) {
   return words;
 }
 
+/** Where only the ends of the lines differ, both sides look the same. */
+function onlyEndings(source: string, lines: readonly DiffLine[]) {
+  const side = (wanted: DiffRowKind) => lines.filter(({ kind }) => kind === wanted);
+  const [before, after] = [side("deleted"), side("added")];
+  const ending = ({ end }: DiffLine) => /\r?\n?/.exec(source.slice(end, end + 2))![0];
+  const text = ({ start, end }: DiffLine) => source.slice(start, end);
+  return (
+    before.length === after.length &&
+    before.every((line, i) => text(line) === text(after[i])) &&
+    before.some((line, i) => ending(line) !== ending(after[i]))
+  );
+}
+
 /** Reads a whole unified diff. The host can cut it anywhere, also within its first line. */
 export function parseDiff(source: string): DiffContent {
   const lines: DiffLine[] = [];
@@ -199,6 +212,10 @@ export function parseDiff(source: string): DiffContent {
   }
   if (start < source.length) read(start, source.length);
 
+  for (const { first, last } of hunks) {
+    if (lines[first - 1]?.kind === "hunk" && onlyEndings(source, lines.slice(first, last + 1)))
+      shown[first - 1] += ", only line endings changed";
+  }
   const words = wordChanges(lines, shown);
   const rows = shown.flatMap((text, line) =>
     split(text).map(([from, to]): DiffRow => {
