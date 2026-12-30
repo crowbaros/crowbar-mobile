@@ -97,6 +97,8 @@ export interface ComposerCompletion {
   readonly onKey: (key: MenuKey) => Replacement | null;
   readonly onPick: (id: string) => Replacement | null;
   readonly onClose: () => void;
+  /** Whether a menu would fit now. Without room there is nothing to ask the host for, or to say. */
+  readonly onRoom: (fits: boolean) => void;
 }
 
 export function ComposerBar({
@@ -151,6 +153,11 @@ export function ComposerBar({
     cover(true);
     return () => cover(false);
   }, [covers, cover]);
+
+  const fits = place !== null;
+  const onRoom = completion?.onRoom;
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tell whoever asks the host whether what was laid out leaves room
+  useLayoutEffect(() => onRoom?.(fits), [onRoom, fits]);
 
   function apply(edit: Replacement | null | undefined) {
     if (edit) input.current?.replace(edit);

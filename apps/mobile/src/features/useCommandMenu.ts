@@ -51,6 +51,7 @@ export function useCommandMenu({
   const { machine, live } = useHost();
   const supported = useMachineValue((state) => state.registration.features.includes("commands"));
   const [caret, setCaret] = useState<Caret | null>(null);
+  const [fits, setFits] = useState(false);
   const [closed, setClosed] = useState<Caret | null>(null);
   /** The row the arrow keys went to, until the caret moves or the menu closes. */
   const [chosen, setChosen] = useState<string | null>(null);
@@ -58,8 +59,9 @@ export function useCommandMenu({
   const list = useSyncExternalStore(commands.subscribe, () => commands.get({ thread, instance }));
 
   const usable = live && supported && (thread ?? instance) !== null;
+  const open = usable && fits && caret !== closed;
   // The draft can be a step ahead of the caret, so the word comes from the text the caret was in.
-  const word = usable && caret && caret !== closed ? wordAt(caret.text, caret.at) : null;
+  const word = open && caret ? wordAt(caret.text, caret.at) : null;
   const wanted = word !== null;
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- keep the host's list fresh while the menu is wanted
   useEffect(() => {
@@ -71,8 +73,10 @@ export function useCommandMenu({
   const note = word ? menuNote(list, word, found.length) : undefined;
   const moved = rows.some((row) => typedName(row) === chosen);
   const highlighted = moved && chosen ? chosen : rows[0] && typedName(rows[0]);
-  const count = found.length === 1 ? "1 match" : `${found.length} matches`;
-  useAnnounced(rows.length > 0 ? count : note);
+  const count = rows.length === 1 ? "1 match" : `${rows.length} matches`;
+  // The rest is not on screen, however far the list is scrolled.
+  const matches = found.length > rows.length ? `The first ${count}` : count;
+  useAnnounced(rows.length > 0 ? matches : note);
 
   if (!supported) return {};
 
@@ -138,6 +142,7 @@ export function useCommandMenu({
       },
       onPick: pick,
       onClose: close,
+      onRoom: setFits,
     },
   };
 }
