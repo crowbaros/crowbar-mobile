@@ -162,15 +162,14 @@ test("a closed pane stops its reads, and the oldest turn nobody watches is dropp
 });
 
 test("a turn whose files have no text is remembered like any other", async () => {
-  const { cache, asked, answer, statuses, watch } = setup({ bytes: 4096, requests: 2 });
-  cache.connect();
-  const list = files("a.png", "b.json", "empty.txt");
-  const leave = await watch("1", list);
-  await answer(0, { type: "binary" });
-  await answer(1, { type: "unavailable" });
-  await answer(2, text(""));
-  leave();
-  await flush();
-  await watch("1", list);
-  assert.deepEqual([statuses("1"), asked.length], [["ready", "ready", "ready"], 3]);
+  for (const diff of [{ type: "binary" }, { type: "unavailable" }, text("")] as FileDiff[]) {
+    const { cache, asked, answer, statuses, watch } = setup({ bytes: 4096, requests: 2 });
+    cache.connect();
+    const leave = await watch("1", files("a"));
+    await answer(0, diff);
+    leave();
+    await flush();
+    await watch("1", files("a"));
+    assert.deepEqual([statuses("1"), asked.length], [["ready"], 1], diff.type);
+  }
 });
