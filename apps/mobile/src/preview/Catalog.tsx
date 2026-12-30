@@ -1129,6 +1129,8 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               />
               <Copy kind="note">Code</Copy>
               <Swatches colors={tokens.syntax} />
+              <Copy kind="note">Diffs</Copy>
+              <Swatches colors={tokens.diff} />
             </View>
           </Page>
         </SafeAreaView>

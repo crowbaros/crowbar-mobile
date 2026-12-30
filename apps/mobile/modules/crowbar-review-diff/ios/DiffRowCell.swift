@@ -7,15 +7,16 @@ final class DiffRowCell: UITableViewCell {
 
   private(set) var document: DiffDocument?
   private(set) var index = 0
-  var onCopy: (() -> Void)?
+  var onCopy: (() -> Void)? {
+    get { canvas.onCopy }
+    set { canvas.onCopy = newValue }
+  }
   private let canvas = DiffRowCanvas()
 
   override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
     super.init(style: style, reuseIdentifier: reuseIdentifier)
     backgroundConfiguration = .clear()
     contentView.addSubview(canvas)
-    isAccessibilityElement = true
-    accessibilityTraits = .staticText
   }
 
   required init?(coder: NSCoder) { nil }
@@ -48,9 +49,38 @@ final class DiffRowCell: UITableViewCell {
   func redrawIfPainted() {
     if !canvas.isPainted, document?.spans[index] != nil { canvas.setNeedsDisplay() }
   }
+}
+
+private final class DiffRowCanvas: UIView {
+  struct Content {
+    let document: DiffDocument
+    let index: Int
+    let layout: DiffLayout
+    let colors: DiffColors
+  }
+
+  var content: Content?
+  var onCopy: (() -> Void)?
+  var isPicked = false
+  private(set) var isPainted = false
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isOpaque = true
+    contentMode = .redraw
+    isUserInteractionEnabled = false
+    // It is text, though VoiceOver can copy it. Or Voice Control would number every line of the code.
+    isAccessibilityElement = true
+    accessibilityTraits = .staticText
+    accessibilityRespondsToUserInteraction = false
+  }
+
+  required init?(coder: NSCoder) { nil }
 
   private var spoken: (lead: String, code: String)? {
-    guard let document, document.rows.indices.contains(index) else { return nil }
+    guard let content else { return nil }
+    let document = content.document
+    let index = content.index
     let row = document.rows[index]
     let text = document.string(index) as String
     guard row.kind.isCode else { return (text, "") }
@@ -82,7 +112,7 @@ final class DiffRowCell: UITableViewCell {
 
   override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
     get {
-      guard let document, document.rows[index].kind.isCode else { return nil }
+      guard let content, content.document.rows[content.index].kind.isCode else { return nil }
       return [
         UIAccessibilityCustomAction(name: "Copy line") { [weak self] _ in
           self?.onCopy?()
@@ -92,28 +122,6 @@ final class DiffRowCell: UITableViewCell {
     }
     set {}
   }
-}
-
-private final class DiffRowCanvas: UIView {
-  struct Content {
-    let document: DiffDocument
-    let index: Int
-    let layout: DiffLayout
-    let colors: DiffColors
-  }
-
-  var content: Content?
-  var isPicked = false
-  private(set) var isPainted = false
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    isOpaque = true
-    contentMode = .redraw
-    isUserInteractionEnabled = false
-  }
-
-  required init?(coder: NSCoder) { nil }
 
   func update() {
     guard let content else { return }

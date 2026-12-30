@@ -83,10 +83,12 @@ export type ScreenDiff = {
 
 const NOT_CONTROLS = new Set([
   "application",
+  "window",
   "navigation-bar",
   "text",
   "image",
   "scroll-area",
+  "table",
   "other",
   "toolbar",
   "tab-bar",
@@ -184,6 +186,8 @@ function isInteractiveCandidate(node: SnapshotNode, snapshot: Snapshot): boolean
   if (!node.rect || area(node.rect) <= 0) return false;
   if (isKeyboardKey(node, snapshot) || !appOwned(node, snapshot)) return false;
   if (node.editable === true || kind === "text-field") return true;
+  // UIKit calls each row of a native table a cell. What can be pressed in one is a button of its own.
+  if (kind === "cell" && ancestors(node, snapshot).some((p) => p.kind === "table")) return false;
   return !NOT_CONTROLS.has(kind);
 }
 
@@ -191,10 +195,14 @@ function isControl(node: SnapshotNode, snapshot: Snapshot): boolean {
   return node.hittable === true && isInteractiveCandidate(node, snapshot);
 }
 
+function scrolls(node: SnapshotNode): boolean {
+  return ["scroll-area", "table"].includes(node.kind ?? "") || node.type === "ScrollView";
+}
+
 function scrollAreaAround(node: SnapshotNode, snapshot: Snapshot): Rect | undefined {
   const parents = ancestors(node, snapshot);
   if (parents.some((p) => p.identifier === PINNED_FOOTER)) return undefined;
-  return parents.find((p) => (p.kind === "scroll-area" || p.type === "ScrollView") && p.rect)?.rect;
+  return parents.find((p) => scrolls(p) && p.rect)?.rect;
 }
 
 function isUndersizedDueToScrollClip(node: SnapshotNode, snapshot: Snapshot): boolean {
@@ -326,9 +334,7 @@ export function evaluateLayout(snapshot: Snapshot, bundleId: string): LayoutChec
   const clipped = controls.filter((node) => {
     const visible = intersection(node.rect!, viewport);
     if (visible === 0 || visible >= area(node.rect!) * 0.98) return false;
-    return !ancestors(node, snapshot).some(
-      (parent) => parent.kind === "scroll-area" || parent.type === "ScrollView",
-    );
+    return !ancestors(node, snapshot).some(scrolls);
   });
 
   const siblings = controls.filter(
@@ -365,11 +371,7 @@ export function evaluateLayout(snapshot: Snapshot, bundleId: string): LayoutChec
             (node) =>
               node.rect!.y < IOS_STATUS_BAR_GUARD_PT &&
               !ancestors(node, snapshot).some(
-                (p) =>
-                  p.kind === "navigation-bar" ||
-                  p.type === "NavigationBar" ||
-                  p.kind === "scroll-area" ||
-                  p.type === "ScrollView",
+                (p) => p.kind === "navigation-bar" || p.type === "NavigationBar" || scrolls(p),
               ),
           )
         : [];
@@ -378,9 +380,7 @@ export function evaluateLayout(snapshot: Snapshot, bundleId: string): LayoutChec
     ? interactive.filter((node) => {
         const rect = node.rect!;
         if (intersection(rect, viewport) === 0) return false;
-        const inScroll = ancestors(node, snapshot).some(
-          (p) => p.kind === "scroll-area" || p.type === "ScrollView",
-        );
+        const inScroll = ancestors(node, snapshot).some(scrolls);
         if (inScroll && node.kind !== "text-field" && node.editable !== true) return false;
         return intersection(rect, keyboard) > area(rect) * 0.3;
       })

@@ -148,6 +148,10 @@ struct DiffLayout {
         let earliest = start + columns / 2
         while cut > earliest, !Self.endsWord(document.unit(index, cut - 1)) { cut -= 1 }
         start = cut > earliest ? cut : start + columns
+        // A space right after the last column is not seen there, and would indent the next line.
+        if start < length - 1, document.unit(index, start) == 32, document.unit(index, start - 1) != 32 {
+          start += 1
+        }
         starts.append(start)
       }
       return starts

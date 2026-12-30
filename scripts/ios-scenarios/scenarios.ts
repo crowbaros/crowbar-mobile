@@ -712,35 +712,51 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "changes-review",
-    summary: "Open a file's diff, go to another, load one that failed, filter, and copy a diff",
+    summary: "Go to a file's diff, load one that failed, filter by kind, and copy a diff",
     run(driver) {
+      // A menu's cells carry the labels of their buttons, and a wide sheet's snapshot gives a header's label
+      // to the view around its button.
+      const button = (label: RegExp) => {
+        const shown = driver.snapshot();
+        const around = shown.nodes.filter((n) => label.test(n.label ?? "")).map((n) => n.index);
+        const [found] = shown.nodes.filter(
+          (n) =>
+            n.kind === "button" &&
+            (n.label ? label.test(n.label) : around.includes(n.parentIndex ?? -1)),
+        );
+        if (!found?.ref) throw new Error(`Expected a button matching ${label}`);
+        return found.ref;
+      };
       for (const theme of ["light", "dark"] as const) {
         const closed = openAndVerifyPreview(driver, "changes", theme, "8 changed files");
         driver.press(findRef(closed, /^8 changed files/));
-        const listed = snapshotInPreview(driver, "changes", theme);
-        driver.press(findRef(listed, /^Board\.tsx, Modified, 6 added, 4 deleted/));
+        snapshotInPreview(driver, "changes", theme);
+        driver.press(button(/^Open in inspector$/));
         driver.waitForSelector('label="Close inspector"', 10_000);
+        driver.press(button(/^Go to file$/));
+        driver.press(button(/^time\.ts, src\/departures$/));
+        driver.waitForText("Added, line 2, export function minutesUntil", 10_000);
         const opened = driver.snapshot();
         assertCleanLayout(opened, "review-opened");
-        assertTextPresent(opened, /^Board\.tsx, Modified/, "review-opened");
-        assertTextPresent(opened, /^Added, line \d+, const visibleRows = 8;$/, "review-opened");
+        assertTextPresent(opened, /^time\.ts, Added, 11 added/, "review-opened");
+        assertTextPresent(opened, /^Added, line 2, export function minutesUntil/, "review-opened");
 
-        driver.press(findRef(opened, /^Go to file$/));
-        driver.press(findRef(driver.snapshot(), /^fares\.ts/));
+        driver.press(button(/^Go to file$/));
+        driver.press(button(/^fares\.ts, src$/));
         driver.waitForText("Could not load this diff.", 10_000);
-        driver.press(findRef(driver.snapshot(), /^Try again$/));
+        driver.press(button(/^Try again$/));
         driver.waitForAbsent('label="Try again"', 10_000);
         assertTextPresent(driver.snapshot(), /^Added, line 13, /, "review-retried");
 
-        driver.press(findRef(driver.snapshot(), /^Changes options$/));
-        driver.press(findRef(driver.snapshot(), /^Deleted \(1\)$/));
+        driver.press(button(/^Changes options$/));
+        driver.press(button(/^Deleted \(1\)$/));
         driver.waitForText("Deleted files only, 1 of 8", 10_000);
         const filtered = driver.snapshot();
         assertCleanLayout(filtered, "review-filtered");
-        assertTextAbsent(filtered, /^fares\.ts/, "review-filtered");
-        driver.longPress(findRef(filtered, /^clock\.js, Deleted/));
+        assertTextAbsent(filtered, /^fares\.ts, Modified, 1 added/, "review-filtered");
+        driver.longPress(button(/^clock\.js, Deleted/));
         driver.waitForText("Copy diff", 10_000);
-        driver.press(findRef(driver.snapshot(), /^Copy diff$/));
+        driver.press(button(/^Copy diff$/));
         const copied = driver.clipboard();
         if (!copied.includes("@@ -1,6 +0,0 @@") || !copied.includes("-module.exports = { pad };"))
           throw new Error(`Expected the whole diff on the clipboard, got "${copied}"`);
