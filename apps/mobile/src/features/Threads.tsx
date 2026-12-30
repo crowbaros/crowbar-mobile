@@ -44,6 +44,7 @@ import { ForkOrigin, ThreadEnding, ThreadProblem } from "./ThreadActionNotice";
 import { useThreadActions, useThreadMenu } from "./threadActions";
 import { ThreadComposer } from "./ThreadComposer";
 import { followGone } from "./threadGone";
+import { choiceOf } from "./threadMenu";
 import { Transcript, type TranscriptHandle } from "./Transcript";
 
 export function Threads({ navigation, route }: Screen<"Threads">) {
@@ -176,7 +177,6 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   const { confirmDelete, fork, finish, openOriginal, retitle } = useThreadActions();
   const reply = useMachineValue(() => knownReply(machine, id));
   const threadTitle = thread?.title ?? "";
-  const threadArchived = Boolean(thread?.archived);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync thread title, sidebar toggle, and native overflow menu into navigation header
   useLayoutEffect(() => {
@@ -217,11 +217,10 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       });
     }
 
-    function toggleArchived() {
+    function toggleArchived(reason: "archive" | "restore") {
       opened();
       void run(async () => {
-        await machine.request({ type: "archive", thread: id, archived: !threadArchived });
-        const reason = threadArchived ? "restore" : "archive";
+        await machine.request({ type: "archive", thread: id, archived: reason === "archive" });
         leaveThread(navigation, id, route.key, threadExit(id, reason));
       });
     }
@@ -230,16 +229,17 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
 
     function select(item: string) {
       if (!thread) return;
-      if (item === "rename") rename();
-      else if (item === "mark_unread") markUnread();
-      else if (item === "archive") toggleArchived();
+      const { action, reply: through, turns, finished } = choiceOf(item);
+      if (action === "rename") rename();
+      else if (action === "mark_unread") markUnread();
+      else if (action === "archive" || action === "restore") toggleArchived(action);
       else opened();
-      if (item === "retitle") retitle(thread);
-      else if (item === "finish") void finish(thread);
-      else if (item === "fork")
-        void fork(id, reply, (made) => openForkFrom(navigation, made, closeInspectorAndRun));
-      else if (item === "delete") closeInspectorAndRun(() => confirmDelete(thread));
-      else if (item === "origin" && thread.history?.fork_of)
+      if (action === "retitle") retitle(thread);
+      else if (action === "finish") void finish(id, turns, finished);
+      else if (action === "fork")
+        void fork(id, through, (made) => openForkFrom(navigation, made, closeInspectorAndRun));
+      else if (action === "delete") closeInspectorAndRun(() => confirmDelete(thread));
+      else if (action === "origin" && thread.history?.fork_of)
         openOriginal(id, thread.history.fork_of.thread, (from) => selectThread(navigation, from));
     }
 
@@ -268,7 +268,6 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     route.key,
     thread,
     threadTitle,
-    threadArchived,
     theme.mode,
     busy,
     reply,

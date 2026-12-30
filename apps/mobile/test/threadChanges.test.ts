@@ -6,6 +6,7 @@ import type { Instance, Reply, Request, Thread } from "@crowbar/contracts";
 import { createChoiceStore } from "../src/features/choiceStore";
 import { tapped } from "../src/features/composerAction";
 import { createThreadChanges } from "../src/features/threadChanges";
+import { choiceOf, threadMenu } from "../src/features/threadMenu";
 import { createThreadTasks } from "../src/features/threadTasks";
 import { harnesses } from "../src/preview/harnesses";
 import { threadDetails } from "../src/preview/details";
@@ -407,6 +408,16 @@ test("only this connection's own answer can be chosen from, and revoking drops e
   assert.equal(asked.length, 5);
 });
 
+const menuState = {
+  operate: true,
+  held: false,
+  advanced: true,
+  queued: false,
+  underWay: false,
+  forking: false,
+  deleting: false,
+};
+
 test("a thread is finished only for the turns the person saw, and its record settles a lost answer", async () => {
   const seen = {
     details: threadDetails(),
@@ -414,22 +425,30 @@ test("a thread is finished only for the turns the person saw, and its record set
   };
   const { machine, asked, show } = desk(seen);
   const tasks = createThreadTasks(machine);
-  const [before] = machine.getState().snapshot.threads;
-  show({ history: { ...seen.history, turns: 4 } });
-  void tasks.finish(before!);
+  /** The menu as it opens. It stays as it is while the thread changes. */
+  const chosen = () => {
+    const [item] = machine.getState().snapshot.threads;
+    const menu = threadMenu(item!, { ...menuState, place: "row" });
+    return choiceOf(menu.find(({ title }) => /finished|active/.test(title))!.id);
+  };
+  const finish = ({ turns, finished } = chosen()) => tasks.finish("t", turns, finished);
+  const opened = chosen();
+  show({ history: { ...seen.history, turns: 4 }, details: threadDetails({ finished: true }) });
+  void finish(opened);
   assert.deepEqual(asked[0]!.request, { type: "finish", thread: "t", turns: 3, finished: true });
+  show({ details: threadDetails() });
   asked[0]!.refuse();
   await flush();
   assert.equal(tasks.problems().get("t")?.text, "Refused");
 
   tasks.say("t", null);
-  void tasks.finish(machine.getState().snapshot.threads[0]!);
+  void finish();
   show({ details: threadDetails({ finished: true }) });
   asked[1]!.lose();
   await flush();
   assert.equal(tasks.problems().size, 0);
 
-  const active = tasks.finish(machine.getState().snapshot.threads[0]!);
+  const active = finish();
   asked[2]!.answer();
   assert.equal(await active, true, "the answer can come before the record");
 });

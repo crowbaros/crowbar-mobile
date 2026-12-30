@@ -159,10 +159,11 @@ export function useThreadActions() {
       await forkAt({ thread, turn, part: { type: "reply" }, before: false }, "", open);
     },
 
-    async finish(thread: Thread) {
-      begin(thread.id);
-      if (!(await tasks.finish(thread))) return;
-      announcePoliteHint(thread.details?.finished ? "Thread active" : "Thread finished");
+    /** `turns` and `finished` as the menu showed them. */
+    async finish(thread: string, turns: number, finished: boolean) {
+      begin(thread);
+      if (!(await tasks.finish(thread, turns, finished))) return;
+      announcePoliteHint(finished ? "Thread finished" : "Thread active");
     },
 
     retitle(thread: Thread) {

@@ -48,12 +48,10 @@ export function createThreadTasks(
     problems: () => problems,
     say,
 
-    /** `thread` as the person saw it, because Lever takes this only for the turns they knew of. */
-    async finish({ id, history, details }: Thread) {
-      if (!history || !details) return false;
-      const finished = !details.finished;
+    /** `turns` as the person saw them, because Lever takes this only for the turns they knew of. */
+    async finish(id: string, turns: number, finished: boolean) {
       try {
-        await machine.request({ type: "finish", thread: id, turns: history.turns, finished });
+        await machine.request({ type: "finish", thread: id, turns, finished });
       } catch (error) {
         if (find(id)?.details?.finished !== finished) {
           say(id, reason(error));

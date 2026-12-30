@@ -2,7 +2,7 @@ import type { Thread } from "@crowbar/contracts";
 import type { MenuItem } from "../components/ui";
 import { threadTitle } from "./threadTitle";
 
-type ThreadMenuId =
+type ThreadMenuAction =
   | "rename"
   | "retitle"
   | "mark_unread"
@@ -10,9 +10,26 @@ type ThreadMenuId =
   | "origin"
   | "finish"
   | "archive"
+  | "restore"
   | "delete";
 
-type Item = MenuItem & { readonly id: ThreadMenuId };
+/**
+ * An open menu keeps its items while the thread changes, and gives back only the id of one. So that
+ * has what the person was shown, and the thread as it is by then has no say.
+ */
+const idOf = (action: ThreadMenuAction, ...shown: readonly (string | number | boolean)[]) =>
+  [action, ...shown].join(" ");
+
+/** What an item asks for: the reply that Fork goes through, or the turns and the state of `finish`. */
+export function choiceOf(id: string) {
+  const [action, shown, finished] = id.split(" ");
+  return {
+    action: action as ThreadMenuAction,
+    reply: shown,
+    turns: Number(shown),
+    finished: finished === "true",
+  };
+}
 
 export interface ThreadMenuState {
   readonly place: "header" | "row";
@@ -34,7 +51,7 @@ export interface ThreadMenuState {
 }
 
 /** The desktop's order and groups. What can't be done now stays in its place, dimmed. */
-export function threadMenu(thread: Thread, state: ThreadMenuState): Item[] {
+export function threadMenu(thread: Thread, state: ThreadMenuState): MenuItem[] {
   const { place, operate, held, advanced, queued, underWay, forking, deleting } = state;
   const { archived, details, history } = thread;
   const inHeader = place === "header";
@@ -42,7 +59,7 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): Item[] {
   const busy = thread.working || waits;
   const unread = thread.unread && !inHeader;
   const noTurns = history?.turns === 0;
-  const change = (item: Item, disabled = false): Item => ({
+  const change = (item: MenuItem, disabled = false): MenuItem => ({
     ...item,
     disabled: held || deleting || disabled,
   });
@@ -50,11 +67,11 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): Item[] {
   const group = "_divider";
   const stops = busy || queued ? "Stop and archive" : "Archive";
   const from = history?.fork_of;
-  const origin: Item[] =
+  const origin: MenuItem[] =
     from && state.original
       ? [
           {
-            id: "origin",
+            id: idOf("origin"),
             title: "Open original",
             subtitle: `Turn ${from.turn} · ${threadTitle(state.original)}`,
             icon: "arrow.uturn.backward",
@@ -64,7 +81,7 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): Item[] {
   if (!operate) return origin;
   return [
     change({
-      id: "rename",
+      id: idOf("rename"),
       title: inHeader ? "Rename thread" : "Rename",
       icon: "pencil",
       section: group,
@@ -73,7 +90,7 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): Item[] {
       ? [
           change(
             {
-              id: "retitle",
+              id: idOf("retitle"),
               title: details?.titling ? "Writing a title…" : "Regenerate title",
               icon: "sparkles",
               section: group,
@@ -86,7 +103,7 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): Item[] {
       ? []
       : [
           change({
-            id: "mark_unread",
+            id: idOf("mark_unread"),
             title: "Mark unread",
             icon: "envelope.badge",
             section: group,
@@ -96,7 +113,7 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): Item[] {
       ? [
           change(
             {
-              id: "fork",
+              id: state.reply ? idOf("fork", state.reply) : idOf("fork"),
               title: "Fork",
               subtitle: state.reply && `Through reply ${state.reply}`,
               icon: "arrow.triangle.branch",
@@ -106,11 +123,11 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): Item[] {
         ]
       : []),
     ...origin,
-    ...(advanced && details && !archived
+    ...(advanced && details && history && !archived
       ? [
           change(
             {
-              id: "finish",
+              id: idOf("finish", history.turns, !details.finished),
               title: details.finished ? "Mark active" : "Mark finished",
               icon: details.finished ? "circle" : "checkmark.circle",
               section: group,
@@ -120,7 +137,7 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): Item[] {
         ]
       : []),
     change({
-      id: "archive",
+      id: idOf(archived ? "restore" : "archive"),
       title: (archived ? "Restore" : stops) + (inHeader ? " thread" : ""),
       icon: archived ? "tray.and.arrow.up" : "archivebox",
       section: group,
@@ -128,7 +145,13 @@ export function threadMenu(thread: Thread, state: ThreadMenuState): Item[] {
     ...(advanced
       ? [
           change(
-            { id: "delete", title: "Delete", icon: "trash", destructive: true, section: group },
+            {
+              id: idOf("delete"),
+              title: "Delete",
+              icon: "trash",
+              destructive: true,
+              section: group,
+            },
             busy || underWay,
           ),
         ]

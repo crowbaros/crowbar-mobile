@@ -46,6 +46,7 @@ import {
 } from "./messageResults";
 import { ThreadProblem } from "./ThreadActionNotice";
 import { useDeletions, useThreadActions, useThreadMenu, type OpenFork } from "./threadActions";
+import { choiceOf } from "./threadMenu";
 import { ThreadRow } from "./ThreadRow";
 import { threadTitle } from "./threadTitle";
 
@@ -330,8 +331,7 @@ export function ThreadListContent({
     });
   }
 
-  function toggleArchived(thread: Thread) {
-    const next = !thread.archived;
+  function toggleArchived(thread: Thread, next: boolean) {
     const title = threadTitle(thread);
     const leave = next ? onLeaveThread?.(thread.id, "archive") : undefined;
     Keyboard.dismiss();
@@ -389,11 +389,11 @@ export function ThreadListContent({
       });
     }
     swipe.push({
-      id: "archive",
+      id: thread.archived ? "restore" : "archive",
       label: thread.archived ? "Restore" : "Archive",
       icon: thread.archived ? "tray.and.arrow.up" : "archivebox",
       tone: "neutral",
-      onPress: () => toggleArchived(thread),
+      onPress: () => toggleArchived(thread, !thread.archived),
     });
     return { swipe, menu: menuFor(thread, { place: "row", busy }) };
   }
@@ -406,17 +406,19 @@ export function ThreadListContent({
   }
 
   function selectMenu(thread: Thread, id: string) {
-    if (id === "rename") rename(thread);
-    else if (id === "mark_unread") markUnread(thread);
-    else if (id === "archive") toggleArchived(thread);
+    const { action, turns, finished } = choiceOf(id);
+    if (action === "rename") rename(thread);
+    else if (action === "mark_unread") markUnread(thread);
+    else if (action === "archive" || action === "restore")
+      toggleArchived(thread, action === "archive");
     else {
       setActed(thread.id);
-      if (id === "origin" && thread.history?.fork_of)
+      if (action === "origin" && thread.history?.fork_of)
         openOriginal(thread.id, thread.history.fork_of.thread, onSelectThread);
-      else if (id === "retitle") retitle(thread);
-      else if (id === "finish") void finish(thread);
-      else if (id === "fork") void fork(thread.id, undefined, forkOpener());
-      else if (id === "delete") remove(thread);
+      else if (action === "retitle") retitle(thread);
+      else if (action === "finish") void finish(thread.id, turns, finished);
+      else if (action === "fork") void fork(thread.id, undefined, forkOpener());
+      else if (action === "delete") remove(thread);
     }
   }
 
