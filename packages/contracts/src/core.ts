@@ -25,10 +25,32 @@ export type MachineId = z.infer<typeof MachineId>;
 export const Machine = z.strictObject({ id: MachineId, name: z.string() });
 export type Machine = z.infer<typeof Machine>;
 
-export const Negotiate = z.strictObject({ versions: z.array(z.string()), scopes: Scopes });
+/** Parts of the contract a host can have beyond plain v1. */
+export const Feature = z.enum([
+  "details",
+  "commands",
+  "history",
+  "delegation",
+  "diffs",
+  "attachments",
+  "projects",
+]);
+export type Feature = z.infer<typeof Feature>;
+
+/** A host ignores the names it does not know. */
+export const Negotiate = z.strictObject({
+  versions: z.array(z.string()),
+  scopes: Scopes,
+  features: z.array(z.string()).optional(),
+});
 export type Negotiate = z.infer<typeof Negotiate>;
 export const Capabilities = z.discriminatedUnion("version", [
-  z.strictObject({ version: z.literal("v1"), machine: Machine, scopes: V1Scopes }),
+  z.strictObject({
+    version: z.literal("v1"),
+    machine: Machine,
+    scopes: V1Scopes,
+    features: z.array(Feature).optional(),
+  }),
   z.strictObject({ version: z.literal("unsupported") }),
 ]);
 export type Capabilities = z.infer<typeof Capabilities>;

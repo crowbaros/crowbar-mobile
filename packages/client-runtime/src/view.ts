@@ -100,6 +100,8 @@ export function apply(snapshot: Snapshot, event: Event): Snapshot | undefined {
         turns: snapshot.turns.filter((turn) => !removed.has(turn.thread)),
       };
     }
+    case "commands_changed":
+      return snapshot;
     case "turn":
       return mergeTurns(snapshot, [event.turn]);
     case "answer_delta":

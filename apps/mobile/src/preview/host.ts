@@ -95,6 +95,7 @@ export function sampleClient(cache: Cache, scene: Scene, held = false) {
       origin: "https://desktop.example.org",
       scopes:
         scene === "read-only" ? ["lever:read"] : ["lever:read", "lever:operate", "lever:secrets"],
+      features: [],
     });
     cache.save(machineId, host.cursor(), host.snapshot());
     if (scene === "composer" || scene === "offline") cache.draft(machineId, "thread:thread", draft);
@@ -412,6 +413,7 @@ class SampleHost {
       case "send":
         return this.send(request);
     }
+    if (!("thread" in request)) throw new Error("Unknown sample request");
     const item = this.data.threads.find((t) => t.id === request.thread);
     if (!item) throw new Error("Unknown sample thread");
     const turns = this.data.turns.filter((t) => t.thread === item.id);

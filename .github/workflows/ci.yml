@@ -21,13 +21,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: crowbaros/crowbaros
-          ref: 993242fe405ef1bc26e562c77cf6a2be14bf1d2c
+          ref: 761d06e0118d7719e78d5e59745db83fda5c9bc3
           persist-credentials: false
           path: host
           sparse-checkout: libs/crowbar-protocol/fixtures/remote/v1
       - name: Match host v1 fixtures
         run: |
-          for file in auth lever protocol; do
+          for file in auth lever protocol features diffs attachments commands; do
             cmp "host/libs/crowbar-protocol/fixtures/remote/v1/$file.json" "packages/contracts/fixtures/v1/$file.json"
           done
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38

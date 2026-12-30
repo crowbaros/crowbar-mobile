@@ -29,6 +29,7 @@ const registration: Registration = {
   name: "Desk",
   origin: "https://example.org",
   scopes: ["lever:read", "lever:operate", "lever:secrets"],
+  features: [],
 };
 const thread = Thread.parse(lever.replies.find((r) => r.type === "threads")!.threads![0]);
 const turn = Turn.parse(lever.events.find((e) => e.type === "turn")!.turn);
@@ -124,6 +125,79 @@ function setup(t: TestContext) {
     },
   };
 }
+
+test("a view read with other features is replaced whole, and one read with the same resumes", async (t) => {
+  const { cache, auth, client, machine, start } = setup(t);
+  let agreed: Registration["features"] = [];
+  auth.renew = async (item) => ({ ...item, features: agreed });
+  const older = { ...turn, turn: "0", state: "done" as const };
+  const first = await start();
+  first.receive(initial(2, { ...snapshot, turns: [older, turn] }));
+  first.receive(initial(3));
+  machine.stop();
+  assert.equal(machine.getState().snapshot.turns.length, 2);
+  assert.deepEqual((await start()).sent, [{ after: cursor(3) }]);
+  machine.stop();
+  agreed = ["diffs", "commands"];
+  const upgraded = await start();
+  assert.deepEqual(upgraded.sent, [{}]);
+  assert.equal(machine.getState().snapshot.turns.length, 2, "readable until the host answers");
+  machine.stop();
+  assert.deepEqual((await start()).sent, [{}], "still unread, so still replaced");
+  const read = await start();
+  read.receive(initial(3));
+  assert.equal(machine.getState().sync, "live");
+  machine.stop();
+  assert.equal(machine.getState().snapshot.turns.length, 1, "nothing without the new fields stays");
+  agreed = ["commands", "diffs"];
+  assert.deepEqual((await start()).sent, [{ after: cursor(3) }]);
+  machine.stop();
+  const relaunched = new Client(cache, auth).machine(client.list()[0].id);
+  assert.deepEqual(relaunched.getState().registration.features, agreed);
+  assert.deepEqual(new Set(cache.load(registration.id).features), new Set(agreed));
+});
+
+test("a request that needs a feature the host lacks never leaves the phone", async (t) => {
+  const { machine, requests, start } = setup(t);
+  (await start()).receive(initial());
+  const target = { type: "thread" as const, thread: thread.id };
+  await machine.request({ type: "send", target, text: "Hi" });
+  const sent = requests.length;
+  for (const request of [
+    { type: "unqueue" as const, thread: thread.id, queued: "q1" },
+    { type: "send" as const, target, text: "Hi", uploads: ["u1"] },
+  ])
+    await assert.rejects(machine.request(request), /Update CrowbarOS/);
+  assert.equal(requests.length, sent);
+});
+
+test("a cache from before features keeps its machines and drafts", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(
+    "CREATE TABLE machines (id TEXT PRIMARY KEY, name TEXT NOT NULL, origin TEXT NOT NULL, scopes TEXT NOT NULL, view TEXT)",
+  );
+  const { id, name, origin, scopes } = registration;
+  const view = JSON.stringify({ cursor: cursor(4), offline: [], snapshot });
+  db.prepare("INSERT INTO machines VALUES(?,?,?,?,?)").run(
+    id,
+    name,
+    origin,
+    JSON.stringify(scopes),
+    view,
+  );
+  const sqlite = {
+    run: (sql: string, ...args: string[]) => void db.prepare(sql).run(...args),
+    all: (sql: string, ...args: string[]) => db.prepare(sql).all(...args),
+  };
+  for (const cache of [new Cache(sqlite), new Cache(sqlite)]) {
+    assert.deepEqual(cache.list(), [registration]);
+    assert.deepEqual(cache.load(id).cursor, cursor(4));
+    assert.deepEqual(cache.load(id).features, []);
+  }
+  db.prepare("UPDATE machines SET features=?").run('["diffs","from-a-newer-app"]');
+  assert.equal(new Cache(sqlite).list()[0].name, name);
+});
 
 test("only the next sequence in this epoch follows, through the full u64 range", () => {
   for (let n = 0n; n < 64n; n++) {
