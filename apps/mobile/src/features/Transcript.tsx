@@ -274,8 +274,8 @@ function Turns({
   const scrolls = useRef(0);
   /** The turn to start at can't come up to the top yet. No longer of interest once the reader acts. */
   const cutShort = useRef(false);
-  /** Where the content ended when the list went to its turn. */
-  const landedEnd = useRef(0);
+  /** How much followed from the top of that turn on when the list went there. */
+  const landedLength = useRef(0);
   const header = useRef(0);
   /** What the dock and the keyboard cover at the bottom of the list, exactly as the list was told. */
   const covered = useRef(0);
@@ -452,16 +452,17 @@ function Turns({
     const state = measure();
     const index = match ? (state?.ids.indexOf(match.turn) ?? -1) : -1;
     if (!state || index < 0) return;
+    const length = state.end - state.positionAtIndex(index);
     if (cutShort.current) {
       // An answer that has grown since is being followed.
-      if (Math.abs(state.end - landedEnd.current) > 1) {
+      if (Math.abs(length - landedLength.current) > 1) {
         cutShort.current = false;
         return;
       }
       list.current?.cancelScroll();
       void list.current?.scrollToIndex({ index, viewPosition: 0, animated: false });
     }
-    landedEnd.current = state.end;
+    landedLength.current = length;
     cutShort.current = state.positionAtIndex(index) + PADDING + state.spare > 1;
     goToMatch();
   }
