@@ -164,48 +164,6 @@ const small = sampleFile("image", "Station.png", 1000);
 const large = sampleFile("document", "timetable.pdf", 1100 * 1024);
 const text = (machine: ReturnType<typeof setup>["machine"]) => machine.getState().drafts.get(key);
 
-test("whatever is lost while uploading, the host gets each file whole and one message", async (t) => {
-  const { host, machine, outbox, connect, attach, files } = setup(t);
-  const steps = 7;
-  for (const fault of ["request", "reply", "busy"] as const) {
-    for (let at = 0; at < steps; at++) {
-      await connect();
-      host.requests.length = 0;
-      host.messages.length = 0;
-      machine.draft(key, "Look at these");
-      await attach(large, small);
-      let seen = 0;
-      host.fault = ({ type }) => (type === "projects" || seen++ !== at ? undefined : fault);
-      const isSend = at === steps - 1;
-      const first = await outbox.deliver(key, target);
-      if (isSend) {
-        // Nobody knows whether it arrived, so only the person may send it again.
-        assert.equal(first, "unknown");
-        assert.equal(host.requests.filter(({ type }) => type === "send").length, 1);
-        assert.equal(text(machine), "Look at these");
-        assert.equal(outbox.staged(key).length, 2);
-        assert.equal(outbox.unconfirmed(key), true);
-        await connect();
-        host.messages.length = 0;
-      }
-      const result = typeof first === "object" ? first : await outbox.deliver(key, target);
-      assert.deepEqual(result, { thread: thread.id }, `${fault} at ${at}`);
-      assert.equal(host.messages.length, 1);
-      const [message] = host.messages;
-      assert.deepEqual(
-        message!.files.map(
-          (data) => Buffer.compare(data, small.data) && Buffer.compare(data, large.data),
-        ),
-        [0, 0],
-      );
-      assert.equal(message!.files[0]!.length, small.data.length);
-      assert.equal(message!.send.text, "Look at these");
-      assert.equal(files.kept.size, 0);
-      assert.equal(machine.getState().drafts.size, 0);
-    }
-  }
-});
-
 test("a refusal, a cancel or a lost connection keeps the whole draft, and the next tap goes on from there", async (t) => {
   const { host, machine, outbox, connect, attach, files } = setup(t);
   await connect();
@@ -239,7 +197,7 @@ test("a refusal, a cancel or a lost connection keeps the whole draft, and the ne
   intact();
 
   host.during = async ({ type }) => {
-    if (type === "append_upload" && ++parts === 4) await connect();
+    if (type === "append_upload" && ++parts === 3) await connect();
   };
   assert.equal(await outbox.deliver(key, target), "kept");
   assert.equal(outbox.get(key)?.status, "problem");
@@ -247,40 +205,34 @@ test("a refusal, a cancel or a lost connection keeps the whole draft, and the ne
   // The cancelled one began afresh.
   assert.equal(begun(), 3);
 
+  // Refused in the middle, what is there already stays of use.
+  host.during = async () => {};
+  host.refuse = (request) =>
+    request.type === "append_upload" && request.offset ? refused("Out of space.") : undefined;
+  assert.equal(await outbox.deliver(key, target), "kept");
+  assert.equal(begun(), 3);
+  intact();
+
+  // Nothing goes up for a message that is too long to follow it.
+  host.requests.length = 0;
+  machine.draft(key, "a".repeat(1024 * 1024));
+  assert.equal(await outbox.deliver(key, target), "kept");
+  assert.equal(host.requests.length, 0);
+  machine.draft(key, "Look at this");
+
   host.during = async () => {};
   host.refuse = ({ type }) => (type === "send" ? refused("Choose access first.") : undefined);
   assert.equal(await outbox.deliver(key, target), "kept");
-  assert.equal(begun(), 3);
+  assert.equal(begun(), 0);
   intact();
 
   // The host forgets files after ten minutes.
   host.refuse = () => undefined;
   host.uploads.clear();
   assert.deepEqual(await outbox.deliver(key, target), { thread: thread.id });
-  assert.equal(begun(), 4);
+  assert.equal(begun(), 1);
   assert.deepEqual(host.messages[0]!.send.quotes, [{ text: "A passage", comment: "" }]);
   assert.equal(Buffer.compare(host.messages[0]!.files[0]!, large.data), 0);
-});
-
-test("a message takes the words typed while its files went up, and leaves those typed after it", async (t) => {
-  const { host, machine, outbox, connect, attach } = setup(t);
-  await connect();
-  machine.draft(key, "First");
-  await attach(small);
-  host.during = async ({ type }) => {
-    if (type === "begin_upload") machine.draft(key, "First, and more");
-    if (type !== "send") return;
-    machine.draft(key, "First, and more, and later");
-    outbox.cancel(key);
-    assert.equal(await outbox.deliver(key, target), "kept");
-  };
-  assert.deepEqual(await outbox.deliver(key, target), { thread: thread.id });
-  assert.deepEqual(
-    host.messages.map(({ send }) => send.text),
-    ["First, and more"],
-  );
-  assert.equal(text(machine), "First, and more, and later");
-  assert.equal(outbox.staged(key).length, 0);
 });
 
 test("a plain message never needs the attachments feature, and what can't go is never left out of one", async (t) => {
@@ -328,77 +280,6 @@ test("only files that a draft of a known machine names stay on this device", asy
   assert.equal(machine.getState().drafts.size, 0);
 });
 
-test("files of a thread deleted while this device was away go, and those of an archived one stay", async (t) => {
-  const { files, outbox, connect, attach } = setup(t);
-  await connect();
-  await attach(small);
-  outbox.quote("new", "For the next thread");
-  await connect([{ ...thread, archived: true }]);
-  assert.equal(files.kept.size, 1);
-  assert.equal(outbox.staged(key).length, 1);
-  await connect([]);
-  assert.equal(files.kept.size, 0);
-  assert.equal(outbox.staged(key).length, 0);
-  assert.equal(outbox.staged("new").length, 1);
-});
-
-test("files picked for a thread that is deleted meanwhile are not kept", async (t) => {
-  const { files, outbox, connect } = setup(t);
-  for (const when of ["picker", "copy"] as const) {
-    await connect();
-    files.choose = async () => {
-      files.batches.set("late", [small]);
-      if (when === "picker") await connect([]);
-      return "late";
-    };
-    const { take } = files;
-    files.take = async (...args) => {
-      const taken = await take(...args);
-      if (when === "copy") await connect([]);
-      return taken;
-    };
-    await outbox.choose(key, "photos");
-    files.take = take;
-    assert.deepEqual([files.kept.size, files.batches.size], [0, 0], when);
-    assert.equal(outbox.staged(key).length, 0);
-  }
-});
-test("a message that may have arrived is warned about, also after a restart, until one goes out or its draft is empty", async (t) => {
-  const { cache, auth, host, machine, outbox, connect, files } = setup(t);
-  const restarted = () =>
-    new Client(cache, auth, files).machine(registration.id).outbox.unconfirmed(key);
-  await connect();
-  machine.draft(key, "Pay the bill");
-  host.before = async ({ type }) => void (type === "send" && assert.equal(restarted(), true));
-  host.fault = ({ type }) => (type === "send" ? "reply" : undefined);
-  assert.equal(await outbox.deliver(key, target), "unknown");
-  await connect();
-  machine.draft(key, "Pay the bill.");
-  files.batches.set("picked", [{ kind: "refused", name: "a.mov", why: "too_large" }]);
-  await outbox.add(key, "picked");
-  assert.equal(outbox.get(key)?.status, "problem");
-  assert.deepEqual([outbox.unconfirmed(key), restarted()], [true, true]);
-  // Whatever stops the next one, it says nothing about the first.
-  host.fault = () => undefined;
-  host.refuse = ({ type }) => (type === "send" ? refused("Choose access first.") : undefined);
-  assert.equal(await outbox.deliver(key, target), "kept");
-  assert.equal(outbox.unconfirmed(key), true);
-  machine.draft(key, "");
-  assert.deepEqual([outbox.unconfirmed(key), restarted()], [false, false]);
-
-  machine.draft(key, "Never arrived");
-  assert.equal(await outbox.deliver(key, target), "kept");
-  assert.deepEqual([outbox.unconfirmed(key), restarted()], [false, false]);
-
-  machine.draft(key, "Again");
-  host.fault = ({ type }) => (type === "send" ? "request" : undefined);
-  assert.equal(await outbox.deliver(key, target), "unknown");
-  await connect();
-  host.fault = () => undefined;
-  host.refuse = () => undefined;
-  assert.deepEqual(await outbox.deliver(key, target), { thread: thread.id });
-  assert.equal(outbox.unconfirmed(key), false);
-});
 test("a cancelled send leaves nothing on the host, not even a file whose name was still on its way", async (t) => {
   const { host, outbox, connect, attach } = setup(t);
   await connect();

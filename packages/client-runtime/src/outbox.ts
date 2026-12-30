@@ -64,7 +64,8 @@ const PART = 512 * 1024;
 const LEAST_PART = 64 * 1024;
 
 /** Set while Lever may have a message that this draft still holds. Saved, so a restart keeps it. */
-export const unconfirmedKey = (key: string) => key + ":unconfirmed";
+const doubt = ":unconfirmed";
+export const unconfirmedKey = (key: string) => key + doubt;
 
 const rejected = "This machine did not take the message. Nothing was sent.";
 const tooLong = "This message is too long to send. Shorten it or remove a quote.";
@@ -444,10 +445,12 @@ export class Outbox {
       for (const file of files) this.uploads.delete(file.id);
       return "unknown";
     }
-    // Its thread or machine went while the answer was on its way, and everything here with it.
-    if (!this.current(attempt)) return { thread };
-    this.attempts.delete(key);
-    this.states.delete(key);
+    if (this.discarded) return { thread };
+    // Not if its thread went while the answer was on its way, which ended it already.
+    if (this.current(attempt)) {
+      this.attempts.delete(key);
+      this.states.delete(key);
+    }
     this.settle(sent, key);
     for (const file of files) this.uploads.delete(file.id);
     this.drop(files);
@@ -492,7 +495,9 @@ export class Outbox {
 
   /** At start: deletes files no draft names, and takes back the names of files that are gone. */
   adopt() {
-    const keys = this.stagedKeys();
+    // The draft can have been emptied while its message was on its way, just before the app ended.
+    for (const key of this.keysWith(doubt)) this.forgetEmpty(key);
+    const keys = this.keysWith(suffix);
     const ids = keys.flatMap((key) => this.staged(key).filter(isFile)).map(({ id }) => id);
     const found = new Set(this.files.keepOnly(this.id, ids));
     for (const key of keys) {
@@ -511,7 +516,9 @@ export class Outbox {
    * archived thread still counts: Lever lists it, and every snapshot has it.
    */
   keepThreads() {
-    const keys = [...this.stagedKeys(), ...this.attempts.keys()].filter((key) => this.gone(key));
+    const keys = [...this.keysWith(suffix), ...this.attempts.keys()].filter((key) =>
+      this.gone(key),
+    );
     if (keys.length === 0) return;
     for (const key of new Set(keys)) {
       this.attempts.get(key)?.controller.abort();
@@ -541,9 +548,9 @@ export class Outbox {
     this.machine.draft(unconfirmedKey(key), "");
   }
 
-  private stagedKeys() {
+  private keysWith(ending: string) {
     return Array.from(this.machine.getState().drafts.keys()).flatMap((key) =>
-      key.endsWith(suffix) ? [key.slice(0, -suffix.length)] : [],
+      key.endsWith(ending) ? [key.slice(0, -ending.length)] : [],
     );
   }
 
@@ -720,6 +727,7 @@ export class Outbox {
 
   /** Waits out a refresh, such as the one after Control Center, but never for another connection. */
   private async connected(attempt: Attempt): Promise<void> {
+    if (!this.current(attempt)) throw new Error("Given up.");
     const { signal } = attempt.controller;
     const connection = await new Promise<number>((resolve, reject) => {
       const check = () => {
