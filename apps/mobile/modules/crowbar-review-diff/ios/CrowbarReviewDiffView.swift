@@ -85,6 +85,7 @@ final class CrowbarReviewDiffView: ExpoView, UITableViewDataSource, UITableViewD
   private let table = DiffTableView(frame: .zero, style: .plain)
   private let footer = UILabel()
   private lazy var editMenu = UIEditMenuInteraction(delegate: self)
+  private lazy var press = UILongPressGestureRecognizer(target: self, action: #selector(pressed))
   /// What the table shows. `files` can be ahead of it while the reader scrolls.
   private var sections: [DiffSection] = []
   private var metrics: DiffMetrics?
@@ -118,7 +119,6 @@ final class CrowbarReviewDiffView: ExpoView, UITableViewDataSource, UITableViewD
     table.insetsContentViewsToSafeArea = false
     table.alwaysBounceVertical = true
     footer.numberOfLines = 0
-    let press = UILongPressGestureRecognizer(target: self, action: #selector(pressed))
     press.delegate = self
     table.addGestureRecognizer(press)
     addInteraction(editMenu)
@@ -266,7 +266,7 @@ final class CrowbarReviewDiffView: ExpoView, UITableViewDataSource, UITableViewD
         let row = table.rectForRow(at: IndexPath(row: place.row, section: index))
         y = row.minY - section.header + min(place.offset, row.height)
       } else {
-        y = table.rect(forSection: index).minY + (place.row < 0 ? min(place.offset, 0) : 0)
+        y = table.rect(forSection: index).minY + (place.row < 0 ? min(place.offset, section.header) : 0)
       }
     }
     let last = max(0, table.contentSize.height + table.contentInset.bottom - table.bounds.height)
@@ -511,6 +511,8 @@ final class CrowbarReviewDiffView: ExpoView, UITableViewDataSource, UITableViewD
     _ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration,
     animator: any UIEditMenuInteractionAnimating
   ) {
+    // The next selection can have begun already.
+    guard press.state != .began, press.state != .changed else { return }
     selection = nil
     showSelection()
   }
