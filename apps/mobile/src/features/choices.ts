@@ -25,6 +25,12 @@ export function useThreadChange(thread: string) {
   return { changes, change };
 }
 
+/** Threads that a message or a change is on its way to. */
+export function useThreadsUnderWay() {
+  const { changes } = storesFor(useAccess().machine);
+  return useSyncExternalStore(changes.subscribe, changes.underWay);
+}
+
 /** `fresh` asks again even if the answer is known, and keeps that one until the new one is here. */
 export function useChoices(project: string | null, thread: string | null, fresh = false) {
   const { machine, live, operate } = useAccess();

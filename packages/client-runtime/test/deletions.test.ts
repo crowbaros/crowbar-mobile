@@ -82,7 +82,7 @@ async function run(t: TestContext, seed: number) {
     assert.ok(seen.size <= confirmed, `Asked for again by itself. ${at()}`);
     const titles = said.filter(({ warning }) => !warning).map(({ title }) => title);
     assert.equal(new Set(titles).size, titles.length, `Said twice. ${at()}`);
-    for (const { title } of said) assert.ok(!left.has(title) || deletions.isGone(title), at());
+    for (const title of titles) assert.ok(!left.has(title), `Said too early. ${at()}`);
   }
   for (let step = 0; step < 25; step++) {
     const name = names[pick(names.length)]!;
@@ -99,7 +99,7 @@ async function run(t: TestContext, seed: number) {
   await host.connect();
   await flush();
   check();
-  assert.equal(said.filter(({ warning }) => warning).length <= warnings, true, at());
+  assert.ok(said.filter(({ warning }) => warning).length <= warnings, at());
   for (const [id, state] of deletions.all()) {
     assert.ok(left.has(id), `${id} is gone and still followed. ${at()}`);
     if (state.status === "deleting") assert.ok(state.slow, at());

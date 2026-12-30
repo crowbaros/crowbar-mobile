@@ -32,12 +32,16 @@ export function createThreadChanges(
   /** The connection each read was asked on. */
   const reading = new Map<string, number>();
   const listeners = new Set<() => void>();
+  let underWay: ReadonlySet<string> = new Set();
 
   function set(id: string, change: ThreadChange | null) {
     clearTimeout(timers.get(id));
     timers.delete(id);
     if (change) changes.set(id, change);
     else changes.delete(id);
+    underWay = new Set(
+      Array.from(changes).flatMap(([key, { status }]) => (status === "failed" ? [] : [key])),
+    );
     for (const listener of listeners) listener();
   }
 
@@ -112,6 +116,8 @@ export function createThreadChanges(
       };
     },
     get: (id: string) => changes.get(id),
+    /** Threads that a message or a change is on its way to. */
+    underWay: () => underWay,
 
     /** What the thread would take at this moment, whatever was on screen when a touch began. */
     moment(id: string) {

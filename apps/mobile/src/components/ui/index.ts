@@ -42,6 +42,7 @@ export {
   type MenuItem,
 } from "./NativeControls";
 export { MessageBubble, MessageNote } from "./MessageBubble";
+export { MoreButton } from "./MoreButton";
 export { OutputText, OutputHeading, OutputWell, TextPane } from "./Output";
 export { PromptCard, PromptChip, PromptInset, type PromptKind } from "./PromptCard";
 export { PromptDock } from "./PromptDock";

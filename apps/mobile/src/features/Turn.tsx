@@ -7,6 +7,7 @@ import { Changes } from "./Changes";
 import { agentImages, partKey, passageAt, turnParts, turnText } from "./content";
 import { showsFailure } from "./failure";
 import { Fold } from "./Fold";
+import { ReplyMenu } from "./forking";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
 import { MatchNote, useMatchIn } from "./MatchNote";
@@ -21,6 +22,8 @@ import { TurnImages } from "./TurnImages";
 import { AnswerCopy, QueuedMessages, statusPill, TurnStatus } from "./TurnStatus";
 import { UserMessage } from "./UserMessage";
 import { useToday } from "./useToday";
+
+const MESSAGE = { type: "message" } as const;
 
 function textOf(turn: Turn, source: TextSource) {
   return { ...turnText(turn, source)!, source };
@@ -52,6 +55,7 @@ export function TurnView({
     <>
       <CopyTextButton copy={copyAnswer} place="below" />
       <QuoteAnswer turn={turn} source={answer} />
+      {turn.state === "done" && <ReplyMenu turn={turn} text={answer.text} />}
     </>
   ) : null;
   const besidePill = Boolean(statusPill(turn));
@@ -75,7 +79,7 @@ export function TurnView({
           turn={turn}
           source={message}
           attachments={turn.attachments}
-          part={{ type: "message" }}
+          part={MESSAGE}
           onExpand={onExpandDisclosure}
           onShorten={onShortenMessage}
         >

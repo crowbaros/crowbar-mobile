@@ -4,6 +4,7 @@ import type { Attachment, MessagePart } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
 import { MessageBubble, SelectionMenu } from "../components/ui";
 import { useExpanded, type TurnRef } from "./disclosures";
+import { MessageMenu } from "./forking";
 import { MatchNote, useMatchIn } from "./MatchNote";
 import { messageParts } from "./messageParts";
 import { useQuote } from "./quoting";
@@ -51,7 +52,17 @@ export function UserMessage({
           else onShorten?.();
           setOpen(next);
         }}
-        action={text ? <CopyTextButton copy={copy} place="beside" /> : null}
+        action={
+          text ? (
+            <MessageMenu
+              turn={turn}
+              part={part}
+              source={source}
+              copy={copy}
+              fallback={<CopyTextButton copy={copy} place="beside" />}
+            />
+          ) : null
+        }
       >
         {children}
       </MessageBubble>

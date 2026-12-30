@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { AppState, View } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { hasDraft } from "@crowbar/client-runtime";
+import type { Snapshot } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
 import { Button, ComposerDock, Copy, KeyboardPage, Notice, styles } from "../components/ui";
 import { promptForText } from "../layout/platform";
@@ -18,17 +19,20 @@ import { Inspector, useWorkspaceLayout } from "../layout/workspace";
 import {
   leaveThread,
   openActivity,
+  openForkFrom,
   openModelSheet,
   openNewThread,
   openSettings,
   selectThread,
 } from "../router/navigation";
 import { matchTarget } from "../router/match";
-import { headerActions, sidebarToggle, type HeaderAction } from "../router/headerItems";
+import { headerActions, headerMenu, sidebarToggle } from "../router/headerItems";
 import type { Screen } from "../router/routes";
 import { useAutoSelect, useThreadExit } from "./autoSelect";
 import { seenForOpenThread } from "./content";
+import { ForkProvider } from "./forking";
 import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
+import { knownReply } from "./latestReply";
 import { MissedNotice } from "./MissedNotice";
 import { Prompts } from "./Prompts";
 import { QuoteProvider } from "./quoting";
@@ -36,7 +40,10 @@ import { RecoveryProvider } from "./recovery";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
 import { RunCapsule } from "./RunCapsule";
 import { useStops } from "./stops";
+import { ForkOrigin, ThreadEnding, ThreadProblem } from "./ThreadActionNotice";
+import { useThreadActions, useThreadMenu } from "./threadActions";
 import { ThreadComposer } from "./ThreadComposer";
+import { followGone } from "./threadGone";
 import { Transcript, type TranscriptHandle } from "./Transcript";
 
 export function Threads({ navigation, route }: Screen<"Threads">) {
@@ -83,7 +90,6 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
                 onPress: () => openSettings(navigation),
               },
             ],
-        { collapsed: false, menuLabel: "Thread list actions" },
       ),
     });
   }, [
@@ -136,6 +142,7 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
       onSelectMatch={(found) =>
         selectThread(navigation, found.thread, matchTarget(found.turn, found))
       }
+      forkOpener={() => (fork) => openForkFrom(navigation, fork)}
     />
   );
 }
@@ -143,8 +150,7 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
 export function Thread({ navigation, route }: Screen<"Thread">) {
   const { id, auto, match } = route.params;
   const { machine, live, operate, transport } = useAccess();
-  const { metrics, headerActionsCollapsed, sidebarOpen, toggleSidebar, closeInspectorAndRun } =
-    useWorkspaceLayout();
+  const { metrics, sidebarOpen, toggleSidebar, closeInspectorAndRun } = useWorkspaceLayout();
   const threadExit = useThreadExit();
   const [inspected, setInspected] = useInspected();
   const theme = useTheme();
@@ -166,10 +172,11 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     if (auto) navigation.setParams({ auto: undefined });
   }
 
-  const hasThread = Boolean(thread);
+  const menuFor = useThreadMenu();
+  const { confirmDelete, fork, finish, retitle } = useThreadActions();
+  const reply = useMachineValue(() => knownReply(machine, id));
   const threadTitle = thread?.title ?? "";
   const threadArchived = Boolean(thread?.archived);
-  const menuDisabled = !live || !operate || busy;
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync thread title, sidebar toggle, and native overflow menu into navigation header
   useLayoutEffect(() => {
@@ -219,36 +226,22 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       });
     }
 
-    const actions: HeaderAction[] =
-      operate && hasThread
-        ? [
-            {
-              id: "rename",
-              label: "Rename thread",
-              icon: "pencil",
-              disabled: menuDisabled,
-              onPress: rename,
-            },
-            ...(threadArchived
-              ? []
-              : [
-                  {
-                    id: "mark_unread",
-                    label: "Mark unread",
-                    icon: "envelope.badge",
-                    disabled: menuDisabled,
-                    onPress: markUnread,
-                  },
-                ]),
-            {
-              id: "archive",
-              label: threadArchived ? "Restore thread" : "Archive thread",
-              icon: threadArchived ? "tray.and.arrow.up" : "archivebox",
-              disabled: menuDisabled,
-              onPress: toggleArchived,
-            },
-          ]
-        : [];
+    const items = thread ? menuFor(thread, { place: "header", busy, reply }) : [];
+
+    function select(item: string) {
+      if (!thread) return;
+      if (item === "rename") rename();
+      else if (item === "mark_unread") markUnread();
+      else if (item === "archive") toggleArchived();
+      else opened();
+      if (item === "retitle") retitle(thread);
+      else if (item === "finish") void finish(thread);
+      else if (item === "fork")
+        void fork(id, reply, (made) => openForkFrom(navigation, made, closeInspectorAndRun));
+      else if (item === "delete") closeInspectorAndRun(() => confirmDelete(thread));
+      else if (item === "origin" && thread.history?.fork_of)
+        selectThread(navigation, thread.history.fork_of.thread);
+    }
 
     navigation.setOptions({
       title: threadTitle || "Thread",
@@ -257,9 +250,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         : () => (
             <ConnectionTitle
               title={threadTitle || "Thread"}
-              barButtons={
-                1 + (headerActionsCollapsed ? Math.min(1, actions.length) : actions.length)
-              }
+              barButtons={1 + Math.min(1, items.length)}
               onSettings={() => closeInspectorAndRun(() => openSettings(navigation))}
             />
           ),
@@ -267,10 +258,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       headerBackVisible: !metrics.showSidebar,
       gestureEnabled: !metrics.showSidebar,
       ...sidebarToggle(metrics.canToggleSidebar ? toggleSidebar : undefined),
-      ...headerActions(actions, {
-        collapsed: headerActionsCollapsed,
-        menuLabel: "Thread actions",
-      }),
+      ...headerMenu("Thread actions", items, select),
     });
   }, [
     navigation,
@@ -278,15 +266,19 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     id,
     auto,
     route.key,
-    hasThread,
+    thread,
     threadTitle,
     threadArchived,
     theme.mode,
-    operate,
-    menuDisabled,
+    busy,
+    reply,
+    menuFor,
+    confirmDelete,
+    fork,
+    finish,
+    retitle,
     metrics.showSidebar,
     metrics.canToggleSidebar,
-    headerActionsCollapsed,
     sidebarOpen,
     toggleSidebar,
     closeInspectorAndRun,
@@ -316,6 +308,17 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     }
   }, [machine, id, auto, live, focused, foreground, operate, thread?.unread, shouldMarkSeen]);
 
+  const leaveGone = useEffectEvent((last: Snapshot) => {
+    const { threads } = machine.getState().snapshot;
+    const exit = threadExit(id, "delete", last);
+    if (!exit) return;
+    const next = exit.next.filter((other) => threads.some((t) => t.id === other && !t.archived));
+    leaveThread(navigation, id, route.key, { ...exit, next });
+  });
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- take the navigator away from a thread that the host has deleted, whichever device asked for that
+  useEffect(() => followGone(machine, id, leaveGone), [machine, id]);
+
   function stop(turn: string, rest?: "rest") {
     engage();
     void run(
@@ -337,6 +340,8 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   }
 
   const followSend = () => transcript.current?.followSend();
+  const openFork = (made: string) => openForkFrom(navigation, made, closeInspectorAndRun);
+
   const asked = Boolean(thread && (thread.pending.length || thread.desktop_waiting.length));
   const showComposer = Boolean(thread && operate && !thread.archived && transport !== "revoked");
 
@@ -353,6 +358,9 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       <StorageNotice />
       <Notice text={visibleSeenError} />
       <MissedNotice thread={id} dismissible />
+      <ThreadProblem thread={id} opener={() => openFork} />
+      {thread && <ThreadEnding thread={thread} action={action} />}
+      {thread && <ForkOrigin thread={thread} onOpen={(from) => selectThread(navigation, from)} />}
       <QuoteProvider thread={id} watching={focused}>
         <RecoveryProvider
           thread={id}
@@ -361,16 +369,23 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           onChooseModel={chooseModel}
           followSend={followSend}
         >
-          <Transcript
-            key={id}
-            ref={transcript}
+          <ForkProvider
             thread={id}
-            match={match}
-            watching={focused && foreground}
-            onTouch={engage}
-            onInspect={setInspected}
-            onReadingBack={setReadingBack}
-          />
+            watching={focused}
+            onFork={openFork}
+            onNewThread={() => closeInspectorAndRun(() => openNewThread(navigation))}
+          >
+            <Transcript
+              key={id}
+              ref={transcript}
+              thread={id}
+              match={match}
+              watching={focused && foreground}
+              onTouch={engage}
+              onInspect={setInspected}
+              onReadingBack={setReadingBack}
+            />
+          </ForkProvider>
         </RecoveryProvider>
       </QuoteProvider>
       <ComposerDock>

@@ -68,6 +68,7 @@ export function threadStatuses(thread: Thread, latestFailed: boolean) {
   return [
     thread.pending.length > 0 && ("Needs you" as const),
     thread.desktop_waiting.length > 0 && ("Waiting on desktop" as const),
+    Boolean(thread.history?.closing) && ("Waiting for windows to close" as const),
     latestFailed && !thread.working && !finished && ("Failed" as const),
     thread.working && ("Working" as const),
     finished && ("Finished" as const),

@@ -17,7 +17,7 @@ import { useWholeText, type TurnRef } from "./disclosures";
 import type { CopySource } from "./TurnCopy";
 
 /** Reads one text at a time for the open thread. It outlives rows, which unmount as they scroll away. */
-function createReader() {
+export function createReader() {
   let current: { readonly id: string } | null = null;
   const watchers = new Set<() => void>();
   function hold(next: typeof current) {

@@ -7,11 +7,9 @@ export type Deletion =
   | { readonly status: "deleting"; readonly slow: boolean }
   /** Lever deletes it once the thread's windows on the desktop have closed. */
   | { readonly status: "waiting" }
-  /** Lever has said so, and the list has yet to show it. */
-  | { readonly status: "deleted" }
   | { readonly status: "failed"; readonly reason: string };
 
-/** The thread is gone. `warning` is what Lever could not clean up. */
+/** The list no longer has the thread, or Lever has told with a `warning` what it could not clean up. */
 export type Deleted = { readonly title: string; readonly warning: string | null };
 
 type Machine = Pick<MachineClient, "request" | "refresh" | "getState" | "subscribe">;
@@ -47,7 +45,7 @@ export class Deletions {
 
   constructor(
     private readonly machine: Machine,
-    /** Hears of each thread once, and again of a warning that came after its thread had gone. */
+    /** Hears of each thread once, and of a warning besides. Nothing else can show either. */
     private readonly done: (deleted: Deleted) => void = () => {},
   ) {
     machine.subscribe(() => this.settle());
@@ -62,10 +60,6 @@ export class Deletions {
 
   /** A new map with every change. */
   all = () => this.states;
-
-  isGone(id: string) {
-    return this.states.get(id)?.status === "deleted";
-  }
 
   forget(id: string) {
     if (this.states.get(id)?.status !== "failed") return;
@@ -87,7 +81,7 @@ export class Deletions {
     try {
       const reply = await this.machine.request({ type: "delete", thread: id });
       if (reply.type !== "deleted") throw new Error("Unexpected reply.");
-      this.answered(id, entry, reply.warning);
+      if (reply.warning) this.done({ title: entry.title, warning: reply.warning });
     } catch (error) {
       if (this.entries.get(id) !== entry) return;
       if (error instanceof RefusedError) return this.refused(entry, error.message);
@@ -99,17 +93,6 @@ export class Deletions {
           "No answer came from your machine. If the thread was deleted, it disappears here.",
         );
     }
-  }
-
-  private answered(id: string, entry: Entry, warning: string | null) {
-    if (this.entries.get(id) !== entry) {
-      // The list was first and has said it. Only the warning is news.
-      if (warning) this.done({ title: entry.title, warning });
-      return;
-    }
-    this.done({ title: entry.title, warning });
-    entry.state = { status: "deleted" };
-    this.publish();
   }
 
   private refused(entry: Entry, reason: string) {
@@ -141,8 +124,7 @@ export class Deletions {
       const thread = find(snapshot, id);
       if (!thread) {
         this.entries.delete(id);
-        if (entry.state.status !== "deleted" && entry.state.status !== "failed")
-          this.done({ title: entry.title, warning: null });
+        if (entry.state.status !== "failed") this.done({ title: entry.title, warning: null });
       } else if (sync === "live" && this.gaveUp(entry, thread, liveGeneration))
         this.entries.delete(id);
     }

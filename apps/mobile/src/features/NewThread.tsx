@@ -89,7 +89,6 @@ export function New({ navigation }: Screen<"New">) {
               },
             ]
           : [],
-        { collapsed: false, menuLabel: "New thread actions" },
       ),
     });
   }, [

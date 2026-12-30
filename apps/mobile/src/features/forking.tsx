@@ -1,0 +1,196 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { Alert } from "react-native";
+import type { MessagePart } from "@crowbar/contracts";
+import { MoreButton, type MenuItem } from "../components/ui";
+import { useTheme } from "../design/tokens";
+import { announcePoliteHint } from "../layout/platform";
+import { useAccess, useMachineValue } from "../layout/session";
+import { sayBusy } from "./attachments";
+import { openingWords } from "./content";
+import { useWholeText, type TurnRef } from "./disclosures";
+import { ownWords } from "./messageParts";
+import { createReader } from "./quoting";
+import { useForkState, useThreadActions, type OpenFork } from "./threadActions";
+import type { CopySource, useTextCopy } from "./TurnCopy";
+
+type Forking = {
+  readonly disabled: boolean;
+  /** The message whose rest is on its way, to be edited. */
+  readonly reading: string | undefined;
+  readonly branch: (turn: TurnRef, part: MessagePart) => void;
+  readonly edit: (turn: TurnRef, part: MessagePart, source: CopySource) => void;
+};
+
+const ForkContext = createContext<Forking | undefined>(undefined);
+
+const partName = (turn: TurnRef, part: MessagePart) => JSON.stringify([turn.turn, part]);
+
+/** Decides once for the whole thread whether its messages and replies can start a fork. */
+export function ForkProvider({
+  thread,
+  watching,
+  onFork,
+  onNewThread,
+  children,
+}: {
+  readonly thread: string;
+  /** The thread is in front. What is still being read is dropped when that ends. */
+  readonly watching: boolean;
+  readonly onFork: OpenFork;
+  readonly onNewThread: () => void;
+  readonly children: ReactNode;
+}) {
+  const { machine, live } = useAccess();
+  const { mode } = useTheme();
+  const { forkAt } = useThreadActions();
+  const fork = useForkState();
+  const readWhole = useWholeText();
+  const offered = useMachineValue(
+    ({ registration: { features, scopes }, transport, snapshot }) =>
+      transport !== "revoked" &&
+      features.includes("history") &&
+      scopes.includes("lever:operate") &&
+      snapshot.threads.some(({ id, archived }) => id === thread && !archived),
+  );
+  const [reader] = useState(createReader);
+  const reading = useSyncExternalStore(reader.subscribe, reader.reading);
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- a message still being read from the desktop must not be edited once this thread is left, archived or out of reach
+  useEffect(() => () => reader.drop(), [reader, watching, thread, machine, offered]);
+
+  const ask = (title: string, message: string, confirm?: { text: string; onPress: () => void }) =>
+    Alert.alert(
+      title,
+      message,
+      confirm && [
+        { text: "Cancel", style: "cancel" },
+        { ...confirm, style: "destructive" },
+      ],
+      { userInterfaceStyle: mode === "Dark" ? "dark" : "light" },
+    );
+
+  /** There is nothing before a thread's first message, so it starts a new thread instead. */
+  function startOver(text: string, hadFiles: boolean) {
+    const { outbox } = machine;
+    const { drafts, newThread, snapshot } = machine.getState();
+    if (newThread === "sending" || !outbox.takesMore("new"))
+      return sayBusy("Could not edit this message", mode);
+    const project = snapshot.threads.find(({ id }) => id === thread)?.project ?? null;
+    function replace() {
+      if (!outbox.takesMore("new")) return sayBusy("Could not edit this message", mode);
+      for (const { id } of outbox.staged("new")) outbox.remove("new", id);
+      machine.draft("new", "");
+      machine.draft("new", text);
+      machine.chooseNewThread({ project });
+      onNewThread();
+      if (hadFiles) announcePoliteHint("Attachments stay in the original thread.");
+    }
+    if (!drafts.get("new")?.trim() && !outbox.staged("new").length) return replace();
+    ask("Replace your unsent new thread?", "Its text and attachments are removed.", {
+      text: "Replace",
+      onPress: replace,
+    });
+  }
+
+  function edit(turn: TurnRef, part: MessagePart, source: CopySource) {
+    function go(text: string) {
+      const { byId } = machine.threadTurns(thread);
+      if (turn.turn === "1" && part.type === "message")
+        return startOver(text, Boolean(byId.get(turn.turn)?.attachments?.length));
+      void forkAt({ thread, turn: turn.turn, part, before: true }, text, onFork);
+    }
+    if (!source.source || !source.cut) return go(source.text);
+    const cut = source;
+    void reader.read(
+      partName(turn, part),
+      (wanted) => readWhole(turn, cut.source, cut, wanted),
+      (whole) => {
+        if (whole !== undefined) return go(whole);
+        ask("Could not load the whole message", "Nothing was forked. Try again.");
+      },
+    );
+  }
+
+  const value: Forking = {
+    disabled: !live || fork?.status === "asked" || fork?.status === "again",
+    reading,
+    branch: (turn, part) =>
+      void forkAt({ thread, turn: turn.turn, part, before: false }, "", onFork),
+    edit,
+  };
+  return (
+    <ForkContext.Provider value={offered ? value : undefined}>{children}</ForkContext.Provider>
+  );
+}
+
+const branchItem = (disabled: boolean): MenuItem => ({
+  id: "branch",
+  title: "Branch from here",
+  icon: "arrow.triangle.branch",
+  disabled,
+});
+
+/** Stands after the controls below a completed reply. */
+export function ReplyMenu({ turn, text }: { readonly turn: TurnRef; readonly text: string }) {
+  const forking = useContext(ForkContext);
+  if (!forking || !text.trim()) return null;
+  return (
+    <MoreButton
+      label={`More for reply, ${openingWords(text)}`}
+      place="below"
+      items={[branchItem(forking.disabled)]}
+      onSelect={() => forking.branch(turn, { type: "reply" })}
+    />
+  );
+}
+
+/** Stands beside a message in place of its copy control, or gives `fallback` where nothing can be forked. */
+export function MessageMenu({
+  turn,
+  part,
+  source,
+  copy,
+  fallback,
+}: {
+  readonly turn: TurnRef;
+  readonly part: MessagePart | undefined;
+  readonly source: CopySource;
+  readonly copy: ReturnType<typeof useTextCopy>;
+  readonly fallback: ReactNode;
+}) {
+  const forking = useContext(ForkContext);
+  if (!forking || !part) return fallback;
+  const { disabled, reading } = forking;
+  const words = openingWords(ownWords(source.text));
+  const noun = part.type === "steer" ? "follow-up" : "message";
+  return (
+    <MoreButton
+      label={words ? `More for ${noun}, ${words}` : `More for ${noun}`}
+      place="beside"
+      loading={copy.loading || reading === partName(turn, part)}
+      confirmed={copy.copied}
+      items={[
+        { id: "copy", title: "Copy message", icon: "doc.on.doc" },
+        {
+          id: "edit",
+          title: "Edit in fork",
+          icon: "pencil",
+          disabled: disabled || reading !== undefined || !source.text.trim(),
+        },
+        branchItem(disabled),
+      ]}
+      onSelect={(id) => {
+        if (id === "copy") copy.run();
+        else if (id === "edit") forking.edit(turn, part, source);
+        else forking.branch(turn, part);
+      }}
+    />
+  );
+}

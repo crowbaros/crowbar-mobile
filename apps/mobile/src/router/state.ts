@@ -17,6 +17,10 @@ function threadId(entry: RouteEntry | undefined): string | null {
   return typeof id === "string" && id.length > 0 ? id : null;
 }
 
+function isAbout({ params }: RouteEntry, id: string) {
+  return (params as { readonly thread?: unknown } | undefined)?.thread === id;
+}
+
 export function activeThreadFromState(state: RouteState): string | null {
   const details = state?.routes?.filter(
     (entry) => entry.name === "New" || threadId(entry) !== null,
@@ -87,7 +91,11 @@ export function resetAfterThread(
   if (!routes) return null;
   const at = routes.findIndex((entry) => threadId(entry) === id && entry.key === routeKey);
   if (at < 0) return null;
-  const above = routes.slice(at + 1).filter(isNamed);
+  // A sheet about the thread goes with it.
+  const above = routes
+    .slice(at + 1)
+    .filter(isNamed)
+    .filter((entry) => !isAbout(entry, id));
   const pending = pendingArchives(routes, archiving);
   const open = next.find((candidate) => !pending.includes(candidate));
   if (above.length === 0 && open) return resetToThreadRoutes(routes, open, true, archiving);

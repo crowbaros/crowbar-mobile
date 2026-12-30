@@ -14,6 +14,7 @@ import {
   textRevision,
   type OutputItem,
 } from "../src/features/outputStore.ts";
+import { followGone } from "../src/features/threadGone.ts";
 import { rootSelection, threadExit } from "../src/features/threadOrder.ts";
 import { createColumnChange } from "../src/layout/columnChange.ts";
 import { connectionCopy, SettledConnection } from "../src/layout/connection.ts";
@@ -22,7 +23,6 @@ import { createImageViewer } from "../src/layout/imageViewer.ts";
 import { createInspectorStore } from "../src/layout/inspectorStore.ts";
 import {
   classifyWidth,
-  collapsesHeaderActions,
   deriveWorkspaceMetrics,
   EXPANDED_MIN_WIDTH,
   MEDIUM_MIN_WIDTH,
@@ -430,6 +430,45 @@ test("wide layouts fill the detail pane in the order the list shows", () => {
     resetAfterThread([root, open], "a2", threadExit(two, "a2", reason, true)!, "thread-a2")?.routes;
   assert.deepEqual(leave("archive"), [{ ...root, params: { archiving: ["a1", "a2"] } }]);
   assert.deepEqual(leave("unread")?.at(-1), { name: "Thread", params: { id: "a2", auto: true } });
+
+  const exit = threadExit(two, "a2", "delete", true)!;
+  assert.deepEqual(exit.next, ["a1"], "never back to what is gone");
+  const about = { key: "m", name: "Model", params: { thread: "a2" } };
+  const settings = { key: "s", name: "Settings" };
+  const bare = { key: "threads-root", name: "Threads" };
+  const gone = (...above: object[]) =>
+    resetAfterThread([bare, open, ...above], "a2", exit, "thread-a2")?.routes;
+  const neighbor = { name: "Thread", params: { id: "a1", auto: true } };
+  assert.deepEqual(gone(about), [bare, neighbor], "a sheet about the thread goes with it");
+  assert.deepEqual(gone(about, settings), [bare, settings]);
+});
+
+test("an open thread is left once it is deleted, and never while it is still on its way", () => {
+  const listeners = new Set<() => void>();
+  let state = { sync: "live", snapshot: { projects: [], threads: [] as Thread[], turns: [] } };
+  const show = (sync: string, ...ids: string[]) => {
+    const threads = ids.map((id) => thread(id, id));
+    state = { sync, snapshot: { ...state.snapshot, threads } };
+    for (const listener of listeners) listener();
+  };
+  const machine = {
+    getState: () => state,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  } as unknown as MachineClient;
+  const left: string[][] = [];
+  const stop = followGone(machine, "fork", ({ threads }) => left.push(threads.map(({ id }) => id)));
+  show("live", "a");
+  assert.deepEqual(left, [], "a fork opens before the list has it");
+  show("live", "a", "fork");
+  show("syncing", "a");
+  assert.deepEqual(left, []);
+  show("live", "b");
+  show("live", "b");
+  assert.deepEqual(left, [["a", "fork"]], "once, with the neighbors it had");
+  stop();
 });
 
 function outputHarness(limits?: Parameters<typeof createOutputStore>[1]) {
@@ -1072,15 +1111,4 @@ test("a column change counts only when the user finished it", () => {
 
   swipe.willChange(true, true);
   assert.equal(swipe.didChange(true), false, "a late appearance cannot reopen what the app closed");
-});
-
-test("header actions collapse by the width the detail really has", () => {
-  const collapsed = (width: number, inspectorOpen: boolean, inset = 0) =>
-    collapsesHeaderActions(deriveWorkspaceMetrics(width, 800, inset), inspectorOpen);
-  assert.equal(collapsed(390, false), true);
-  assert.equal(collapsed(700, false), false);
-  assert.equal(collapsed(956, false, 124), false);
-  assert.equal(collapsed(980, false), false);
-  assert.equal(collapsed(980, true), true, "a 360pt detail beside the inspector");
-  assert.equal(collapsed(1376, true), true, "any bar beside an inspector column");
 });

@@ -13,7 +13,7 @@ function neighbors(snapshot: ThreadIndex, id: string): string[] {
   return [...order.slice(at + 1), ...order.slice(0, Math.max(0, at)).reverse()];
 }
 
-export type ExitReason = "archive" | "restore" | "unread";
+export type ExitReason = "archive" | "restore" | "unread" | "delete";
 
 export function threadExit(
   snapshot: ThreadIndex,
@@ -22,6 +22,7 @@ export function threadExit(
   wide: boolean,
 ): ThreadExit | null {
   if (reason === "restore" && wide) return null;
+  if (reason === "delete") return { next: wide ? neighbors(snapshot, id) : [] };
   const archiving = reason === "archive" ? id : undefined;
   if (!wide) return { next: [], archiving };
   return { next: [...neighbors(snapshot, id), ...(archiving ? [] : [id])], archiving };

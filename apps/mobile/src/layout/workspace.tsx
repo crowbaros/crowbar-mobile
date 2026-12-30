@@ -23,12 +23,7 @@ import {
   WorkspaceSplit,
   type PaneHeader,
 } from "./split";
-import {
-  collapsesHeaderActions,
-  deriveWorkspaceMetrics,
-  type WidthClass,
-  type WorkspaceMetrics,
-} from "./widthClass";
+import { deriveWorkspaceMetrics, type WidthClass, type WorkspaceMetrics } from "./widthClass";
 
 type InspectorContent = { readonly body: ReactNode; readonly actions: ReactNode };
 type InspectorStore = ReturnType<typeof createInspectorStore<InspectorContent>>;
@@ -37,8 +32,6 @@ type WorkspaceLayoutValue = {
   readonly metrics: WorkspaceMetrics;
   /** `metrics.showSidebar` as it is now, for replies that outlive the render that asked. */
   readonly showsSidebarNow: () => boolean;
-  /** The detail's bar is too narrow for one button per action beside its title. */
-  readonly headerActionsCollapsed: boolean;
   readonly selectedThreadId: string | null;
   readonly sidebarOpen: boolean;
   readonly openSidebar: () => void;
@@ -362,7 +355,6 @@ export function WorkspaceShell({
       value={{
         metrics,
         showsSidebarNow,
-        headerActionsCollapsed: collapsesHeaderActions(metrics, showInspectorColumn),
         selectedThreadId,
         sidebarOpen: showFloatingSidebar || showPersistentSidebar,
         openSidebar,
