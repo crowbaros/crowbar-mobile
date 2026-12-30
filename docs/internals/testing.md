@@ -48,6 +48,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
   - `turn-images`: loading an image that failed, and opening, paging and closing the full-screen viewer.
   - `changes-review`: going to a changed file's diff, loading one that failed, showing one kind of change, and copying a whole diff.
   - `thread-access-change`: sending nothing while a change of access is under way, and hearing of a refused one after the sheet has closed.
+  - `new-thread-copy` & `new-thread-copy-cancel`: starting a thread in a copy of a branch whose first answer is lost and finding its one thread by sending again, and taking a copy back while it is made with the message kept.
   - `quote-into-message`: quoting an answer, commenting on it, and sending both as one message.
   - `composer-attachments`: removing an attachment, keeping the whole draft through a refused upload, sending it, and attaching photos.
   - `copy-whole-text`: copying a message and an answer the host cut, and being asked before only a part is copied.

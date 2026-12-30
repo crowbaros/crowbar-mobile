@@ -43,6 +43,7 @@ Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-d
 | `prompts`, `questions`, `approval`              | Several requests at once, a long set of questions, and a long command in the middle of a turn                                |
 | `private-retry`                                 | A private answer that fails once                                                                                             |
 | `offline`, `reconnecting`, `error`, `read-only` | Cached turns, navigation bar status, Reconnect, Retry and restricted controls                                                |
+| `new-place`, `place`                            | A new thread’s project folder with somebody else at work in it, and the sheet of branches and copies                         |
 | `settings`, `new`, `pair`, `catalog`            | Appearance, starting a local conversation, unpaired screen and the design-system Component Catalog                           |
 
 ## Automated layout audit and scripted scenarios

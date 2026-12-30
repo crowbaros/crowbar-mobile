@@ -154,6 +154,10 @@ export function openModelSheet<Name extends "Thread" | "New">(
   navigation.navigate("Model", { thread });
 }
 
+export function openPlaceSheet(navigation: StackNav<"New">): void {
+  navigation.navigate("Place");
+}
+
 export function openActivity(navigation: StackNav<"Thread">, thread: string): void {
   navigation.navigate("Activity", { thread });
 }

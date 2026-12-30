@@ -31,7 +31,15 @@ import {
   writeSelection,
   type NewThreadSelection,
 } from "./newThread.ts";
-import { hasContent, Outbox, stagedKey, unconfirmedKey, type AttachmentFiles } from "./outbox.ts";
+import {
+  hasContent,
+  Outbox,
+  stagedKey,
+  unconfirmedKey,
+  type AttachmentFiles,
+  type PlaceWork,
+} from "./outbox.ts";
+import { newThreadPlace, readPlace, type PlaceChoice } from "./newPlace.ts";
 import { MessageSearch } from "./search.ts";
 import {
   apply,
@@ -89,6 +97,10 @@ const slow: ReadonlySet<Request["type"]> = new Set([
   "delete",
   "fork",
 ]);
+
+/** Lever makes the copy's thread in its own time, and the same key makes asking again safe. */
+const startsInCopy = (request: Request) =>
+  request.type === "send" && request.target.type === "new" && request.target.place?.type === "copy";
 
 export class Client {
   private machines = new Map<string, MachineClient>();
@@ -304,13 +316,22 @@ export class MachineClient {
     this.draft(newThreadChoices, writeSelection(next));
   }
 
-  async sendNewThread(target: Extract<Target, { type: "new" }>): Promise<string | null> {
+  /** Where the next new thread works. It counts for this project only. */
+  chooseNewPlace(project: string, choice: PlaceChoice) {
+    if (!this.removed && this.state.newThread !== "sending")
+      this.outbox.choosePlace(project, choice);
+  }
+
+  async sendNewThread(
+    target: Extract<Target, { type: "new" }>,
+    work?: PlaceWork,
+  ): Promise<string | null> {
     const { drafts, newThread } = this.state;
     if (this.removed || newThread === "sending" || !hasContent(drafts, newThreadText)) return null;
     // Such as while files are being added.
     if (!this.outbox.takesMore(newThreadText)) return null;
     this.update({ newThread: "sending" });
-    const result = await this.outbox.deliver(newThreadText, target);
+    const result = await this.outbox.deliver(newThreadText, target, work);
     if (typeof result === "object") return result.thread;
     if (!this.removed) this.update({ newThread: "idle" });
     return null;
@@ -320,8 +341,11 @@ export class MachineClient {
   private settle(sent: ReadonlyMap<string, string>, key: string) {
     const drafts = new Map(this.state.drafts);
     const same = (name: string) => drafts.get(name) === sent.get(name);
+    const isNew = key === newThreadText;
     const keys = [stagedKey(key)];
-    if (same(key)) keys.push(key, ...(key === newThreadText ? [newThreadChoices] : []));
+    if (same(key)) keys.push(key, ...(isNew ? [newThreadChoices, newThreadPlace] : []));
+    // A copy takes one thread, whatever has been typed since.
+    else if (isNew && readPlace(sent)?.doubts) keys.push(newThreadPlace);
     // Set since, and answered now.
     const mark = unconfirmedKey(key);
     for (const name of [mark, ...keys]) {
@@ -330,7 +354,7 @@ export class MachineClient {
       this.pendingDrafts.add(name);
       this.sentDrafts.add(name);
     }
-    this.saveDrafts(drafts, key === newThreadText ? "idle" : this.state.newThread);
+    this.saveDrafts(drafts, isNew ? "idle" : this.state.newThread);
   }
 
   draftUnsaved(key: string) {
@@ -783,7 +807,8 @@ export class MachineClient {
       }
       return reply;
     } catch (error) {
-      const harmless = signal?.aborted || slow.has(request.type) || staleHistory();
+      const harmless =
+        signal?.aborted || slow.has(request.type) || startsInCopy(request) || staleHistory();
       if (
         error instanceof AuthError &&
         (error.status === 401 || (!harmless && [0, 503].includes(error.status)))
