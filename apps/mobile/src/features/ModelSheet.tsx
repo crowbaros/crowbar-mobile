@@ -184,6 +184,10 @@ function Choices({
   const searchable = (shown?.models.length ?? 0) > SEARCHED_LENGTH;
   const models = shown ? searchModels(shown.models, searchable ? query : "") : [];
   const modes = active?.modes.filter((m) => m.id.trim()) ?? [];
+  const browsing = shown !== active;
+  // A missing harness has no place in the rail, so what it left on shows beside every other one.
+  const switches =
+    moving || (active && browsing) || !shown ? [] : shownSwitches(instances, inUse, changing);
 
   return (
     <View style={{ flex: 1, paddingLeft: insets.left, paddingRight: insets.right }}>
@@ -286,13 +290,13 @@ function Choices({
           paddingHorizontal: spacing.lg,
           paddingTop: spacing.sm,
           paddingBottom: Math.max(insets.bottom, spacing.lg),
+          gap: spacing.sm,
         }}
         alwaysBounceVertical={false}
         keyboardShouldPersistTaps="handled"
       >
-        {shown && shown !== active ? (
-          <Copy kind="note">{moveHint(shown.name || shown.id)}</Copy>
-        ) : active ? (
+        {shown && browsing ? <Copy kind="note">{moveHint(shown.name || shown.id)}</Copy> : null}
+        {(active && !browsing) || switches.length > 0 ? (
           <ListSection>
             {model && model.efforts.length > 0 ? (
               <ListMenuRow
@@ -311,19 +315,17 @@ function Choices({
                 onSelect={(id) => onChoose({ type: "effort", effort: decodeOptionId(id) })}
               />
             ) : null}
-            {moving
-              ? null
-              : shownSwitches(instances, inUse, changing).map(({ id, name, description, on }) => (
-                  <ListSwitchRow
-                    key={"switch:" + id}
-                    title={name}
-                    subtitle={description}
-                    value={on}
-                    loading={changing?.type === "switch" && changing.id === id}
-                    disabled={off}
-                    onChange={(next) => onChoose({ type: "switch", id, on: next })}
-                  />
-                ))}
+            {switches.map(({ id, name, description, on }) => (
+              <ListSwitchRow
+                key={"switch:" + id}
+                title={name}
+                subtitle={description}
+                value={on}
+                loading={changing?.type === "switch" && changing.id === id}
+                disabled={off}
+                onChange={(next) => onChoose({ type: "switch", id, on: next })}
+              />
+            ))}
             {modes.length > 0 ? (
               <ListMenuRow
                 title="Mode"
