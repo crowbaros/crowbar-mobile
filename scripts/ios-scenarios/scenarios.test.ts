@@ -258,6 +258,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     waitForSelector() {},
     waitForAbsent() {},
     rotate: () => {},
+    standUpright() {},
     clipboard: () => "",
   };
 
@@ -266,6 +267,8 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "composer-keyboard",
     "commands-autocomplete",
     "stream-stop",
+    "activity-take-back",
+    "activity-stop-one",
     "prompts-permission",
     "prompts-question",
     "prompts-collapse",
@@ -317,6 +320,7 @@ test("stream-stop fails if Stop disappears naturally without a stopped state", (
     waitForSelector() {},
     waitForAbsent() {},
     rotate: () => {},
+    standUpright() {},
     clipboard: () => "",
   };
   const streamStop = scenarios.find((s) => s.id === "stream-stop")!;
@@ -340,6 +344,7 @@ test("scenarios refuse to press anything when preview scene marker is missing", 
     waitForSelector() {},
     waitForAbsent() {},
     rotate: () => {},
+    standUpright() {},
     clipboard: () => "",
   };
   const permission = scenarios.find((s) => s.id === "prompts-permission")!;
@@ -368,6 +373,7 @@ test("scenarios refuse follow-up presses when preview marker disappears mid-flow
     waitForSelector() {},
     waitForAbsent() {},
     rotate: () => {},
+    standUpright() {},
     clipboard: () => "",
   };
   const question = scenarios.find((s) => s.id === "prompts-question")!;
@@ -489,6 +495,7 @@ test("offline-and-reconnecting reconnects from the status menu and keeps the dra
       waitForSelector() {},
       waitForAbsent() {},
       rotate: () => {},
+      standUpright() {},
       clipboard: () => "",
     };
   };
@@ -529,6 +536,7 @@ function scriptedDriver(snapshots: Snapshot[]): ScenarioDriver {
     waitForSelector() {},
     waitForAbsent() {},
     rotate: () => {},
+    standUpright() {},
     clipboard: () => "",
   };
 }

@@ -24,6 +24,8 @@ export type ScenarioDriver = {
   readonly scrollTo: (selector: string) => void;
   readonly swipe: (x1: number, y1: number, x2: number, y2: number) => void;
   readonly rotate: (to: "portrait" | "landscape-left" | "landscape-right") => void;
+  /** Turns the device only if it is sideways, because each turn can meet XCTest's stall. */
+  readonly standUpright: () => void;
   readonly waitForText: (pattern: string, timeoutMs?: number) => void;
   readonly waitForSelector: (selector: string, timeoutMs?: number) => void;
   readonly waitForAbsent: (selector: string, timeoutMs?: number) => void;
@@ -137,8 +139,25 @@ function assertSelected(snapshot: Snapshot, pattern: RegExp, context: string): v
   }
 }
 
+/**
+ * iPhone Duo draws the system's buttons at its right edge 44pt large or more, but reports them as
+ * 38×38. `ios:audit` still lists them. Every other size, place and name counts as it is.
+ */
+function withDrawnBarButtons(snapshot: Snapshot): Snapshot {
+  const bars = new Set(snapshot.nodes.filter((n) => n.kind === "toolbar").map((n) => n.index));
+  return {
+    ...snapshot,
+    nodes: snapshot.nodes.map((node) => {
+      const { rect, label = "", parentIndex } = node;
+      if (!/^(Back|Search)$/.test(label) || !bars.has(parentIndex ?? -1)) return node;
+      if (!rect || Math.round(rect.width) !== 38 || Math.round(rect.height) !== 38) return node;
+      return { ...node, rect: { x: rect.x - 3, y: rect.y - 3, width: 44, height: 44 } };
+    }),
+  };
+}
+
 function assertCleanLayout(snapshot: Snapshot, context: string): void {
-  const failures = evaluateLayout(snapshot, APP_ID).filter((c) => !c.pass);
+  const failures = evaluateLayout(withDrawnBarButtons(snapshot), APP_ID).filter((c) => !c.pass);
   if (failures.length > 0) {
     const detail = failures.map((f) => `${f.name}: ${f.detail}`).join("; ");
     throw new Error(`Layout check failed (${context}): ${detail}`);
@@ -330,6 +349,11 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
           throw new Error(`The device never turned to ${to}`);
       }
       run(["wait", "stable", "400", "10000"]);
+    },
+    standUpright() {
+      run(["open", APP_ID]);
+      const { width, height } = this.snapshot().viewport;
+      if (width > height) this.rotate("portrait");
     },
     waitForText(pattern, timeoutMs = 10_000) {
       run(["wait", "text", pattern, String(timeoutMs)], timeoutMs + 5000);
@@ -736,6 +760,67 @@ export const scenarios: readonly Scenario[] = [
     },
   },
   {
+    id: "activity-take-back",
+    summary: "Take back one queued message, while the other one, the commands and the turn go on",
+    run(driver) {
+      const taken = /^Then add the new photos\.$/;
+      const other = /^After that, translate the guide into Spanish/;
+      for (const theme of ["light", "dark"] as const) {
+        const running = openAndVerifyPreview(driver, "background", theme, "Stop turn");
+        driver.press(findRef(running, /^2 messages queued, 3 background commands$/));
+        driver.waitForText("Queued messages", 10_000);
+        const listed = driver.snapshot();
+        assertCleanLayout(listed, "take-back-listed");
+        assertTextPresent(listed, other, "take-back-listed");
+
+        swipeRowLeft(driver, findNode(listed, taken), "reveal");
+        driver.waitForSelector('label="Take back"', 10_000);
+        driver.press(findRef(driver.snapshot(), /^Take back$/));
+        driver.waitForAbsent('label="Then add the new photos."', 10_000);
+        const left = driver.snapshot();
+        assertCleanLayout(left, "take-back-left");
+        findNode(left, other);
+        findNode(left, /^Leave out the ferry stops\./);
+        assertTextAbsent(left, /could not|already/i, "take-back-left");
+
+        driver.press(findRef(left, /^Done$/));
+        driver.waitForAbsent('label="Done"', 10_000);
+        const after = snapshotInPreview(driver, "background", theme);
+        assertCleanLayout(after, "take-back-after");
+        assertTextPresent(after, /^1 message queued, 3 background commands$/, "take-back-after");
+        assertTextPresent(after, /^Working$/, "take-back-turn-runs-on");
+        assertTextPresent(after, /^Stop turn$/, "take-back-turn-runs-on");
+      }
+    },
+  },
+  {
+    id: "activity-stop-one",
+    summary: "Stop one of a subagent's background commands, while its other one and the turn go on",
+    run(driver) {
+      const stopped = "Stop command, Watching for broken links";
+      for (const theme of ["dark", "light"] as const) {
+        const running = openAndVerifyPreview(driver, "background", theme, "Stop turn");
+        driver.press(findRef(running, /^Check every link, In progress/));
+        driver.waitForSelector(`label="${stopped}"`, 10_000);
+        const opened = snapshotInPreview(driver, "background", theme);
+        assertCleanLayout(opened, "stop-one-opened");
+        assertTextPresent(opened, /^Stop 2 background commands$/, "stop-one-opened");
+
+        driver.press(findRef(opened, new RegExp(`^${stopped}$`)));
+        driver.waitForAbsent(`label="${stopped}"`, 10_000);
+        const after = snapshotInPreview(driver, "background", theme);
+        assertCleanLayout(after, "stop-one-after");
+        assertTextPresent(after, /^Watching for broken links, Stopped/, "stop-one-after");
+        assertTextPresent(after, /^Watching the lift status, In progress/, "stop-one-sibling");
+        assertTextPresent(after, /^Stop command, Watching the lift status$/, "stop-one-sibling");
+        assertTextPresent(after, /^Check every link, In progress/, "stop-one-subagent");
+        // The third one belongs to the turn itself, and can be out of sight on a small screen.
+        assertTextPresent(after, /^2 messages queued, 2 background commands$/, "stop-one-counts");
+        assertTextPresent(after, /^Stop turn$/, "stop-one-turn-runs-on");
+      }
+    },
+  },
+  {
     id: "stream-read-back",
     summary: "Read back while a turn streams, without being moved, then return to the latest text",
     run(driver) {
@@ -777,38 +862,20 @@ export const scenarios: readonly Scenario[] = [
         if (width > height !== (to !== "portrait")) throw new Error(`Expected ${to}`);
         return snapshot;
       }
-      const start = openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
-      const upright = start.viewport.width < start.viewport.height;
-      const home = upright ? "portrait" : "landscape-left";
-      try {
-        if (!upright) {
-          turn("portrait");
-          // Opened sideways, the text could be too narrow already, and count as what is right.
-          openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
-        }
-        driver.scroll("up", 0.35);
-        const before = snapshotInPreview(driver, "thread", "light");
-        const top = topOf(before, reading, "rotate-before");
-        const width = widthAround(before, reading, "rotate-before");
-        for (const side of ["landscape-left", "landscape-right"] as const) {
-          turn(side);
-          const back = turn("portrait");
-          const context = `rotate-back-from-${side}`;
-          assertCleanLayout(back, context);
-          const now = widthAround(back, reading, context);
-          if (now !== width)
-            throw new Error(`Expected a width of ${width}, not ${now} (${context})`);
-          assertHeld(top, back, reading, context);
-        }
-      } catch (error) {
-        try {
-          driver.rotate(home);
-        } catch (second) {
-          console.warn(`Could not turn back to ${home}: ${String(second)}`);
-        }
-        throw error;
+      openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
+      driver.scroll("up", 0.35);
+      const before = snapshotInPreview(driver, "thread", "light");
+      const top = topOf(before, reading, "rotate-before");
+      const width = widthAround(before, reading, "rotate-before");
+      for (const side of ["landscape-left", "landscape-right"] as const) {
+        turn(side);
+        const back = turn("portrait");
+        const context = `rotate-back-from-${side}`;
+        assertCleanLayout(back, context);
+        const now = widthAround(back, reading, context);
+        if (now !== width) throw new Error(`Expected a width of ${width}, not ${now} (${context})`);
+        assertHeld(top, back, reading, context);
       }
-      if (!upright) turn(home);
     },
   },
   {

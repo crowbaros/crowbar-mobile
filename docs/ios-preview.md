@@ -20,6 +20,8 @@ Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-d
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `threads`, `empty`                              | Project groups, unread status, Current and Archived, an empty list                                  |
 | `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                                    |
+| `work`                                          | A long run of steps folded into one row, a failure in it, and long output that loads in pages       |
+| `commands`                                      | Commands and skills above the composer once you tap Reply, and picking one into the draft           |
 | `model`                                         | The sheet for harness, model, effort and mode, over its thread                                      |
 | `stream`                                        | Streaming text, steering, stopping and completion                                                   |
 | `markdown`, `markdown-stream`                   | Every Markdown element, code in several languages, refused links, and the same text while streaming |
@@ -45,6 +47,8 @@ pnpm ios:audit sweep --scenes all --text-size accessibility-large --orientation 
 pnpm ios:audit compare --before /tmp/crowbar-audit/before --after /tmp/crowbar-audit/after --out /tmp/crowbar-audit/diff --fail-on-regression
 pnpm ios:scenarios --agent-device "$AGENT_DEVICE" -- "${TARGET_ARGS[@]}"
 ```
+
+The scenarios turn the simulator upright and leave it so. `--list` names them, and `--case <id>` runs one.
 
 The audit verifies zero render errors, zero clipped fixed chrome, zero overlapping sibling controls, zero controls under system bars or the software keyboard, and 44pt minimum touch targets, generating `report.md` and annotated PNGs. `--scenes all` covers every scene. The sweep opens held samples, so a running turn is captured halfway, and a scene that can't be captured counts as a failure without ending the sweep. `--text-size` and `--orientation` go into the capture names. At the end, or after Ctrl+C, the simulator gets its text size back and is upright or sideways as before. After a portrait sweep, a simulator that was in `landscape-right` comes back in `landscape-left`, because `agent-device` can’t tell which of the two it was. A control that is large enough, but partly out of sight in its scroll area, is listed as `clipped by scrolling` and doesn't count. Never commit generated audit output.
 
