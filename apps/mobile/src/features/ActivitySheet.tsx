@@ -118,20 +118,23 @@ function MessageRow({
   // What comes next is only known while live.
   const standing =
     waits || !live ? undefined : queuedStanding(item.state, "running", "running")?.label;
+  const takeBack = { id: "take-back", label: "Take back", icon: "arrow.uturn.backward" };
   const actions: SwipeAction[] =
-    offered && !underWay
-      ? [
-          {
-            id: "take-back",
-            label: "Take back",
-            icon: "arrow.uturn.backward",
-            tone: "danger",
-            onPress: ask,
-          },
-        ]
-      : [];
+    offered && !underWay ? [{ ...takeBack, tone: "danger", onPress: ask }] : [];
+  // For a pointer, and for whoever holds the row instead of swiping it.
+  const menu = actions.map(({ id, label, icon }) => ({
+    id,
+    title: label,
+    icon,
+    destructive: true,
+  }));
   return (
-    <SwipeableRow actions={actions} disabled={actions.length === 0}>
+    <SwipeableRow
+      actions={actions}
+      menuItems={menu}
+      onMenuSelect={ask}
+      disabled={actions.length === 0}
+    >
       <ListRow
         title={item.text || attached || "Empty message"}
         subtitle={

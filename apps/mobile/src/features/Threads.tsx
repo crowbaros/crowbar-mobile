@@ -359,6 +359,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
           onEngage={engage}
           status={
             <RunCapsule
+              key={id}
               thread={id}
               latest={latest}
               action={action}

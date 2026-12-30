@@ -226,6 +226,7 @@ export function StepRow({
           : undefined
       }
     >
+      {stop.problem ? <Copy kind="note">{stop.problem}</Copy> : null}
       <StepOutput turn={turn} step={step} live={running} onInspect={inspect} />
     </DisclosureRow>
   );
