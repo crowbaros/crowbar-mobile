@@ -55,8 +55,8 @@ export function ChangedFileRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[name, kind, spoken, folder].filter(Boolean).join(", ")}
-      accessibilityHint="Opens its diff in the inspector"
+      accessibilityLabel={[`Open ${name}`, kind, spoken, folder].filter(Boolean).join(", ")}
+      accessibilityHint="Shows its diff in the inspector"
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onPress={onPress}
