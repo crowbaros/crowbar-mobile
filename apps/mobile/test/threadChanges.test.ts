@@ -420,10 +420,10 @@ test("a thread is finished only for the turns the person saw, and its record set
   assert.deepEqual(asked[0]!.request, { type: "finish", thread: "t", turns: 3, finished: true });
   asked[0]!.refuse();
   await flush();
-  assert.equal(tasks.problems().get("t"), "Refused");
+  assert.equal(tasks.problems().get("t")?.text, "Refused");
 
+  tasks.say("t", null);
   void tasks.finish(machine.getState().snapshot.threads[0]!);
-  assert.equal(tasks.problems().size, 0);
   show({ details: threadDetails({ finished: true }) });
   asked[1]!.lose();
   await flush();

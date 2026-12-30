@@ -77,7 +77,7 @@ export function useThreadProblem(thread: string | undefined) {
     return { text: fork.reason, dismiss: () => forks.forget() };
   if (thread && deletion?.status === "failed")
     return { text: deletion.reason, dismiss: () => deletions.forget(thread) };
-  if (thread && problem) return { text: problem, dismiss: () => tasks.say(thread, null) };
+  if (thread && problem) return { ...problem, dismiss: () => tasks.say(thread, null) };
   return undefined;
 }
 
@@ -86,12 +86,19 @@ export function useThreadActions() {
   const { mode } = useTheme();
   const { deletions, forks, tasks } = storesFor(machine);
 
+  /** Only the last thing asked of a thread has a say. */
+  function begin(thread: string) {
+    if (forks.get()?.thread === thread) forks.forget();
+    deletions.forget(thread);
+    tasks.say(thread, null);
+  }
+
   function opened(fork: string | null, open: OpenFork) {
     if (fork && !open(fork)) announcePoliteHint("The fork is in Threads.");
   }
 
   async function forkAt(point: ForkPoint, text: string, open: OpenFork) {
-    tasks.say(point.thread, null);
+    begin(point.thread);
     opened(await forks.ask(point, text), open);
   }
 
@@ -111,7 +118,7 @@ export function useThreadActions() {
             style: "destructive",
             onPress: () => {
               onConfirm?.();
-              tasks.say(thread.id, null);
+              begin(thread.id);
               void deletions.ask(thread.id);
             },
           },
@@ -126,7 +133,7 @@ export function useThreadActions() {
 
     /** Through `reply` if the person was shown one, and else through the newest. */
     async fork(thread: string, reply: string | undefined, open: OpenFork) {
-      tasks.say(thread, null);
+      begin(thread);
       const found = reply ? { turn: reply } : await latestReply(machine, thread);
       if ("problem" in found) return tasks.say(thread, found.problem);
       const { turn } = found;
@@ -134,11 +141,15 @@ export function useThreadActions() {
     },
 
     async finish(thread: Thread) {
+      begin(thread.id);
       if (!(await tasks.finish(thread))) return;
       announcePoliteHint(thread.details?.finished ? "Thread active" : "Thread finished");
     },
 
-    retitle: (thread: Thread) => void tasks.retitle(thread),
+    retitle(thread: Thread) {
+      begin(thread.id);
+      void tasks.retitle(thread);
+    },
   };
 }
 

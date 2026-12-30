@@ -38,6 +38,7 @@ export function ThreadProblem({
   return (
     <Notice
       text={text}
+      tone={"tone" in problem ? problem.tone : "error"}
       action={
         <>
           {problem.canRepeat && (

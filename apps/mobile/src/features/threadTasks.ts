@@ -4,21 +4,23 @@ import type { Thread } from "@crowbar/contracts";
 const UNCONFIRMED = "Could not confirm this. Check the thread before you try again.";
 const SAME_TITLE = "The title is the same. The Model may have failed or chosen the same words.";
 
+type Problem = { readonly text: string; readonly tone: "error" | "info" };
+
 /** Finishing and titling, and what went wrong with the last thing asked of each thread. */
 export function createThreadTasks(
   machine: Pick<MachineClient, "request" | "getState" | "subscribe">,
 ) {
-  let problems: ReadonlyMap<string, string> = new Map();
+  let problems: ReadonlyMap<string, Problem> = new Map();
   /** Threads whose new title is awaited. `begun` once the thread has shown that it is written. */
   const titles = new Map<string, { readonly was: string; begun: boolean }>();
   const listeners = new Set<() => void>();
   const find = (id: string) => machine.getState().snapshot.threads.find((t) => t.id === id);
 
-  function say(id: string, problem: string | null) {
-    if (problem === null && !problems.has(id)) return;
+  function say(id: string, text: string | null, tone: Problem["tone"] = "error") {
+    if (text === null && !problems.has(id)) return;
     const next = new Map(problems);
-    if (problem === null) next.delete(id);
-    else next.set(id, problem);
+    if (text === null) next.delete(id);
+    else next.set(id, { text, tone });
     problems = next;
     for (const listener of listeners) listener();
   }
@@ -31,7 +33,7 @@ export function createThreadTasks(
       else if (thread.details?.titling) title.begun = true;
       else if (title.begun) {
         titles.delete(id);
-        say(id, SAME_TITLE);
+        say(id, SAME_TITLE, "info");
       }
     }
   });
@@ -50,7 +52,6 @@ export function createThreadTasks(
     async finish({ id, history, details }: Thread) {
       if (!history || !details) return false;
       const finished = !details.finished;
-      say(id, null);
       try {
         await machine.request({ type: "finish", thread: id, turns: history.turns, finished });
       } catch (error) {
@@ -60,7 +61,6 @@ export function createThreadTasks(
     },
 
     async retitle({ id, title }: Pick<Thread, "id" | "title">) {
-      say(id, null);
       const asked = { was: title, begun: false };
       titles.set(id, asked);
       try {
