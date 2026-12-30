@@ -12,7 +12,7 @@ import {
   type SwipeAction,
 } from "../components/ui";
 import { spacing, useTheme } from "../design/tokens";
-import { useLatestTurn, useMachineValue } from "../layout/session";
+import { useHost, useLatestTurn, useMachineValue } from "../layout/session";
 import type { Screen } from "../router/routes";
 import { activityReader, type RunningCommand, type WaitingMessage } from "./activity";
 import { openingWords, telling } from "./content";
@@ -102,12 +102,15 @@ function MessageRow({
 }) {
   const theme = useTheme();
   const waits = item.state === "queued";
+  const { live } = useHost();
   const { offered, underWay, problem, ask } = useStop(
     waits ? { kind: "message", thread, turn, id: item.id } : undefined,
   );
   const files = item.attachments?.length ?? 0;
   const attached = files > 0 ? `${files} ${files === 1 ? "attachment" : "attachments"}` : undefined;
-  const standing = waits ? undefined : queuedStanding(item.state, "running", "running")?.label;
+  // What comes next is only known while live.
+  const standing =
+    waits || !live ? undefined : queuedStanding(item.state, "running", "running")?.label;
   const actions: SwipeAction[] =
     offered && !underWay
       ? [
