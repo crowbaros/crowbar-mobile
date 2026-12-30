@@ -476,3 +476,16 @@ test("a file that expired while others went up is sent again by itself, and only
   assert.equal(sends, 1);
   assert.deepEqual(outbox.get(key), { status: "problem", message: "Choose access first." });
 });
+
+test("no line of a quote can leave it, whatever the copied text ends its lines with", async (t) => {
+  const { host, outbox, connect } = setup(t);
+  await connect();
+  for (const end of ["\r", "\r\n", "\u2028", "\u2029", "\u0085", "\v", "\f"]) {
+    outbox.quote(key, `${end}A passage${end}${end}# Heading${end}`);
+    outbox.comment(key, outbox.staged(key)[0]!.id, `One${end}two${end}`);
+    assert.deepEqual(await outbox.deliver(key, target), { thread: thread.id });
+    assert.deepEqual(host.messages.pop()!.send.quotes, [
+      { text: "A passage\n\n# Heading", comment: "One\ntwo" },
+    ]);
+  }
+});

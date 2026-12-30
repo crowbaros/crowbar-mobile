@@ -83,6 +83,11 @@ const order = { quote: 0, image: 1, document: 2 };
 /** As the message will show them: quotes above the text, and Lever puts images before documents. */
 const inOrder = (items: readonly Staged[]) =>
   Array.from(items).sort((a, b) => order[a.kind] - order[b.kind]);
+/**
+ * The host starts a new `> ` line only at LF, while Markdown also ends lines at CR. What follows one
+ * would leave the quote and count as the person's own words. The others only look like line ends.
+ */
+const lines = (text: string) => text.replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, "\n");
 const size = (text: string) => new TextEncoder().encode(text).length;
 
 function parse(raw: string): readonly Staged[] {
@@ -246,7 +251,9 @@ export class Outbox {
 
   quote(key: string, passage: string): "added" | "busy" | "refused" {
     if (this.busy(key) || this.discarded) return "busy";
-    const text = passage.replace(/^\s*\n/, "").trimEnd();
+    const text = lines(passage)
+      .replace(/^\s*\n/, "")
+      .trimEnd();
     if (!text) return "refused";
     if (size(text) > QUOTE_BYTES) {
       this.fail(key, "A quote can be up to 64 KB. Select the part you mean.");
@@ -265,7 +272,9 @@ export class Outbox {
     this.write(
       key,
       this.staged(key).map((item) =>
-        item.kind === "quote" && item.id === id ? { ...item, comment: comment.trim() } : item,
+        item.kind === "quote" && item.id === id
+          ? { ...item, comment: lines(comment).trim() }
+          : item,
       ),
     );
   }
