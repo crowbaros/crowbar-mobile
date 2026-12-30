@@ -43,7 +43,8 @@ async function findReply(machine: Machine, thread: string): Promise<string | und
     before = await machine.history(thread, before);
     const { ids, byId } = machine.threadTurns(thread);
     const found = ids.filter((id) => isReply(byId.get(id))).at(-1);
-    if (found) return found;
+    // Turns from before a gap can be at hand too, and a newer reply can be in the gap.
+    if (found && (!before || BigInt(found) >= BigInt(before))) return found;
   } while (before);
   return undefined;
 }

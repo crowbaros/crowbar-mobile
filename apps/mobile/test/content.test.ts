@@ -2,8 +2,8 @@ import { strict as assert } from "node:assert";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
-import { Cache, Client } from "@crowbar/client-runtime";
-import type { Reply, Request, Row, State, TextSource, Thread } from "@crowbar/contracts";
+import { Cache, Client, type MachineClient } from "@crowbar/client-runtime";
+import type { Reply, Request, Row, State, TextSource, Thread, Turn } from "@crowbar/contracts";
 import {
   agentImages,
   decodeOptionId,
@@ -35,12 +35,13 @@ import {
 } from "../src/features/content";
 import { bubbleStart } from "../src/components/ui/bubbleStart";
 import { LINE_BREAK } from "../src/components/ui/composerForm";
+import { knownReply, latestReply } from "../src/features/latestReply";
 import { groupMatches } from "../src/features/messageGroups";
 import { messageParts, ownWords } from "../src/features/messageParts";
 import { transcriptRows, type Read } from "../src/features/turnGaps";
 import { offeredSuggestion } from "../src/features/suggestion";
 import { composeMessage, sampleFiles } from "../src/preview/attachments";
-import { threadDetails } from "../src/preview/details";
+import { threadDetails, turnDetails } from "../src/preview/details";
 import { turn as sampleTurn } from "../src/preview/fixtures";
 
 function thread(id: string, project: string | null, updated: string): Thread {
@@ -864,4 +865,46 @@ test("an image that came with a message is not shown again as the Agent's", () =
     queued: [{ id: "q", text: "", state: "queued", attachments: [image("queued")] }],
   });
   assert.deepEqual(agentImages({ ...turn, attachments: [image("sent")] }), ["made"]);
+});
+
+test("a fork goes through the newest whole reply, whatever part of the thread is at hand", async () => {
+  // The host forks from no reply that a fork took over in part, which has no end of its own.
+  const kinds: Partial<Turn>[] = [
+    { details: turnDetails({ ended: 42 }) },
+    { details: turnDetails({ ended: null }) },
+    { state: "failed" },
+  ];
+  const count = 4;
+  for (let mix = 0; mix < kinds.length ** count; mix++) {
+    const turns = Array.from({ length: count }, (_, i) =>
+      sampleTurn(
+        "t",
+        i + 1,
+        "",
+        "Reply",
+        kinds[Math.floor(mix / kinds.length ** i) % kinds.length],
+      ),
+    );
+    const newest = turns.filter(({ details }) => details?.ended).at(-1)?.turn;
+    for (let held = 0; held < 2 ** count; held++) {
+      const known = new Set(turns.filter((_, i) => held & (2 ** i)));
+      const machine = {
+        getState: () => ({ snapshot: { threads: [{ id: "t", history: { turns: count } }] } }),
+        threadTurns: () => ({
+          ids: turns.filter((turn) => known.has(turn)).map(({ turn }) => turn),
+          byId: new Map(turns.filter((turn) => known.has(turn)).map((turn) => [turn.turn, turn])),
+        }),
+        async history(_: string, before = String(count + 1)) {
+          const end = Number(before) - 1;
+          for (const turn of turns.slice(Math.max(0, end - 2), end)) known.add(turn);
+          return end > 2 ? String(end - 1) : undefined;
+        },
+      } as unknown as MachineClient;
+      const at = `${turns.map(({ state, details }) => details?.ended ?? state)}, holding ${held}`;
+      const shown = knownReply(machine, "t");
+      assert.ok(shown === undefined || shown === newest, `${shown} is shown. ${at}`);
+      const found = await latestReply(machine, "t");
+      assert.equal("turn" in found ? found.turn : undefined, newest, at);
+    }
+  }
 });
