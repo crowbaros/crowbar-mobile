@@ -204,11 +204,12 @@ final class AttachmentInbox {
         name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
     ).trimmingCharacters(in: .whitespacesAndNewlines)
     let path = line as NSString
-    let known = !path.pathExtension.isEmpty && path.pathExtension.count <= 16
-    var stem = known ? path.deletingPathExtension : line
-    if stem.isEmpty { stem = "File" }
+    // Counted as the host does. One letter can carry any number of marks and still be one Character.
+    let known = (1...16).contains(path.pathExtension.unicodeScalars.count)
     let ending = imageNamed ? ".png" : known ? "." + path.pathExtension : ""
-    while stem.unicodeScalars.count + ending.unicodeScalars.count > 128 { stem.removeLast() }
-    return stem + ending
+    let stem = known ? path.deletingPathExtension : line
+    let room = 128 - ending.unicodeScalars.count
+    let start = String(String.UnicodeScalarView(stem.unicodeScalars.prefix(room)))
+    return (start.isEmpty ? "File" : start) + ending
   }
 }
