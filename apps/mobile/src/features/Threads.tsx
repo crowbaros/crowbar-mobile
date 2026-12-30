@@ -30,6 +30,7 @@ import { seenForOpenThread } from "./content";
 import { InspectorActions, inspectorTitle, InspectorView, useInspected } from "./Inspector";
 import { MissedNotice } from "./MissedNotice";
 import { Prompts } from "./Prompts";
+import { QuoteProvider } from "./quoting";
 import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
 import { RunCapsule } from "./RunCapsule";
 import { useStops } from "./stops";
@@ -338,15 +339,17 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       <StorageNotice />
       <Notice text={visibleSeenError} />
       <MissedNotice thread={id} dismissible />
-      <Transcript
-        key={id}
-        ref={transcript}
-        thread={id}
-        watching={focused && foreground}
-        onTouch={engage}
-        onInspect={setInspected}
-        onReadingBack={setReadingBack}
-      />
+      <QuoteProvider thread={id}>
+        <Transcript
+          key={id}
+          ref={transcript}
+          thread={id}
+          watching={focused && foreground}
+          onTouch={engage}
+          onInspect={setInspected}
+          onReadingBack={setReadingBack}
+        />
+      </QuoteProvider>
       <ComposerDock>
         {!showComposer && <Notice text={error} />}
         <Prompts

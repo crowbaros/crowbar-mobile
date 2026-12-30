@@ -38,7 +38,7 @@ export function TurnView({
   const running = turn.state === "running";
   // While it is being written there is no whole answer to copy.
   const canCopy = !running && Boolean(turn.answer);
-  const quote = useQuote(turn.thread);
+  const quote = useQuote();
   const copyControl = canCopy ? (
     <>
       <CopyTextButton copy={copyAnswer} place="below" />

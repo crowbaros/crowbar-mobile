@@ -110,14 +110,17 @@ const refusals: Record<Extract<Taken, { kind: "refused" }>["why"], (name: string
   unreadable: (name) => `Could not read “${name}”. Try again, or choose another file.`,
 };
 
+/** Says why for the first two. A longer notice would push the draft off a small screen. */
 function refusal(taken: readonly Taken[]): string | undefined {
-  const refused = taken.filter((item) => item.kind === "refused");
-  const [first] = refused;
-  if (!first) return undefined;
-  const others = refused.length - 1;
-  const more = others === 1 ? "1 more was" : `${others} more were`;
-  const message = refusals[first.why](first.name);
-  return others && first.why !== "too_many" ? `${message} ${more} not added.` : message;
+  const reasons = new Set(
+    taken.flatMap((item) => (item.kind === "refused" ? [refusals[item.why](item.name)] : [])),
+  );
+  if (reasons.size === 0) return undefined;
+  const more = reasons.size - 2;
+  return [
+    ...Array.from(reasons).slice(0, 2),
+    ...(more > 0 ? [`${more} more ${more === 1 ? "was" : "were"} not added.`] : []),
+  ].join(" ");
 }
 
 /** The phone could not read its own copy, such as while it is locked. */

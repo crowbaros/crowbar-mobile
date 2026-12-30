@@ -1,3 +1,4 @@
+import { createContext, useContext, type ReactNode } from "react";
 import { Alert } from "react-native";
 import { IconButton } from "../components/ui";
 import { useTheme } from "../design/tokens";
@@ -7,8 +8,21 @@ import { openingWords } from "./content";
 import { useWholeText, type TurnRef } from "./disclosures";
 import type { CopySource } from "./TurnCopy";
 
-/** Puts a passage into the thread's draft. Undefined where a message could not take it. */
-export function useQuote(thread: string) {
+type Quote = (passage: string) => void;
+
+const QuoteContext = createContext<Quote | undefined>(undefined);
+
+/** Puts a passage into the open thread's draft. Undefined where a message could not take it. */
+export const useQuote = () => useContext(QuoteContext);
+
+/** Decides once for the whole thread, not in every row. */
+export function QuoteProvider({
+  thread,
+  children,
+}: {
+  readonly thread: string;
+  readonly children: ReactNode;
+}) {
   const { machine } = useHost();
   const { mode } = useTheme();
   const quotable = useMachineValue(
@@ -18,9 +32,8 @@ export function useQuote(thread: string) {
       scopes.includes("lever:operate") &&
       snapshot.threads.some(({ id, archived }) => id === thread && !archived),
   );
-  if (!quotable) return undefined;
-  return (text: string) => {
-    const result = machine.outbox.quote("thread:" + thread, text);
+  function quote(passage: string) {
+    const result = machine.outbox.quote("thread:" + thread, passage);
     if (result === "added") announcePoliteHint("Quote added");
     if (result === "busy")
       Alert.alert(
@@ -29,7 +42,10 @@ export function useQuote(thread: string) {
         undefined,
         { userInterfaceStyle: mode === "Dark" ? "dark" : "light" },
       );
-  };
+  }
+  return (
+    <QuoteContext.Provider value={quotable ? quote : undefined}>{children}</QuoteContext.Provider>
+  );
 }
 
 /** Quotes a whole answer. A passage of it is quoted from the menu of the selected text. */
@@ -41,7 +57,7 @@ export function QuoteAnswer({
   readonly source: CopySource;
 }) {
   const { mode } = useTheme();
-  const quote = useQuote(turn.thread);
+  const quote = useQuote();
   const readWhole = useWholeText();
   if (!quote) return null;
   const add = quote;

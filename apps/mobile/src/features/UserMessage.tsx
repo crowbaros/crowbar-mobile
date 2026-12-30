@@ -35,7 +35,7 @@ export function UserMessage({
   const { text } = source;
   const [open, setOpen] = useExpanded(turn, row);
   const copy = useTextCopy(turn, source, "message");
-  const quote = useQuote(turn.thread);
+  const quote = useQuote();
   const bubble = (
     <SelectionMenu title={copy.title} onSelect={copy.run} onQuote={quote}>
       <MessageBubble
