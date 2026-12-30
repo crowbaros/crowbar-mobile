@@ -930,14 +930,24 @@ export const scenarios: readonly Scenario[] = [
       const before = snapshotInPreview(driver, "thread", "light");
       const top = topOf(before, reading, "rotate-before");
       const width = widthAround(before, reading, "rotate-before");
-      for (const side of ["landscape-left", "landscape-right"] as const) {
-        turn(side);
-        const back = turn("portrait");
-        const context = `rotate-back-from-${side}`;
-        assertCleanLayout(back, context);
-        const now = widthAround(back, reading, context);
-        if (now !== width) throw new Error(`Expected a width of ${width}, not ${now} (${context})`);
-        assertHeld(top, back, reading, context);
+      try {
+        for (const side of ["landscape-left", "landscape-right"] as const) {
+          turn(side);
+          const back = turn("portrait");
+          const context = `rotate-back-from-${side}`;
+          assertCleanLayout(back, context);
+          const now = widthAround(back, reading, context);
+          if (now !== width)
+            throw new Error(`Expected a width of ${width}, not ${now} (${context})`);
+          assertHeld(top, back, reading, context);
+        }
+      } catch (error) {
+        try {
+          driver.rotate("portrait");
+        } catch (second) {
+          console.warn(`Could not turn back upright: ${String(second)}`);
+        }
+        throw error;
       }
     },
   },

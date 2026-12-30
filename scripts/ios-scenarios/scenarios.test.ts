@@ -390,6 +390,21 @@ test("scenarios refuse follow-up presses when preview marker disappears mid-flow
   assert.equal(pressed, 1);
 });
 
+test("thread-rotate stands the device upright again and keeps its first error", () => {
+  let side = "portrait";
+  const driver = {
+    openScene() {},
+    scroll() {},
+    rotate(to: string) {
+      side = to;
+    },
+    snapshot: () => inertSnapshot("thread", "light", side === "portrait"),
+  } as unknown as ScenarioDriver;
+  const rotate = scenarios.find((s) => s.id === "thread-rotate")!;
+  assert.throws(() => rotate.run(driver), /crowbar-preview:thread:light/);
+  assert.equal(side, "portrait");
+});
+
 test("an alert is closed only while the sample is up behind it", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crowbar-scenarios-"));
   t.after(() => fs.rmSync(dir, { recursive: true }));
