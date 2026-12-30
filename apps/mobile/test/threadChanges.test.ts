@@ -428,4 +428,8 @@ test("a thread is finished only for the turns the person saw, and its record set
   asked[1]!.lose();
   await flush();
   assert.equal(tasks.problems().size, 0);
+
+  const active = tasks.finish(machine.getState().snapshot.threads[0]!);
+  asked[2]!.answer();
+  assert.equal(await active, true, "the answer can come before the record");
 });

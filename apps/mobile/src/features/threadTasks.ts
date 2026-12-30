@@ -55,9 +55,12 @@ export function createThreadTasks(
       try {
         await machine.request({ type: "finish", thread: id, turns: history.turns, finished });
       } catch (error) {
-        if (find(id)?.details?.finished !== finished) say(id, reason(error));
+        if (find(id)?.details?.finished !== finished) {
+          say(id, reason(error));
+          return false;
+        }
       }
-      return find(id)?.details?.finished === finished;
+      return true;
     },
 
     async retitle({ id, title }: Pick<Thread, "id" | "title">) {
