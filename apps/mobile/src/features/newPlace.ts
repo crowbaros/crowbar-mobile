@@ -66,10 +66,13 @@ export function placeInEffect(
       : choice.type === "copy"
         ? ["Saved copy", choice.copy.branch].filter(Boolean).join(" ")
         : startLabel(choice.start, remote);
+  // Send goes on with a copy of a branch that is there, but not with one of a default that has moved.
+  const moves = choice?.type === "new_copy" && choice.start.type === "remote_default";
+  const prepared = copying?.made !== undefined && (!moves || doubts !== undefined);
   const gone =
     choice?.type === "new_copy" &&
     start !== undefined &&
-    own?.copying?.made === undefined &&
+    !prepared &&
     startIsGone(choice.start, start.branches);
 
   function note(): PlaceNote | undefined {

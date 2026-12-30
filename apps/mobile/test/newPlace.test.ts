@@ -38,11 +38,14 @@ test("a message goes only to a place that was chosen for its project and is stil
   assert.equal(placeInEffect("app", saved, known(false, full)).gone, false, "the list is cut");
 });
 
-test("a prepared copy names its branch only while a message in it is in doubt", () => {
+test("a prepared copy counts for a default branch only while a message in it is in doubt", () => {
   const choice: PlaceChoice = { type: "new_copy", start: { type: "remote_default" } };
   const copying = { key: "c".repeat(32), at: 0, from: "origin/main", made: "c3" };
   const row = { project: "app", choice, copying };
   assert.equal(placeInEffect("app", row, undefined).label, "Copy of the default branch");
   const doubts = [{ key: "d".repeat(32), request: "", said: "" }];
   assert.equal(placeInEffect("app", { ...row, doubts }, undefined).label, "Copy of origin/main");
+  // This project has no default branch any more.
+  assert.equal(placeInEffect("app", row, known(false)).gone, true);
+  assert.equal(placeInEffect("app", { ...row, doubts }, known(false)).gone, false);
 });
