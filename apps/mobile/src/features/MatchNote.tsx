@@ -9,6 +9,7 @@ type Passage = NonNullable<MatchTarget["passage"]>;
 
 type OpenMatch = TurnRef & {
   readonly passage?: Passage;
+  readonly row: RefObject<ComponentRef<typeof View> | null>;
   /** Where the note about it is, once that is on screen. */
   readonly note: RefObject<ComponentRef<typeof View> | null>;
 };

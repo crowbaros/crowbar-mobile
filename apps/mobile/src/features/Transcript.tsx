@@ -100,6 +100,7 @@ function TurnRow({
 }) {
   const turn = useTurn(thread, id);
   const measure = useSyncLayout();
+  const match = useContext(MatchContext);
   const state = turn?.state;
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- have the list measure a turn that starts or ends right away, so that it lands together with the change to the dock
@@ -107,7 +108,7 @@ function TurnRow({
 
   if (!turn) return null;
   return (
-    <View style={{ paddingTop: TURN_GAP }}>
+    <View ref={match?.turn === id ? match.row : undefined} style={{ paddingTop: TURN_GAP }}>
       <TurnView
         turn={turn}
         onInspect={onInspect}
@@ -267,6 +268,7 @@ function Turns({
   const revoked = useMachineValue(({ transport }) => transport === "revoked");
   const [passage, setPassage] = useState(match?.passage);
   if (revoked && passage) setPassage(undefined);
+  const matchRow = useRef<ComponentRef<typeof View>>(null);
   const note = useRef<ComponentRef<typeof View>>(null);
   const list = useRef<LegendListRef>(null);
   const scrolls = useRef(0);
@@ -436,15 +438,15 @@ function Turns({
 
   /** From the start of its turn, only to a part that would be out of sight there. */
   function goToMatch() {
-    const scroll: ComponentRef<typeof View> | undefined = list.current?.getNativeScrollRef();
-    note.current?.measureInWindow((_x, top, _width, height) => {
-      scroll?.measureInWindow((_left, listTop) => {
-        const state = measure();
-        if (!state) return;
-        const below = top - listTop - PADDING - TURN_GAP;
-        if (below + height < state.visible / 2) return;
-        void list.current?.scrollToOffset({ offset: state.scroll + below, animated: false });
-      });
+    const row = matchRow.current;
+    if (!row || !match) return;
+    // Within the turn, because UIKit may not have scrolled to it yet.
+    note.current?.measureLayout(row, (_x, top, _width, height) => {
+      const state = measure();
+      const index = state?.ids.indexOf(match.turn) ?? -1;
+      if (!state || index < 0 || top + height < state.visible / 2) return;
+      const offset = state.positionAtIndex(index) + top - TURN_GAP;
+      void list.current?.scrollToOffset({ offset, animated: false });
     });
   }
 
@@ -536,7 +538,7 @@ function Turns({
       >
         <GapsContext.Provider value={{ gaps, live, page, onLoad: loadMissing }}>
           <MatchContext.Provider
-            value={match ? { thread: id, turn: match.turn, passage, note } : null}
+            value={match ? { thread: id, turn: match.turn, passage, row: matchRow, note } : null}
           >
             <LegendList
               ref={list}
