@@ -168,10 +168,14 @@ function isKeyboardKey(node: SnapshotNode, snapshot: Snapshot): boolean {
   if (node.kind === "key" || node.type === "Key") return true;
   const within = [node, ...ancestors(node, snapshot)];
   if (within.some(isKeyboard)) return true;
-  // The bar on top of the keyboard is beside it, in the window that both have to themselves.
-  const ownWindow = within.find((p) => p.kind === "window");
+  // The bar on top of the keyboard is beside it, in what both have to themselves: a window, or in a
+  // raw snapshot an application within the app.
+  const own = within.find(
+    ({ kind, parentIndex }) =>
+      kind === "window" || (kind === "application" && parentIndex !== undefined),
+  );
   return snapshot.nodes.some(
-    (other) => isKeyboard(other) && ownWindow && ancestors(other, snapshot).includes(ownWindow),
+    (other) => isKeyboard(other) && own && ancestors(other, snapshot).includes(own),
   );
 }
 
