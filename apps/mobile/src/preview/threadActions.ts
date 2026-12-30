@@ -126,7 +126,9 @@ export class SampleActions {
     if (item.details) item.details = { ...item.details, finished: false };
   }
 
+  /** A title can be written for longer than its thread lasts. */
   private show(item: Thread, change: Partial<Thread>) {
+    if (!this.desk.data().threads.includes(item)) return;
     Object.assign(item, change);
     this.desk.publish({ type: "threads", threads: [item], removed: [] });
   }
