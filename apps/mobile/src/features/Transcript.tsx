@@ -119,11 +119,14 @@ function TurnRow({
 }
 
 /** `reader` gives the turn that the newest page may not take from under the reader. */
-function useHistory(thread: string, reader: () => string | undefined) {
+function useHistory(
+  thread: string,
+  setPage: (page: HistoryPage) => void,
+  reader: () => string | undefined,
+) {
   const { machine, live } = useHost();
   const readerNow = useEffectEvent(reader);
   const snapshotVersion = useMachineValue((state) => state.snapshotVersion);
-  const [page, setPage] = useState<HistoryPage>({ status: "ready", reads: [] });
   const pagerRef = useRef<ReturnType<typeof historyPager> | null>(null);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- bind thread history pager lifecycle to machine/thread identity
@@ -134,7 +137,7 @@ function useHistory(thread: string, reader: () => string | undefined) {
       pager.cancel();
       if (pagerRef.current === pager) pagerRef.current = null;
     };
-  }, [machine, thread]);
+  }, [machine, thread, setPage]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- trigger history page fetch when connection becomes live or snapshot refreshes
   useLayoutEffect(() => {
@@ -143,7 +146,7 @@ function useHistory(thread: string, reader: () => string | undefined) {
     return () => pager?.cancel();
   }, [live, snapshotVersion, machine, thread]);
 
-  return { page, load: (before?: string) => void pagerRef.current?.load(before, reader()) };
+  return (before?: string) => void pagerRef.current?.load(before, reader());
 }
 
 type TranscriptProps = {
@@ -190,10 +193,18 @@ export function Transcript({
 }: TranscriptProps & { readonly match?: MatchTarget }) {
   const { thread } = props;
   const turnIds = useTurnIds(thread);
-  /** The first turn on screen, or the one to start at. None for a reader who follows the end. */
-  const place = useRef(match?.turn);
-  const history = useHistory(thread, () => place.current);
-  const { at, reading, problem, retry, giveUp } = useLanding(thread, match, turnIds);
+  const { live } = useHost();
+  const [page, setPage] = useState<HistoryPage>({ status: "loading", reads: [] });
+  const starting = live && page.status === "loading" && page.before === undefined;
+  const { at, next, reading, problem, retry, giveUp } = useLanding(
+    thread,
+    match,
+    turnIds,
+    starting,
+  );
+  /** The first turn on screen, or the one the list starts at. None for a reader who follows the end. */
+  const place = useRef<string | undefined>(undefined);
+  const load = useHistory(thread, setPage, () => next ?? place.current);
 
   if (reading)
     return (
@@ -210,7 +221,8 @@ export function Transcript({
         {...props}
         match={at}
         turnIds={turnIds}
-        history={history}
+        page={page}
+        load={load}
         onPlace={(turn) => {
           place.current = turn;
         }}
@@ -229,14 +241,16 @@ function Turns({
   onReadingBack,
   match,
   turnIds,
-  history: { page, load },
+  page,
+  load,
   onPlace,
   onScrolled,
 }: TranscriptProps & {
   /** Where to start. */
   readonly match?: MatchTarget;
   readonly turnIds: readonly string[];
-  readonly history: ReturnType<typeof useHistory>;
+  readonly page: HistoryPage;
+  readonly load: ReturnType<typeof useHistory>;
   readonly onPlace: (turn: string | undefined) => void;
   readonly onScrolled: () => void;
 }) {
@@ -458,9 +472,11 @@ function Turns({
   }));
 
   const positionChanged = useEffectEvent(showPosition);
+  const mounted = useEffectEvent(() => onPlace(match?.turn));
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- follow the list's own scroll position, which also changes as text streams in
   useLayoutEffect(() => {
+    mounted();
     const state = list.current?.getState();
     const stops = [
       state?.listen("isFollowingEnd", positionChanged),
