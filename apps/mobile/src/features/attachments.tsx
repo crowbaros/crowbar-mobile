@@ -74,7 +74,7 @@ export function useAttachments(
   const held = useSyncExternalStore(commands.subscribe, () => outbox.heldBack(key, place));
 
   const status = outgoing?.status;
-  const locked = status === "adding" || status === "uploading" || status === "sending";
+  const locked = status !== undefined && status !== "problem";
   const unsupported = staged.length > 0 && !supported;
   const problem = outgoing?.status === "problem" ? outgoing.message : undefined;
   // What ended an upload says it already.
@@ -173,12 +173,15 @@ export function useAttachments(
     unsaved,
     sending: status === "sending",
     uploading: status === "uploading",
+    copying: status === "copying",
     cancels:
       status === "adding"
         ? ("adding" as const)
         : status === "uploading"
           ? ("sending" as const)
-          : null,
+          : status === "copying"
+            ? ("copy" as const)
+            : null,
     cancel: () => outbox.cancel(key),
     hint,
     /** The host may have what this draft says. It stays beside any other problem. */

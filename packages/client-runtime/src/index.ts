@@ -18,6 +18,8 @@ export {
   type ProjectsState,
   type ProjectStanding,
 } from "./projectChanges.ts";
+export { copyRefuses, readPlace, sameChoice, type NewPlace, type PlaceChoice } from "./newPlace.ts";
+export { ProjectPlaces, type CopiesState, type StartState } from "./places.ts";
 export { MessageSearch, type SearchState } from "./search.ts";
 export { Retries } from "./retries.ts";
 export { canStop, Stops, type StopFailure, type StopSurprise, type StopTarget } from "./stops.ts";
@@ -29,6 +31,7 @@ export {
   MOST_IMAGES,
   type AttachmentFiles,
   type AttachmentSource,
+  type PlaceWork,
   type Room,
   type Staged,
   type Taken,

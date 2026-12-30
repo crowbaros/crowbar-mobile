@@ -60,13 +60,20 @@ This describes where Wave 1 ends up, not what is built today.
 ### New thread flow
 
 - Tapping **New thread** opens directly into a **draft thread view** with the same docked composer and Model · Effort sheet, plus a native **Project** picker (no form screen of stacked accordion pickers).
+- **Where the thread works** is a second pill beside the project: the project folder, or a new or saved copy. Lever's copies are not git worktrees, so the app never uses that word, nor "local". On a host without `projects` there is no pill.
+- **A new copy is made on Send, not when it is chosen**, unlike on the desktop. The desktop shows what was left out before the message goes, which the host doesn't send, and the phone can't remove a copy that nobody used. Until the copy is there nothing was sent, and it can be cancelled.
+- **One draft row (`new:place`) holds three things that end at different times:** the choice, the copy being prepared, and the messages in doubt that went into it.
+  - The copy's key belongs to one message. It ends when the draft is emptied, the choice is tapped again, the default branch has moved, or after ten minutes, or else the next thread would start from old work. That is decided once, as a Send begins.
+  - While something is in doubt the copy stays, because one copy takes only one thread. A doubt ends only by an answer to its own key, by the person's edit or choice, or with the draft. A refusal is such an answer only if Lever gives it after looking the key up: the host refuses some requests by itself, and Lever checks the copy first.
+  - The host can stop offering an effort or a model for a moment, and then the same tap asks for something else. So the app promises that Lever starts a message only once only when the whole request is the one in doubt, and nothing else is.
+- A first message in a copy takes no files, at most 16 KB and no direction marks. The app says so before it asks for a copy.
 - Sending transitions seamlessly in place to the live `Thread` view, clearing the `new` draft only after host confirmation.
 
 ### Thread management
 
 - Secondary thread actions live in one native header **`...` `UIMenu`** at every width, and in the long-press menu of the thread's row, in the desktop's order and groups. What can't be done now stays in its place, dimmed. A read-only session or a host without `history` has no such items.
 - **Delete asks first, goes out once and is never repeated by the app.** Only the thread's absence from the list says that it is gone (`packages/client-runtime/src/deletions.ts`), and every device then leaves the open thread: to the list on Compact, to its neighbor on wider widths. While Lever waits for windows on the desktop, the phone knows only that (`closing`), not which windows, nor whether an archive or a delete waits. There is no Undo, and an Undo of an archive made just before goes away, because it would call the delete off.
-- **Fork, Branch from here and Edit in fork** are the one mutation that may be sent again, because the same `key` gives the same fork (`packages/client-runtime/src/forks.ts`). The text of **Edit in fork** reaches the fork's draft only once the list has the fork, because the drafts of unlisted threads are deleted. A thread's first message has nothing before it to fork, so editing it starts a new thread in the same project. A cut message is read whole first, and a part of it is never used.
+- **Fork, Branch from here and Edit in fork** may be sent again by the app, because the same `key` gives the same fork (`packages/client-runtime/src/forks.ts`). The text of **Edit in fork** reaches the fork's draft only once the list has the fork, because the drafts of unlisted threads are deleted. A thread's first message has nothing before it to fork, so editing it starts a new thread in the same project. A cut message is read whole first, and a part of it is never used.
 - `fork_of` names a turn, but neither the message in it nor whether it was left out. So the app says **From turn 2**, never "from reply" or "edited from".
 - **Mark finished** sends the turn count of the menu that was opened, not the newest, so Lever can refuse it if something came in meanwhile.
 
@@ -96,10 +103,11 @@ The gaps people reach for most:
 7. **Naming a delegate or a file with `@`:** The host lists delegates (`delegate_targets`), but `send` has no field for one, and no request lists files. So `@` stays ordinary text in the composer.
 8. **Cloning a repository as a project, and project settings:** Neither has a request. **Add project** says to clone on the desktop.
 9. **Retrying later or elsewhere:** The host's `retry` always sends now and in the same harness. The desktop's **Continue at** a reset time and **Continue in** another harness have no field, and neither does signing in, so the card says where to do that.
+10. **Copies of a project:** The host says neither what a copy left out nor how far it is, can't remove one, and takes no files with the first message in one. A thread's record doesn't say which copy it works in, so nothing can show it once the thread is open.
 
 ### What the pinned host offers and the app doesn't read yet
 
 These need no work in `crowbaros`. The app negotiates both features and has their schemas. The Wave 2 trackers hold the order.
 
 - **`delegation`:** Tasks given to other threads, and waits.
-- **`projects`:** The copies, actions and notes of a project, adding a second folder to one (`open_project` with a `project`), and making a thread's work a project (`make_project`).
+- **`projects`:** The actions and notes of a project, copies older than the newest 16, adding a second folder to one (`open_project` with a `project`), and making a thread's work a project (`make_project`).

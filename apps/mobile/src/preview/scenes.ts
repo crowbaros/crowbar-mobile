@@ -52,6 +52,8 @@ export const scenes = [
   "read-only",
   "empty",
   "new",
+  "new-place",
+  "place",
   "settings",
   "pair",
   "catalog",
@@ -95,7 +97,10 @@ export function previewRoutes(scene: Scene): Route[] {
     case "add-project":
       return [list, { name: "AddProject" }];
     case "new":
+    case "new-place":
       return [list, { name: "New" }];
+    case "place":
+      return [list, { name: "New" }, { name: "Place" }];
     case "model":
       return [list, thread("thread"), { name: "Model", params: { thread: "thread" } }];
     case "activity":

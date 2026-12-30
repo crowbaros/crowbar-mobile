@@ -41,12 +41,14 @@ import { afterMove, chooseAccess, harnessDetails, harnesses, workCodex } from ".
 import { sampleImages } from "./images";
 import { markdownSample, streamedMarkdown } from "./markdown";
 import { longThread } from "./longThread";
+import { SamplePlaces } from "./places";
 import { runAnswers, runThreads } from "./runs";
 import { manyProjects, SampleProjects } from "./projects";
 import type { Scene } from "./scenes";
 import { searchSamples } from "./search";
 import { actionThreads, SampleActions } from "./threadActions";
 
+const newDraft = "Draw a map of the stations that stay open in winter.";
 const machineId = "a".repeat(32);
 const pageSize = 3;
 /** The host's own, for the one thread that is long enough. */
@@ -168,6 +170,14 @@ export function sampleClient(cache: Cache, scene: Scene, held = false) {
     cache.save(machineId, host.cursor(), host.snapshot(), [], features);
     if (scene === "attachments") draftAttachments(cache, machineId);
     if (scene === "composer" || scene === "offline") cache.draft(machineId, "thread:thread", draft);
+    if (scene === "new-place" || scene === "place") {
+      cache.draft(machineId, "new", newDraft);
+      cache.draft(
+        machineId,
+        "new:choices",
+        JSON.stringify({ project: "app", mode: "workspace-write" }),
+      );
+    }
     if (scene === "commands") cache.draft(machineId, "thread:commands", "/");
     if (scene === "offline") {
       const machine = client.machine(machineId);
@@ -201,6 +211,7 @@ class SampleHost {
   private stopsAsked = new Set<string>();
   private lostDiff = false;
   private uploads: SampleUploads;
+  private places = new SamplePlaces();
   private actions = new SampleActions({
     data: () => this.data,
     publish: (event) => this.publish(event),
@@ -647,7 +658,7 @@ class SampleHost {
           threads: this.data.threads.filter((t) => t.archived === request.archived),
         };
       case "send":
-        return this.send(request);
+        return this.places.send(request, () => this.send(request));
       case "commands":
         return this.commands(request);
       case "search":
@@ -665,6 +676,11 @@ class SampleHost {
       case "open_project":
       case "create_project":
         return this.projects.reply(request, cursor);
+      case "project_start":
+      case "project_copies":
+      case "prepare_copy":
+      case "cancel_copy":
+        return this.places.reply(request, cursor);
     }
     if (!("thread" in request)) throw new Error("Unknown sample request");
     const item = this.data.threads.find((t) => t.id === request.thread);

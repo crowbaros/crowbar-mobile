@@ -39,6 +39,10 @@ const VALID_THEMES = new Set(["light", "dark"]);
 const SHEETS: Record<string, Sheet> = {
   settings: { title: "Settings", shows: "Sample desktop, https://desktop.example.org" },
   model: { title: "Model and access", shows: "Codex, in use" },
+  place: {
+    title: "Where to work",
+    shows: "Last commit, main, without edits that are not committed",
+  },
   activity: { title: "Activity", shows: "Queued messages" },
   "add-project": { title: "Add project", shows: "Open this folder" },
 };

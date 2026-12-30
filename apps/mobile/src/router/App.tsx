@@ -41,6 +41,7 @@ import { AddProjectSheet } from "../features/AddProjectSheet";
 import { useStartThread } from "../features/useStartThread";
 import { ActivitySheet } from "../features/ActivitySheet";
 import { ModelSheet } from "../features/ModelSheet";
+import { PlaceSheet } from "../features/PlaceSheet";
 import { DisclosureProvider } from "../features/disclosures";
 import {
   forkOpenerFromRoot,
@@ -418,6 +419,22 @@ export function Workspace({
                         layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
                         options={({ navigation: sheet }) => ({
                           ...sheetRoute({ title: "Model and access", detents: [0.7, 1] }),
+                          headerRight: () => (
+                            <IconButton
+                              icon="checkmark"
+                              accessibilityLabel="Done"
+                              inSheet
+                              onPress={() => sheet.goBack()}
+                            />
+                          ),
+                        })}
+                      />
+                      <Stack.Screen
+                        name="Place"
+                        component={PlaceSheet}
+                        layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
+                        options={({ navigation: sheet }) => ({
+                          ...sheetRoute({ title: "Where to work", detents: [0.7, 1] }),
                           headerRight: () => (
                             <IconButton
                               icon="checkmark"

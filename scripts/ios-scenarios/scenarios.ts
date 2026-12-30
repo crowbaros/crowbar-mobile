@@ -1602,6 +1602,89 @@ export const scenarios: readonly Scenario[] = [
     },
   },
   {
+    id: "new-thread-copy",
+    summary:
+      "Start a thread in a copy of a branch, whose first answer is lost, and find its one thread",
+    run(driver) {
+      const scene = "new-place";
+      const text = "Draw a map of the stations that stay open in winter.";
+      const initial = openAndVerifyPreview(driver, scene, "light", "Use a copy");
+      assertCleanLayout(initial, "place-initial");
+      driver.press(findRef(initial, /^Message$/, isEditableNode));
+      driver.waitForText("space", 10_000);
+      const typing = snapshotInPreview(driver, scene, "light");
+      driver.press(findRef(typing, /^Where to work, Project folder$/));
+      driver.waitForText("All branches and saved copies…", 10_000);
+      const menu = driver.snapshot();
+      for (const row of [
+        /^Work in the folder itself/,
+        /^Current work/,
+        /^Last commit/,
+        /^origin\/main/,
+      ])
+        assertTextPresent(menu, row, "place-menu");
+      driver.press(findRef(menu, /^All branches and saved copies…$/));
+      driver.waitForText("Branch drawings", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Branch drawings/, (node) => node.kind !== "text"));
+      driver.waitForText("Where to work, Copy of drawings", 10_000);
+      const chosen = snapshotInPreview(driver, scene, "light");
+      assertCleanLayout(chosen, "place-chosen");
+      assertEditableValue(chosen, /^Message, copy of drawings$/, /^Draw a map/, "place-chosen");
+
+      driver.press(findRef(chosen, /^Send$/), { settle: false });
+      driver.waitForText("Copying Wayfinder…", 10_000);
+      driver.waitForText("Could not confirm the new thread. Send again to check.", 20_000);
+      const lost = snapshotInPreview(driver, scene, "light");
+      assertEditableValue(lost, /^Message, copy of drawings$/, /^Draw a map/, "place-lost");
+      assertCleanLayout(lost, "place-lost");
+
+      driver.press(findRef(lost, /^Send$/));
+      driver.waitForText("This reply stays in the preview", 15_000);
+      const list = returnToThreads(driver, scene, "light");
+      const rows = list.nodes.filter(
+        (node) => node.kind === "button" && (node.label ?? "").startsWith(text.slice(0, 48)),
+      );
+      if (rows.length !== 1) throw new Error(`Expected one new thread, found ${rows.length}`);
+
+      driver.press(findRef(list, /^New thread$/, (node) => node.kind === "button"));
+      driver.waitForText("Start a thread", 10_000);
+      const next = snapshotInPreview(driver, scene, "light");
+      assertTextAbsent(next, /^Where to work/, "after the thread has started");
+    },
+  },
+  {
+    id: "new-thread-copy-cancel",
+    summary: "Take a copy back while it is made, and send the kept message",
+    run(driver) {
+      const scene = "new-place";
+      const initial = openAndVerifyPreview(driver, scene, "dark", "Use a copy");
+      driver.press(findRef(initial, /^Where to work, Project folder$/));
+      driver.waitForText("All branches and saved copies…", 10_000);
+      driver.press(findRef(driver.snapshot(), /^Current work/, (node) => node.kind !== "text"));
+      driver.waitForText("Where to work, Copy of current work", 10_000);
+      const chosen = snapshotInPreview(driver, scene, "dark");
+      assertTextPresent(chosen, /^Setup doesn’t run in a new copy: Install\./, "place-chosen");
+
+      driver.press(findRef(chosen, /^Send$/), { settle: false });
+      driver.waitForSelector('label="Cancel copy"', 10_000);
+      driver.press(findRef(driver.snapshot(), /^Cancel copy$/), { settle: false });
+      driver.waitForText("You cancelled the copy. Nothing was sent.", 10_000);
+      const kept = snapshotInPreview(driver, scene, "dark");
+      assertEditableValue(
+        kept,
+        /^Message, copy of current work$/,
+        /^Draw a map/,
+        "place-cancelled",
+      );
+      assertTextPresent(kept, /^Where to work, Copy of current work$/, "place-cancelled");
+      assertCleanLayout(kept, "place-cancelled");
+
+      driver.press(findRef(kept, /^Send$/));
+      driver.waitForText("This reply stays in the preview", 25_000);
+      assertTextAbsent(driver.snapshot(), /^Where to work/, "after sending");
+    },
+  },
+  {
     id: "quote-into-message",
     summary: "Quote an answer, comment on it, and send both as one message",
     run(driver) {

@@ -67,11 +67,10 @@ export function useAccessProblem() {
 /** An upload can take minutes. A message without one is gone before this could be read. */
 function useUploadProblem(draft: string) {
   const { outbox } = useAccess().machine;
-  const uploading = useSyncExternalStore(
-    outbox.subscribe,
-    () => outbox.get(draft)?.status === "uploading",
-  );
-  return uploading
+  const status = useSyncExternalStore(outbox.subscribe, () => outbox.get(draft)?.status);
+  if (status === "copying")
+    return "Lever is still making the copy for your message. You can change this once it has gone out, or if you cancel the copy.";
+  return status === "uploading"
     ? "Your message’s files are still uploading. You can change this once it has gone out, or if you cancel sending."
     : undefined;
 }

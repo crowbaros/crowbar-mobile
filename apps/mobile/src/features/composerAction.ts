@@ -20,12 +20,12 @@ type Moment = {
 /** Stops what the person can still take back. Twice does no harm, so it never waits for the moment. */
 export const CANCEL = "cancel";
 
-/** What a tap ends: taking in files that were picked, or sending while its files go up. */
-export type Cancels = "adding" | "sending" | null;
+/** What a tap ends: taking in files that were picked, or sending while its files go up or its copy is made. */
+export type Cancels = "adding" | "sending" | "copy" | null;
 
-const cancelTitle = (cancels: "adding" | "sending") => `Cancel ${cancels}`;
+const cancelTitle = (cancels: NonNullable<Cancels>) => `Cancel ${cancels}`;
 
-export function cancelAction(cancels: "adding" | "sending"): ComposerActionState {
+export function cancelAction(cancels: NonNullable<Cancels>): ComposerActionState {
   return {
     id: CANCEL,
     icon: "xmark",

@@ -9,6 +9,8 @@ export type Routes = {
   New: undefined;
   /** Model, effort and access of a thread, or of the next new one. */
   Model: { thread: string | null };
+  /** Where the next new thread works. */
+  Place: undefined;
   /** Queued messages and background commands of a thread. */
   Activity: { thread: string };
   /** The folders of the person's home, to open one as a project or create one. */
