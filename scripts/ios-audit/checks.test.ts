@@ -334,6 +334,35 @@ test("in a native table, only a line of a diff may be smaller than what can be p
     );
 });
 
+test("the text that XCTest repeats inside a text view is measured with it, but a small one or a link still counts", () => {
+  const view = (index: number, parentIndex: number, y: number, height: number, kind: string) => ({
+    index,
+    parentIndex,
+    kind,
+    hittable: true,
+    label: `${kind} ${index}`,
+    rect: { x: 16, y, width: 200, height },
+  });
+  const checks = evaluateLayout(
+    baseSnapshot([
+      {
+        index: 0,
+        kind: "application",
+        label: "Crowbar Dev",
+        rect: { x: 0, y: 0, width: 393, height: 852 },
+      },
+      view(1, 0, 100, 44, "text-view"),
+      view(2, 1, 110, 24, "text-view"),
+      view(3, 1, 110, 24, "link"),
+      view(4, 0, 200, 24, "text-view"),
+      view(5, 4, 200, 24, "text-view"),
+    ]),
+    BUNDLE,
+  );
+  const small = checks.find((c) => c.name === "interactive targets meet 44pt minimum");
+  assert.deepEqual(small?.keys, ["small-target:link 3", "small-target:text-view 4"]);
+});
+
 test("diffCaptures compares stable keys with occurrence counts without coordinate churn", () => {
   const before: AuditCapture = {
     screen: "composer-dark",

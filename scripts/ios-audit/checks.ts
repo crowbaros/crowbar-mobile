@@ -183,10 +183,21 @@ function isKeyboardKey(node: SnapshotNode, snapshot: Snapshot): boolean {
   );
 }
 
+const isTextView = ({ kind, type }: SnapshotNode) => kind === "text-view" || type === "TextView";
+
+/**
+ * XCTest reads the unfolded iPhone Duo, and lists the text in a text view as another text view,
+ * without the padding around it. The one around it is what takes the press, and it is measured.
+ */
+function repeatsTextView(node: SnapshotNode, snapshot: Snapshot): boolean {
+  return isTextView(node) && ancestors(node, snapshot).some(isTextView);
+}
+
 function isInteractiveCandidate(node: SnapshotNode, snapshot: Snapshot): boolean {
   const kind = node.kind ?? node.type ?? "";
   if (!node.rect || area(node.rect) <= 0) return false;
   if (isKeyboardKey(node, snapshot) || !appOwned(node, snapshot)) return false;
+  if (repeatsTextView(node, snapshot)) return false;
   if (node.editable === true || kind === "text-field") return true;
   if (kind === "cell" && node.identifier === DIFF_LINE) return false;
   return !NOT_CONTROLS.has(kind);
