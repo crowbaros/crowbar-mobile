@@ -12,7 +12,7 @@ import {
   styles,
 } from "../components/ui";
 import { spacing, useTheme } from "../design/tokens";
-import { promptForText } from "../layout/platform";
+import { promptForText, useAnnounced } from "../layout/platform";
 import { useHost } from "../layout/session";
 import { useWorkspaceLayout } from "../layout/workspace";
 import type { Screen } from "../router/routes";
@@ -42,6 +42,7 @@ export function AddProjectSheet({ navigation }: Screen<"AddProject">) {
   const { mode } = useTheme();
   const { path, folders, status } = view;
   const shown = path ? `~/${path}` : "~";
+  useAnnounced(view.problem);
   const busy = adding?.status === "adding";
   const settled = status === "ready" && ready && !busy;
 
@@ -84,7 +85,8 @@ export function AddProjectSheet({ navigation }: Screen<"AddProject">) {
   }
 
   return (
-    <Page>
+    // From its top for each folder, and for a refusal, which would be out of sight from further down.
+    <Page key={JSON.stringify([path, view.problem])}>
       {problem ? <Notice tone="info" text={problem} /> : null}
       {adding?.status === "failed" ? (
         <Notice

@@ -60,7 +60,7 @@ export function ProjectHeading({
           </View>
         )}
       </View>
-      {trailing}
+      <View style={headingStyles.trailing}>{trailing}</View>
     </View>
   );
 }
@@ -75,6 +75,7 @@ const headingStyles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   menu: { flexShrink: 1 },
+  trailing: { flexShrink: 0 },
   label: {
     minHeight: 44,
     flexDirection: "row",

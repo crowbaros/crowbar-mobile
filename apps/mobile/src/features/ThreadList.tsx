@@ -50,6 +50,7 @@ import {
   useProjectActions,
   useProjects,
 } from "./projectActions";
+import { projectChoiceOf } from "./projectMenu";
 import { ProjectNotice, ProjectToast } from "./ProjectNotice";
 import { ProjectPill } from "./ProjectPill";
 import { ProjectSectionHeader } from "./ProjectSectionHeader";
@@ -358,7 +359,7 @@ export function ThreadListContent({
 
   /** Both offers stand in the same place, and the newer one counts. */
   function selectProject(project: Project, item: string) {
-    changeUndo(null);
+    if (projectChoiceOf(item).action !== "focus") changeUndo(null);
     projectActions.select(project, item);
   }
 
