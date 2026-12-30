@@ -1267,7 +1267,7 @@ export const scenarios: readonly Scenario[] = [
         driver.press(button(/^Copy diff$/));
         const copied = driver.clipboard();
         if (!copied.includes("@@ -1,6 +0,0 @@") || !copied.includes("-module.exports = { pad };"))
-          throw new Error(`Expected the whole diff on the clipboard, got "${copied}"`);
+          throw new Error("Expected the whole diff on the clipboard, from start to end");
 
         driver.press(button(/^Close inspector$/));
         driver.waitForAbsent('label="Close inspector"', 10_000);
