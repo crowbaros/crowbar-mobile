@@ -16,6 +16,7 @@ import {
 import { Inspector, useWorkspaceLayout } from "../layout/workspace";
 import {
   leaveThread,
+  openActivity,
   openModelSheet,
   openNewThread,
   openSettings,
@@ -316,6 +317,11 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     );
   }
 
+  function showActivity() {
+    engage();
+    closeInspectorAndRun(() => openActivity(navigation, id));
+  }
+
   const asked = Boolean(thread && (thread.pending.length || thread.desktop_waiting.length));
   const showComposer = Boolean(thread && operate && !thread.archived && transport !== "revoked");
 
@@ -352,6 +358,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
               latest={latest}
               action={action}
               onStop={showComposer ? stop : undefined}
+              onActivity={showActivity}
               onLatest={readingBack ? () => transcript.current?.goToEnd() : undefined}
               belowPrompt={asked}
             />

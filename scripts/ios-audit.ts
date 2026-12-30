@@ -38,6 +38,7 @@ const VALID_THEMES = new Set(["light", "dark"]);
 const SHEETS: Record<string, Sheet> = {
   settings: { title: "Settings", control: "Sample desktop, https://desktop.example.org" },
   model: { title: "Model and access", control: "Codex, in use" },
+  activity: { title: "Activity", control: "Stop command, Serving the guide on port 8000" },
 };
 /** What a link can't do. The scene has to be up before these and still be up after them. */
 const STEPS: Record<string, { readonly press: readonly RegExp[]; readonly until: string }> = {

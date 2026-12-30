@@ -208,13 +208,38 @@ function RunCapsules({ since }: { readonly since: number }) {
           <View />
         </View>
       </View>
-      <Copy kind="note">Unknown start, queued, sending Stop, busy, not connected</Copy>
+      <Copy kind="note">
+        Unknown start, queued, sending Stop, busy, after the turn, not connected
+      </Copy>
       <FloatingCapsule status={{ ...working, stop }} />
-      <FloatingCapsule status={{ ...working, since, waiting: 2, stop }} onLatest={() => {}} />
+      <FloatingCapsule
+        status={{
+          ...working,
+          since,
+          activity: { waiting: 2, running: 1, onPress: () => {} },
+          stop,
+        }}
+        onLatest={() => {}}
+      />
       <FloatingCapsule
         status={{ ...working, since, stop: { ...stop, disabled: true, loading: true } }}
       />
       <FloatingCapsule status={{ ...working, since, stop: { ...stop, disabled: true } }} />
+      <FloatingCapsule
+        status={{
+          label: "In the background",
+          live: true,
+          activity: { waiting: 0, running: 1, onPress: () => {} },
+          stop: { ...stop, accessibilityLabel: "Stop all work" },
+        }}
+      />
+      <FloatingCapsule
+        status={{
+          label: "Waiting to send",
+          live: false,
+          activity: { waiting: 2, running: 0, onPress: () => {} },
+        }}
+      />
       <FloatingCapsule status={{ label: "Last seen working", live: false }} />
     </View>
   );
@@ -581,6 +606,20 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   alert="1 failed"
                   icon="list.bullet"
                   status="running"
+                  onPress={() => {}}
+                />
+                <DisclosureRow
+                  title="Serving the guide"
+                  summary="GET /guide 200"
+                  status="running"
+                  stop={{ label: "Stop command, Serving", stopping: false, onPress: () => {} }}
+                  onPress={() => {}}
+                />
+                <DisclosureRow
+                  title="Watching for broken links"
+                  summary="Stopping…"
+                  status="running"
+                  stop={{ label: "Stop command, Watching", stopping: true, onPress: () => {} }}
                   onPress={() => {}}
                 />
                 <DisclosureRow

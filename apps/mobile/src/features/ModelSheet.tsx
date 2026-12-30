@@ -51,7 +51,7 @@ export function ModelSheet({ route }: Screen<"Model">) {
 }
 
 /** Why this device can change nothing now, or undefined while it can. */
-function useAccessProblem() {
+export function useAccessProblem() {
   const { live, operate, transport } = useAccess();
   if (transport === "revoked")
     return "Your machine did not accept this device. Pair again in Settings if access was revoked.";

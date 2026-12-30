@@ -64,6 +64,7 @@ export function DisclosureRow({
   disabled = false,
   onPress,
   onInspect,
+  stop,
   children,
 }: {
   readonly title: string;
@@ -81,6 +82,12 @@ export function DisclosureRow({
   readonly onPress: () => void;
   /** Offered beside the title while the row is open. */
   readonly onInspect?: () => void;
+  /** For work that can be stopped by itself. */
+  readonly stop?: {
+    readonly label: string;
+    readonly stopping: boolean;
+    readonly onPress: () => void;
+  };
   readonly children?: ReactNode;
 }) {
   const theme = useTheme();
@@ -89,6 +96,7 @@ export function DisclosureRow({
   const [focused, setFocused] = useState(false);
   const large = fontScale >= 1.3;
   const firstLine = { height: 20 * fontScale, justifyContent: "center" } as const;
+  const besideFirstLine = { marginTop: Math.max(0, (firstLine.height - 20) / 2) };
   const alertColor =
     status === "warn"
       ? theme.status.warn
@@ -180,12 +188,23 @@ export function DisclosureRow({
           )}
         </Pressable>
         {expanded && onInspect ? (
-          <View style={{ marginTop: Math.max(0, (firstLine.height - 20) / 2) }}>
+          <View style={besideFirstLine}>
             <IconButton
               icon="arrow.up.left.and.arrow.down.right"
               accessibilityLabel="Open in inspector"
               variant="quiet"
               onPress={onInspect}
+            />
+          </View>
+        ) : null}
+        {stop ? (
+          <View style={besideFirstLine}>
+            <IconButton
+              icon="stop.fill"
+              accessibilityLabel={stop.label}
+              variant="quiet"
+              loading={stop.stopping}
+              onPress={stop.onPress}
             />
           </View>
         ) : null}

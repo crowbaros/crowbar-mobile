@@ -8,7 +8,9 @@ import {
   type TextSource,
   type Thread,
   type Turn,
+  type Work,
 } from "@crowbar/contracts";
+import { canStop } from "@crowbar/client-runtime";
 import { plainLine } from "./plainLine";
 
 export const NULL_MENU_ID = "none";
@@ -203,6 +205,8 @@ export type Step = {
   readonly source: TextSource;
   readonly state: State | null;
   readonly preview: string;
+  /** It runs beside the turn and can be stopped by itself. */
+  readonly background: boolean;
 };
 
 type SubagentRow = Extract<Row, { type: "subagent" }>;
@@ -219,12 +223,10 @@ export type ActivityPart = {
 
 export type TurnPart = string | Extract<Row, { type: "steer" }> | ActivityPart;
 
-function workStep(
-  work: { id: string; title: string; state: State; preview: string },
-  source: TextSource,
-): Step {
+function workStep(work: Work, source: TextSource): Step {
   const { title, state, preview } = work;
-  return { key: sourceKey(source), kind: "work", title, source, state, preview };
+  const background = canStop(work);
+  return { key: sourceKey(source), kind: "work", title, source, state, preview, background };
 }
 
 function rowStep(row: Extract<Row, { type: "work" | "thought" }>): Step {
@@ -237,6 +239,7 @@ function rowStep(row: Extract<Row, { type: "work" | "thought" }>): Step {
     source,
     state: null,
     preview: row.preview,
+    background: false,
   };
 }
 

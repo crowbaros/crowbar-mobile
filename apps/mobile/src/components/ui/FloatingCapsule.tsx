@@ -32,15 +32,24 @@ interface CapsuleStatus {
   readonly live: boolean;
   /** When it began, if that is known. */
   readonly since?: number;
-  /** Messages that go out after this. */
-  readonly waiting?: number;
+  readonly activity?: CapsuleActivity;
   readonly stop?: {
     /** What it stops. A press that began on one never stops the next. */
     readonly id: string;
     readonly onPress: () => void;
     readonly disabled: boolean;
     readonly loading: boolean;
+    readonly accessibilityLabel?: string;
   };
+}
+
+interface CapsuleActivity {
+  /** Messages that go out after this. */
+  readonly waiting: number;
+  /** Commands that run beside the turn. */
+  readonly running: number;
+  /** Shows them. Without it the counts are only text. */
+  readonly onPress?: () => void;
 }
 
 /**
@@ -100,7 +109,7 @@ export function FloatingCapsule({
         {capsule ? (
           <Piece
             present={status !== undefined}
-            interactive={capsule.stop !== undefined}
+            interactive={capsule.stop !== undefined || capsule.activity?.onPress !== undefined}
             x={both && !merged ? -ASIDE : 0}
             onGone={() => {
               setCapsule(undefined);
@@ -214,20 +223,57 @@ function LatestButton({ onPress }: { readonly onPress?: () => void }) {
   );
 }
 
+const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+function Counts({ waiting, running, onPress }: CapsuleActivity) {
+  const theme = useTheme();
+  const text = [capsuleStyles.text, capsuleStyles.count, { color: theme.text.primary }];
+  const label = [
+    waiting > 0 && `${counted(waiting, "message")} queued`,
+    running > 0 && counted(running, "background command"),
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const count = (icon: string, value: number) =>
+    value > 0 ? (
+      <View style={capsuleStyles.counted}>
+        <SFSymbol name={icon} size={13} weight="semibold" tone="primary" />
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={text}>
+          {value}
+        </Text>
+      </View>
+    ) : null;
+  return (
+    <Pressable
+      accessible
+      accessibilityRole={onPress ? "button" : "text"}
+      accessibilityLabel={label}
+      accessibilityHint={onPress && "Opens queued messages and background commands"}
+      disabled={!onPress}
+      onPress={onPress}
+      style={({ pressed }) => [capsuleStyles.counts, pressed && capsuleStyles.pressed]}
+    >
+      {count("text.bubble", waiting)}
+      {count("terminal", running)}
+    </Pressable>
+  );
+}
+
 function Status({
   label,
   live,
   since,
-  waiting = 0,
+  activity,
   stop,
   leaving,
 }: CapsuleStatus & { readonly leaving: boolean }) {
   const theme = useTheme();
   const text = [capsuleStyles.text, { color: theme.text.primary }];
   const divider = <View style={[capsuleStyles.divider, { backgroundColor: theme.glass.edge }]} />;
+  const counts = activity && activity.waiting + activity.running > 0 ? activity : undefined;
   return (
     <View style={capsuleStyles.content}>
-      <View accessible style={[capsuleStyles.status, stop && capsuleStyles.beforeStop]}>
+      <View accessible style={[capsuleStyles.status, (counts || stop) && capsuleStyles.beforeMore]}>
         <View style={capsuleStyles.lead}>
           <View style={capsuleStyles.name}>
             <StatusDot tone={live ? "working" : "muted"} size={7} />
@@ -249,29 +295,20 @@ function Status({
           ) : null}
           <View style={capsuleStyles.slack} />
         </View>
-        {waiting > 0 ? (
-          <>
-            {divider}
-            <View style={capsuleStyles.waiting}>
-              <SFSymbol name="text.bubble" size={13} weight="semibold" tone="primary" />
-              <Text
-                accessibilityLabel={`${waiting} ${waiting === 1 ? "message" : "messages"} queued`}
-                maxFontSizeMultiplier={MAX_FONT_SCALE}
-                style={[text, capsuleStyles.count]}
-              >
-                {waiting}
-              </Text>
-            </View>
-          </>
-        ) : null}
       </View>
+      {counts ? (
+        <>
+          {divider}
+          <Counts {...counts} onPress={leaving ? undefined : counts.onPress} />
+        </>
+      ) : null}
       {stop ? (
         <>
           {divider}
           <Pressable
             key={stop.id}
             accessibilityRole="button"
-            accessibilityLabel="Stop turn"
+            accessibilityLabel={stop.accessibilityLabel ?? "Stop turn"}
             accessibilityState={{ disabled: stop.disabled, busy: stop.loading }}
             disabled={stop.disabled}
             onPress={leaving ? undefined : stop.onPress}
@@ -361,7 +398,7 @@ const capsuleStyles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     flexShrink: 1,
   },
-  beforeStop: {
+  beforeMore: {
     paddingRight: spacing.md,
   },
   /** What does not fit beside the name goes to a second line, which is cut off. */
@@ -400,7 +437,16 @@ const capsuleStyles = StyleSheet.create({
   count: {
     fontVariant: ["tabular-nums"],
   },
-  waiting: {
+  counts: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.md,
+    minWidth: HEIGHT,
+    minHeight: HEIGHT,
+    paddingHorizontal: spacing.md,
+  },
+  counted: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs,

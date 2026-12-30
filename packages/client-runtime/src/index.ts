@@ -4,4 +4,4 @@ export * from "./client.ts";
 export type { CommandList, CommandPlace } from "./commands.ts";
 export { ImageCache, type ImageState, type ImageStore } from "./images.ts";
 export { readSelection, type NewThreadSelection } from "./newThread.ts";
-export { canStop, Stops, type StopTarget } from "./stops.ts";
+export { canStop, Stops, type StopSurprise, type StopTarget } from "./stops.ts";

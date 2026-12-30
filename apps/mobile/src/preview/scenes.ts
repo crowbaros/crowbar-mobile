@@ -13,6 +13,8 @@ export const scenes = [
   "queued",
   "commands",
   "busy",
+  "background",
+  "activity",
   "full-access",
   "permission",
   "question",
@@ -68,6 +70,8 @@ export function previewRoutes(scene: Scene): Route[] {
       return [list, { name: "New" }];
     case "model":
       return [list, thread("thread"), { name: "Model", params: { thread: "thread" } }];
+    case "activity":
+      return [list, thread("background"), { name: "Activity", params: { thread: "background" } }];
     case "composer":
     case "offline":
     case "read-only":
@@ -87,6 +91,7 @@ export function previewRoutes(scene: Scene): Route[] {
     case "private":
     case "desktop":
     case "busy":
+    case "background":
     case "full-access":
     case "prompts":
     case "questions":

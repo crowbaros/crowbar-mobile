@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { View } from "react-native";
+import type { StopTarget } from "@crowbar/client-runtime";
 import type { TextSource, Turn } from "@crowbar/contracts";
 import { Button, Copy, DisclosureRow, Notice, OutputText, OutputWell } from "../components/ui";
-import { textWindow, telling, openingLine, turnText, type Step } from "./content";
+import { openingLine, openingWords, telling, textWindow, turnText, type Step } from "./content";
 import { useExpanded, useTurnText } from "./disclosures";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
 import { emptyLabel, missingLabel, stepState } from "./stateLabels";
+import { useStop } from "./stops";
 
 const PAGE = 8000;
 /** Past this the Inspector reads better, and it lays out any length without slowing the list. */
@@ -159,6 +161,12 @@ export function ReadFailure({
   );
 }
 
+/** Set while the step runs beside its turn, which is when it can be stopped by itself. */
+export function stopTarget(turn: Turn, { source, background }: Step): StopTarget | undefined {
+  if (!background || !("id" in source)) return undefined;
+  return { kind: "command", thread: turn.thread, turn: turn.turn, id: source.id };
+}
+
 /** One command, tool call or thought. `live` marks the one the Agent is on now. */
 export function StepRow({
   turn,
@@ -184,6 +192,7 @@ export function StepRow({
     : telling(step.preview, status === "error" || status === "running");
   // A finished thought is named by what it says. Open, its own text says it.
   const named = thought && !live && !expanded ? line : undefined;
+  const stop = useStop(stopTarget(turn, step));
 
   function inspect() {
     const payload = thought
@@ -196,8 +205,8 @@ export function StepRow({
     <DisclosureRow
       title={thought && live ? "Thinking" : (named ?? step.title)}
       spokenKind={named && step.title}
-      summary={expanded || named ? undefined : line}
-      alert={label}
+      summary={stop.underWay ? "Stopping…" : expanded || named ? undefined : line}
+      alert={stop.problem ? "Not stopped" : label}
       status={running ? "running" : status}
       icon={thought ? "brain" : undefined}
       expanded={expanded}
@@ -207,6 +216,15 @@ export function StepRow({
         setExpanded(!expanded);
       }}
       onInspect={inspect}
+      stop={
+        stop.offered
+          ? {
+              label: `Stop command, ${openingWords(step.title)}`,
+              stopping: stop.underWay,
+              onPress: stop.ask,
+            }
+          : undefined
+      }
     >
       <StepOutput turn={turn} step={step} live={running} onInspect={inspect} />
     </DisclosureRow>

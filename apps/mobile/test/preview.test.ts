@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
-import { AuthError, Cache } from "@crowbar/client-runtime";
+import { AuthError, Cache, Stops } from "@crowbar/client-runtime";
 import { directions, draft, history } from "../src/preview/fixtures";
 import { harnesses } from "../src/preview/harnesses";
 import { sampleClient } from "../src/preview/host";
+import { backgroundCommands } from "../src/features/activity";
 import { waitingCount } from "../src/features/stateLabels";
 import { previewRoutes, previewSpec, scenes, type Scene } from "../src/preview/scenes";
 
@@ -248,6 +249,37 @@ test("waiting messages go out one at a time, and what still waits counts during 
     "After that, translate both versions into Spanish and keep the station names as they are on the signs.: 0",
   ]);
   assert.equal(machine.getState().snapshot.threads.find(({ id }) => id === "busy")?.working, false);
+});
+
+test("taking back one message or stopping one command leaves the rest of the turn as it was", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { machine } = setup(t, "background");
+  machine.start();
+  await tick(t);
+  const stops = new Stops(machine);
+  const now = () => {
+    const turns = machine.getState().snapshot.turns.filter((row) => row.thread === "background");
+    return {
+      state: turns.at(-1)!.state,
+      waiting: turns.flatMap((row) => row.queued.map(({ id }) => id)),
+      background: turns.flatMap(backgroundCommands).map(({ work }) => work.id),
+    };
+  };
+  const before = now();
+  const target = { thread: "background", turn: "2" };
+  void stops.ask([{ ...target, kind: "message", id: "background-photos" }]);
+  void stops.ask([{ ...target, kind: "command", id: "guide-server" }]);
+  await tick(t, 600);
+  const taken = {
+    ...before,
+    waiting: before.waiting.filter((id) => id !== "background-photos"),
+  };
+  assert.deepEqual(now(), taken);
+  assert.equal(stops.get({ ...target, kind: "command", id: "guide-server" })?.status, "underWay");
+  await tick(t, 1500);
+  assert.deepEqual(now(), { ...taken, background: ["links-watch", "lifts-watch"] });
+  await machine.request({ type: "stop", thread: "background", turn: "2" });
+  assert.deepEqual(now().background, []);
 });
 
 test("a new sample conversation can be renamed and archived without altering other samples", async (t) => {

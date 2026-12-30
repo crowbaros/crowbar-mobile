@@ -15,6 +15,11 @@ type StopState =
   /** It is still there. `reason` is the host's own, when it gave one. */
   | { readonly status: "failed"; readonly reason?: string };
 
+/** An end that the person did not ask for. */
+export type StopSurprise =
+  | { readonly status: "failed"; readonly kind: StopTarget["kind"]; readonly reason?: string }
+  | { readonly status: "missed" };
+
 type Machine = Pick<MachineClient, "request" | "history" | "getState" | "subscribe">;
 
 interface Entry {
@@ -61,7 +66,11 @@ export class Stops {
   private missedIn = new Set<string>();
   private listeners = new Set<() => void>();
 
-  constructor(private readonly machine: Machine) {
+  constructor(
+    private readonly machine: Machine,
+    /** Hears of each one once, however many places show it. */
+    private readonly surprised: (surprise: StopSurprise) => void = () => {},
+  ) {
     machine.subscribe(() => this.settle());
   }
 
@@ -145,7 +154,10 @@ export class Stops {
       if (step === "asked" || step === "reading") continue;
       if (!isOpen(snapshot.turns, target)) {
         this.entries.delete(key);
-        if (step === "unsure" && target.kind === "message") this.missedIn.add(target.thread);
+        if (step === "unsure" && target.kind === "message") {
+          this.missedIn.add(target.thread);
+          this.surprised({ status: "missed" });
+        }
         changed = true;
       } else if (step === "unsure") void this.reread(entry);
     }
@@ -171,6 +183,7 @@ export class Stops {
     else {
       entry.step = "failed";
       entry.state = { status: "failed", reason: entry.refusal };
+      this.surprised({ ...entry.state, kind });
     }
     this.settle();
     this.publish();

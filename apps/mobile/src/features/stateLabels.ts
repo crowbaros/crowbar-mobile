@@ -112,6 +112,15 @@ export function waitingCount(thread: string, turns: readonly Pick<Turn, "thread"
   return count;
 }
 
+/** Lever holds the queue after an interrupted turn, and after some failed ones. */
+export function queueHeld(newest: State | undefined) {
+  return newest === "interrupted" || newest === "failed";
+}
+
+export function commandsLabel(count: number) {
+  return `${count} background ${count === 1 ? "command" : "commands"}`;
+}
+
 /**
  * What became of a message left with `turn`, or null when it went on as its own turn or was taken
  * back. Whether a waiting one goes by itself depends on how the thread's `newest` turn ended.

@@ -124,6 +124,10 @@ export function openModelSheet<Name extends "Thread" | "New">(
   navigation.navigate("Model", { thread });
 }
 
+export function openActivity(navigation: StackNav<"Thread">, thread: string): void {
+  navigation.navigate("Activity", { thread });
+}
+
 export function openPair<Name extends keyof Routes>(navigation: StackNav<Name>): void {
   navigation.navigate("Pair");
 }

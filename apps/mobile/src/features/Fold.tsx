@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { View } from "react-native";
+import type { StopTarget } from "@crowbar/client-runtime";
 import type { Turn } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
 import {
+  Button,
   Copy,
   DisclosureList,
   DisclosureRow,
@@ -24,8 +26,9 @@ import {
 import { useOpenGroup } from "./disclosures";
 import type { InspectorPayload } from "./Inspector";
 import { Markdown } from "./Markdown";
-import { failureLabel, roleLabel, stepState } from "./stateLabels";
-import { StepRow, TextDetail } from "./TextDetail";
+import { commandsLabel, failureLabel, roleLabel, stepState } from "./stateLabels";
+import { useStops } from "./stops";
+import { StepRow, stopTarget, TextDetail } from "./TextDetail";
 
 /** Fewer steps than this read better as themselves than behind a count. */
 const FOLD_FROM = 3;
@@ -149,6 +152,28 @@ function SubagentMessage({
   );
 }
 
+/** A harness's own subagent has no stop, so this names what it does stop. */
+function StopCommands({ targets }: { readonly targets: readonly StopTarget[] }) {
+  const { stops, offered } = useStops();
+  const left = useSyncExternalStore(
+    stops.subscribe,
+    () => targets.filter((target) => stops.get(target)?.status !== "underWay").length,
+  );
+  if (!offered) return null;
+  return (
+    <View style={{ alignItems: "flex-start" }}>
+      <Button
+        title={left > 0 ? `Stop ${commandsLabel(left)}` : "Stopping…"}
+        variant="ghost"
+        size="compact"
+        icon="stop.fill"
+        disabled={left === 0}
+        onPress={() => void stops.ask(targets)}
+      />
+    </View>
+  );
+}
+
 function Subagent({
   row,
   turn,
@@ -162,15 +187,18 @@ function Subagent({
   const { status, label } = stepState(row.state);
   const running = status === "running";
   const current = running ? lastStep(steps, (step) => step.state === "running") : undefined;
+  const commands = steps.flatMap((step) => stopTarget(turn, step) ?? []);
+  // A subagent can be done while its commands run on.
+  const rest = commands.length
+    ? commandsLabel(commands.length)
+    : steps.length
+      ? countSteps(steps.length)
+      : undefined;
 
   return (
     <DisclosureRow
       title={row.title}
-      summary={
-        expanded
-          ? undefined
-          : (current?.title ?? (steps.length ? countSteps(steps.length) : undefined))
-      }
+      summary={expanded ? undefined : (current?.title ?? rest)}
       alert={label ?? failureLabel(countFailures(steps))}
       status={status === "done" ? "neutral" : status}
       icon="person.2"
@@ -208,6 +236,7 @@ function Subagent({
             />
           ),
         )}
+        {commands.length > 1 ? <StopCommands targets={commands} /> : null}
       </DisclosureList>
     </DisclosureRow>
   );
