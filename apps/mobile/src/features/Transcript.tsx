@@ -455,7 +455,7 @@ function Turns({
     const length = state.end - state.positionAtIndex(index);
     if (cutShort.current) {
       // An answer that has grown since is being followed.
-      if (Math.abs(length - landedLength.current) > 1) {
+      if (length > landedLength.current + 1) {
         cutShort.current = false;
         return;
       }
@@ -463,7 +463,8 @@ function Turns({
       void list.current?.scrollToIndex({ index, viewPosition: 0, animated: false });
     }
     landedLength.current = length;
-    cutShort.current = state.positionAtIndex(index) + PADDING + state.spare > 1;
+    // Within a point of its end the list counts as resting there.
+    cutShort.current = state.positionAtIndex(index) + PADDING + state.spare >= -1;
     goToMatch();
   }
 
@@ -471,13 +472,15 @@ function Turns({
   function goToMatch() {
     const row = matchRow.current;
     if (!row || !match) return;
+    const before = scrolls.current;
     // Within the turn, because UIKit may not have scrolled to it yet.
     note.current?.measureLayout(row, (_x, top, _width, height) => {
       const state = measure();
       const index = state?.ids.indexOf(match.turn) ?? -1;
       if (!state || index < 0 || top + height < state.visible / 2) return;
+      if (scrolls.current !== before) return;
       const offset = state.positionAtIndex(index) + top - TURN_GAP;
-      if (offset + state.spare > 1) cutShort.current = true;
+      if (offset + state.spare >= -1) cutShort.current = true;
       void list.current?.scrollToOffset({ offset, animated: false });
     });
   }
