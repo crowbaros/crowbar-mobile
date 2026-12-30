@@ -272,7 +272,8 @@ function Turns({
   const note = useRef<ComponentRef<typeof View>>(null);
   const list = useRef<LegendListRef>(null);
   const scrolls = useRef(0);
-  const loaded = useRef(false);
+  /** The list has gone to where it starts, but not yet with what the dock covers. */
+  const awaitsDock = useRef(false);
   const header = useRef(0);
   /** What the dock and the keyboard cover at the bottom of the list, exactly as the list was told. */
   const covered = useRef(0);
@@ -376,10 +377,12 @@ function Turns({
 
   /** UIKit has already moved the turns, so this only brings the list's own arithmetic along. */
   function cover(height: number) {
-    const first = covered.current === 0;
     covered.current = height;
     list.current?.reportContentInset({ top: 0, bottom: height });
-    if (first && loaded.current && scrolls.current === 0) goToStart();
+    if (height > 0 && awaitsDock.current) {
+      awaitsDock.current = false;
+      if (scrolls.current === 0) goToStart();
+    }
     showPosition();
   }
 
@@ -592,7 +595,7 @@ function Turns({
                 start === undefined ? undefined : { index: start, viewPosition: 0 }
               }
               onLoad={() => {
-                loaded.current = true;
+                awaitsDock.current = covered.current === 0;
                 goToMatch();
               }}
               maintainScrollAtEnd
