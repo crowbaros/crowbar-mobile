@@ -227,7 +227,7 @@ export class MachineClient {
   /** The newest read of each page, for others to join. */
   private reads = new Map<string, Promise<string | undefined>>();
   /** What each harness runs, from the choices that a new thread's harness is picked from. */
-  private programs = new Map<string, { kind: string; asked: number }>();
+  private programs = new Map<string, { kind: string | undefined; asked: number }>();
   private asked = 0;
   /** Every read that is out. Each needs the summaries that came since it began. */
   private pages = new Set<Promise<string | undefined>>();
@@ -902,8 +902,8 @@ export class MachineClient {
       if (reply.type === "choices") {
         for (const { id, mark } of reply.instances) {
           // Replies can overtake each other, and a harness can get another program under its ID.
-          if (mark && asked > (this.programs.get(id)?.asked ?? 0))
-            this.programs.set(id, { kind: mark.kind, asked });
+          if (asked > (this.programs.get(id)?.asked ?? 0))
+            this.programs.set(id, { kind: mark?.kind, asked });
         }
       }
       // While it is being made, the next request tells.
@@ -924,8 +924,10 @@ export class MachineClient {
 
   /** Such as `codex`. Undefined where the host has not said it, as for a harness that is off. */
   programOf({ thread, instance }: CommandPlace): string | undefined {
-    if (thread === null) return instance === null ? undefined : this.programs.get(instance)?.kind;
-    return this.state.snapshot.threads.find(({ id }) => id === thread)?.details?.mark?.kind;
+    const known = this.state.snapshot.threads.find(({ id }) => id === thread);
+    const harness = known ? known.instance : instance;
+    // The host can take a second to name the program of a harness that was just added.
+    return known?.details?.mark?.kind ?? (harness ? this.programs.get(harness)?.kind : undefined);
   }
 
   /** Joins a read of the same page that is under way, unless `anew` asks for what is true from now. */

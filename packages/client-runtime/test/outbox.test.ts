@@ -385,6 +385,10 @@ test("a harness that got another program under its ID goes by the newest choices
     if (!outbox.staged("new").length) await outbox.add("new", "picked");
     machine.draft("new", "/plan the route card");
     assert.equal(Boolean(outbox.heldBack("new", place)), now === "codex");
+    // The host names a new harness in its choices before it does on a thread.
+    await connect([{ ...thread, instance: "custom" }]);
+    const listed = { thread: thread.id, instance: null };
+    assert.equal(machine.programOf(listed), now);
   }
 });
 
