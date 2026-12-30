@@ -88,9 +88,12 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
     edits = editCount
     guard !(textView.text as NSString).isEqual(to: text) else { return }
     // Not an echo, so the app means it, such as an empty draft after sending.
+    // UIKit reports the end of a composition as an edit, which would bring a sent draft back.
+    textView.delegate = nil
     textView.unmarkText()
     textView.attributedText = NSAttributedString(string: text, attributes: attributes)
     textView.typingAttributes = attributes
+    textView.delegate = self
     // Until then UIKit measures the text without the empty line after a final line break.
     textView.layoutIfNeeded()
     changed()
@@ -208,7 +211,7 @@ final class CrowbarComposerEditorView: ExpoView, UITextViewDelegate {
   }
 
   /// Types over a range of the text that `count` stands for. Going through UIKit's own typing keeps
-  /// undo, focus and the caret, which setting the text would lose.
+  /// undo and the caret, which setting the text would lose.
   func replaceText(from: Int, to: Int, with text: String, count: Int) {
     guard editable, count == edits, textView.markedTextRange == nil,
       0 <= from, from <= to, to <= textView.textStorage.length
