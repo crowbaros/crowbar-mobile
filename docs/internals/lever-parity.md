@@ -85,6 +85,6 @@ The gaps people reach for most:
 
 These need no work in `crowbaros`. The app already negotiates `history` and has its schemas, so it lacks only UI. The others also need both ([security-and-protocol.md](security-and-protocol.md) has the steps). The Wave 2 trackers hold the order.
 
-- **`history`:** Search in the text of messages and answers on the host (mobile searches titles, projects and models itself), and deleting, finishing, forking and retitling a thread.
+- **`history`:** Deleting, finishing, forking and retitling a thread.
 - **`delegation`:** Tasks given to other threads, and waits. `withdraw_task` and `stop_group` already have schemas, but the app learns no task or group ID without this.
 - **`projects`:** Creating, pinning and archiving projects, their copies, actions and notes.
