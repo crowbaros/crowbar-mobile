@@ -180,14 +180,18 @@ function Choices({
   const names = nameChoices(instances, inUse);
   const missing = gone && !active;
   const moving = changing?.type === "model" && inUse.mode === null;
-  const off = disabled || locked !== undefined || offered.length === 0;
+  const held = disabled || locked !== undefined;
+  const off = held || offered.length === 0;
   const searchable = (shown?.models.length ?? 0) > SEARCHED_LENGTH;
   const models = shown ? searchModels(shown.models, searchable ? query : "") : [];
   const modes = active?.modes.filter((m) => m.id.trim()) ?? [];
   const browsing = shown !== active;
-  // A missing harness has no place in the rail, so what it left on shows beside every other one.
+  // A missing harness has no place in the rail, so what it left on shows beside every other one, and
+  // also when none answered.
   const switches =
-    moving || (active && browsing) || !shown ? [] : shownSwitches(instances, inUse, changing);
+    moving || (active && browsing) || (!shown && !failed)
+      ? []
+      : shownSwitches(instances, inUse, changing);
 
   return (
     <View style={{ flex: 1, paddingLeft: insets.left, paddingRight: insets.right }}>
@@ -322,7 +326,7 @@ function Choices({
                 subtitle={description}
                 value={on}
                 loading={changing?.type === "switch" && changing.id === id}
-                disabled={off}
+                disabled={failed ? held : off}
                 onChange={(next) => onChoose({ type: "switch", id, on: next })}
               />
             ))}

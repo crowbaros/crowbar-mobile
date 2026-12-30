@@ -138,6 +138,6 @@ export function afterMove(from: Thread, instance: string, model: string) {
 
 function modeAfterMove({ instance, mode }: Thread, target: Instance | undefined) {
   if (target?.id === instance) return mode;
-  if ([instance, target?.id].includes("codex")) return chooseAccess;
+  if ([instance, target?.id].some((id) => id?.startsWith("codex"))) return chooseAccess;
   return target?.modes.some((m) => m.id === mode) ? mode : "ask-first";
 }
