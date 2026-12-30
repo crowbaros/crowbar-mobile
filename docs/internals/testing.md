@@ -17,6 +17,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
 - Runs against PR #3's in-memory sample desktop (`pnpm ios:preview`) and `agent-device`.
 - Sweeps affected scenes (or the full matrix with `--scenes all`) across **`Light` + `Dark`** and **Compact (iPhone) + Wide (iPhone Duo / iPad)** viewports, and with `--text-size` and `--orientation` at other text sizes and sideways.
 - Running turns are held still by the sample instead of waited for. A sheet hides the preview's marker, so a sheet scene counts only when its title and a control that waits for its data are up, and the plain list was seen just before it.
+- A scene can need taps that a link can't do, such as opening the Inspector. `STEPS` in `scripts/ios-audit.ts` lists them. The scene's marker has to be there before the taps and after them, or else the sheet named in its entry, which hides it.
 - Asserts deterministic invariants from the native accessibility tree:
   - Foreground app has no JS/RedBox/syntax error screen.
   - Zero clipped fixed-chrome controls at viewport edges.
@@ -37,6 +38,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
   - `prompts-permission`, `prompts-question`, & `prompts-private`: answering permission, structured question, and masked dummy private prompts above the composer and confirming they clear without leaking values.
   - `prompts-collapse`, `prompts-queue`, & `prompts-private-retry`: collapsing prompts to read back without losing answers, stepping through several requests, and sending a private value again after a send that was not confirmed.
   - `thread-paging-and-disclosure`, `work-burst-and-paged-output` & `thread-composer-menu`: opening a work row's loaded text in the Inspector without a second request, folding a long burst with its failure visible, retrying a page of long output, paging `Earlier turns` twice with the visible turn held within 1pt, returning via `Latest turn`, and changing Effort, Mode and Model from the composer's sheet.
+  - `changes-review`: going to a changed file's diff, loading one that failed, showing one kind of change, and copying a whole diff.
   - `thread-access-change`: sending nothing while a change of access is under way, and hearing of a refused one after the sheet has closed.
   - `copy-whole-text`: copying a message and an answer the host cut, and being asked before only a part is copied.
   - `offline-and-reconnecting`: browsing offline state, choosing `Reconnect` from the navigation bar status, and waiting for `reconnecting` to return to `Live`.

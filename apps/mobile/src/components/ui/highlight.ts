@@ -28,7 +28,7 @@ import { yaml } from "@codemirror/legacy-modes/mode/yaml";
 import { StringStream, type StreamParser } from "@codemirror/streamparser";
 import type { ThemeTokens } from "../../design/tokens";
 
-type SyntaxKind = keyof ThemeTokens["syntax"];
+export type SyntaxKind = keyof ThemeTokens["syntax"];
 type CodeSpan = { readonly text: string; readonly kind?: SyntaxKind };
 /** A run of lines. An unchanged one keeps its identity while code after it streams in. */
 export type CodeChunk = readonly CodeSpan[];
@@ -76,6 +76,12 @@ const byName = new Map(
 
 function languageFor(fence: string) {
   return byName.get(fence.toLowerCase());
+}
+
+/** What a file is written in, by its extension or, as for a Dockerfile, its whole name. */
+export function languageOfPath(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return name.slice(name.lastIndexOf(".") + 1).toLowerCase();
 }
 
 export function languageLabel(fence: string): string {
@@ -127,6 +133,51 @@ const slowYaml = /\s{24}|.{200}/;
 const tokenWork = 80;
 const maxWork = 4_000_000;
 
+/** What is left of the work that one text, however it is split, may cost. */
+type WorkBudget = { left: number };
+
+/** `readings` is how many times the same text is read, such as once for each side of a diff. */
+export function workBudget(readings = 1): WorkBudget {
+  return { left: maxWork * readings };
+}
+
+/**
+ * Reads the lines of one text in order, because a mode's state cannot be copied safely. Past its budget the
+ * rest is plain.
+ */
+export function createLineReader(language: string, budget: WorkBudget) {
+  const parser = languageFor(language)?.[1];
+  let state = parser?.startState?.(2);
+
+  return function read(
+    text: string,
+    emit: (start: number, end: number, kind?: SyntaxKind) => void,
+  ) {
+    const skip = text.length > longestLine || (parser === yaml && slowYaml.test(text));
+    if (!parser || skip || budget.left < 0) return emit(0, text.length);
+    if (!text) return parser.blankLine?.(state, 2);
+    const stream = new StringStream(text, 4, 2);
+    let stuck = 0;
+    try {
+      while (!stream.eol() && budget.left >= 0) {
+        budget.left -= tokenWork + text.length - stream.pos;
+        const style = parser.token(stream, state);
+        if (stream.pos === stream.start) {
+          if (++stuck < 10) continue;
+          stream.next();
+        }
+        stuck = 0;
+        budget.left -= (stream.pos - stream.start) ** 2 / 8;
+        emit(stream.start, stream.pos, kindOf(style));
+        stream.start = stream.pos;
+      }
+    } catch {
+      state = parser.startState?.(2);
+    }
+    emit(stream.start, text.length);
+  };
+}
+
 type MutableSpan = { text: string; kind?: SyntaxKind };
 
 function append(spans: MutableSpan[], text: string, kind?: SyntaxKind) {
@@ -136,55 +187,29 @@ function append(spans: MutableSpan[], text: string, kind?: SyntaxKind) {
 }
 
 /**
- * Highlights one code block as it grows. A mode's state cannot be copied safely, so each line is read once,
- * in order, when it is finished; the line still being written is plain. That makes a streamed block come out
- * the same as a settled one. Past the block's work budget the rest is plain.
+ * Highlights one code block as it grows. Each line is read once, when it is finished, and the line still being
+ * written is plain. That makes a streamed block come out the same as a settled one.
  */
 export function createHighlighter(fence: string) {
-  const parser = languageFor(fence)?.[1];
   let shown: { code: string; growing: boolean; chunks: readonly CodeChunk[] } | undefined;
   let done = "";
-  let state: unknown;
-  let work = 0;
+  let read = createLineReader(fence, workBudget());
   let lines = 0;
   let chunks: CodeChunk[] = [];
   let open: MutableSpan[] = [];
 
   function restart() {
     done = "";
-    state = parser?.startState?.(2);
-    work = 0;
+    read = createLineReader(fence, workBudget());
     lines = 0;
     chunks = [];
     open = [];
   }
 
   function colorLine(text: string) {
-    const skip = text.length > longestLine || (parser === yaml && slowYaml.test(text));
-    if (!parser || skip || work > maxWork) return append(open, text);
-    if (!text) return parser.blankLine?.(state, 2);
-    const stream = new StringStream(text, 4, 2);
-    let stuck = 0;
-    try {
-      while (!stream.eol() && work <= maxWork) {
-        work += tokenWork + text.length - stream.pos;
-        const style = parser.token(stream, state);
-        if (stream.pos === stream.start) {
-          if (++stuck < 10) continue;
-          stream.next();
-        }
-        stuck = 0;
-        work += (stream.pos - stream.start) ** 2 / 8;
-        append(open, stream.current(), kindOf(style));
-        stream.start = stream.pos;
-      }
-    } catch {
-      state = parser.startState?.(2);
-    }
-    append(open, text.slice(stream.start));
+    read(text, (start, end, kind) => append(open, text.slice(start, end), kind));
   }
 
-  restart();
   return function highlight(code: string, growing: boolean): readonly CodeChunk[] {
     if (shown?.code === code && shown.growing === growing) return shown.chunks;
     if (!code.startsWith(done)) restart();

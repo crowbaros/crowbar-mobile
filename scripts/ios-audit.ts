@@ -21,6 +21,7 @@ import {
   parseAuditEnvelope,
   parseSnapshotEnvelope,
   parseTextSize,
+  previewMarkerId,
   renderDiffReport,
   renderMarkdownReport,
   wasCaptured,
@@ -40,8 +41,26 @@ const SHEETS: Record<string, Sheet> = {
   model: { title: "Model and access", shows: "Codex, in use" },
   activity: { title: "Activity", shows: "Queued messages" },
 };
+type Steps = {
+  readonly press: readonly RegExp[];
+  readonly until: string;
+  /** What they open is this sheet where a column has no room. */
+  readonly sheet?: Sheet;
+  /** They open more rows than agent-device reads, so only the start of the screen is checked. The report says so. */
+  readonly mayBeCut?: boolean;
+};
 /** What a link can't do. The scene has to be up before these and still be up after them. */
-const STEPS: Record<string, { readonly press: readonly RegExp[]; readonly until: string }> = {
+const STEPS: Record<string, Steps> = {
+  changes: {
+    press: [/^8 changed files/, /^Open in inspector$/],
+    until: "Line 1, import",
+    sheet: { title: "8 changed files", shows: "Close inspector" },
+  },
+  "changes-long": {
+    press: [/^4 changed files/, /^Open in inspector$/],
+    until: "Line 1, stop(1",
+    mayBeCut: true,
+  },
   commands: { press: [/^Reply$/], until: "/compact" },
 };
 const ORIENTATIONS: Record<string, string> = { portrait: "portrait", landscape: "landscape-left" };
@@ -69,12 +88,20 @@ function runAgentDevice(bin: string, args: string[], forwarded: string[]): strin
   return execFileSync(bin, [...args, ...forwarded], {
     encoding: "utf8",
     timeout: 60_000,
+    // A snapshot of a long list is several megabytes.
+    maxBuffer: 64 * 1024 * 1024,
     stdio: ["ignore", "pipe", "pipe"],
   });
 }
 
-function takeSnapshot(bin: string, forwarded: string[], ...flags: string[]): Snapshot {
-  return parseSnapshotEnvelope(runAgentDevice(bin, ["snapshot", "--json", ...flags], forwarded));
+function takeSnapshot(
+  bin: string,
+  forwarded: string[],
+  { raw = false, mayBeCut = false } = {},
+): Snapshot {
+  const flags = raw ? ["--raw"] : [];
+  const output = runAgentDevice(bin, ["snapshot", "--json", ...flags], forwarded);
+  return parseSnapshotEnvelope(output, mayBeCut);
 }
 
 /** So that what fails now can't pass for an earlier success. */
@@ -97,11 +124,13 @@ async function captureScreen(input: {
   forwarded: string[];
   screen: string;
   outDir: string;
+  mayBeCut?: boolean;
   /** Throws unless the snapshot shows what this capture is for. */
   expect: (snapshot: Snapshot) => void;
 }): Promise<AuditCapture> {
+  const { mayBeCut } = input;
   removeCapture(input.outDir, input.screen);
-  const snapshot = takeSnapshot(input.bin, input.forwarded);
+  const snapshot = takeSnapshot(input.bin, input.forwarded, { mayBeCut });
   input.expect(snapshot);
 
   const pngPath = path.join(input.outDir, `${input.screen}.png`);
@@ -112,7 +141,7 @@ async function captureScreen(input: {
 
   const checks = evaluateLayout(snapshot, APP_ID);
   const { findings: found, limitations } = parseAuditEnvelope(auditRaw);
-  const raw = takeSnapshot(input.bin, input.forwarded, "--raw");
+  const raw = takeSnapshot(input.bin, input.forwarded, { raw: true, mayBeCut });
   // It must not have become something else in the meantime, such as offline.
   input.expect(raw);
   const { findings, clippedByScrolling } = withoutScrollClipped(withoutKeyboard(found, raw), raw);
@@ -140,12 +169,30 @@ async function captureScreen(input: {
 function pressLabel(bin: string, forwarded: string[], label: RegExp) {
   const node = takeSnapshot(bin, forwarded).nodes.find((n) => n.ref && label.test(n.label ?? ""));
   if (!node?.ref) throw new Error(`Found nothing to press for ${label}.`);
-  runAgentDevice(bin, ["press", `@${node.ref.replace(/^@/, "")}`, "--settle"], forwarded);
+  try {
+    runAgentDevice(bin, ["press", `@${node.ref.replace(/^@/, "")}`, "--settle"], forwarded);
+  } catch (error) {
+    if (!node.rect) throw error;
+    // On an iPad on its side, it takes the bar at the top for something that covers the whole screen. If this is
+    // covered after all, what it opens doesn't come, and the scene fails.
+    const { x, y, width, height } = node.rect;
+    const center = [x + width / 2, y + height / 2].map((at) => String(Math.round(at)));
+    runAgentDevice(bin, ["press", ...center, "--settle"], forwarded);
+  }
 }
 
 function assertShows(snapshot: Snapshot, start: string) {
   if (!snapshot.nodes.some((node) => node.label?.startsWith(start)))
     throw new Error(`Expected "${start}" on screen.`);
+}
+
+/** `wait text` doesn't look at a snapshot that was cut. */
+async function waitToShow(bin: string, forwarded: string[], start: string, tries = 5) {
+  const snapshot = takeSnapshot(bin, forwarded, { mayBeCut: true });
+  if (snapshot.nodes.some((node) => node.label?.startsWith(start))) return;
+  if (tries === 1) throw new Error(`Expected "${start}" on screen.`);
+  await setTimeout(2000);
+  await waitToShow(bin, forwarded, start, tries - 1);
 }
 
 /** A scene that fails is a failure in the report, and the next one still gets its turn. */
@@ -179,16 +226,25 @@ async function captureScene(input: {
     if (steps) {
       assertPreviewSceneLoaded(takeSnapshot(bin, forwarded), scene, theme, true);
       for (const label of steps.press) pressLabel(bin, forwarded, label);
-      runAgentDevice(bin, ["wait", "text", steps.until, "10000"], forwarded);
+      if (steps.mayBeCut) await waitToShow(bin, forwarded, steps.until);
+      else {
+        runAgentDevice(bin, ["wait", "text", steps.until, "10000"], forwarded);
+        runAgentDevice(bin, ["wait", "stable", "400", "10000"], forwarded);
+      }
     }
     return await captureScreen({
       bin,
       forwarded,
       screen,
       outDir,
+      mayBeCut: steps?.mayBeCut,
       expect(snapshot) {
-        if (sheet) assertPreviewSheetLoaded(snapshot, sheet);
-        else assertPreviewSceneLoaded(snapshot, scene, theme, true);
+        const marker = previewMarkerId(scene, theme, true);
+        const marked = snapshot.nodes.some((n) => n.identifier === marker);
+        const covering = marked || steps?.mayBeCut ? null : steps?.sheet;
+        if (sheet ?? covering) assertPreviewSheetLoaded(snapshot, (sheet ?? covering)!);
+        // The marker or the sheet's bar can be past the cut. What has to show below then proves the scene.
+        else if (!steps?.mayBeCut) assertPreviewSceneLoaded(snapshot, scene, theme, true);
         if (steps) assertShows(snapshot, steps.until);
         if (scene === "reconnecting") assertConnecting(snapshot);
         if (orientation) assertOrientation(snapshot, orientation);
@@ -230,7 +286,7 @@ async function withDeviceSettings(
   const undo: Setting[] = [];
   const readTextSize = () =>
     parseTextSize(runAgentDevice(bin, ["settings", "text-size", "--json"], forwarded));
-  const readOrientation = () => orientationOf(takeSnapshot(bin, forwarded));
+  const readOrientation = () => orientationOf(takeSnapshot(bin, forwarded, { mayBeCut: true }));
   /** Trusts what the simulator says afterwards, not that the command went through. */
   function apply({ args, read, value }: Setting) {
     runAgentDevice(bin, args, forwarded);

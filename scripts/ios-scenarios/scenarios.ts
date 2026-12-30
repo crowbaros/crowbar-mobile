@@ -18,6 +18,7 @@ export type ScenarioDriver = {
   ) => void;
   readonly snapshot: () => Snapshot;
   readonly press: (ref: string, options?: { readonly settle?: boolean }) => void;
+  readonly longPress: (ref: string) => void;
   readonly fill: (ref: string, text: string) => void;
   readonly scroll: (direction: "up" | "down" | "top" | "bottom", amount?: number) => void;
   readonly scrollTo: (selector: string) => void;
@@ -286,6 +287,9 @@ export function createAgentDeviceDriver(bin: string, forwarded: string[]): Scena
     },
     press(ref, { settle = true } = {}) {
       run(["press", ref.startsWith("@") ? ref : `@${ref}`, ...(settle ? ["--settle"] : [])]);
+    },
+    longPress(ref) {
+      run(["longpress", ref.startsWith("@") ? ref : `@${ref}`, "800", "--settle"]);
     },
     fill(ref, text) {
       run(["fill", ref.startsWith("@") ? ref : `@${ref}`, text, "--settle"]);
@@ -1210,6 +1214,64 @@ export const scenarios: readonly Scenario[] = [
       driver.waitForSelector(rowSelector(row), 10_000);
       const backInCurrent = snapshotInPreview(driver, "threads", "light");
       assertCleanLayout(backInCurrent, "swipe-restored");
+    },
+  },
+  // Last, because agent-device 0.22 gives up its simulator reader when a scenario after this one types, and what it
+  // reads the screen with from then on takes plain text for controls.
+  {
+    id: "changes-review",
+    summary: "Go to a file's diff, load one that failed, filter by kind, and copy a diff",
+    run(driver) {
+      // A menu's cells carry the labels of their buttons, and a wide sheet's snapshot gives a header's label
+      // to the view around its button.
+      const button = (label: RegExp) => {
+        const shown = driver.snapshot();
+        const around = shown.nodes.filter((n) => label.test(n.label ?? "")).map((n) => n.index);
+        const [found] = shown.nodes.filter(
+          (n) =>
+            n.kind === "button" &&
+            (n.label ? label.test(n.label) : around.includes(n.parentIndex ?? -1)),
+        );
+        if (!found?.ref) throw new Error(`Expected a button matching ${label}`);
+        return found.ref;
+      };
+      for (const theme of ["light", "dark"] as const) {
+        const closed = openAndVerifyPreview(driver, "changes", theme, "8 changed files");
+        driver.press(findRef(closed, /^8 changed files/));
+        snapshotInPreview(driver, "changes", theme);
+        driver.press(button(/^Open in inspector$/));
+        driver.waitForSelector('label="Close inspector"', 10_000);
+        driver.press(button(/^Go to file$/));
+        driver.press(button(/^time\.ts, src\/departures$/));
+        driver.waitForText("Added, line 2, export function minutesUntil", 10_000);
+        const opened = driver.snapshot();
+        assertCleanLayout(opened, "review-opened");
+        assertTextPresent(opened, /^time\.ts, Added, 11 added/, "review-opened");
+        assertTextPresent(opened, /^Added, line 2, export function minutesUntil/, "review-opened");
+
+        driver.press(button(/^Go to file$/));
+        driver.press(button(/^fares\.ts, src$/));
+        driver.waitForText("Could not load this diff.", 10_000);
+        driver.press(button(/^Try again$/));
+        driver.waitForAbsent('label="Try again"', 10_000);
+        assertTextPresent(driver.snapshot(), /^Added, line 13, /, "review-retried");
+
+        driver.press(button(/^Changes options$/));
+        driver.press(button(/^Deleted \(1\)$/));
+        driver.waitForText("Deleted files only, 1 of 8", 10_000);
+        const filtered = driver.snapshot();
+        assertCleanLayout(filtered, "review-filtered");
+        assertTextAbsent(filtered, /^fares\.ts, Modified, 1 added/, "review-filtered");
+        driver.longPress(button(/^clock\.js, Deleted/));
+        driver.waitForText("Copy diff", 10_000);
+        driver.press(button(/^Copy diff$/));
+        const copied = driver.clipboard();
+        if (!copied.includes("@@ -1,6 +0,0 @@") || !copied.includes("-module.exports = { pad };"))
+          throw new Error("Expected the whole diff on the clipboard, from start to end");
+
+        driver.press(button(/^Close inspector$/));
+        driver.waitForAbsent('label="Close inspector"', 10_000);
+      }
     },
   },
 ];

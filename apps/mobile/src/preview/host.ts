@@ -14,16 +14,8 @@ import {
   type Work,
 } from "@crowbar/contracts";
 import { sampleCommands } from "./commands";
-import {
-  directions,
-  draft,
-  sampleChanges,
-  sampleOutputs,
-  samples,
-  sceneThreads,
-  thread,
-  turn,
-} from "./fixtures";
+import { directions, draft, sampleOutputs, samples, sceneThreads, thread, turn } from "./fixtures";
+import { diffPage, sampleDiffs } from "./diffs";
 import { afterMove, chooseAccess, harnesses } from "./harnesses";
 import { sampleImages } from "./images";
 import { markdownSample, streamedMarkdown } from "./markdown";
@@ -151,6 +143,7 @@ class SampleHost {
   private failedImages = new Set<string>();
   private commandReads = new Map<string, number>();
   private stopsAsked = new Set<string>();
+  private lostDiff = false;
 
   constructor(
     private scene: Scene,
@@ -515,12 +508,23 @@ class SampleHost {
       case "read_text":
         return { type: "text", cursor, ...this.readText(request) };
       case "turn_changes":
+        if (item.archived) return refused("Lever could not complete this request.");
         return {
           type: "turn_changes",
           cursor,
           summary: turns.find((t) => t.turn === request.turn)?.changes ?? noChanges,
-          files: sampleChanges[item.id] ?? [],
+          files: (sampleDiffs[item.id] ?? []).map(({ path, kind }) => ({ path, kind })),
         };
+      case "read_diff": {
+        if (item.archived) return refused("These changes are unavailable.");
+        const file = sampleDiffs[item.id]?.[request.file];
+        if (file?.path !== request.path) return refused("This file is not in these changes.");
+        if (file.path === "src/fares.ts" && item.id === "changes" && !this.lostDiff) {
+          this.lostDiff = true;
+          throw new Error("This sample loses its first reply.");
+        }
+        return { type: "diff", cursor, diff: diffPage(file, request.offset) };
+      }
       case "read_image":
         return { type: "image", cursor, ...this.image(request.image) };
       case "answer":

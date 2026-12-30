@@ -51,6 +51,18 @@ export type ThemeTokens = {
     readonly function: string;
     readonly type: string;
   };
+  /**
+   * Diffs only. `added` and `deleted` are inks. Syntax colors reach 4.5:1 on the line fills, and only
+   * `text.primary` goes on the word fills.
+   */
+  readonly diff: {
+    readonly added: string;
+    readonly deleted: string;
+    readonly addedLine: string;
+    readonly deletedLine: string;
+    readonly addedWord: string;
+    readonly deletedWord: string;
+  };
 };
 
 export const palettes: Record<Appearance, ThemeTokens> = {
@@ -101,6 +113,14 @@ export const palettes: Record<Appearance, ThemeTokens> = {
       function: "#82C4F8",
       type: "#F2A58C",
     },
+    diff: {
+      added: "#98D39B",
+      deleted: "#F06E6E",
+      addedLine: "#192522",
+      deletedLine: "#2D1D21",
+      addedWord: "#33483B",
+      deletedWord: "#603235",
+    },
   },
   Light: {
     mode: "Light",
@@ -148,6 +168,14 @@ export const palettes: Record<Appearance, ThemeTokens> = {
       comment: "#526571",
       function: "#0A5794",
       type: "#983A1C",
+    },
+    diff: {
+      added: "#1B6437",
+      deleted: "#B42318",
+      addedLine: "#DAE5E2",
+      deletedLine: "#ECDEDE",
+      addedWord: "#B7CEC3",
+      deletedWord: "#E2BCBA",
     },
   },
 };

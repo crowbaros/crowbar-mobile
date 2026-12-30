@@ -1,3 +1,4 @@
+import type { FileDiffState } from "@crowbar/client-runtime";
 import type {
   ChangeKind,
   Changes,
@@ -191,10 +192,10 @@ export const changeKinds: Record<
   {
     readonly label: string;
     readonly icon: string;
-    readonly tone: "live" | "muted" | "danger";
+    readonly tone: "added" | "muted" | "danger";
   }
 > = {
-  added: { label: "Added", icon: "plus", tone: "live" },
+  added: { label: "Added", icon: "plus", tone: "added" },
   modified: { label: "Modified", icon: "pencil", tone: "muted" },
   deleted: { label: "Deleted", icon: "minus", tone: "danger" },
 };
@@ -212,6 +213,80 @@ export function changesLabel({ files, incomplete, with_others: shared }: Changes
     partial: incomplete && files > 0 ? "Partial" : undefined,
     shared: shared > 0 ? `${shared} may be another thread’s` : undefined,
   };
+}
+
+type Counts = { readonly added: number; readonly deleted: number };
+type DiffState = FileDiffState<{
+  readonly content: Counts & { readonly rows: readonly unknown[] };
+}>;
+
+/** The host gives no changes of an archived thread until it is restored. */
+export const archivedChanges = "File changes aren’t available while a thread is archived.";
+
+/** Stands below a file's diff, or in its place. */
+export function diffNote(
+  state: DiffState,
+  { live, archived }: { readonly live: boolean; readonly archived: boolean },
+): { readonly text: string; readonly retry?: boolean } | undefined {
+  if (state.status !== "ready") {
+    if (archived) return { text: archivedChanges };
+    if (state.status === "failed") return { text: "Could not load this diff.", retry: live };
+    return { text: live ? "Loading diff…" : "Connect to load this diff." };
+  }
+  const { diff } = state;
+  switch (diff.type) {
+    case "binary":
+      return { text: "Binary file, no preview." };
+    case "unavailable":
+      return { text: "Lever could not compare this file, or had no room for its diff." };
+    case "text": {
+      const { rows } = diff.document.content;
+      if (diff.truncated)
+        return {
+          text: rows.length
+            ? "Lever kept only the start of this diff. Open the file on your desktop to see the rest."
+            : "This diff is too long for Lever to keep. Open the file on your desktop.",
+        };
+      return rows.length ? undefined : { text: "Empty file." };
+    }
+  }
+}
+
+/** Numbers only for a diff that was read whole. The file list itself has none. */
+export function diffCounts(state: DiffState | undefined): Counts | string | undefined {
+  if (state?.status !== "ready" || state.diff.type !== "text") return undefined;
+  if (state.diff.truncated) return "Cut short";
+  const { rows, added, deleted } = state.diff.document.content;
+  return rows.length ? { added, deleted } : undefined;
+}
+
+/** What these files add up to, or how far reading them has come. */
+export function diffTotal(states: readonly DiffState[], live: boolean) {
+  const read = states.filter(({ status }) => status !== "waiting").length;
+  if (read < states.length)
+    return {
+      text: live ? `Read ${read} of ${states.length} files…` : "Connect to load the rest.",
+    };
+  const counts = { added: 0, deleted: 0 };
+  let partial = false;
+  for (const state of states) {
+    if (state.status !== "ready" || state.diff.type === "unavailable") partial = true;
+    else if (state.diff.type === "text") {
+      const { added, deleted } = state.diff.document.content;
+      counts.added += added;
+      counts.deleted += deleted;
+      partial ||= state.diff.truncated;
+    }
+  }
+  if (!counts.added && !counts.deleted) return undefined;
+  return { text: partial ? "At least" : undefined, counts };
+}
+
+/** The desktop's wording for a turn whose list has no files. */
+export function noFilesLabel({ incomplete }: Changes) {
+  return incomplete
+    ? "Lever couldn’t compare the files for this turn."
+    : "The files Lever checked were the same at the start and end of this turn.";
 }
 
 /** The protocol leaves roles open, so one this app does not know gets a plain word. */

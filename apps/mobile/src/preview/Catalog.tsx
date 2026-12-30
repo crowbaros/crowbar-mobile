@@ -13,11 +13,14 @@ import {
 import {
   ActionToast,
   Button,
+  canReviewDiffs,
+  ChangedFileRow,
   ComposerBar,
   ComposerMenu,
   ConnectionIndicator,
   Copy,
   CopyControl,
+  diffDocuments,
   DisclosureList,
   DisclosureRow,
   DisclosureStack,
@@ -42,6 +45,7 @@ import {
   PromptCard,
   PromptChip,
   PromptInset,
+  ReviewDiff,
   SearchField,
   SegmentedControl,
   SFSymbol,
@@ -51,12 +55,14 @@ import {
   SwipeableRow,
   styles,
   type MenuItem,
+  type ReviewFile,
 } from "../components/ui";
 import { ChangeKind, DesktopWait, QueuedState, State } from "@crowbar/contracts";
 import { composerAction } from "../features/composerAction";
 import { Markdown } from "../features/Markdown";
 import { changeKinds, desktopWaits, stepState } from "../features/stateLabels";
 import { QueuedMessage, TurnStatus } from "../features/TurnStatus";
+import { sampleDiffs } from "./diffs";
 import { catalogMarkdown } from "./markdown";
 
 const themeOptions = [
@@ -177,6 +183,61 @@ function Swatches({
     </View>
   );
 }
+
+/** A turn whose machine went away while it was read, which no scene can hold still. */
+function openSampleFiles(): ReviewFile[] {
+  if (!canReviewDiffs) return [];
+  const files = (sampleDiffs.changes ?? []).map(({ path, kind, diff }, index): ReviewFile => {
+    const { icon, label, tone } = changeKinds[kind];
+    const file = {
+      key: String(index),
+      path,
+      icon,
+      kind: label,
+      tone,
+      partial: false,
+      folded: index > 3,
+    };
+    if (diff === "binary" || diff === "unavailable" || !diff)
+      return { ...file, note: "Connect to load this diff." };
+    const { document } = diffDocuments.open(path, diff);
+    const { added, deleted } = document.content;
+    return { ...file, document, counts: { added, deleted } };
+  });
+  return files;
+}
+
+function ReviewSpecimen() {
+  const [opened] = useState(openSampleFiles);
+  const [files, setFiles] = useState(opened);
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- let go of the documents that the native module holds for this specimen
+  useEffect(
+    () => () => {
+      for (const { document } of opened) if (document) diffDocuments.release(document);
+    },
+    [opened],
+  );
+  return (
+    <View style={{ height: 420 }}>
+      <ReviewDiff
+        files={files}
+        start={null}
+        jump={null}
+        footnote="This compares the start and end of the turn."
+        onVisible={() => {}}
+        onPlace={() => {}}
+        onToggle={(key) =>
+          setFiles(
+            files.map((file) => (file.key === key ? { ...file, folded: !file.folded } : file)),
+          )
+        }
+        onRetry={() => {}}
+      />
+    </View>
+  );
+}
+
+const countSamples = [{ added: 128, deleted: 34 }, { added: 0, deleted: 6 }, "Cut short"] as const;
 
 const working = { label: "Working", live: true };
 const stop = { id: "turn", onPress: () => {}, disabled: false, loading: false };
@@ -1012,6 +1073,21 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   );
                 })}
               </ListSection>
+              {ChangeKind.options.map((kind, i) => {
+                const { icon, label, tone } = changeKinds[kind];
+                return (
+                  <ChangedFileRow
+                    key={kind}
+                    path="src/departures/RouteCard.tsx"
+                    icon={icon}
+                    kind={label}
+                    tone={tone}
+                    counts={countSamples[i]}
+                    onPress={() => {}}
+                  />
+                );
+              })}
+              <ReviewSpecimen />
             </View>
 
             <View style={styles.group}>
@@ -1069,6 +1145,8 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               />
               <Copy kind="note">Code</Copy>
               <Swatches colors={tokens.syntax} />
+              <Copy kind="note">Diffs</Copy>
+              <Swatches colors={tokens.diff} />
             </View>
           </Page>
         </SafeAreaView>

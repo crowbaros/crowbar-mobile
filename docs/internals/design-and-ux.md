@@ -12,6 +12,8 @@ Crowbar mobile supports **System, Light, and Dark** appearances. (Warm Paper is 
 - **Accents are CrowbarOS's and carry meaning.** Ice/Teal (`accent`: `#49D7E8` dark, `#086A78` light) marks the primary action, selection, and live state. Orchid (`agent`: `#E781D2` dark, `#981E87` light) marks the Agent and nothing else. Neither is decoration.
 - Dark mode is designed on its own (deep blue-black canvas, lifted surfaces, quiet borders, slightly tempered accents), never an inverted light palette.
 
+- The `diff` tokens are for diffs only. Syntax colors keep 4.5:1 on the line fills but not on the word fills, so changed words are drawn in `text.primary`. A `+` or `−` stands beside every colored line.
+
 ## Glass and content surfaces
 
 - **Glass is for chrome that floats over content:** navigation bars, the sidebar, toolbars, the composer, and floating capsules. **Content stays opaque:** transcripts, list rows, cards, and code use the `bg` roles so long reading never depends on what scrolls behind.
@@ -40,6 +42,7 @@ Crowbar mobile supports **System, Light, and Dark** appearances. (Warm Paper is 
 - The Agent's prose is full width with no box. What the person wrote sits in a quiet bubble on the trailing side.
 - **Prose and code have separate selections.** One native selection runs through neighboring paragraphs, headings and lists. It ends at a code block, table, quote or note box, because the renderer draws each of those in its own view. A code block has its own selection, because it scrolls sideways and has a Copy button for the whole block.
 - Code inside a list item is moved out to the top level, since the renderer can only draw plain text inside a list. The numbering carries on after it. The patched parser does this on its finished tree: do not rewrite Markdown source in JS, because every rule such a rewrite gets wrong corrupts code.
+- **A diff is selected by whole lines.** A long press takes a line and a drag extends it. Copy leaves the `+` and `−` off unless the lines hold both sides, so that code pastes as code. A file's header has Copy path and Copy diff in its long-press menu.
 - Keep what a reader opened in a transcript row outside the row, because rows unmount when they scroll away. `features/expansion.ts` holds it per turn for every kind of row.
 - **Copy gives the source of the whole message or answer.** When the host cut it, the rest is read first. If that fails, the reader is asked before a part is copied. The newest copy wins, and one that is still loading is dropped when its thread, machine or access goes. There is no separate "Copy as Markdown", because the source is Markdown.
 - **Only the run capsule above the composer says that a turn is working, or what goes on after it:** background commands that still run, or messages that Lever hasn’t sent for some seconds. Its Stop asks first if that would drop messages. The transcript says how a turn ended. Time is shown only when this device saw the turn start, and without a live connection the capsule says `Last seen working`, with no time and no Stop.

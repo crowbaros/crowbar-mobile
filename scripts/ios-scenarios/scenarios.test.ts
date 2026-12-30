@@ -249,6 +249,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     },
     snapshot: () => inertSnapshot(active.scene, active.theme, true),
     press() {},
+    longPress() {},
     fill() {},
     scroll() {},
     scrollTo() {},
@@ -281,6 +282,7 @@ test("every interactive scenario fails against an inert driver that ignores taps
     "copy-whole-text",
     "threads-swipe-archive",
     "thread-rotate",
+    "changes-review",
   ]) {
     const scenario = scenarios.find((s) => s.id === id);
     assert.ok(scenario, `expected scenario ${id}`);
@@ -305,6 +307,7 @@ test("stream-stop fails if Stop disappears naturally without a stopped state", (
       };
     },
     press() {},
+    longPress() {},
     fill() {},
     scroll() {},
     scrollTo() {},
@@ -327,6 +330,7 @@ test("scenarios refuse to press anything when preview scene marker is missing", 
     press() {
       pressed++;
     },
+    longPress() {},
     fill() {},
     scroll() {},
     scrollTo() {},
@@ -354,6 +358,7 @@ test("scenarios refuse follow-up presses when preview marker disappears mid-flow
     press() {
       pressed++;
     },
+    longPress() {},
     fill() {},
     scroll() {},
     scrollTo() {},
@@ -472,6 +477,7 @@ test("offline-and-reconnecting reconnects from the status menu and keeps the dra
         menuOpen = ref === "@status";
         if (ref === "@reconnect") reconnected = true;
       },
+      longPress() {},
       fill() {},
       scroll() {},
       scrollTo() {},
@@ -513,6 +519,7 @@ function scriptedDriver(snapshots: Snapshot[]): ScenarioDriver {
       return snap;
     },
     press() {},
+    longPress() {},
     fill() {},
     scroll() {},
     scrollTo() {},

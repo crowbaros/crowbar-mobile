@@ -6,10 +6,11 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { MachineClient } from "@crowbar/client-runtime";
-import type { TextSource, Turn } from "@crowbar/contracts";
-import { clipboard } from "../components/ui";
-import { useHost, useSession } from "../layout/session";
+import { AppState } from "react-native";
+import { DiffCache, type MachineClient } from "@crowbar/client-runtime";
+import type { ChangedFile, TextSource, Turn } from "@crowbar/contracts";
+import { canReviewDiffs, clipboard, diffDocuments, type ReviewPlace } from "../components/ui";
+import { useHost, useMachineValue, useSession } from "../layout/session";
 import { firstShown, openedFrom, type TurnText } from "./content";
 import { createExpansion, type Opened } from "./expansion";
 import {
@@ -22,6 +23,7 @@ import {
   type OutputItem,
   type OutputRevision,
 } from "./outputStore";
+import { createReviews } from "./reviews";
 
 export type TurnRef = Pick<Turn, "thread" | "turn">;
 
@@ -32,6 +34,10 @@ function createScope(machine: MachineClient | undefined) {
     machine,
     expansion: createExpansion(),
     outputs: machine ? createOutputStore(machine) : null,
+    diffs: machine
+      ? new DiffCache((request, signal) => machine.request(request, signal), diffDocuments)
+      : null,
+    reviews: createReviews(),
   };
 }
 
@@ -64,13 +70,35 @@ export function DisclosureProvider({
     };
   }, [scope, openThread]);
 
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- tie private in-memory diffs to the machine's connection, access and OS memory warnings
+  useEffect(() => {
+    const { machine: source, diffs } = scope;
+    if (!source || !diffs) return;
+    function follow() {
+      const { sync, transport } = source!.getState();
+      if (transport === "online" && sync === "live") return diffs!.connect();
+      diffs!.pause();
+      if (transport === "revoked") diffs!.clear();
+    }
+    const stop = source.subscribe(follow);
+    follow();
+    const memory = AppState.addEventListener("memoryWarning", () => diffs.trim());
+    return () => {
+      stop();
+      memory.remove();
+      diffs.pause();
+      diffs.clear();
+    };
+  }, [scope]);
+
   return <DisclosureContext.Provider value={scope}>{children}</DisclosureContext.Provider>;
 }
 
 function useScope() {
   const scope = useContext(DisclosureContext);
-  if (!scope?.outputs) throw new Error("DisclosureProvider missing");
-  return { expansion: scope.expansion, outputs: scope.outputs };
+  if (!scope?.outputs || !scope.diffs) throw new Error("DisclosureProvider missing");
+  const { expansion, outputs, diffs, reviews } = scope;
+  return { expansion, outputs, diffs, reviews };
 }
 
 /** Outside a thread there is no turn, and the row then remembers only while it is mounted. */
@@ -187,4 +215,48 @@ export function useChangedFiles({ thread, turn, state, changes }: ChangesRecord)
     changes?.with_others ?? null,
   ]);
   return { ...output, files: copy?.files };
+}
+
+/** The host gives no changes of an archived thread. */
+export function useArchived(thread: string) {
+  return useMachineValue(({ snapshot }) =>
+    snapshot.threads.some(({ id, archived }) => archived && id === thread),
+  );
+}
+
+/** Whether changed files open to their diffs: this host sends them, and this app can draw them. */
+export function useCanReview() {
+  return useMachineValue(
+    ({ registration }) => canReviewDiffs && registration.features.includes("diffs"),
+  );
+}
+
+/** Reads the diffs of `files` while mounted, or nothing without them. */
+export function useFileDiffs({ thread, turn }: TurnRef, files: readonly ChangedFile[] | undefined) {
+  const { diffs } = useScope();
+  const states = useSyncExternalStore(
+    (listener) => (files ? diffs.watch({ thread, turn }, files, listener) : () => {}),
+    () => diffs.get({ thread, turn }),
+  );
+  return {
+    states,
+    /** Files on screen, which are read first. */
+    prefer: (shown: readonly number[]) => diffs.prefer({ thread, turn }, shown),
+    retry: () => diffs.retry({ thread, turn }),
+  };
+}
+
+export function useReview(turn: TurnRef) {
+  const { reviews } = useScope();
+  const review = useSyncExternalStore(reviews.subscribe, () => reviews.get(turn));
+  const { setFilter, jumpTo } = reviews;
+  return {
+    ...review,
+    setFilter,
+    jumpTo,
+    toggle: (file: number) => reviews.toggle(turn, file),
+    /** Not state: a pane reads it once, as it opens. */
+    place: () => reviews.place(turn),
+    setPlace: (place: ReviewPlace) => reviews.setPlace(turn, place),
+  };
 }

@@ -25,6 +25,7 @@ Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-d
 | `markdown`, `markdown-stream`                   | Every Markdown element, code in several languages, refused links, and the same text while streaming |
 | `images`                                        | Turn images of many shapes, slow, failing and damaged ones, the full-screen viewer                  |
 | `outcomes`, `queued`                            | Turns that stopped, failed or were interrupted, queued messages, and copying text the host cut      |
+| `changes`, `changes-long`                       | Diffs of every kind, one that fails once, and as many changed lines as the host keeps for a turn    |
 | `busy`                                          | A long answer to read back in, with thoughts, a subagent, a steer and queued messages               |
 | `background`, `activity`, `background-held`     | Stopping a background command, one that won’t stop, taking back a message, a held queue             |
 | `full-access`                                   | A thread that runs commands without asking                                                          |

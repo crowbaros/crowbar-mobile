@@ -22,7 +22,8 @@ export type SymbolTone =
   | "onDanger"
   | "live"
   | "warn"
-  | "danger";
+  | "danger"
+  | "added";
 
 export type SymbolWeight = "regular" | "medium" | "semibold" | "bold";
 
@@ -120,6 +121,8 @@ function resolveSymbolColor(theme: ThemeTokens, tone: SymbolTone): string {
       return theme.status.warn;
     case "danger":
       return theme.status.danger;
+    case "added":
+      return theme.diff.added;
     default:
       return theme.text.primary;
   }

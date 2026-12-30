@@ -1,11 +1,5 @@
-import {
-  Snapshot,
-  type ChangedFile,
-  type Row,
-  type State,
-  type Thread,
-  type Turn,
-} from "@crowbar/contracts";
+import { Snapshot, type Row, type State, type Thread, type Turn } from "@crowbar/contracts";
+import { importFiles } from "./diffs";
 import { harnesses } from "./harnesses";
 
 const [harness] = harnesses;
@@ -133,17 +127,6 @@ const walks = [
     "The card now shows the walk beside the platform. It uses the slower time when a trip has luggage.\n\nI checked it with a short walk, a long walk and a station without any walking data.",
   ],
 ];
-
-const importFiles = ["calendar", "routes", "stops", "transfers", "platforms", "holidays", "fares"];
-
-/** The files each thread's changed turn lists, by thread. */
-export const sampleChanges: Record<string, ChangedFile[]> = {
-  thread: [
-    { path: "src/RouteCard.tsx", kind: "modified" },
-    { path: "test/RouteCard.test.ts", kind: "added" },
-  ],
-  work: importFiles.map((name) => ({ path: `src/import/${name}.ts`, kind: "modified" })),
-};
 
 const stations = ["Central Station", "Lake Street", "Union Square", "Harbour East", "Mill Lane"];
 
@@ -525,12 +508,48 @@ function queuedThread() {
   };
 }
 
+/** One file for every way a diff can turn out. The last one fails to load at first. */
+function changesThread() {
+  return {
+    thread: thread("changes", "Rebuild the departures board", { updated: ago({ hours: 7 }) }),
+    turns: [
+      turn(
+        "changes",
+        1,
+        "Let the board follow the live feed.",
+        "The board now listens to the feed instead of asking every half minute. The old clock helper is gone.",
+        { changes: { files: 8, incomplete: true, with_others: 1 } },
+      ),
+    ],
+  };
+}
+
+/** About as much as the host keeps for one turn. */
+function longChangesThread() {
+  return {
+    thread: thread("changes-long", "Move the timetable to minutes", {
+      updated: ago({ hours: 9 }),
+    }),
+    turns: [
+      turn(
+        "changes-long",
+        1,
+        "Shift every region by seven minutes.",
+        "All four regions are shifted. The zones stay as they were.",
+        { changes: { files: 4, incomplete: false, with_others: 0 } },
+      ),
+    ],
+  };
+}
+
 /** Threads that only their own scene adds, so every other scene keeps its list. */
 export const sceneThreads = {
   images: imageThread,
   outcomes: outcomeThread,
   queued: queuedThread,
   commands: commandThread,
+  changes: changesThread,
+  "changes-long": longChangesThread,
 };
 
 function commandThread() {

@@ -83,10 +83,12 @@ export type ScreenDiff = {
 
 const NOT_CONTROLS = new Set([
   "application",
+  "window",
   "navigation-bar",
   "text",
   "image",
   "scroll-area",
+  "table",
   "other",
   "toolbar",
   "tab-bar",
@@ -106,6 +108,8 @@ const MIN_TOUCH_PT = 44;
 const SCROLL_CLIP_TOLERANCE = 2;
 /** Where a request pins its buttons. It is a scroll area, but one that must never cut them. */
 const PINNED_FOOTER = "prompt-footer";
+/** A line of a diff is a cell to UIKit, but it is text and can't be pressed. */
+const DIFF_LINE = "diff-line";
 const IOS_STATUS_BAR_GUARD_PT = 40;
 const NOT_CAPTURED = "not-captured";
 const RED = "#ef4444";
@@ -184,6 +188,7 @@ function isInteractiveCandidate(node: SnapshotNode, snapshot: Snapshot): boolean
   if (!node.rect || area(node.rect) <= 0) return false;
   if (isKeyboardKey(node, snapshot) || !appOwned(node, snapshot)) return false;
   if (node.editable === true || kind === "text-field") return true;
+  if (kind === "cell" && node.identifier === DIFF_LINE) return false;
   return !NOT_CONTROLS.has(kind);
 }
 
@@ -191,10 +196,14 @@ function isControl(node: SnapshotNode, snapshot: Snapshot): boolean {
   return node.hittable === true && isInteractiveCandidate(node, snapshot);
 }
 
+function scrolls(node: SnapshotNode): boolean {
+  return ["scroll-area", "table"].includes(node.kind ?? "") || node.type === "ScrollView";
+}
+
 function scrollAreaAround(node: SnapshotNode, snapshot: Snapshot): Rect | undefined {
   const parents = ancestors(node, snapshot);
   if (parents.some((p) => p.identifier === PINNED_FOOTER)) return undefined;
-  return parents.find((p) => (p.kind === "scroll-area" || p.type === "ScrollView") && p.rect)?.rect;
+  return parents.find((p) => scrolls(p) && p.rect)?.rect;
 }
 
 function isUndersizedDueToScrollClip(node: SnapshotNode, snapshot: Snapshot): boolean {
@@ -326,9 +335,7 @@ export function evaluateLayout(snapshot: Snapshot, bundleId: string): LayoutChec
   const clipped = controls.filter((node) => {
     const visible = intersection(node.rect!, viewport);
     if (visible === 0 || visible >= area(node.rect!) * 0.98) return false;
-    return !ancestors(node, snapshot).some(
-      (parent) => parent.kind === "scroll-area" || parent.type === "ScrollView",
-    );
+    return !ancestors(node, snapshot).some(scrolls);
   });
 
   const siblings = controls.filter(
@@ -365,11 +372,7 @@ export function evaluateLayout(snapshot: Snapshot, bundleId: string): LayoutChec
             (node) =>
               node.rect!.y < IOS_STATUS_BAR_GUARD_PT &&
               !ancestors(node, snapshot).some(
-                (p) =>
-                  p.kind === "navigation-bar" ||
-                  p.type === "NavigationBar" ||
-                  p.kind === "scroll-area" ||
-                  p.type === "ScrollView",
+                (p) => p.kind === "navigation-bar" || p.type === "NavigationBar" || scrolls(p),
               ),
           )
         : [];
@@ -378,9 +381,7 @@ export function evaluateLayout(snapshot: Snapshot, bundleId: string): LayoutChec
     ? interactive.filter((node) => {
         const rect = node.rect!;
         if (intersection(rect, viewport) === 0) return false;
-        const inScroll = ancestors(node, snapshot).some(
-          (p) => p.kind === "scroll-area" || p.type === "ScrollView",
-        );
+        const inScroll = ancestors(node, snapshot).some(scrolls);
         if (inScroll && node.kind !== "text-field" && node.editable !== true) return false;
         return intersection(rect, keyboard) > area(rect) * 0.3;
       })
@@ -612,7 +613,8 @@ export function renderDiffReport(diffs: readonly ScreenDiff[]): string {
   return lines.join("\n");
 }
 
-export function parseSnapshotEnvelope(raw: string): Snapshot {
+/** `mayBeCut` is for a list with more rows than agent-device reads. What comes after them is then missing. */
+export function parseSnapshotEnvelope(raw: string, mayBeCut = false): Snapshot {
   const parsed = JSON.parse(raw) as {
     success?: boolean;
     error?: { message?: string; hint?: string };
@@ -632,7 +634,7 @@ export function parseSnapshotEnvelope(raw: string): Snapshot {
     keyboard?: { kind?: string; rect?: Rect };
     truncated?: boolean;
   };
-  if (data.truncated === true) {
+  if (data.truncated === true && !mayBeCut) {
     throw new Error("agent-device snapshot was truncated; capture is incomplete");
   }
   const nodes = Array.isArray(data.nodes) ? data.nodes : [];

@@ -42,6 +42,13 @@ an item that you could not try as not tried.
       changed-file names and counts. Open a turn’s images full screen, swipe
       between them, zoom, and save one to Photos from the share sheet.
 
+- [ ] Open the changed files of a turn with thousands of changed lines, on
+      an iPhone with ProMotion. Fling through them in Light and in Dark
+      with the Animation Hitches template in Instruments, and record the
+      hitch time ratio. Go to a file from the list, fold one, and rotate:
+      your line stays. With VoiceOver, move by heading from file to file
+      and read a changed line.
+
 ### Composer
 
 - [ ] Tap the composer. It rises with the keyboard and the last lines stay

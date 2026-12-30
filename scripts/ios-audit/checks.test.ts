@@ -278,6 +278,62 @@ test("only what is in the keyboard's own window is left out, and never a control
   }
 });
 
+test("in a native table, only a line of a diff may be smaller than what can be pressed", () => {
+  const inTable = (height: number, identifier = "diff-line") =>
+    evaluateLayout(
+      baseSnapshot([
+        {
+          index: 0,
+          kind: "application",
+          label: "Crowbar Dev",
+          rect: { x: 0, y: 0, width: 393, height: 852 },
+        },
+        {
+          index: 1,
+          parentIndex: 0,
+          kind: "table",
+          hittable: true,
+          rect: { x: 0, y: 88, width: 393, height: 700 },
+        },
+        {
+          index: 2,
+          parentIndex: 1,
+          kind: "cell",
+          identifier,
+          label: "Line 1",
+          hittable: true,
+          rect: { x: 0, y: 300, width: 393, height: 19 },
+        },
+        {
+          index: 3,
+          parentIndex: 1,
+          kind: "button",
+          label: "a.ts",
+          hittable: true,
+          rect: { x: 0, y: 400, width: 393, height },
+        },
+        {
+          index: 4,
+          parentIndex: 1,
+          kind: "button",
+          label: "b.ts",
+          hittable: true,
+          rect: { x: 0, y: 768, width: 393, height: 20 },
+        },
+      ]),
+      BUNDLE,
+    ).filter((c) => !c.pass);
+  assert.deepEqual(inTable(48), [], "the last one is only cut by the table's edge");
+  for (const [height, identifier] of [
+    [30, "diff-line"],
+    [48, "another-row"],
+  ] as const)
+    assert.deepEqual(
+      inTable(height, identifier).map((c) => c.name),
+      ["interactive targets meet 44pt minimum"],
+    );
+});
+
 test("diffCaptures compares stable keys with occurrence counts without coordinate churn", () => {
   const before: AuditCapture = {
     screen: "composer-dark",
