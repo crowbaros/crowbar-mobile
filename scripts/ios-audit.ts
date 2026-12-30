@@ -89,6 +89,8 @@ function runAgentDevice(bin: string, args: string[], forwarded: string[]): strin
   return execFileSync(bin, [...args, ...forwarded], {
     encoding: "utf8",
     timeout: 60_000,
+    // A snapshot of a long list is several megabytes.
+    maxBuffer: 64 * 1024 * 1024,
     stdio: ["ignore", "pipe", "pipe"],
   });
 }
