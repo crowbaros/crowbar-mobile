@@ -26,7 +26,10 @@ async function run(t: TestContext, seed: number) {
   /** The host's forks by key, and which of them the list has. */
   const made = new Map<string, { id: string; point: ForkPoint; listed: boolean }>();
   const typed = new Set<string>();
+  const deleted = new Set<string>();
   const given = new Set<string>();
+  /** Forks that were gone by the time they were given. */
+  const opened: string[] = [];
   const seen = new Map<object, string>();
   /** Keys that must not go out again. */
   const spent = new Set<string>();
@@ -43,14 +46,21 @@ async function run(t: TestContext, seed: number) {
     return fork;
   }
   function list(fork: { id: string; listed: boolean } | undefined) {
-    if (!fork || fork.listed) return;
+    if (!fork || fork.listed || deleted.has(fork.id)) return;
     fork.listed = true;
     host.list(fork.id);
+  }
+  function remove(fork: { id: string; listed: boolean } | undefined) {
+    if (!fork?.listed || deleted.has(fork.id)) return;
+    deleted.add(fork.id);
+    host.remove(fork.id);
   }
   const tap = async (asked: Promise<string | null>) => {
     taps++;
     const fork = await asked;
-    if (fork) given.add(fork);
+    if (!fork) return;
+    given.add(fork);
+    if (deleted.has(fork)) opened.push(fork);
   };
   const actions: Record<string, () => unknown> = {
     fork: () => {
@@ -65,9 +75,14 @@ async function run(t: TestContext, seed: number) {
     answer: () => {
       const item = next();
       const fork = make(item);
+      if (!fork) return;
+      if (deleted.has(fork.id))
+        return item!.settle({ type: "error", message: "The fork is no longer available." });
       if (pick(2)) list(fork);
-      if (fork) item!.settle({ type: "forked", thread: fork.id, left_copy: false });
+      if (!pick(3)) remove(fork);
+      item!.settle({ type: "forked", thread: fork.id, left_copy: false });
     },
+    "delete a fork": () => remove([...made.values()].find(({ listed }) => listed)),
     lose: () => {
       const item = next();
       if (pick(2)) list(make(item));
@@ -84,7 +99,7 @@ async function run(t: TestContext, seed: number) {
     "change another thread": () => host.list("a"),
     type: () => {
       const fork = [...made.values()].find(({ id, listed }) => listed && !typed.has(id));
-      if (!fork) return;
+      if (!fork || deleted.has(fork.id)) return;
       typed.add(fork.id);
       machine.draft("thread:" + fork.id, "My own words");
     },
@@ -101,8 +116,10 @@ async function run(t: TestContext, seed: number) {
     }
     assert.ok(seen.size <= 3 * taps, `Sent too often. ${at()}`);
     assert.ok(keys <= taps, `Another key without another tap. ${at()}`);
+    assert.deepEqual(opened, [], `Opened what was gone. ${at()}`);
     const { drafts, snapshot } = machine.getState();
     for (const { id, point, listed } of made.values()) {
+      if (deleted.has(id)) continue;
       const draft = drafts.get("thread:" + id);
       if (typed.has(id)) assert.equal(draft, "My own words", at());
       else if (draft !== undefined) assert.ok(point.before && listed, at());
@@ -128,7 +145,9 @@ async function run(t: TestContext, seed: number) {
     const item = next();
     const fork = make(item);
     list(fork);
-    if (fork) item!.settle({ type: "forked", thread: fork.id, left_copy: false });
+    if (fork && !deleted.has(fork.id))
+      item!.settle({ type: "forked", thread: fork.id, left_copy: false });
+    else item?.settle({ type: "error", message: "The fork is no longer available." });
     await flush();
     check();
   }

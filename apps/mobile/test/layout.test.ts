@@ -445,10 +445,14 @@ test("wide layouts fill the detail pane in the order the list shows", () => {
 
 test("an open thread is left once it is deleted, and never while it is still on its way", () => {
   const listeners = new Set<() => void>();
-  let state = { sync: "live", snapshot: { projects: [], threads: [] as Thread[], turns: [] } };
+  let state = {
+    sync: "live",
+    liveGeneration: 1,
+    snapshot: { projects: [], threads: [] as Thread[], turns: [] },
+  };
   const show = (sync: string, ...ids: string[]) => {
     const threads = ids.map((id) => thread(id, id));
-    state = { sync, snapshot: { ...state.snapshot, threads } };
+    state = { ...state, sync, snapshot: { ...state.snapshot, threads } };
     for (const listener of listeners) listener();
   };
   const machine = {
@@ -469,6 +473,17 @@ test("an open thread is left once it is deleted, and never while it is still on 
   show("live", "b");
   assert.deepEqual(left, [["a", "fork"]], "once, with the neighbors it had");
   stop();
+
+  const gone: string[][] = [];
+  const stopNext = followGone(machine, "next", ({ threads }) =>
+    gone.push(threads.map((t) => t.id)),
+  );
+  show("cached", "b");
+  state = { ...state, liveGeneration: 2 };
+  show("live", "b");
+  show("live", "b");
+  assert.deepEqual(gone, [["b"]], "a new connection has all there is, so it was deleted meanwhile");
+  stopNext();
 });
 
 function outputHarness(limits?: Parameters<typeof createOutputStore>[1]) {

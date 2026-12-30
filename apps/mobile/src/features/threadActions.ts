@@ -139,6 +139,14 @@ export function useThreadActions() {
       opened(await forks.again(), open);
     },
 
+    /** A menu can stay open for longer than the thread that this one came from. */
+    openOriginal(thread: string, original: string, open: (id: string) => void) {
+      if (machine.getState().snapshot.threads.some(({ id }) => id === original))
+        return open(original);
+      begin(thread);
+      tasks.say(thread, "The original thread is gone.", "info");
+    },
+
     /** Through `reply` if the person was shown one, and else through the newest. */
     async fork(thread: string, reply: string | undefined, open: OpenFork) {
       clear(thread);

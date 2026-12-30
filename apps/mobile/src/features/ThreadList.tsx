@@ -233,7 +233,7 @@ export function ThreadListContent({
   const [refreshing, setRefreshing] = useState(false);
   const { undo, latest: latestUndo, change: changeUndo } = useArchiveUndo(machine);
   const menuFor = useThreadMenu();
-  const { confirmDelete, fork, finish, retitle } = useThreadActions();
+  const { confirmDelete, fork, finish, openOriginal, retitle } = useThreadActions();
   const deletions = useDeletions();
   const [acted, setActed] = useState<string>();
   const insets = useSafeAreaInsets();
@@ -409,11 +409,11 @@ export function ThreadListContent({
     if (id === "rename") rename(thread);
     else if (id === "mark_unread") markUnread(thread);
     else if (id === "archive") toggleArchived(thread);
-    else if (id === "origin" && thread.history?.fork_of)
-      onSelectThread(thread.history.fork_of.thread);
     else {
       setActed(thread.id);
-      if (id === "retitle") retitle(thread);
+      if (id === "origin" && thread.history?.fork_of)
+        openOriginal(thread.id, thread.history.fork_of.thread, onSelectThread);
+      else if (id === "retitle") retitle(thread);
       else if (id === "finish") void finish(thread);
       else if (id === "fork") void fork(thread.id, undefined, forkOpener());
       else if (id === "delete") remove(thread);

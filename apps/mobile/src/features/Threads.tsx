@@ -173,7 +173,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
   }
 
   const menuFor = useThreadMenu();
-  const { confirmDelete, fork, finish, retitle } = useThreadActions();
+  const { confirmDelete, fork, finish, openOriginal, retitle } = useThreadActions();
   const reply = useMachineValue(() => knownReply(machine, id));
   const threadTitle = thread?.title ?? "";
   const threadArchived = Boolean(thread?.archived);
@@ -240,7 +240,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         void fork(id, reply, (made) => openForkFrom(navigation, made, closeInspectorAndRun));
       else if (item === "delete") closeInspectorAndRun(() => confirmDelete(thread));
       else if (item === "origin" && thread.history?.fork_of)
-        selectThread(navigation, thread.history.fork_of.thread);
+        openOriginal(id, thread.history.fork_of.thread, (from) => selectThread(navigation, from));
     }
 
     navigation.setOptions({
@@ -276,6 +276,7 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
     confirmDelete,
     fork,
     finish,
+    openOriginal,
     retitle,
     metrics.showSidebar,
     metrics.canToggleSidebar,

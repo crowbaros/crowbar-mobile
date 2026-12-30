@@ -1,6 +1,6 @@
 import type { Request } from "@crowbar/contracts";
 import type { MachineClient } from "./client.ts";
-import { refusalOf } from "./errors.ts";
+import { refusalOf, RefusedError } from "./errors.ts";
 
 /** Where a thread is forked. With `before` the fork leaves that message out. */
 export type ForkPoint = Omit<Extract<Request, { type: "fork" }>, "type" | "key">;
@@ -27,6 +27,8 @@ interface Entry {
   /** Lever gives the same fork for the same key, so this request alone may be repeated. */
   readonly key: string;
   readonly text: string;
+  /** Every thread that was listed since, because a fork can come and go before the answer does. */
+  readonly listed: Set<string>;
 }
 
 const MOST_SENDS = 3;
@@ -79,7 +81,7 @@ export class Forks {
     if (this.underWay()) return null;
     if (this.entry && samePoint(this.entry.point, point)) return this.send(this.entry);
     if (this.machine.getState().sync === "live")
-      return this.send({ point, key: this.newKey(), text });
+      return this.send({ point, key: this.newKey(), text, listed: new Set() });
     this.entry = undefined;
     const reason = "Not connected. Nothing was forked.";
     this.show({ thread: point.thread, status: "refused", reason });
@@ -108,6 +110,8 @@ export class Forks {
         const reply = await this.machine.request({ type: "fork", ...entry.point, key: entry.key });
         if (reply.type !== "forked") throw new Error("Unexpected reply.");
         if (this.entry !== entry) return null;
+        if (entry.listed.has(reply.thread) && !this.lists(reply.thread))
+          throw new RefusedError("The fork was deleted.");
         // What a repeated request says of the copy goes by the source as it is by then.
         if (reply.left_copy) this.leftCopies = new Set([...this.leftCopies, reply.thread]);
         if (entry.text) this.texts.set(reply.thread, entry.text);
@@ -153,16 +157,21 @@ export class Forks {
     for (const listener of this.listeners) listener();
   }
 
+  private lists(fork: string) {
+    return this.machine.getState().snapshot.threads.some(({ id }) => id === fork);
+  }
+
   private settle() {
     if (!this.entry && !this.texts.size) return;
     const { transport, snapshot } = this.machine.getState();
+    for (const { id } of snapshot.threads) this.entry?.listed.add(id);
     if (transport === "revoked") {
       this.entry = undefined;
       this.texts.clear();
       return this.show(undefined);
     }
     for (const [fork, text] of this.texts) {
-      if (!snapshot.threads.some(({ id }) => id === fork)) continue;
+      if (!this.lists(fork)) continue;
       // First, because writing the draft brings this here again.
       this.texts.delete(fork);
       const key = "thread:" + fork;

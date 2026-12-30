@@ -3,7 +3,8 @@ import type { Snapshot } from "@crowbar/contracts";
 
 /**
  * Leaves an open thread once it is deleted, here or on another device. `leave` gets the last list that
- * had it, to find its neighbors in. A thread that was never listed has just been made and is on its way.
+ * had it, to find its neighbors in. A thread that was never listed has just been made and is on its way,
+ * unless a connection made since then doesn't have it either.
  */
 export function followGone(
   machine: Pick<MachineClient, "getState" | "subscribe">,
@@ -11,16 +12,18 @@ export function followGone(
   leave: (last: Snapshot) => void,
 ) {
   let last: Snapshot | undefined;
+  let left = false;
+  const opened = machine.getState().liveGeneration;
   function check() {
-    const { snapshot, sync } = machine.getState();
+    const { snapshot, sync, liveGeneration } = machine.getState();
     if (snapshot.threads.some((thread) => thread.id === id)) {
       last = snapshot;
+      left = false;
       return;
     }
-    if (!last || sync !== "live") return;
-    const before = last;
-    last = undefined;
-    leave(before);
+    if (left || sync !== "live" || (!last && liveGeneration === opened)) return;
+    left = true;
+    leave(last ?? snapshot);
   }
   check();
   return machine.subscribe(check);
