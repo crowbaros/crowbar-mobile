@@ -19,6 +19,7 @@ import { delegateThreads, SampleDelegates, stopsAnswer, waitingThread } from "./
 import { diffPage, sampleDiffs } from "./diffs";
 import {
   attachmentThread,
+  longMessageThread,
   quoteThread,
   composeMessage,
   draftAttachments,
@@ -91,6 +92,7 @@ const sceneSamples: Partial<Record<Scene, () => { thread: Thread; turns: Turn[] 
   search: longThread,
   "search-match": longThread,
   quotes: quoteThread,
+  "long-message": longMessageThread,
   ...actionThreads,
 };
 const projectScenes: ReadonlySet<Scene> = new Set(["projects", "projects-archived"]);

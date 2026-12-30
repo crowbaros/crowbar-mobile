@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { radius, spacing, useTheme } from "../../design/tokens";
-import { bubbleStart, type BubblePart } from "./bubbleStart";
+import { bubbleStart, fitsBubble, type BubblePart } from "./bubbleStart";
 import { Button } from "./Button";
 import { SFSymbol } from "./NativeControls";
 import { Copy, styles } from "./primitives";
@@ -14,8 +14,9 @@ const GUTTER = 48;
 /** What the person wrote, set apart from the Agent's full-width prose by side and surface alone. */
 export function MessageBubble({
   parts,
-  expanded,
+  expanded: wanted,
   onExpandedChange,
+  onInspect,
   action,
   children,
 }: {
@@ -24,6 +25,8 @@ export function MessageBubble({
   /** Leave out for a message short enough to always show in full. */
   readonly expanded?: boolean;
   readonly onExpandedChange: (expanded: boolean) => void;
+  /** Opens a message in the Inspector that is too large for a bubble, which then never expands. */
+  readonly onInspect: () => void;
   /** One icon, in the empty space beside the bubble so that it takes no room of its own. */
   readonly action?: ReactNode;
   /** More about this message. It waits until a long one is expanded, so there is one way to see more at a time. */
@@ -31,6 +34,8 @@ export function MessageBubble({
 }) {
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
+  const fits = fitsBubble(parts);
+  const expanded = fits && wanted;
   const mounted = expanded === false ? bubbleStart(parts, collapsedLines) : parts;
   const maxHeight =
     expanded === false
@@ -76,10 +81,10 @@ export function MessageBubble({
         {expanded !== undefined ? (
           <View style={bubbleStyles.more}>
             <Button
-              title={expanded ? "Show less" : "Show more"}
+              title={expanded ? "Show less" : fits ? "Show more" : "Keep reading in inspector"}
               variant="ghost"
               size="compact"
-              onPress={() => onExpandedChange(!expanded)}
+              onPress={() => (fits ? onExpandedChange(!expanded) : onInspect())}
             />
           </View>
         ) : null}

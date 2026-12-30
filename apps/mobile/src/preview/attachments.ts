@@ -6,7 +6,7 @@ import {
   type Taken,
 } from "@crowbar/client-runtime";
 import type { Attachment, Quote, Reply, Request, Thread, Turn } from "@crowbar/contracts";
-import { ago, thread, turn } from "./fixtures";
+import { ago, directions, thread, turn } from "./fixtures";
 import { sampleImages } from "./images";
 
 const passage =
@@ -113,6 +113,26 @@ export function quoteThread(): { thread: Thread; turns: Turn[] } {
         // Long enough that all of the opened message is in sight above the composer.
         "No. All fifteen are on the map.\n\nThe order is that of the blue line, from the center to the airport. Hillside and Old Town changed places in spring, and your list already has that.\n\nTwo of them share a platform with the red line. I marked both, so a rider can see where to change.",
       ),
+    ],
+  };
+}
+
+const numbers = (count: number) =>
+  Array.from({ length: count }, (_, i) => (i % 90) + 10).join("\n");
+
+/** Messages with more lines than a bubble can hold: one the host has as a text, a quote and a steer. */
+export function longMessageThread(): { thread: Thread; turns: Turn[] } {
+  const id = "long-message";
+  const quoted = composeMessage([{ text: numbers(13_000), comment: "Are these the same?" }], "");
+  return {
+    thread: thread(id, "Number the platform signs", { updated: ago({ hours: 7 }), working: true }),
+    turns: [
+      // As much as the host sends of one message.
+      turn(id, 1, numbers(21_800), "These are the numbers of all signs."),
+      turn(id, 2, quoted, directions, {
+        state: "running",
+        rows: [{ type: "steer", at: directions.length, text: numbers(5000) }],
+      }),
     ],
   };
 }

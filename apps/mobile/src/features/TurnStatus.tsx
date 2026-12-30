@@ -3,9 +3,9 @@ import { View } from "react-native";
 import type { Queued, Turn } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
 import { MessageNote, Notice, StatusPill } from "../components/ui";
-import type { TurnRef } from "./disclosures";
 import { useHost } from "../layout/session";
 import { threadQueueHold, type QueueHold } from "./failure";
+import type { InspectorPayload } from "./Inspector";
 import { queuedStanding, turnStanding } from "./stateLabels";
 import { UserMessage } from "./UserMessage";
 
@@ -64,11 +64,13 @@ export function QueuedMessage({
   turn,
   item: { id, text, state, attachments },
   hold,
+  onInspect,
   onExpand,
 }: {
-  readonly turn: TurnRef & Pick<Turn, "state">;
+  readonly turn: Turn;
   readonly item: Queued;
   readonly hold: QueueHold | undefined;
+  readonly onInspect: (payload: InspectorPayload) => void;
   readonly onExpand?: () => void;
 }) {
   const standing = queuedStanding(state, turn.state, hold);
@@ -80,6 +82,7 @@ export function QueuedMessage({
         source={{ text }}
         attachments={attachments}
         row={"queued:" + id}
+        onInspect={onInspect}
         onExpand={onExpand}
       />
       <MessageNote icon={standing.icon} tone={standing.tone}>
@@ -91,14 +94,15 @@ export function QueuedMessage({
 
 export function QueuedMessages({
   turn,
-  onExpand,
+  ...rest
 }: {
   readonly turn: Turn;
+  readonly onInspect: (payload: InspectorPayload) => void;
   readonly onExpand?: () => void;
 }) {
   const { machine } = useHost();
   const hold = useSyncExternalStore(machine.subscribe, () => threadQueueHold(machine, turn.thread));
   return turn.queued.map((item) => (
-    <QueuedMessage key={item.id} turn={turn} item={item} hold={hold} onExpand={onExpand} />
+    <QueuedMessage key={item.id} turn={turn} item={item} hold={hold} {...rest} />
   ));
 }
