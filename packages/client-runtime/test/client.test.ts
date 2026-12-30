@@ -23,6 +23,7 @@ import {
   type Registration,
 } from "../src/index.ts";
 import { follows } from "../src/view.ts";
+import { sampleFiles } from "./files.ts";
 
 const registration: Registration = {
   id: "a".repeat(32),
@@ -98,7 +99,7 @@ function setup(t: TestContext) {
       return socket as unknown as WebSocket;
     },
   };
-  const client = new Client(cache, auth);
+  const client = new Client(cache, auth, sampleFiles());
   const machine = client.machine(registration.id);
   t.after(() => {
     machine.stop();
@@ -152,7 +153,7 @@ test("a view read with other features is replaced whole, and one read with the s
   agreed = ["commands", "diffs"];
   assert.deepEqual((await start()).sent, [{ after: cursor(3) }]);
   machine.stop();
-  const relaunched = new Client(cache, auth).machine(client.list()[0].id);
+  const relaunched = new Client(cache, auth, sampleFiles()).machine(client.list()[0].id);
   assert.deepEqual(relaunched.getState().registration.features, agreed);
   assert.deepEqual(new Set(cache.load(registration.id).features), new Set(agreed));
 });
@@ -619,7 +620,7 @@ test("failed follows the host's latest turn and never a saved offline one", asyn
   machine.stop();
   assert.equal(machine.getState().snapshot.turns.at(-1)?.state, "failed");
   assert.deepEqual(failed(), []);
-  const reopened = new Client(cache, auth).machine(registration.id).getState();
+  const reopened = new Client(cache, auth, sampleFiles()).machine(registration.id).getState();
   assert.equal(reopened.snapshot.turns.at(-1)?.state, "failed");
   assert.equal(reopened.failedThreads.size, 0);
 });
@@ -638,7 +639,7 @@ test("a cold open uses SQLite immediately, with no credentials or private answer
   machine.stop();
   const other = { ...registration, id: "c".repeat(32) };
   cache.register(other);
-  const restart = new Client(cache, auth);
+  const restart = new Client(cache, auth, sampleFiles());
   const state = restart.machine(registration.id).getState();
   assert.equal(state.sync, "cached");
   assert.deepEqual(state.snapshot, snapshot);
@@ -802,7 +803,7 @@ test("a same-cursor foreground probe retains paged history across a cold start a
   await machine.history(thread.id);
   machine.resume();
   socket.receive(initial());
-  const restored = new Client(cache, auth).machine(registration.id).getState();
+  const restored = new Client(cache, auth, sampleFiles()).machine(registration.id).getState();
   assert.deepEqual(
     restored.snapshot.turns.map((t) => t.turn),
     ["1", "2"],
@@ -1117,16 +1118,20 @@ test("offline history survives a host epoch but never fills the live view or rev
     snapshot: { ...snapshot, turns: [] },
   });
   assert.deepEqual(machine.getState().snapshot.turns, []);
-  assert.deepEqual(new Client(cache, auth).machine(registration.id).getState().snapshot.turns, [
-    idle,
-  ]);
+  assert.deepEqual(
+    new Client(cache, auth, sampleFiles()).machine(registration.id).getState().snapshot.turns,
+    [idle],
+  );
   socket.receive({
     type: "event",
     cursor: cursor(1, "e".repeat(32)),
     event: { type: "threads", threads: [], removed: [thread.id] },
   });
   machine.stop();
-  assert.deepEqual(new Client(cache, auth).machine(registration.id).getState().snapshot.turns, []);
+  assert.deepEqual(
+    new Client(cache, auth, sampleFiles()).machine(registration.id).getState().snapshot.turns,
+    [],
+  );
 });
 
 test("a thread keeps its saved turns through a new snapshot until its newest page connects to them", async (t) => {
@@ -1324,7 +1329,7 @@ test("evicting a refreshed turn never uncovers a stale offline copy", async (t) 
     more: false,
   });
   await machine.history(thread.id);
-  const cold = new Client(cache, auth).machine(registration.id).getState();
+  const cold = new Client(cache, auth, sampleFiles()).machine(registration.id).getState();
   assert.ok(cold.snapshot.turns.length > 0);
   assert.ok(cold.snapshot.turns.every((row) => row.answer === "fresh"));
 });
@@ -1541,7 +1546,7 @@ test("New thread choices survive a restart per machine and clear only with the m
   machine.chooseNewThread({ project: "p1", harness: "h", model: "m" });
   machine.chooseNewThread({ effort: "high", mode: "plan" });
 
-  const restart = new Client(cache, auth);
+  const restart = new Client(cache, auth, sampleFiles());
   const restored = restart.machine(registration.id);
   assert.deepEqual(readSelection(restored.getState().drafts), chosen);
   assert.equal(restored.getState().drafts.get("new"), "Plan a walk");
@@ -1596,6 +1601,7 @@ test("a first message in flight cannot be sent twice and a lost confirmation sta
   const first = machine.sendNewThread(newTarget);
   assert.equal(reopened().getState().newThread, "sending");
   assert.equal(await reopened().sendNewThread(newTarget), null);
+  await flush();
   assert.equal(sends.length, 1);
 
   sends[0]!.reject(new Error("lost"));
@@ -1604,6 +1610,7 @@ test("a first message in flight cannot be sent twice and a lost confirmation sta
   assert.equal(reopened().getState().drafts.get("new"), "Plan a walk");
 
   const again = reopened().sendNewThread(newTarget);
+  await flush();
   assert.equal(sends.length, 2);
   sends[1]!.resolve({ type: "sent", thread: "t9" });
   assert.equal(await again, "t9");
@@ -1613,13 +1620,15 @@ test("a first message in flight cannot be sent twice and a lost confirmation sta
 
 test("a confirmed first message clears its saved text and choices together or not at all", async (t) => {
   const { machine, cache, db, auth, start } = setup(t);
+  auth.renew = async (item) => ({ ...item, features: ["attachments"] });
   const socket = await start();
   socket.receive(initial());
   auth.request = async () => ({ type: "sent", thread: "t9" });
   const saved = () => [...cache.drafts(registration.id).keys()].sort();
 
-  for (const stuck of ["new", "new:choices"]) {
+  for (const stuck of ["new", "new:choices", "new:staged"]) {
     machine.draft("new", "Plan a walk");
+    machine.outbox.quote("new", "By the river");
     machine.chooseNewThread({ project: "p1" });
     db.exec(
       `CREATE TRIGGER stuck BEFORE DELETE ON drafts WHEN old.key = '${stuck}' BEGIN SELECT RAISE(ABORT, 'full'); END`,
@@ -1627,11 +1636,11 @@ test("a confirmed first message clears its saved text and choices together or no
     await machine.sendNewThread(newTarget);
     assert.equal(machine.getState().drafts.size, 0);
     assert.equal(machine.getState().draftFailed, true);
-    assert.deepEqual(saved(), ["new", "new:choices"]);
+    assert.deepEqual(saved(), ["new", "new:choices", "new:staged"]);
     machine.draft("new", "Next");
     machine.draft("thread:other", "Independent");
     machine.flush();
-    assert.deepEqual(saved(), ["new", "new:choices", "thread:other"]);
+    assert.deepEqual(saved(), ["new", "new:choices", "new:staged", "thread:other"]);
     assert.equal(cache.drafts(registration.id).get("new"), "Plan a walk");
 
     db.exec("DROP TRIGGER stuck");

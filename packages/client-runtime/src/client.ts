@@ -30,6 +30,7 @@ import {
   writeSelection,
   type NewThreadSelection,
 } from "./newThread.ts";
+import { hasContent, Outbox, stagedKey, type AttachmentFiles } from "./outbox.ts";
 import {
   apply,
   compareTurns,
@@ -92,7 +93,15 @@ export class Client {
   constructor(
     private readonly cache: Cache,
     private readonly auth: Pick<Auth, "pair" | "forget"> & Connection,
-  ) {}
+    private readonly files: AttachmentFiles,
+  ) {
+    this.keepFiles();
+  }
+
+  /** Also at start, in case the app ended between forgetting a machine and deleting its files. */
+  private keepFiles() {
+    this.files.keepMachines(this.list().map(({ id }) => id));
+  }
 
   list() {
     return this.cache.list();
@@ -111,6 +120,7 @@ export class Client {
     }
     this.machines.get(id)?.discard();
     this.machines.delete(id);
+    this.keepFiles();
   }
 
   async pair(input: Pairing, deviceName?: string) {
@@ -125,7 +135,7 @@ export class Client {
     if (current) return current;
     const registration = this.list().find((item) => item.id === id);
     if (!registration) throw new Error("Pair this machine first.");
-    const machine = new MachineClient(registration, this.cache, this.auth);
+    const machine = new MachineClient(registration, this.cache, this.auth, this.files);
     this.machines.set(id, machine);
     return machine;
   }
@@ -178,11 +188,13 @@ export class MachineClient {
   private reads = new Map<string, Promise<string | undefined>>();
   /** Every read that is out. Each needs the summaries that came since it began. */
   private pages = new Set<Promise<string | undefined>>();
+  readonly outbox: Outbox;
 
   constructor(
     registration: Registration,
     private readonly cache: Cache,
     private readonly auth: Connection,
+    files: AttachmentFiles,
   ) {
     const { offline, features, ...view } = cache.load(registration.id);
     this.offline = offline;
@@ -203,6 +215,8 @@ export class MachineClient {
       failedThreads: failedThreads(view.snapshot),
     };
     this.visible = this.display();
+    this.outbox = new Outbox(this, registration.id, files, (sent, key) => this.settle(sent, key));
+    this.outbox.adopt();
   }
 
   private display(): MachineState {
@@ -263,8 +277,12 @@ export class MachineClient {
     if (text) drafts.set(key, text);
     else drafts.delete(key);
     this.pendingDrafts.add(key);
-    const emptied = key === newThreadText && !text && this.state.newThread === "unconfirmed";
+    const emptied =
+      this.state.newThread === "unconfirmed" &&
+      !drafts.has(newThreadText) &&
+      !drafts.has(stagedKey(newThreadText));
     this.saveDrafts(drafts, emptied ? "idle" : this.state.newThread);
+    this.outbox.edited(key);
   }
 
   private saveDrafts(drafts: ReadonlyMap<string, string>, newThread: MachineState["newThread"]) {
@@ -283,35 +301,28 @@ export class MachineClient {
   }
 
   async sendNewThread(target: Extract<Target, { type: "new" }>): Promise<string | null> {
-    const sent = this.state.drafts;
-    const text = sent.get(newThreadText);
-    if (!text || this.removed || this.state.newThread === "sending") return null;
+    const { drafts, newThread } = this.state;
+    if (!hasContent(drafts, newThreadText) || this.removed || newThread === "sending") return null;
     this.update({ newThread: "sending" });
-    let thread: string;
-    try {
-      const reply = await this.request({ type: "send", target, text });
-      if (reply.type !== "sent" && reply.type !== "queued") throw new Error("Unexpected reply.");
-      thread = reply.thread;
-    } catch {
-      if (!this.removed) this.update({ newThread: "unconfirmed" });
-      return null;
-    }
-    if (!this.removed) this.settleNewThread(sent);
-    return thread;
+    const result = await this.outbox.deliver(newThreadText, target);
+    if (typeof result === "object") return result.thread;
+    if (!this.removed) this.update({ newThread: result === "unknown" ? "unconfirmed" : "idle" });
+    return null;
   }
 
-  private settleNewThread(sent: ReadonlyMap<string, string>) {
+  /** Forgets what went out in one write, but not a text or choices that were changed since. */
+  private settle(sent: ReadonlyMap<string, string>, key: string) {
     const drafts = new Map(this.state.drafts);
-    if (drafts.get(newThreadText) === sent.get(newThreadText)) {
-      const keys = [newThreadText];
-      if (drafts.get(newThreadChoices) === sent.get(newThreadChoices)) keys.push(newThreadChoices);
-      for (const key of keys) {
-        drafts.delete(key);
-        this.pendingDrafts.add(key);
-        this.sentDrafts.add(key);
-      }
+    const same = (name: string) => drafts.get(name) === sent.get(name);
+    const keys = [stagedKey(key)];
+    if (same(key)) keys.push(key, ...(key === newThreadText ? [newThreadChoices] : []));
+    for (const name of keys) {
+      if (!drafts.has(name) || !same(name)) continue;
+      drafts.delete(name);
+      this.pendingDrafts.add(name);
+      this.sentDrafts.add(name);
     }
-    this.saveDrafts(drafts, "idle");
+    this.saveDrafts(drafts, key === newThreadText ? "idle" : this.state.newThread);
   }
 
   draftUnsaved(key: string) {
@@ -381,6 +392,7 @@ export class MachineClient {
   }
 
   discard() {
+    this.outbox.discard();
     this.removed = true;
     this.stop();
     this.pendingDrafts.clear();
@@ -700,6 +712,7 @@ export class MachineClient {
       this.invalidateReads();
       this.offline = this.offline.filter((turn) => !event.removed.includes(turn.thread));
       for (const thread of event.removed) this.bridged.delete(thread);
+      this.outbox.removeThreads(event.removed);
     }
     const { threads } = this.state.snapshot;
     if (event.type !== "projects" && event.type !== "threads") {
