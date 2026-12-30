@@ -5,6 +5,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type NativeSyntheticEvent,
   type ViewProps,
@@ -397,6 +398,7 @@ export function MenuPill({
   readonly accessibilityLabel?: string;
 }) {
   const theme = useTheme();
+  const { fontScale } = useWindowDimensions();
   const pillBg =
     tone === "accent"
       ? theme.bg.accentSurface
@@ -420,6 +422,7 @@ export function MenuPill({
           style={[
             nativeStyles.pillVisual,
             { backgroundColor: pillBg, borderColor: theme.border.subtle },
+            { maxWidth: Math.min(184 * Math.max(1, fontScale), 240) },
           ]}
         >
           {icon && <SFSymbol name={icon} size={13} weight="semibold" tone={iconTone} />}
@@ -506,7 +509,6 @@ const nativeStyles = StyleSheet.create({
   },
   pillVisual: {
     minHeight: 32,
-    maxWidth: 184,
     paddingHorizontal: spacing.md,
     borderRadius: radius.pill,
     borderCurve: "continuous",

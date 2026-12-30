@@ -104,11 +104,41 @@ test("thread lists partition by archive and project and keep both waiting states
     grouped(snapshot, archived).map((group) => [group.title, group.data.map((t) => t.id)]);
   assert.deepEqual(groups(false), [
     ["Library", ["a", "b"]],
-    ["other", ["e"]],
-    ["No project", ["c"]],
+    ["Other threads", ["e", "c"]],
   ]);
   assert.deepEqual(groups(true), [["Library", ["d"]]]);
   assert.equal(snapshot.threads[0].id, "b");
+});
+
+test("every listed thread appears once, under pinned projects first and then in the host's order", () => {
+  let seed = 48;
+  const pick = (count: number) => (seed = (seed * 48271) % 2147483647) % count;
+  for (let run = 0; run < 300; run++) {
+    const projects = Array.from({ length: pick(6) }, (_, i) => ({
+      id: `p${i}`,
+      name: `Project ${i}`,
+      details: { icon: "folder", pinned: pick(3) === 0, archived: pick(4) === 0 },
+    }));
+    const threads = Array.from({ length: pick(12) }, (_, i) => ({
+      ...thread(`t${i}`, [null, "gone", `p${pick(6)}`][pick(3)]!, String(pick(50))),
+      archived: pick(3) === 0,
+    }));
+    const shown = [false, true].map((archived) => grouped({ projects, threads }, archived));
+    const ids = shown.flat().flatMap(({ data }) => data.map(({ id }) => id));
+    assert.deepEqual(ids.sort(), threads.map(({ id }) => id).sort());
+    const current = shown[0]!.flatMap(({ project }) => (project ? [project] : []));
+    const open = projects.filter(({ details }) => !details.archived);
+    assert.deepEqual(
+      current.map(({ id }) => id),
+      [true, false].flatMap((pinned) =>
+        open.filter(({ details }) => details.pinned === pinned).map(({ id }) => id),
+      ),
+    );
+    for (const { id } of open)
+      assert.ok(
+        grouped({ projects, threads }, false, "", id).every((group) => group.project?.id === id),
+      );
+  }
 });
 
 test("search matches every word across title, project and model within the chosen archive filter", () => {
@@ -728,6 +758,11 @@ test("another page of matches never changes the groups above it, and archived or
       ["a · Wayfinder", ["9", "8"]],
       ["b", ["4"]],
     ],
+  );
+  assert.deepEqual(
+    groupMatches(pages, index, "elsewhere"),
+    [],
+    "a thread that has left the searched project is not shown in it",
   );
   const more = groupMatches([...pages, [match("gone", "1"), match("a", "1")]], index);
   assert.deepEqual(more.slice(0, 2), first);

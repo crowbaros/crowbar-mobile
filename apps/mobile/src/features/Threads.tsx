@@ -12,6 +12,7 @@ import { Inspector, useWorkspaceLayout } from "../layout/workspace";
 import {
   leaveThread,
   openActivity,
+  openAddProject,
   openForkFrom,
   openModelSheet,
   openNewThread,
@@ -29,10 +30,12 @@ import { ThreadListContent, useThreadSearchBar } from "./ThreadList";
 import { useThreadActions, useThreadMenu } from "./threadActions";
 import { followGone, unlessGone } from "./threadGone";
 import { choiceOf } from "./threadMenu";
+import { useStartThread } from "./useStartThread";
 
 export function Threads({ navigation, route }: Screen<"Threads">) {
   const { live, operate, transport } = useAccess();
   const drafted = useMachineValue((state) => hasDraft(state.drafts, "new"));
+  const startThread = useStartThread(() => openNewThread(navigation));
   const { pending } = useAutoSelect({ navigation, route });
   const { metrics, sidebarOpen, toggleSidebar } = useWorkspaceLayout();
   const insets = useSafeAreaInsets();
@@ -63,7 +66,7 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
                       id: "new",
                       label: newLabel,
                       icon: "square.and.pencil",
-                      onPress: () => openNewThread(navigation),
+                      onPress: startThread,
                     },
                   ]
                 : []),
@@ -84,6 +87,7 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
     toggleSidebar,
     canStartNew,
     newLabel,
+    startThread,
   ]);
 
   useThreadSearchBar(navigation, !metrics.showSidebar);
@@ -112,7 +116,7 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
             <Button
               title={drafted ? "Continue draft" : "Start a thread"}
               variant="primary"
-              onPress={() => openNewThread(navigation)}
+              onPress={startThread}
             />
           )}
         </View>
@@ -129,6 +133,8 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
         selectThread(navigation, found.thread, matchTarget(found.turn, found))
       }
       forkOpener={() => (fork) => openForkFrom(navigation, fork)}
+      onNewThread={() => openNewThread(navigation)}
+      onAddProject={() => openAddProject(navigation)}
     />
   );
 }

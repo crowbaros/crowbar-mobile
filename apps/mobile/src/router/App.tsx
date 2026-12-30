@@ -37,12 +37,15 @@ import { SidebarSearch, ThreadListContent } from "../features/ThreadList";
 import { Threads, Thread } from "../features/Threads";
 import { useThreadExit } from "../features/autoSelect";
 import { New } from "../features/NewThread";
+import { AddProjectSheet } from "../features/AddProjectSheet";
+import { useStartThread } from "../features/useStartThread";
 import { ActivitySheet } from "../features/ActivitySheet";
 import { ModelSheet } from "../features/ModelSheet";
 import { DisclosureProvider } from "../features/disclosures";
 import {
   forkOpenerFromRoot,
   leaveThreadFromRoot,
+  openAddProjectFromRoot,
   openNewThreadFromRoot,
   openSettingsFromRoot,
   openThreadKey,
@@ -65,13 +68,17 @@ function SidebarPane({
   onSelectMatch,
   forkOpener,
   onLeaveThread,
+  onNewThread,
+  onAddProject,
 }: {
   readonly onSelectThread: (id: string, turn?: string) => void;
   readonly onSelectMatch: (match: SearchMatch) => void;
   readonly forkOpener: () => (fork: string) => boolean;
   readonly onLeaveThread: (id: string) => (exit: ThreadExit | null) => void;
+  readonly onNewThread: () => void;
+  readonly onAddProject: () => void;
 }) {
-  const { selectedThreadId, closeSidebar } = useWorkspaceLayout();
+  const { selectedThreadId, closeSidebar, closeInspectorAndRun } = useWorkspaceLayout();
   const threadExit = useThreadExit();
   return (
     <ThreadListContent
@@ -97,6 +104,8 @@ function SidebarPane({
         const leave = onLeaveThread(id);
         return () => leave(threadExit(id, reason));
       }}
+      onNewThread={() => closeInspectorAndRun(onNewThread)}
+      onAddProject={() => closeInspectorAndRun(onAddProject)}
     />
   );
 }
@@ -129,6 +138,7 @@ function SidebarActions({
   const drafted = useMachineValue((state) => hasDraft(state.drafts, "new"));
   const canStartThread = useCanStartThread();
   const { closeInspectorAndRun } = useWorkspaceLayout();
+  const startThread = useStartThread(() => closeInspectorAndRun(onNewThread));
   return (
     <View style={[styles.row, { gap: 0, flexWrap: "nowrap" }]}>
       {canStartThread && (
@@ -136,7 +146,7 @@ function SidebarActions({
           icon="square.and.pencil"
           accessibilityLabel={drafted ? "Continue new thread" : "New thread"}
           variant="plain"
-          onPress={() => closeInspectorAndRun(onNewThread)}
+          onPress={startThread}
         />
       )}
       <IconButton
@@ -344,6 +354,8 @@ export function Workspace({
                       const key = openThreadKey(navigation, id);
                       return (exit) => leaveThreadFromRoot(navigation, id, key, exit);
                     }}
+                    onNewThread={() => openNewThreadFromRoot(navigation)}
+                    onAddProject={() => openAddProjectFromRoot(navigation)}
                   />
                 ) : null
               }
@@ -426,6 +438,22 @@ export function Workspace({
                             <IconButton
                               icon="checkmark"
                               accessibilityLabel="Done"
+                              inSheet
+                              onPress={() => sheet.goBack()}
+                            />
+                          ),
+                        })}
+                      />
+                      <Stack.Screen
+                        name="AddProject"
+                        component={AddProjectSheet}
+                        layout={({ children }) => <PaneInsets>{children}</PaneInsets>}
+                        options={({ navigation: sheet }) => ({
+                          ...sheetRoute({ title: "Add project", detents: [0.7, 1] }),
+                          headerRight: () => (
+                            <IconButton
+                              icon="xmark"
+                              accessibilityLabel="Close"
                               inSheet
                               onPress={() => sheet.goBack()}
                             />

@@ -40,6 +40,7 @@ const SHEETS: Record<string, Sheet> = {
   settings: { title: "Settings", shows: "Sample desktop, https://desktop.example.org" },
   model: { title: "Model and access", shows: "Codex, in use" },
   activity: { title: "Activity", shows: "Queued messages" },
+  "add-project": { title: "Add project", shows: "Open this folder" },
 };
 type Steps = {
   readonly press: readonly RegExp[];
@@ -61,6 +62,7 @@ const STEPS: Record<string, Steps> = {
     until: "Line 1, stop(1",
     mayBeCut: true,
   },
+  "projects-archived": { press: [/^Archived$/], until: "Restore project Winter guide" },
   commands: { press: [/^Reply$/], until: "/compact" },
   quotes: { press: [/^Show more$/], until: "Show less" },
   failure: { press: [/^Show technical details$/], until: "Hide technical details" },

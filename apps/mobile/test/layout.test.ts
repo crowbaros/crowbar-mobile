@@ -391,7 +391,8 @@ test("the command menu fits between the composer and the bar, or stays away", ()
 test("wide layouts fill the detail pane in the order the list shows", () => {
   const row = (id: string, project: string | null, updated: number, archived = false) =>
     thread(id, id, { project, updated: String(updated), archived });
-  const snapshot = (...threads: Thread[]): Snapshot => ({ projects: [], threads, turns: [] });
+  const projects = ["a", "b"].map((id) => ({ id, name: id }));
+  const snapshot = (...threads: Thread[]): Snapshot => ({ projects, threads, turns: [] });
   const list = [row("a1", "a", 9), row("b1", "b", 8), row("a2", "a", 7), row("old", "a", 10, true)];
 
   assert.equal(rootSelection(snapshot(...list), undefined).open, "a1");
@@ -399,6 +400,14 @@ test("wide layouts fill the detail pane in the order the list shows", () => {
   assert.equal(threadExit(snapshot(...list), "a2", "unread", true)?.next[0], "b1");
   assert.equal(threadExit(snapshot(...list), "b1", "archive", true)?.next[0], "a2");
   assert.equal(threadExit(snapshot(...list), "a1", "archive", false)?.next[0], undefined);
+
+  assert.equal(rootSelection(snapshot(...list), undefined, "b").open, "b1");
+  assert.equal(threadExit(snapshot(...list), "b1", "archive", true, "b")?.next[0], "a1");
+  assert.equal(
+    rootSelection(snapshot(row("a1", "a", 9)), undefined, "b").open,
+    "a1",
+    "a focus on a project without threads never closes the open one",
+  );
 
   const confirmed = list.map((t) => (t.id === "a1" ? { ...t, archived: true } : t));
   assert.equal(

@@ -23,6 +23,17 @@ This describes where Wave 1 ends up, not what is built today.
 - Native navigation bar with a compact machine/connection status indicator (not a noisy text paragraph pushed into every page), Settings icon, and New Thread icon.
 - Persistent sidebar on Expanded widths, floating and collapsible on Medium; root list pushing to Thread on Compact (iPhone / folded Duo).
 
+### Projects
+
+- **The order is Lever's own, with pinned projects first.** Lever stores no other. The desktop's Move up, Move down and Order by recent use live in its drawer, so mobile can't share them and doesn't offer them. A project without threads has a heading too. Threads whose project isn't in the list end up under **Other threads**.
+- **A heading is the project's menu**, in the desktop's order and words, with **`+`** beside it for a new thread there. The desktop has a submenu for the icon, where mobile asks in an alert. It also opens the project's own conversation from the name, which the host has no request for.
+- **Focus** is this device's own filter, as it is the drawer's own on the desktop. It covers the list, both searches and where **New thread** starts, and ends when the project is archived or gone. It never closes the open thread.
+- **The list alone is the truth** (`packages/client-runtime/src/projectChanges.ts`). A request goes out once and never again by itself. After a lost answer, a fresh list decides. For a new project that is a guess by its folder's name, since nothing else ties the two together.
+- **Archiving reads what it ends and asks about exactly that.** If the work changed meanwhile, the host refuses, and **Review again** reads it anew. The host says that it waits for windows, but never how that ended, so the notice goes with the archiving, a new connection or **Dismiss**. The alert has counts where the desktop also names windows, requests, waits and schedules.
+- **Threads of an archived project** can't be restored or deleted on their own, so those items are dimmed.
+- **Remove has no Undo** and names no folder, because the host never sends a project's folder. Opening the same folder again brings the same project back.
+- **Add project** goes through the folders of the person's home and opens or creates one. The host lists 64 of a folder, and **Go to folder…** reaches the others.
+
 ### Conversation and docked inline composer
 
 - Full-bleed calm transcript: subtle quiet surface for user turns, borderless prose for Agent responses, clear Markdown rendering (headings, code blocks, lists, inline code).
@@ -83,11 +94,12 @@ The gaps people reach for most:
 5. **Steer or queue:** `send` has no field for it, so Lever decides whether it steers the running turn or waits behind it. The Send button's long-press menu therefore has no **Queue**. Lever decides for a message that already waits too, so there is no **Steer now**: taking it back and sending it again could put it behind the others, and a lost reply in between could lose it.
 6. **Turns nobody typed:** The desktop leaves out the message of an automatic `/compact` and offers no suggestion after a turn that a wait or the harness started. No field says which turns those are, so mobile shows both.
 7. **Naming a delegate or a file with `@`:** The host lists delegates (`delegate_targets`), but `send` has no field for one, and no request lists files. So `@` stays ordinary text in the composer.
-8. **Retrying later or elsewhere:** The host's `retry` always sends now and in the same harness. The desktop's **Continue at** a reset time and **Continue in** another harness have no field, and neither does signing in, so the card says where to do that.
+8. **Cloning a repository as a project, and project settings:** Neither has a request. **Add project** says to clone on the desktop.
+9. **Retrying later or elsewhere:** The host's `retry` always sends now and in the same harness. The desktop's **Continue at** a reset time and **Continue in** another harness have no field, and neither does signing in, so the card says where to do that.
 
 ### What the pinned host offers and the app doesn't read yet
 
-These need no work in `crowbaros`. The app negotiates both features and has their schemas, but no screen uses them yet. The Wave 2 trackers hold the order.
+These need no work in `crowbaros`. The app negotiates both features and has their schemas. The Wave 2 trackers hold the order.
 
 - **`delegation`:** Tasks given to other threads, and waits.
-- **`projects`:** Creating, pinning and archiving projects, their copies, actions and notes. Archived projects are only left out where a new thread picks its project.
+- **`projects`:** The copies, actions and notes of a project, adding a second folder to one (`open_project` with a `project`), and making a thread's work a project (`make_project`).

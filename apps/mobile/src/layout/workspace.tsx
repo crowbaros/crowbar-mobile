@@ -39,6 +39,9 @@ type WorkspaceLayoutValue = {
   readonly toggleSidebar: () => void;
   readonly threadArchivedFilter: boolean;
   readonly setThreadArchivedFilter: (archived: boolean) => void;
+  /** The one project the list shows on this device, or null for all of them. */
+  readonly projectFocus: string | null;
+  readonly setProjectFocus: (project: string | null) => void;
   readonly threadQuery: string;
   readonly setThreadQuery: (query: string) => void;
   readonly getThreadListOffset: (archived: boolean) => number;
@@ -153,6 +156,14 @@ function InspectorPaneHost({
   );
 }
 
+const neverChanges = () => () => {};
+
+function isFocusOver(machine: ReturnType<typeof useSession>["machine"], focus: string | null) {
+  if (!machine || focus === null) return false;
+  const { projects } = machine.getState().snapshot;
+  return !projects.some(({ id, details }) => id === focus && details?.archived === false);
+}
+
 export function WorkspaceShell({
   machineId,
   scopeId,
@@ -192,6 +203,10 @@ export function WorkspaceShell({
     readonly machineId: string | null;
     readonly archived: boolean;
   }>({ machineId, archived: false });
+  const [focusState, setFocusState] = useState<{
+    readonly machineId: string | null;
+    readonly project: string | null;
+  }>({ machineId, project: null });
   const [queryState, setQueryState] = useState<{
     readonly machineId: string | null;
     readonly query: string;
@@ -263,6 +278,12 @@ export function WorkspaceShell({
   }, [inspectorStore, inspectorHide, showInspectorColumn, metrics.width]);
 
   const threadArchivedFilter = filterState.machineId === machineId ? filterState.archived : false;
+  const projectFocus = focusState.machineId === machineId ? focusState.project : null;
+  const focusOver = useSyncExternalStore(machine?.subscribe ?? neverChanges, () =>
+    isFocusOver(machine, projectFocus),
+  );
+  // For good, so that restoring the project later doesn't hide the others again.
+  if (focusOver) setFocusState({ machineId, project: null });
   const threadQuery = queryState.machineId === machineId ? queryState.query : "";
 
   function ensureInspectorScroll() {
@@ -300,6 +321,10 @@ export function WorkspaceShell({
 
   function setThreadArchivedFilter(archived: boolean) {
     setFilterState({ machineId, archived });
+  }
+
+  function setProjectFocus(project: string | null) {
+    setFocusState({ machineId, project });
   }
 
   function setThreadQuery(query: string) {
@@ -362,6 +387,8 @@ export function WorkspaceShell({
         toggleSidebar,
         threadArchivedFilter,
         setThreadArchivedFilter,
+        projectFocus,
+        setProjectFocus,
         threadQuery,
         setThreadQuery,
         getThreadListOffset,

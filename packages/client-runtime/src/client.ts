@@ -403,7 +403,7 @@ export class MachineClient {
     this.outbox.discard();
     this.removed = true;
     this.stop();
-    this.search.ask("");
+    this.search.ask("", null);
     this.pendingDrafts.clear();
     this.sentDrafts.clear();
     this.update({

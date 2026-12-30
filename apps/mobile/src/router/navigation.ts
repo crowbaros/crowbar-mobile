@@ -161,3 +161,11 @@ export function openActivity(navigation: StackNav<"Thread">, thread: string): vo
 export function openPair<Name extends keyof Routes>(navigation: StackNav<Name>): void {
   navigation.navigate("Pair");
 }
+
+export function openAddProject(navigation: StackNav<"Threads">): void {
+  navigation.navigate("AddProject");
+}
+
+export function openAddProjectFromRoot(navigation: RootNav): void {
+  if (navigation.isReady()) navigation.navigate("AddProject");
+}

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, AppState, Keyboard, SectionList, View } from "react-native";
+import { AppState, Keyboard, SectionList, View } from "react-native";
 import { HeaderHeightContext } from "@react-navigation/elements";
 import { useIsFocused } from "@react-navigation/native";
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
@@ -9,8 +9,8 @@ import {
   SearchBar,
   type SearchBarCommands,
 } from "react-native-screens";
-import { hasDraft, type MachineClient } from "@crowbar/client-runtime";
-import type { SearchMatch, Thread } from "@crowbar/contracts";
+import { hasDraft, type MachineClient, type ProjectNews } from "@crowbar/client-runtime";
+import type { Project, SearchMatch, Thread } from "@crowbar/contracts";
 import { useTheme } from "../design/tokens";
 import {
   ActionToast,
@@ -35,7 +35,7 @@ import {
   undoUnconfirmed,
   type ArchiveUndo,
 } from "./archiveUndo";
-import { grouped, sharedHarnessMarks } from "./content";
+import { grouped, sharedHarnessMarks, type ThreadGroup } from "./content";
 import {
   MessageFooter,
   MessageItem,
@@ -44,22 +44,33 @@ import {
   useSearchesMessages,
   type MessageSection,
 } from "./messageResults";
+import {
+  useFocusedProject,
+  useOffersProjects,
+  useProjectActions,
+  useProjects,
+} from "./projectRequests";
+import { projectChoiceOf } from "./projectMenu";
+import { ProjectNotice, ProjectToast } from "./ProjectNotice";
+import { ProjectPill } from "./ProjectPill";
+import { ProjectSectionHeader } from "./ProjectSectionHeader";
+import { startFromList } from "./startInProject";
 import { ThreadProblem } from "./ThreadActionNotice";
 import { useDeletions, useThreadActions, useThreadMenu, type OpenFork } from "./threadActions";
 import { choiceOf } from "./threadMenu";
 import { ThreadRow } from "./ThreadRow";
 import { threadTitle } from "./threadTitle";
+import { undoTime } from "./undoTime";
 
 type Row = Thread | MessageSection["data"][number];
-type ThreadSection = ReturnType<typeof grouped>[number];
-
-const UNDO_MS = 6000;
-const SCREEN_READER_UNDO_MS = 30_000;
 
 const THREAD_FILTER_OPTIONS = [
   { value: "current" as const, label: "Current" },
   { value: "archived" as const, label: "Archived" },
 ];
+
+/** News with a next step. VoiceOver alone hears of the rest, which the list shows. */
+const OFFERED: ReadonlySet<ProjectNews["type"]> = new Set(["archived", "added", "known"]);
 
 const SEARCH_FIELD = {
   autoCapitalize: "none",
@@ -67,10 +78,7 @@ const SEARCH_FIELD = {
   obscureBackground: false,
 } as const;
 
-async function undoDeadline() {
-  const reading = await AccessibilityInfo.isScreenReaderEnabled();
-  return Date.now() + (reading ? SCREEN_READER_UNDO_MS : UNDO_MS);
-}
+const undoDeadline = async () => Date.now() + (await undoTime());
 
 /** Holds the latest archive change and shows it every machine state, not only rendered ones. */
 function useArchiveUndo(machine: MachineClient) {
@@ -108,6 +116,8 @@ function useArchiveUndo(machine: MachineClient) {
 function useSearchField(shown: boolean, visible: boolean) {
   const { threadQuery, setThreadQuery } = useWorkspaceLayout();
   const { machine } = useHost();
+  const { focused } = useFocusedProject();
+  const within = focused?.id ?? null;
   const placeholder = useSearchesMessages() ? "Search" : "Search threads";
   const theme = useTheme();
   const bar = useRef<SearchBarCommands>(null);
@@ -118,13 +128,13 @@ function useSearchField(shown: boolean, visible: boolean) {
     latestQuery.current = threadQuery;
   }, [threadQuery]);
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- hand the native bar a query typed in the other placement, or clear it for another machine, whose own search has to hear of it too
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- hand the native bar a query typed in the other placement, or clear it for another machine, whose own search has to hear of it and of the project it looks in
   useEffect(() => {
     if (!shown) return;
-    machine.search.ask(latestQuery.current);
+    machine.search.ask(latestQuery.current, within);
     const frame = requestAnimationFrame(() => bar.current?.setText(latestQuery.current));
     return () => cancelAnimationFrame(frame);
-  }, [shown, machine]);
+  }, [shown, machine, within]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- UIKit installs the bar only once its screen or column is on show, so prepare it each time that happens
   useEffect(() => {
@@ -133,11 +143,11 @@ function useSearchField(shown: boolean, visible: boolean) {
 
   function change({ nativeEvent: { text } }: { readonly nativeEvent: { readonly text: string } }) {
     setThreadQuery(text);
-    machine.search.ask(text);
+    machine.search.ask(text, within);
   }
 
   function submit({ nativeEvent: { text } }: { readonly nativeEvent: { readonly text: string } }) {
-    machine.search.ask(text, true);
+    machine.search.ask(text, within, true);
   }
 
   return { bar, theme, placeholder, change, submit };
@@ -199,6 +209,8 @@ export function ThreadListContent({
   onSelectMatch,
   forkOpener,
   onLeaveThread,
+  onNewThread,
+  onAddProject,
   selectedThreadId,
   inSidebar = false,
 }: {
@@ -209,6 +221,8 @@ export function ThreadListContent({
   readonly forkOpener: () => OpenFork;
   /** Call before the request, and the function it returns once the thread should be left. */
   readonly onLeaveThread?: (id: string, reason: "archive" | "unread") => () => void;
+  readonly onNewThread: () => void;
+  readonly onAddProject: () => void;
   readonly selectedThreadId?: string | null;
   readonly inSidebar?: boolean;
 }) {
@@ -226,9 +240,15 @@ export function ThreadListContent({
     setThreadListOffset,
   } = useWorkspaceLayout();
   const query = threadQuery.trim();
-  const found = grouped({ threads, projects }, archived, query);
-  const messages = useMessageResults(query, archived, found.length > 0);
-  const sections: (ThreadSection | MessageSection)[] = [...found, ...messages.sections];
+  const offersProjects = useOffersProjects();
+  const { focused } = useFocusedProject();
+  const { standings, news } = useProjects();
+  const projectActions = useProjectActions();
+  const within = focused?.id ?? null;
+  const found = grouped({ threads, projects }, archived, query, within);
+  const threadsFound = found.some(({ data }) => data.length > 0);
+  const messages = useMessageResults(query, archived, threadsFound, within);
+  const sections: (ThreadGroup | MessageSection)[] = [...found, ...messages.sections];
   const theme = useTheme();
   const { run, busy, error } = useAction();
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -241,7 +261,7 @@ export function ThreadListContent({
   const insets = useSafeAreaInsets();
   // A bar that holds search is translucent, so UIKit lays the list out underneath it.
   const headerHeight = useContext(HeaderHeightContext);
-  const listRef = useRef<SectionList<Row, ThreadSection | MessageSection>>(null);
+  const listRef = useRef<SectionList<Row, ThreadGroup | MessageSection>>(null);
   const pendingRestoreRef = useRef<number | null>(null);
   const viewportHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
@@ -286,9 +306,9 @@ export function ThreadListContent({
     }
   }
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- start each search at the top, and restore the saved offset on mount, a filter switch or a cleared search
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- start each search and each focus at the top, and restore the saved offset on mount, a filter switch, a cleared search or the end of a focus
   useLayoutEffect(() => {
-    const target = query ? 0 : getThreadListOffset(archived);
+    const target = query || within ? 0 : getThreadListOffset(archived);
     if (target <= 0) {
       pendingRestoreRef.current = null;
       listRef.current?.getScrollResponder()?.scrollTo({ y: 0, animated: false });
@@ -296,7 +316,7 @@ export function ThreadListContent({
     }
     pendingRestoreRef.current = target;
     listRef.current?.getScrollResponder()?.scrollTo({ y: target, animated: false });
-  }, [archived, query, getThreadListOffset]);
+  }, [archived, query, within, getThreadListOffset]);
 
   const canOperate = live && operate && transport !== "revoked";
   const sharedMarks = sharedHarnessMarks(threads);
@@ -332,7 +352,19 @@ export function ThreadListContent({
     });
   }
 
+  function newThreadIn(project: string) {
+    startFromList(machine, project);
+    onNewThread();
+  }
+
+  /** Both offers stand in the same place, and the newer one counts. */
+  function selectProject(project: Project, item: string) {
+    if (projectChoiceOf(item).action !== "focus") changeUndo(null);
+    projectActions.select(project, item);
+  }
+
   function toggleArchived(thread: Thread, next: boolean) {
+    projectActions.dismissNews();
     const title = threadTitle(thread);
     const leave = next ? onLeaveThread?.(thread.id, "archive") : undefined;
     Keyboard.dismiss();
@@ -428,6 +460,23 @@ export function ThreadListContent({
     }
   }
 
+  const nothing = query
+    ? null
+    : !live
+      ? "No saved threads here."
+      : archived
+        ? focused
+          ? `No archived threads in ${focused.name}.`
+          : "No archived threads."
+        : operate
+          ? "Start a thread to ask the Agent."
+          : "Threads started on your machine will appear here.";
+  const nothingNote = nothing ? (
+    <Copy kind="note" style={{ paddingHorizontal: 8, paddingTop: 12 }}>
+      {nothing}
+    </Copy>
+  ) : undefined;
+
   return (
     <View
       style={{
@@ -446,7 +495,9 @@ export function ThreadListContent({
           value={archived ? "archived" : "current"}
           onChange={(next) => setArchived(next === "archived")}
         />
+        {offersProjects && <ProjectPill onAddProject={onAddProject} />}
         <Notice text={error} />
+        <ProjectNotice />
         {/* The open thread beside the list says it itself. */}
         {acted !== selectedThreadId && <ThreadProblem thread={acted} named opener={forkOpener} />}
         <SectionList
@@ -476,7 +527,7 @@ export function ThreadListContent({
             pendingRestoreRef.current = null;
           }}
           onScroll={(event) => {
-            if (pendingRestoreRef.current === null && !query) {
+            if (pendingRestoreRef.current === null && !query && !within) {
               setThreadListOffset(archived, event.nativeEvent.contentOffset.y);
             }
           }}
@@ -488,6 +539,18 @@ export function ThreadListContent({
           renderSectionHeader={({ section }) =>
             "messages" in section ? (
               <MessageSectionHeader section={section} />
+            ) : offersProjects && section.project?.details ? (
+              <ProjectSectionHeader
+                project={section.project}
+                focused={section.project.id === within}
+                standing={standings.get(section.project.id)?.status}
+                ready={projectActions.ready}
+                operate={projectActions.operate}
+                startsThreads={projectActions.operate && !archived}
+                onSelect={selectProject}
+                onNewThread={newThreadIn}
+                onRestore={projectActions.restore}
+              />
             ) : (
               <SectionHeader title={section.title} topSpacing />
             )
@@ -529,7 +592,13 @@ export function ThreadListContent({
               </GroupedItemFrame>
             );
           }}
-          ListFooterComponent={<MessageFooter results={messages} />}
+          ListFooterComponent={
+            <>
+              {/* Headings of projects keep the list from counting as empty. */}
+              {found.length > 0 && !threadsFound && nothingNote}
+              <MessageFooter results={messages} />
+            </>
+          }
           ListEmptyComponent={
             query ? (
               <View style={[styles.group, { paddingHorizontal: 8, paddingTop: 12 }]}>
@@ -537,26 +606,29 @@ export function ThreadListContent({
                   {`No results for “${query}”`}
                 </Copy>
                 <Copy kind="note">
-                  {archived
-                    ? "Search looks through archived threads by title, project and model. Try Current."
-                    : messages.nothing
-                      ? "No thread, project or message on this machine matches. Try Archived."
-                      : "Search looks through current threads by title, project and model. Try Archived."}
+                  {focused
+                    ? `Search looks in ${focused.name} only. Choose All projects to look everywhere.`
+                    : archived
+                      ? "Search looks through archived threads by title, project and model. Try Current."
+                      : messages.nothing
+                        ? "No thread, project or message on this machine matches. Try Archived."
+                        : "Search looks through current threads by title, project and model. Try Archived."}
                 </Copy>
               </View>
             ) : (
-              <Copy kind="note" style={{ paddingHorizontal: 8, paddingTop: 12 }}>
-                {!live
-                  ? "No saved threads here."
-                  : archived
-                    ? "No archived threads."
-                    : operate
-                      ? "Start a thread to ask the Agent."
-                      : "Threads started on your machine will appear here."}
-              </Copy>
+              nothingNote
             )
           }
         />
+        {news && (!undo || undo.phase === "requested") && OFFERED.has(news.type) && (
+          <AboveToolbar>
+            <ProjectToast
+              key={`${news.type}:${news.project}`}
+              news={news}
+              onNewThread={newThreadIn}
+            />
+          </AboveToolbar>
+        )}
         {undo && undo.phase !== "requested" && (
           <AboveToolbar>
             <ActionToast

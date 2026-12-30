@@ -2,6 +2,7 @@ import {
   compareThreads,
   type Instance,
   type Outcome,
+  type Project,
   type SubagentItem,
   type Row,
   type Snapshot,
@@ -35,31 +36,65 @@ function searchable(text: string) {
 
 export type ThreadIndex = Pick<Snapshot, "threads" | "projects">;
 
-export function grouped({ threads, projects }: ThreadIndex, archived: boolean, query = "") {
-  const titles = new Map(projects.map((p) => [p.id, p.name]));
-  const projectTitle = (project: string | null) =>
-    project === null ? "No project" : (titles.get(project) ?? project);
+export type ThreadGroup = {
+  readonly key: string;
+  readonly title: string;
+  /** None for the last group, whose threads belong to no project in the list. */
+  readonly project?: Project;
+  readonly data: Thread[];
+};
+
+/** Pinned ones first. Lever stores no other order than its own. */
+export function projectOrder(projects: readonly Project[]) {
+  const pinned = (project: Project) => Boolean(project.details?.pinned);
+  return [...projects.filter(pinned), ...projects.filter((project) => !pinned(project))];
+}
+
+/**
+ * The list as it is shown. A project without threads has a group too, where the host tells of
+ * projects. `focused` leaves only that one project.
+ */
+export function grouped(
+  { threads, projects }: ThreadIndex,
+  archived: boolean,
+  query = "",
+  focused: string | null = null,
+): ThreadGroup[] {
   const words = searchable(query).split(/\s+/).filter(Boolean);
-  const matches = (thread: Thread) => {
-    if (words.length === 0) return true;
-    const text = searchable(
-      [thread.title, projectTitle(thread.project), thread.model ?? ""].join("\n"),
-    );
+  const matches = (...texts: (string | null)[]) => {
+    const text = searchable(texts.join("\n"));
     return words.every((word) => text.includes(word));
   };
-  const groups = new Map<string | null, Thread[]>();
-  for (const thread of threads
-    .filter((t) => t.archived === archived && matches(t))
-    .sort(compareThreads)) {
-    const group = groups.get(thread.project) ?? [];
-    group.push(thread);
-    groups.set(thread.project, group);
+  const listed = new Map(projects.map((project) => [project.id, project]));
+  const byProject = new Map<string | null, Thread[]>();
+  let named = false;
+  for (const thread of [...threads].sort(compareThreads)) {
+    const project = thread.project === null ? undefined : listed.get(thread.project);
+    // An archived project takes its threads along.
+    if ((thread.archived || Boolean(project?.details?.archived)) !== archived) continue;
+    const title = project?.name ?? (thread.project === null ? "No project" : "Other threads");
+    if (!matches(thread.title, title, thread.model)) continue;
+    if (!project && thread.project !== null) named = true;
+    const key = project?.id ?? null;
+    const group = byProject.get(key);
+    if (group) group.push(thread);
+    else byProject.set(key, [thread]);
   }
-  return Array.from(groups, ([project, data]) => ({
-    key: JSON.stringify(project),
-    title: projectTitle(project),
-    data,
-  }));
+  const order = projectOrder(projects);
+  const gone = ({ details }: Project) => Boolean(details?.archived);
+  const shown = archived
+    ? [...projects.filter(gone), ...order.filter((project) => !gone(project))]
+    : order.filter((project) => !gone(project));
+  const groups: ThreadGroup[] = shown.flatMap((project) => {
+    const data = byProject.get(project.id) ?? [];
+    const alone = project.details && project.details.archived === archived && matches(project.name);
+    if (!data.length && !alone) return [];
+    return [{ key: JSON.stringify(project.id), title: project.name || project.id, project, data }];
+  });
+  if (focused !== null) return groups.filter(({ project }) => project?.id === focused);
+  const rest = byProject.get(null);
+  if (rest) groups.push({ key: "null", title: named ? "Other threads" : "No project", data: rest });
+  return groups;
 }
 
 /** Everything true of a thread, most pressing first. Rows show the first and announce them all. */

@@ -188,6 +188,7 @@ function queuedThreads(turns: readonly Turn[]) {
 export function useThreadMenu() {
   const { live, operate, transport } = useAccess();
   const threads = useMachineValue((state) => state.snapshot.threads);
+  const projects = useMachineValue((state) => state.snapshot.projects);
   const supported = useMachineValue((state) => state.registration.features.includes("history"));
   const queued = useMachineValue((state) => queuedThreads(state.snapshot.turns));
   const underWay = useThreadsUnderWay();
@@ -208,6 +209,9 @@ export function useThreadMenu() {
       underWay: underWay.has(thread.id),
       forking,
       deleting: deletion?.status === "deleting" && !deletion.slow,
+      projectArchived: projects.some(
+        ({ id, details }) => id === thread.project && Boolean(details?.archived),
+      ),
       reply,
       original: threads.find(({ id }) => id === thread.history?.fork_of?.thread),
     });

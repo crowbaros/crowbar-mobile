@@ -26,6 +26,7 @@ import { CANCEL, cancelAction } from "./composerAction";
 import { decodeOptionId, encodeOptionId, NULL_MENU_ID } from "./content";
 import { newThreadChoices, newThreadTarget, openProjects, turnedOn } from "./firstMessage";
 import { chipState } from "./modelChoice";
+import { startInProject } from "./startInProject";
 import { useCommandMenu } from "./useCommandMenu";
 
 export function New({ navigation }: Screen<"New">) {
@@ -204,18 +205,7 @@ export function New({ navigation }: Screen<"New">) {
               tone={projectGone ? "warn" : "default"}
               disabled={sending}
               items={projectItems}
-              onSelect={(selected) => {
-                const nextProject = decodeOptionId(selected);
-                if (nextProject === selection.project) return;
-                machine.chooseNewThread({
-                  project: nextProject,
-                  harness: null,
-                  model: null,
-                  effort: null,
-                  mode: null,
-                  switches: [],
-                });
-              }}
+              onSelect={(selected) => startInProject(machine, decodeOptionId(selected))}
             />
           </View>
         </DockAside>
