@@ -491,7 +491,6 @@ export function historyPager(
     /** The newest page drops saved turns it doesn't reach, so what the reader is `around` comes first. */
     async resume(snapshotVersion: number, around?: string) {
       if (version !== snapshotVersion) {
-        version = snapshotVersion;
         reads = [];
         if (around) {
           const request = ++generation;
@@ -499,6 +498,7 @@ export function historyPager(
           await read(around).catch(() => {});
           if (request !== generation) return;
         }
+        version = snapshotVersion;
         return this.load();
       }
       if (current?.status === "loading") return this.load(current.before);

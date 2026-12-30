@@ -190,8 +190,8 @@ export function Transcript({
 }: TranscriptProps & { readonly match?: MatchTarget }) {
   const { thread } = props;
   const turnIds = useTurnIds(thread);
-  /** The first turn on screen. */
-  const place = useRef<string | undefined>(undefined);
+  /** The first turn on screen, and before there is one, the turn to start at. */
+  const place = useRef(match?.turn);
   const history = useHistory(thread, () => place.current && readAround(turnIds, place.current));
   const { at, reading, problem, retry, giveUp } = useLanding(thread, match, turnIds);
 

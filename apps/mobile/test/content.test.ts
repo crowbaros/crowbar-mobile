@@ -557,6 +557,22 @@ test("before the newest page is read anew, the turns around the reader are, and 
   }
 });
 
+test("turns around the reader are asked for again when the connection went before they came", async () => {
+  const requests: (string | undefined)[] = [];
+  const pager = historyPager(
+    async (before) => {
+      requests.push(before);
+      return "90";
+    },
+    () => {},
+  );
+  const lost = pager.resume(1, "12");
+  pager.cancel();
+  await lost;
+  await pager.resume(1, "12");
+  assert.deepEqual(requests, ["12", "12", undefined]);
+});
+
 test("missing turns always show, each is offered until it was asked for, and never after", () => {
   const PAGE = 3;
   let state = 46;
