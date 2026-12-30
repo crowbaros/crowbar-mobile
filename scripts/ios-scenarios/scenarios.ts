@@ -1745,6 +1745,8 @@ export const scenarios: readonly Scenario[] = [
         'label="More for message, Put the quiet walk first on the card."',
         10_000,
       );
+      // Settles, because the thread is still on its way out.
+      driver.scroll("top");
       const list = showThreads(driver, "thread-actions", "light");
       assertCleanLayout(list, "delete-left");
       assertTextAbsent(list, name, "delete-gone");
