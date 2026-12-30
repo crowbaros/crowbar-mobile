@@ -140,14 +140,14 @@ function setup(t: TestContext) {
     machine.stop();
     db.close();
   });
-  async function connect(threads = [thread]) {
+  async function connect(threads = [thread], run = epoch) {
     machine.stop();
     machine.start();
     await flush();
     socket.onopen?.();
     receive({
       type: "resync",
-      cursor: { sequence: "0", epoch },
+      cursor: { sequence: "0", epoch: run },
       snapshot: { projects: [], threads, turns: [] },
     });
     assert.equal(machine.getState().sync, "live");
@@ -350,46 +350,54 @@ test("without a loaded command list, /plan and /fast with other words keep their
   }
 });
 
-test("a harness that got another program under its ID goes by the newest choices, whichever reply comes last", async (t) => {
-  const { host, machine, outbox, connect, files } = setup(t);
-  await connect();
-  const place = { thread: null, instance: "custom" };
+test("a harness that got another program under its ID goes by the newest choices, in whatever order they come", async (t) => {
+  const { host, machine, outbox, connect, attach } = setup(t);
+  // The host names a new harness in its choices before it does on a thread.
+  const listed = [{ ...thread, instance: "custom" }];
+  const existing = { thread: thread.id, instance: null };
   const choices = { type: "choices", project: null, thread: null } as const;
-  for (const [before, now] of [
-    ["claude-code", "codex"],
-    ["codex", "claude-code"],
-  ] as const) {
-    const answers = [before, now].map((kind) => {
+  await connect(listed);
+  await attach(small);
+  machine.draft(key, "/plan the route card");
+
+  /** Asks twice. The first answer comes last, and was given at `first` of the host's changes. */
+  async function read(first: [string, number], second: [string, number]) {
+    const waiting = [first, second].map(([kind, sequence]) => {
       let open = () => {};
       const gate = new Promise<void>((resolve) => (open = resolve));
-      return { kind, gate, open: () => open() };
+      return { kind, sequence, gate, open: () => open() };
     });
     let asked = 0;
     host.before = async () => {
-      const { kind, gate } = answers[asked++]!;
+      const { kind, sequence, gate } = waiting[asked++]!;
       await gate;
       host.refuse = () => ({
         type: "choices",
-        cursor: { sequence: "0", epoch },
+        cursor: { sequence: String(sequence), epoch },
         instances: [{ id: "custom", name: "Custom", models: [], modes: [], mark: mark(kind) }],
       });
     };
-    const [older, newer] = [machine.request(choices), machine.request(choices)];
-    answers[1]!.open();
-    await newer;
-    answers[0]!.open();
-    await older;
+    const replies = [machine.request(choices), machine.request(choices)];
+    for (const at of [1, 0]) {
+      waiting[at]!.open();
+      await replies[at];
+    }
     host.before = () => undefined;
     host.refuse = () => undefined;
-    files.batches.set("picked", [small]);
-    if (!outbox.staged("new").length) await outbox.add("new", "picked");
-    machine.draft("new", "/plan the route card");
-    assert.equal(Boolean(outbox.heldBack("new", place)), now === "codex");
-    // The host names a new harness in its choices before it does on a thread.
-    await connect([{ ...thread, instance: "custom" }]);
-    const listed = { thread: thread.id, instance: null };
-    assert.equal(machine.programOf(listed), now);
   }
+
+  for (const [first, second, now] of [
+    [["claude-code", 0], ["codex", 0], "codex"],
+    [["codex", 1], ["claude-code", 2], "claude-code"],
+    [["codex", 4], ["claude-code", 3], "codex"],
+  ] as [[string, number], [string, number], string][]) {
+    await read(first, second);
+    for (const place of [existing, { thread: null, instance: "custom" }])
+      assert.equal(machine.programOf(place), now);
+    assert.equal(Boolean(outbox.heldBack(key, existing)), now === "codex");
+  }
+  await connect(listed, "c".repeat(32));
+  assert.equal(machine.programOf(existing), undefined, "the host started anew");
 });
 
 test("a plain message never needs the attachments feature, and what can't go is never left out of one", async (t) => {

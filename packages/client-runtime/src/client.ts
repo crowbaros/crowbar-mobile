@@ -226,8 +226,8 @@ export class MachineClient {
   private summaries = new Map<string, { sequence: string; summary: Changes }>();
   /** The newest read of each page, for others to join. */
   private reads = new Map<string, Promise<string | undefined>>();
-  /** What each harness runs, from the choices that a new thread's harness is picked from. */
-  private programs = new Map<string, { kind: string | undefined; asked: number }>();
+  /** What each harness runs, from the newest choices of this host's run. */
+  private programs = new Map<string, { kind: string | undefined; at: bigint; asked: number }>();
   private asked = 0;
   /** Every read that is out. Each needs the summaries that came since it began. */
   private pages = new Set<Promise<string | undefined>>();
@@ -742,6 +742,7 @@ export class MachineClient {
       if (this.state.cursor?.epoch === cursor.epoch && !reached(cursor, this.state.cursor))
         return this.resync();
       this.invalidateReads();
+      if (this.state.cursor?.epoch !== cursor.epoch) this.programs.clear();
       this.probeId++;
       this.changed.clear();
       this.awaitingSnapshot = false;
@@ -900,10 +901,12 @@ export class MachineClient {
         throw new Error("The machine restarted. Try again once connected.");
       }
       if (reply.type === "choices") {
+        const at = BigInt(reply.cursor.sequence);
         for (const { id, mark } of reply.instances) {
-          // Replies can overtake each other, and a harness can get another program under its ID.
-          if (asked > (this.programs.get(id)?.asked ?? 0))
-            this.programs.set(id, { kind: mark?.kind, asked });
+          // Requests and replies can overtake each other, and an ID can get another program.
+          const known = this.programs.get(id);
+          if (!known || at > known.at || (at === known.at && asked > known.asked))
+            this.programs.set(id, { kind: mark?.kind, at, asked });
         }
       }
       // While it is being made, the next request tells.
