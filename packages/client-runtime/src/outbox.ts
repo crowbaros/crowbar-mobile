@@ -115,6 +115,9 @@ const tooLate =
   "The copy is ready, but making it took too long. Nothing was sent. Send again to go on.";
 const noStorage =
   "This device could not save the message, so nothing was sent. Free up some storage, then send again.";
+const startedBefore =
+  "This message did start a thread, but it is no longer there. It may have been archived or deleted. Look in Threads and Archived. Send again to start a new one.";
+const anotherCopy = "Send again to make a new copy.";
 const elsewhere = "Check Threads for this message. To send it again, choose another place first.";
 const noProject = "Choose a project before sending. Nothing was sent.";
 
@@ -131,11 +134,18 @@ const LEVER_STOPPED = "Lever stopped before this finished.";
  * After an edit the other thread is most likely the message from before it.
  */
 const COPY_IN_USE = "Another thread already uses this copy. Return to that thread";
+/** The same, for a thread that this very key did start. */
+const THREAD_GONE = "That launch is no longer available here.";
 /** The copy is of no more use. Lever says so before it looks for a thread, which can be this one's own. */
 const COPY_GONE = [
   "This copy was removed.",
   "This key belongs to a different copy.",
   "Another thread already uses this copy. Choose a different copy.",
+  "Lever is removing this copy.",
+  "The files of this copy are gone.",
+  "The folder is missing or was replaced.",
+  "The copy's Git folder or branch changed.",
+  "The copy, its Git branch or its original folder is unavailable or changed.",
 ];
 const isGone = ({ message }: Error) => COPY_GONE.some((words) => message.startsWith(words));
 /** A copy of the current work that is older no longer has what the person means by that. */
@@ -590,7 +600,11 @@ export class Outbox {
     const known = readPlace(this.machine.getState().drafts);
     if (known?.project !== project || !sameChoice(known.choice, choice))
       return this.startOver(project, choice);
-    if (this.inDoubt(known).length) return known;
+    const doubts = this.inDoubt(known);
+    const said = this.said();
+    const edited = !doubts.some((launch) => launch.said === said);
+    if (doubts.length && !(known.copying?.taken && edited)) return known;
+    if (doubts.length) return this.startOver(project, choice);
     const { copying } = known;
     const lasts = copying && Math.abs(Date.now() - copying.at) < COPY_LASTS;
     // Without both names nobody can say that it is still the branch the person sees.
@@ -637,7 +651,10 @@ export class Outbox {
         attempt,
       ).catch((error: unknown) => {
         if (refusedByHost(error)) throw new LocalError(rejected);
-        if (error instanceof RefusedError && isGone(error)) this.startOver(project, choice);
+        if (error instanceof RefusedError && isGone(error)) {
+          this.startOver(project, choice);
+          throw new LocalError(`${error.message} ${anotherCopy}`);
+        }
         if (!timedOut(error) || !this.connects(attempt)) throw error;
         return null;
       });
@@ -725,19 +742,33 @@ export class Outbox {
         }
         const inUse = error.message.startsWith(COPY_IN_USE);
         const gone = isGone(error);
+        const over = error.message.startsWith(THREAD_GONE);
         // The host refuses some of them by itself, and then knows nothing of an earlier try.
-        if (!inUse && (reached || again || error.message.startsWith(LEVER_STOPPED))) {
+        if (!inUse && !over && (reached || again || error.message.startsWith(LEVER_STOPPED))) {
           this.end(attempt, gone ? `${error.message} ${elsewhere}` : error.message);
           return "unknown";
         }
-        // Lever has said that this one started nothing, which ends its doubt but no other.
+        // Lever has answered for this one, which ends its doubt but no other.
         const answered = !others.length && before === IN_COPY;
         this.machine.draft(mark, answered ? "" : (before ?? ""));
         const edited = !others.some((other) => other.said === said);
-        if (others.length ? gone && edited : gone || inUse) this.startOver(project, choice);
-        else this.savePlace(others.length ? { ...place, doubts: others } : place);
-        if (!others.length || !inUse) throw error;
-        throw new LocalError(`${error.message} Check Threads for your first message.`);
+        if (over || (others.length ? gone && edited : gone || inUse)) {
+          this.startOver(project, choice);
+          if (over) throw new LocalError(startedBefore);
+          throw choice.type === "copy" ? error : new LocalError(`${error.message} ${anotherCopy}`);
+        }
+        if (!others.length || !inUse) {
+          this.savePlace(others.length ? { ...place, doubts: others } : place);
+          throw error;
+        }
+        const { copying } = place;
+        this.savePlace({
+          ...place,
+          doubts: others,
+          ...(copying && { copying: { ...copying, taken: true } }),
+        });
+        const next = edited && copying ? ` ${anotherCopy}` : "";
+        throw new LocalError(`${error.message} Check Threads for your first message.${next}`);
       }
     }
   }

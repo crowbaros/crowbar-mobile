@@ -30,6 +30,8 @@ export interface NewPlace {
     /** What the remote's default branch was then. */
     readonly from?: string;
     readonly made?: ProjectCopy["id"];
+    /** Lever said that a thread has it, so an edited message can’t start in it. */
+    readonly taken?: true;
   };
   /** Each until its own answer, an edit or a choice by the person that gives it up, or the draft’s end. */
   readonly doubts?: readonly LaunchInDoubt[];
@@ -61,7 +63,7 @@ export function readPlace(drafts: ReadonlyMap<string, string>): NewPlace | null 
   }
   const choice = readChoice(saved.choice);
   if (typeof saved.project !== "string" || !choice) return null;
-  const { key, at, from, made } = fields(saved.copying);
+  const { key, at, from, made, taken } = fields(saved.copying);
   const copying = Key.safeParse(key);
   const doubts = (Array.isArray(saved.doubts) ? saved.doubts : []).flatMap((item) => {
     const { key: launched, request, said } = fields(item);
@@ -78,6 +80,7 @@ export function readPlace(drafts: ReadonlyMap<string, string>): NewPlace | null 
         at: typeof at === "number" ? at : 0,
         ...(typeof from === "string" && { from }),
         ...(typeof made === "string" && { made }),
+        ...(taken === true && { taken }),
       },
     }),
     ...(doubts.length > 0 && { doubts }),
