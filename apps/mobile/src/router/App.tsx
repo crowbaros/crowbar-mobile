@@ -66,7 +66,7 @@ function SidebarPane({
   forkOpener,
   onLeaveThread,
 }: {
-  readonly onSelectThread: (id: string) => void;
+  readonly onSelectThread: (id: string, turn?: string) => void;
   readonly onSelectMatch: (match: SearchMatch) => void;
   readonly forkOpener: () => (fork: string) => boolean;
   readonly onLeaveThread: (id: string) => (exit: ThreadExit | null) => void;
@@ -77,9 +77,9 @@ function SidebarPane({
     <ThreadListContent
       inSidebar
       selectedThreadId={selectedThreadId}
-      onSelectThread={(id) => {
+      onSelectThread={(id, turn) => {
         closeSidebar();
-        onSelectThread(id);
+        onSelectThread(id, turn);
       }}
       onSelectMatch={(match) => {
         closeSidebar();
@@ -333,7 +333,9 @@ export function Workspace({
               sidebar={
                 machine ? (
                   <SidebarPane
-                    onSelectThread={(id) => selectThreadFromRoot(navigation, id)}
+                    onSelectThread={(id, turn) =>
+                      selectThreadFromRoot(navigation, id, turn ? matchTarget(turn) : undefined)
+                    }
                     onSelectMatch={(match) =>
                       selectThreadFromRoot(navigation, match.thread, matchTarget(match.turn, match))
                     }

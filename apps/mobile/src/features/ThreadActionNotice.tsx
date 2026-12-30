@@ -106,7 +106,7 @@ export function ForkOrigin({
   onOpen,
 }: {
   readonly thread: Thread;
-  readonly onOpen: (thread: string) => void;
+  readonly onOpen: (thread: string, turn: string) => void;
 }) {
   const { left, forget } = useLeftCopy(id);
   const from = history?.fork_of;
@@ -129,7 +129,7 @@ export function ForkOrigin({
           icon="arrow.triangle.branch"
           variant="ghost"
           size="compact"
-          onPress={() => onOpen(original.id)}
+          onPress={() => onOpen(original.id, from.turn)}
         />
       ) : null}
       {fresh && !original ? (

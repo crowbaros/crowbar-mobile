@@ -42,6 +42,9 @@ function storesFor(machine: MachineClient) {
   return created;
 }
 
+/** The place in another thread that a fork was made from. */
+export type ForkOf = NonNullable<NonNullable<Thread["history"]>["fork_of"]>;
+
 /** Opens a fork, unless the person has gone elsewhere since they asked for it. */
 export type OpenFork = (fork: string) => boolean;
 
@@ -142,9 +145,9 @@ export function useThreadActions() {
     },
 
     /** A menu can stay open for longer than the thread that this one came from. */
-    openOriginal(thread: string, original: string, open: (id: string) => void) {
-      if (machine.getState().snapshot.threads.some(({ id }) => id === original))
-        return open(original);
+    openOriginal(thread: string, from: ForkOf, open: (id: string, turn: string) => void) {
+      if (machine.getState().snapshot.threads.some(({ id }) => id === from.thread))
+        return open(from.thread, from.turn);
       begin(thread);
       tasks.say(thread, "The original thread is gone.", "info");
     },

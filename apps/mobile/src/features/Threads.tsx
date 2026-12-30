@@ -139,7 +139,9 @@ export function Threads({ navigation, route }: Screen<"Threads">) {
 
   return (
     <ThreadListContent
-      onSelectThread={(id) => selectThread(navigation, id)}
+      onSelectThread={(id, turn) =>
+        selectThread(navigation, id, turn ? matchTarget(turn) : undefined)
+      }
       onSelectMatch={(found) =>
         selectThread(navigation, found.thread, matchTarget(found.turn, found))
       }
@@ -240,7 +242,9 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
         void fork(id, through, (made) => openForkFrom(navigation, made, closeInspectorAndRun));
       else if (action === "delete") closeInspectorAndRun(() => confirmDelete(thread));
       else if (action === "origin" && thread.history?.fork_of)
-        openOriginal(id, thread.history.fork_of.thread, (from) => selectThread(navigation, from));
+        openOriginal(id, thread.history.fork_of, (from, turn) =>
+          selectThread(navigation, from, matchTarget(turn)),
+        );
     }
 
     navigation.setOptions({
@@ -360,7 +364,12 @@ export function Thread({ navigation, route }: Screen<"Thread">) {
       <MissedNotice thread={id} dismissible />
       <ThreadProblem thread={id} opener={() => openFork} />
       {thread && <ThreadEnding thread={thread} action={action} />}
-      {thread && <ForkOrigin thread={thread} onOpen={(from) => selectThread(navigation, from)} />}
+      {thread && (
+        <ForkOrigin
+          thread={thread}
+          onOpen={(from, turn) => selectThread(navigation, from, matchTarget(turn))}
+        />
+      )}
       <QuoteProvider thread={id} watching={focused}>
         <RecoveryProvider
           thread={id}

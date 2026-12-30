@@ -1,5 +1,4 @@
 import type { Event, Reply, Request, Thread, Turn } from "@crowbar/contracts";
-import { threadDetails, turnDetails } from "./details";
 import { ago, history, sampleOutputs, step, thread, turn } from "./fixtures";
 
 const ok: Reply = { type: "ok" };
@@ -11,14 +10,11 @@ const newTitle = "Quiet ways to the station";
 
 type Sample = { thread: Thread; turns: Turn[] };
 
-const timed = turnDetails({ started: 1_790_000_000, ended: 1_790_000_040 });
-
 function actionThread(): Sample {
   const id = "thread-actions";
   return {
     thread: thread(id, "Find a calmer walk to the station", {
       updated: ago({ minutes: 6 }),
-      details: threadDetails(),
     }),
     turns: [
       turn(
@@ -26,7 +22,6 @@ function actionThread(): Sample {
         1,
         "Which walk to the station is the quietest?",
         "The one through **Mill Lane**. It has no buses, and the shops open late.",
-        { details: timed },
       ),
       turn(
         id,
@@ -34,7 +29,6 @@ function actionThread(): Sample {
         "Compare it with the riverside path.",
         "The riverside path is quieter still, but it closes after heavy rain.\n\nMill Lane is open all year, so I would keep it as the first choice.",
         {
-          details: timed,
           rows: [
             step("quiet-counts", "Read data/footfall.csv", "4 streets"),
             { type: "steer", at: 68, text: "Leave out the stairs by the bridge." },
@@ -46,14 +40,13 @@ function actionThread(): Sample {
         3,
         sampleOutputs.message!.slice(0, 1200),
         "All 400 names now read well aloud. I spelled out every abbreviation.",
-        { details: timed, cut: [{ type: "message" }] },
+        { cut: [{ type: "message" }] },
       ),
       turn(
         id,
         4,
         "Put the quiet walk first on the card.",
         "It is first now, with its length beside it. The other two follow in the order of their walking time.",
-        { details: timed },
       ),
     ],
   };
@@ -64,14 +57,13 @@ function forkThread(): Sample {
   return {
     thread: thread("fork", "Fork · Next departure on the route card", {
       updated: ago({ minutes: 1 }),
-      details: threadDetails(),
       history: {
         turns: turns.length,
         closing: false,
         fork_of: { thread: "thread", turn: String(turns.length) },
       },
     }),
-    turns: turns.map((row) => ({ ...row, thread: "fork", details: timed })),
+    turns: turns.map((row) => ({ ...row, thread: "fork" })),
   };
 }
 
@@ -80,7 +72,6 @@ function closingThread(): Sample {
     thread: thread("closing", "Preview the printed guide", {
       project: "notes",
       updated: ago({ minutes: 30 }),
-      details: threadDetails(),
       history: { turns: 1, closing: true, fork_of: null },
     }),
     turns: [
@@ -89,7 +80,6 @@ function closingThread(): Sample {
         1,
         "Show me the guide as it will be printed.",
         "It is open in a window on your desktop, two pages side by side.",
-        { details: timed },
       ),
     ],
   };
@@ -145,11 +135,11 @@ export class SampleActions {
         return ok;
       }
       case "regenerate_title": {
-        const { details } = item;
-        this.show(item, { details: details && { ...details, titling: true } });
+        const titling = (on: boolean) => item.details && { ...item.details, titling: on };
+        this.show(item, { details: titling(true) });
         // The sample fork gets the same words again.
         const title = item.id === "fork" ? item.title : newTitle;
-        setTimeout(() => this.show(item, { title, details }), titleDelay);
+        setTimeout(() => this.show(item, { title, details: titling(false) }), titleDelay);
         return ok;
       }
       case "fork":
@@ -180,13 +170,18 @@ export class SampleActions {
     this.forks.set(key, id);
     const own = turns.filter((row) => row.thread === source.id);
     for (const row of own.filter(({ turn: n }) => BigInt(n) <= BigInt(at))) {
-      if (row.turn !== at || part.type === "reply") turns.push({ ...row, thread: id });
-      else if (!before) turns.push({ ...row, thread: id, answer: "", rows: [] });
+      const details = row.details && { ...row.details, retry: null };
+      if (row.turn !== at || part.type === "reply") turns.push({ ...row, thread: id, details });
+      else if (!before)
+        turns.push({
+          ...row,
+          ...{ thread: id, answer: "", rows: [], state: "done", error: null },
+          details: details && { ...details, ended: null, failure: null },
+        });
     }
     const { title, project, instance, model, effort, mode } = source;
     const item = thread(id, `Fork · ${title}`, {
       ...{ project, instance, model, effort, mode },
-      details: threadDetails(),
       history: { turns: 0, closing: false, fork_of: { thread: source.id, turn: at } },
     });
     threads.push(item);

@@ -49,6 +49,7 @@ export function TurnView({
   const answer = textOf(turn, { type: "answer" });
   const copyAnswer = useTextCopy(turn, answer, "answer");
   const running = turn.state === "running";
+  const failed = showsFailure(turn);
   // While it is being written there is no whole answer to copy.
   const canCopy = !running && Boolean(turn.answer);
   const quote = useQuote();
@@ -81,6 +82,7 @@ export function TurnView({
           source={message}
           attachments={turn.attachments}
           part={MESSAGE}
+          failed={failed ? turn : undefined}
           onExpand={onExpandDisclosure}
           onShorten={onShortenMessage}
         >
@@ -168,7 +170,7 @@ export function TurnView({
           )}
           <TurnImages turn={turn} />
           <Changes turn={turn} onInspect={onInspect} onExpand={onExpandDisclosure} />
-          {showsFailure(turn) ? (
+          {failed ? (
             <TurnFailure turn={turn} onExpand={onExpandDisclosure} />
           ) : (
             <TurnStatus turn={turn}>{copyControl}</TurnStatus>

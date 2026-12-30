@@ -57,7 +57,7 @@ export function ThreadRow({
   readonly swipe: readonly SwipeAction[];
   readonly menu: readonly MenuItem[];
   readonly onMenuSelect: (id: string) => void;
-  /** Nothing can be changed about the thread now. It still opens. */
+  /** Nothing in its menu can be used now. It still opens. */
   readonly disabled: boolean;
   readonly onPress: () => void;
 }) {

@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { Alert } from "react-native";
-import type { MessagePart } from "@crowbar/contracts";
+import type { MessagePart, Turn } from "@crowbar/contracts";
 import { MoreButton, type MenuItem } from "../components/ui";
 import { useTheme } from "../design/tokens";
 import { announcePoliteHint } from "../layout/platform";
@@ -17,6 +17,7 @@ import { openingWords } from "./content";
 import { useWholeText, type TurnRef } from "./disclosures";
 import { ownWords } from "./messageParts";
 import { createReader } from "./quoting";
+import { useRecovery, type Recovery } from "./recovery";
 import { attachmentsOf } from "./steerPart";
 import { useForkState, useThreadActions, type OpenFork } from "./threadActions";
 import type { CopySource, useTextCopy } from "./TurnCopy";
@@ -159,6 +160,22 @@ export function ReplyMenu({ turn, text }: { readonly turn: TurnRef; readonly tex
   );
 }
 
+type MessageMenuProps = {
+  readonly turn: TurnRef;
+  readonly part: MessagePart | undefined;
+  readonly source: CopySource;
+  readonly copy: ReturnType<typeof useTextCopy>;
+  readonly fallback: ReactNode;
+};
+
+/** The same for the message of a failed turn, which the host can offer to send again. */
+export function FailedMessageMenu({
+  failed,
+  ...menu
+}: MessageMenuProps & { readonly failed: Turn }) {
+  return <MessageMenu {...menu} retry={useRecovery(failed).retry} />;
+}
+
 /** Stands beside a message in place of its copy control, or gives `fallback` where nothing can be forked. */
 export function MessageMenu({
   turn,
@@ -166,13 +183,8 @@ export function MessageMenu({
   source,
   copy,
   fallback,
-}: {
-  readonly turn: TurnRef;
-  readonly part: MessagePart | undefined;
-  readonly source: CopySource;
-  readonly copy: ReturnType<typeof useTextCopy>;
-  readonly fallback: ReactNode;
-}) {
+  retry,
+}: MessageMenuProps & { readonly retry?: Recovery["retry"] }) {
   const forking = useContext(ForkContext);
   if (!forking || !part) return fallback;
   const { disabled, reading } = forking;
@@ -185,6 +197,16 @@ export function MessageMenu({
       loading={copy.loading || reading === partName(turn, part)}
       confirmed={copy.copied}
       items={[
+        ...(retry
+          ? [
+              {
+                id: "retry",
+                title: "Retry",
+                icon: "arrow.clockwise",
+                disabled: retry.disabled || retry.underWay,
+              },
+            ]
+          : []),
         { id: "copy", title: "Copy message", icon: "doc.on.doc" },
         {
           id: "edit",
@@ -195,7 +217,8 @@ export function MessageMenu({
         branchItem(disabled),
       ]}
       onSelect={(id) => {
-        if (id === "copy") copy.run();
+        if (id === "retry") retry?.run();
+        else if (id === "copy") copy.run();
         else if (id === "edit") forking.edit(turn, part, source);
         else forking.branch(turn, part);
       }}

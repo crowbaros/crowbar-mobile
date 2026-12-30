@@ -202,7 +202,8 @@ export function ThreadListContent({
   selectedThreadId,
   inSidebar = false,
 }: {
-  readonly onSelectThread: (id: string) => void;
+  /** `turn` is where to open the thread, if not where it was left. */
+  readonly onSelectThread: (id: string, turn?: string) => void;
   readonly onSelectMatch: (match: SearchMatch) => void;
   /** Call before a fork is asked for. */
   readonly forkOpener: () => OpenFork;
@@ -419,7 +420,7 @@ export function ThreadListContent({
     else {
       setActed(thread.id);
       if (action === "origin" && thread.history?.fork_of)
-        openOriginal(thread.id, thread.history.fork_of.thread, onSelectThread);
+        openOriginal(thread.id, thread.history.fork_of, onSelectThread);
       else if (action === "retitle") retitle(thread);
       else if (action === "finish") void finish(thread.id, turns, finished);
       else if (action === "fork") void fork(thread.id, undefined, forkOpener());
