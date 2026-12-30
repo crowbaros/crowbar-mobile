@@ -1,7 +1,13 @@
 import { useLayoutEffect } from "react";
 import { ScrollView, View } from "react-native";
 import * as Crypto from "expo-crypto";
-import { copyRefuses, hasContent, readPlace, readSelection } from "@crowbar/client-runtime";
+import {
+  copyRefuses,
+  hasContent,
+  readPlace,
+  readSelection,
+  type StartState,
+} from "@crowbar/client-runtime";
 import {
   Button,
   ComposerBar,
@@ -40,6 +46,8 @@ import { useProjectStart } from "./places";
 import { startInProject } from "./startInProject";
 import { useCommandMenu } from "./useCommandMenu";
 
+const remoteDefault = (known: StartState | undefined) =>
+  known?.start?.branches?.remote_default ?? undefined;
 const newKey = () => Crypto.randomUUID().replaceAll("-", "");
 
 export function New({ navigation }: Screen<"New">) {
@@ -73,7 +81,12 @@ export function New({ navigation }: Screen<"New">) {
   const places = useMachineValue((state) => state.registration.features.includes("projects"));
   const placed = places ? (project?.id ?? null) : null;
   const start = useProjectStart(placed);
-  const place = placed === null ? undefined : placeInEffect(placed, readPlace(drafts), start.known);
+  const going = newThreadTarget(chosenNow);
+  const keeps = useMachineValue(
+    () => placed !== null && machine.outbox.keepsCopy(going, placed, remoteDefault(start.known)),
+  );
+  const place =
+    placed === null ? undefined : placeInEffect(placed, readPlace(drafts), start.known, keeps);
   const text = drafts.get("new") ?? "";
   const quotes = staged.flatMap((item) => (item.kind === "quote" ? [item] : []));
   const refused =
@@ -81,7 +94,6 @@ export function New({ navigation }: Screen<"New">) {
       ? copyRefuses(text, quotes, staged.length - quotes.length)
       : undefined;
 
-  const going = newThreadTarget(chosenNow);
   const startsOnce = useMachineValue(
     () =>
       going !== null && Boolean(place?.choice && machine.outbox.startsOnce(going, place.choice)),
@@ -94,7 +106,10 @@ export function New({ navigation }: Screen<"New">) {
   useAnnounced(refused);
   useAnnounced(live && operate ? place?.note?.text : undefined);
   useAnnounced(doubt);
-  useAnnounced(files.problem);
+  // What a refusal of other settings advised is not what sending this again would do.
+  const next = place?.gone || startsOnce ? undefined : files.next;
+  const problem = [files.problem, next].filter(Boolean).join(" ");
+  useAnnounced(problem || undefined);
   useAnnounced(live && operate ? hint : undefined);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync sidebar and close header actions and lock swipe-back while the message itself goes out
@@ -151,10 +166,12 @@ export function New({ navigation }: Screen<"New">) {
     const now = newThreadChoices(snapshot.projects, choicesNow(), readSelection(saved));
     const chosen = newThreadTarget(now);
     const shown = newThreadTarget(chosenNow);
-    const where = placed && placeInEffect(placed, readPlace(saved), start.now());
+    const known = start.now();
+    const kept = placed && machine.outbox.keepsCopy(chosen, placed, remoteDefault(known));
+    const where = placed && placeInEffect(placed, readPlace(saved), known, Boolean(kept));
     const same =
-      JSON.stringify([chosen, where && where.choice]) ===
-      JSON.stringify([shown, placed && place?.choice]);
+      JSON.stringify([chosen, where && [where.choice, where.label]]) ===
+      JSON.stringify([shown, placed && [place?.choice, place?.label]]);
     return state !== "sending" && same && !(where && where.gone) ? chosen : null;
   }
 
@@ -162,8 +179,9 @@ export function New({ navigation }: Screen<"New">) {
     // An edit reaches the store at once, but this screen only with its next render.
     if (!hasContent(machine.getState().drafts, "new")) return;
     const chosen = target();
-    if (!chosen) return;
-    const from = start.now()?.start?.branches?.remote_default ?? undefined;
+    // A prepared copy gets too old without any event. Asking again also draws what is true now.
+    if (!chosen) return start.look();
+    const from = remoteDefault(start.now());
     const work = place?.choice ? { choice: place.choice, newKey, from } : undefined;
     void machine.sendNewThread(chosen, work).then((thread) => {
       // What Lever refused can be news about the folder or its branches.
@@ -317,7 +335,7 @@ export function New({ navigation }: Screen<"New">) {
             {...files.bar}
             placeholder="Ask Lever…"
             editable={!busy}
-            error={[doubt, files.problem].filter(Boolean).join("\n")}
+            error={[doubt, problem].filter(Boolean).join("\n")}
             chip={{
               ...chipState(
                 names,

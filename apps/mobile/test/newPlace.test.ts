@@ -33,19 +33,25 @@ test("a message goes only to a place that was chosen for its project and is stil
   assert.equal(placeInEffect("app", saved, undefined).gone, false, "nobody knows yet");
   assert.equal(placeInEffect("app", saved, known(false, ["main"])).gone, true);
   const made = { ...saved, copying: { key: "c".repeat(32), at: 0, made: "c3" } };
-  assert.equal(placeInEffect("app", made, known(false, ["main"])).gone, false, "its copy is there");
+  assert.equal(
+    placeInEffect("app", made, known(false, ["main"]), true).gone,
+    false,
+    "its copy is there",
+  );
   const full = Array.from({ length: 256 }, (_, at) => `b${at}`);
   assert.equal(placeInEffect("app", saved, known(false, full)).gone, false, "the list is cut");
 });
 
-test("a prepared copy counts for a default branch only while a message in it is in doubt", () => {
+test("what is said of a prepared copy goes by whether a Send goes on with it", () => {
   const choice: PlaceChoice = { type: "new_copy", start: { type: "remote_default" } };
   const copying = { key: "c".repeat(32), at: 0, from: "origin/main", made: "c3" };
   const row = { project: "app", choice, copying };
-  assert.equal(placeInEffect("app", row, undefined).label, "Copy of the default branch");
-  const doubts = [{ key: "d".repeat(32), request: "", said: "" }];
-  assert.equal(placeInEffect("app", { ...row, doubts }, undefined).label, "Copy of origin/main");
+  const moved = known(false);
+  const start = { ...moved.start!, branches: { ...branches, remote_default: "origin/next" } };
+  const shown = (keeps: boolean) => placeInEffect("app", row, { ...moved, start }, keeps);
+  assert.equal(shown(true).label, "Copy of origin/main");
+  assert.equal(shown(false).label, "Copy of origin/next");
   // This project has no default branch any more.
-  assert.equal(placeInEffect("app", row, known(false)).gone, true);
-  assert.equal(placeInEffect("app", { ...row, doubts }, known(false)).gone, false);
+  assert.equal(placeInEffect("app", row, moved, true).gone, false);
+  assert.equal(placeInEffect("app", row, moved, false).gone, true);
 });

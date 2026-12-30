@@ -62,7 +62,12 @@ export type Outgoing =
   /** Lever makes the copy that the new thread will work in. The message has not gone out yet. */
   | { readonly status: "copying" }
   | { readonly status: "sending" }
-  | { readonly status: "problem"; readonly message: string };
+  | {
+      readonly status: "problem";
+      readonly message: string;
+      /** What another Send would do. Only true while the chosen place can be used. */
+      readonly next?: string;
+    };
 
 /** `kept` is certain that nothing was sent. After `unknown` Lever may have the message. */
 export type Delivery = { readonly thread: string } | "kept" | "unknown";
@@ -115,6 +120,12 @@ const tooLate =
   "The copy is ready, but making it took too long. Nothing was sent. Send again to go on.";
 const noStorage =
   "This device could not save the message, so nothing was sent. Free up some storage, then send again.";
+const startedBefore =
+  "This message may have started a thread that is no longer there, because it was archived or deleted. Look in Threads and Archived.";
+const startNew = "Send again to start a new one.";
+const freeCopy = "Restore that thread to go on there, or choose another place to send this again.";
+const anotherCopy = "Send again to try with a new copy.";
+const checkFirst = "Check Threads for your first message.";
 const elsewhere = "Check Threads for this message. To send it again, choose another place first.";
 const noProject = "Choose a project before sending. Nothing was sent.";
 
@@ -131,11 +142,18 @@ const LEVER_STOPPED = "Lever stopped before this finished.";
  * After an edit the other thread is most likely the message from before it.
  */
 const COPY_IN_USE = "Another thread already uses this copy. Return to that thread";
+/** Lever knows this very key, and what it was for is no longer there. */
+const THREAD_GONE = "That launch is no longer available here.";
 /** The copy is of no more use. Lever says so before it looks for a thread, which can be this one's own. */
 const COPY_GONE = [
   "This copy was removed.",
   "This key belongs to a different copy.",
   "Another thread already uses this copy. Choose a different copy.",
+  "Lever is removing this copy.",
+  "The files of this copy are gone.",
+  "The folder is missing or was replaced.",
+  "The copy's Git folder or branch changed.",
+  "The copy, its Git branch or its original folder is unavailable or changed.",
 ];
 const isGone = ({ message }: Error) => COPY_GONE.some((words) => message.startsWith(words));
 /** A copy of the current work that is older no longer has what the person means by that. */
@@ -259,7 +277,14 @@ function unlessAborted<Value>(work: Promise<Value>, signal: AbortSignal): Promis
 }
 
 /** Something on this device stopped the message, such as a file it can't read while it is locked. */
-class LocalError extends Error {}
+class LocalError extends Error {
+  constructor(
+    message: string,
+    readonly next?: string,
+  ) {
+    super(message);
+  }
+}
 
 /** One go at a message. It lives on one connection, so nothing goes out long after the tap. */
 type Attempt = {
@@ -527,7 +552,7 @@ export class Outbox {
   ): Promise<Delivery> {
     const until = Date.now() + PATIENCE;
     // Decided once, so that the copy the message goes into is the one that is saved with it.
-    const place = this.goOn(project, work);
+    const place = this.goOn(target, project, work);
     const known = copyOf(place);
     const attempt = this.begin(newThreadText, { status: known ? "sending" : "copying" });
     try {
@@ -537,7 +562,8 @@ export class Outbox {
       return result;
     } catch (error) {
       const said = error instanceof RefusedError || error instanceof LocalError;
-      this.end(attempt, said ? error.message : lostCopying);
+      const next = error instanceof LocalError ? error.next : undefined;
+      this.end(attempt, said ? error.message : lostCopying, next);
       return "kept";
     }
   }
@@ -563,9 +589,29 @@ export class Outbox {
     const place = readPlace(drafts);
     if (drafts.get(unconfirmedKey(newThreadText)) !== IN_COPY || !place) return false;
     if (place.project !== target.project || !sameChoice(place.choice, choice)) return false;
-    const request = asked(copyOf(place), this.composed(target));
     const doubts = this.inDoubt(place);
-    return doubts.length === 1 && doubts[0]?.request === request;
+    return doubts.length === 1 && doubts[0]?.request === this.asks(target, place);
+  }
+
+  /**
+   * Whether a Send goes on with the copy that is saved for the same choice. Only this decides it, because
+   * what the screen says about the copy has to be what happens.
+   */
+  keepsCopy(target: NewTarget | null, project: string, from?: string): boolean {
+    const place = readPlace(this.machine.getState().drafts);
+    if (place?.project !== project) return false;
+    const { choice, copying } = place;
+    const doubts = this.inDoubt(place);
+    if (doubts.length) {
+      const said = this.said();
+      const request = target && this.asks(target, place);
+      // A copy that is taken is of no use to any other message, but it finds these again.
+      return !copying?.taken || doubts.some((d) => d.request === request || d.said === said);
+    }
+    if (!copying || Math.abs(Date.now() - copying.at) >= COPY_LASTS) return false;
+    // Without both names nobody can say that it is still the branch the person sees.
+    const remote = choice.type === "new_copy" && choice.start.type === "remote_default";
+    return !remote || (from !== undefined && copying.from === from);
   }
 
   /** What the person wrote and chose, however the host's own offers change. */
@@ -573,6 +619,10 @@ export class Outbox {
     const { drafts } = this.machine.getState();
     const quotes = quotesOf(this.staged(newThreadText)).map(({ text, comment }) => [text, comment]);
     return JSON.stringify([drafts.get(newThreadText), quotes, drafts.get(newThreadChoices)]);
+  }
+
+  private asks(target: NewTarget, place: NewPlace) {
+    return asked(copyOf(place), this.composed(target));
   }
 
   private composed(target: NewTarget) {
@@ -586,17 +636,12 @@ export class Outbox {
   }
 
   /** What an earlier Send left for this one, or a new start. */
-  private goOn(project: string, { choice, from }: CopyWork): NewPlace {
+  private goOn(target: NewTarget, project: string, { choice, from }: CopyWork): NewPlace {
     const known = readPlace(this.machine.getState().drafts);
-    if (known?.project !== project || !sameChoice(known.choice, choice))
-      return this.startOver(project, choice);
-    if (this.inDoubt(known).length) return known;
+    const goesOn = known && sameChoice(known.choice, choice);
+    if (!goesOn || !this.keepsCopy(target, project, from)) return this.startOver(project, choice);
     const { copying } = known;
-    const lasts = copying && Math.abs(Date.now() - copying.at) < COPY_LASTS;
-    // Without both names nobody can say that it is still the branch the person sees.
-    const remote = choice.type === "new_copy" && choice.start.type === "remote_default";
-    const same = !remote || (from !== undefined && copying?.from === from);
-    return lasts && same ? { project, choice, copying } : this.startOver(project, choice);
+    return this.inDoubt(known).length ? known : { project, choice, copying };
   }
 
   /** Gives up the copy, and with it the keys that could still find what is in doubt. */
@@ -678,11 +723,13 @@ export class Outbox {
     const again = doubts.find((launch) => launch.request === request);
     const others = doubts.filter((launch) => launch !== again);
     const said = this.said();
-    const launch = again ?? { key: newKey(), request, said };
+    // The key stays, but the person may have come back to this by another way than the first time.
+    const launch = { key: again?.key ?? newKey(), request, said };
     const before = drafts.get(mark);
-    /** This one went nowhere, so the row is what it was. */
+    /** This one went nowhere, so the row is what it was, but for what the person chose since. */
     const undo = () => {
-      this.savePlace(doubts.length ? { ...place, doubts } : place);
+      const doubted = again ? [...others, launch] : doubts;
+      this.savePlace(doubted.length ? { ...place, doubts: doubted } : place);
       this.machine.draft(mark, before ?? "");
     };
     this.show(key, { status: "sending" });
@@ -725,19 +772,37 @@ export class Outbox {
         }
         const inUse = error.message.startsWith(COPY_IN_USE);
         const gone = isGone(error);
+        const over = error.message.startsWith(THREAD_GONE);
         // The host refuses some of them by itself, and then knows nothing of an earlier try.
-        if (!inUse && (reached || again || error.message.startsWith(LEVER_STOPPED))) {
+        if (!inUse && !over && (reached || again || error.message.startsWith(LEVER_STOPPED))) {
           this.end(attempt, gone ? `${error.message} ${elsewhere}` : error.message);
           return "unknown";
         }
-        // Lever has said that this one started nothing, which ends its doubt but no other.
-        const answered = !others.length && before === IN_COPY;
-        this.machine.draft(mark, answered ? "" : (before ?? ""));
-        const edited = !others.some((other) => other.said === said);
-        if (others.length ? gone && edited : gone || inUse) this.startOver(project, choice);
-        else this.savePlace(others.length ? { ...place, doubts: others } : place);
-        if (!others.length || !inUse) throw error;
-        throw new LocalError(`${error.message} Check Threads for your first message.`);
+        if (over) {
+          // The mark stays, because only the person can tell whether that thread is still wanted.
+          this.startOver(project, choice);
+          this.machine.draft(mark, ANY);
+          if (choice.type === "copy") throw new LocalError(`${startedBefore} ${freeCopy}`);
+          throw new LocalError(startedBefore, startNew);
+        }
+        // This one started nothing, which ends its doubt but no other.
+        this.machine.draft(mark, !others.length && before === IN_COPY ? "" : (before ?? ""));
+        const useless = inUse || gone;
+        const { copying } = place;
+        if (!useless) this.savePlace(others.length ? { ...place, doubts: others } : place);
+        else if (!others.length) this.startOver(project, choice);
+        else
+          this.savePlace({
+            ...place,
+            doubts: others,
+            ...(copying && { copying: { ...copying, taken: true } }),
+          });
+        if (!useless) throw error;
+        const fresh = copying && !others.some((other) => other.said === said);
+        throw new LocalError(
+          others.length ? `${error.message} ${checkFirst}` : error.message,
+          fresh ? anotherCopy : undefined,
+        );
       }
     }
   }
@@ -1037,21 +1102,21 @@ export class Outbox {
   }
 
   /** Later ends of an attempt that was given up change nothing. */
-  private end(attempt: Attempt, problem?: string) {
+  private end(attempt: Attempt, problem?: string, next?: string) {
     const { key } = attempt;
     if (this.attempts.get(key) !== attempt) return;
     this.attempts.delete(key);
     this.forgetEmpty(key);
     // A revoked machine shows no composer, and coming back to it says nothing about this message.
     const revoked = this.machine.getState().transport === "revoked";
-    if (problem !== undefined && !revoked) return this.fail(key, problem);
+    if (problem !== undefined && !revoked) return this.fail(key, problem, next);
     this.states.delete(key);
     this.notify();
   }
 
-  private fail(key: string, message: string) {
+  private fail(key: string, message: string, next?: string) {
     // Such as a picker that could not open, while the draft has been sent on meanwhile.
-    if (!this.busy(key)) this.show(key, { status: "problem", message });
+    if (!this.busy(key)) this.show(key, { status: "problem", message, ...(next && { next }) });
   }
 
   private show(key: string, state: Outgoing) {

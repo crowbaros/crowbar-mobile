@@ -76,7 +76,8 @@ export function useAttachments(
   const status = outgoing?.status;
   const locked = status !== undefined && status !== "problem";
   const unsupported = staged.length > 0 && !supported;
-  const problem = outgoing?.status === "problem" ? outgoing.message : undefined;
+  const failed = outgoing?.status === "problem" ? outgoing : undefined;
+  const problem = failed?.message;
   // What ended an upload says it already.
   const reason = unsupported ? UNSUPPORTED : held === problem ? undefined : held;
   const under = status === "adding" ? "Adding…" : status === "uploading" ? "Uploading…" : undefined;
@@ -187,6 +188,8 @@ export function useAttachments(
     /** The host may have what this draft says. It stays beside any other problem. */
     unconfirmed,
     problem,
+    /** What sending again would do about it. */
+    next: failed?.next,
     blocked: unsupported || held !== undefined,
   };
 }

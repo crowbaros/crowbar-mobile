@@ -9,6 +9,7 @@ import {
   Client,
   copyRefuses,
   readPlace,
+  readSelection,
   sameChoice,
   type PlaceChoice,
   type Registration,
@@ -38,6 +39,7 @@ const choices: PlaceChoice[] = [
   { type: "new_copy", start: { type: "current" } },
   { type: "new_copy", start: { type: "branch", name: "drawings" } },
   { type: "copy", copy: { id: "saved", branch: "lever/c1" } },
+  { type: "new_copy", start: { type: "remote_default" } },
 ];
 
 type Pending = {
@@ -152,6 +154,12 @@ test("whatever is lost, one message starts one thread, and only in a copy that i
   for (let seed = 1; seed <= SEEDS; seed++) await run(t, seed, clock);
 });
 
+const goneWords = [
+  "This copy was removed. Start a new thread.",
+  "The files of this copy are gone. Put them back in ~/c, or use a new key to make another copy.",
+  "The folder is missing or was replaced. Check ~/c.",
+];
+
 type Clock = { now: number; tick: (time: number) => void; jump: (time: number) => void };
 
 async function run(t: TestContext, seed: number, clock: Clock) {
@@ -177,6 +185,9 @@ async function run(t: TestContext, seed: number, clock: Clock) {
   /** Keys of copies that were made for an earlier message, or before the person asked for a new one. */
   const old = new Set<string>();
   const removed = new Set<string>();
+  const archived = new Set<string>();
+  /** Copies that Lever has called useless, whatever became of them since. */
+  const refused = new Set<string>();
   /** Every message that went out, and those from before the person last changed something. */
   const messages: Request[] = [];
   const earlier = new Set<Request>();
@@ -185,6 +196,13 @@ async function run(t: TestContext, seed: number, clock: Clock) {
   /** The host can stop offering an effort and offer it again. */
   let offered = true;
   let promised = false;
+  let warned = false;
+  /** The person can pick a model, and the default again by its name. */
+  let model: "m" | "n" = "m";
+  let remote = "origin/main";
+  let shownRemote: string | undefined;
+  const remotes = new Map<string, string>();
+  let before = "";
   let tapped = 0;
   let firstOut: number | undefined;
   let broken: unknown;
@@ -196,6 +214,8 @@ async function run(t: TestContext, seed: number, clock: Clock) {
       if (request.type !== "send") return;
       const again = promised && request.text === typed && startedTexts.has(request.text);
       assert.ok(!again, `The person was told that this starts once. ${at()}`);
+      const silent = !warned && startedTexts.has(request.text);
+      assert.ok(!silent, `Twice, and nobody had said that it may have started. ${at()}`);
       startedTexts.add(request.text);
       if (request.text === typed && !earlier.has(request)) unchanged++;
     };
@@ -203,8 +223,7 @@ async function run(t: TestContext, seed: number, clock: Clock) {
       const content = JSON.stringify(request.start);
       const known = copies.get(request.key);
       if (known) assert.equal(known.request, content, `One key for two copies. ${at()}`);
-      if (known && removed.has(known.id))
-        return error("This copy was removed. Start a new thread.");
+      if (known && removed.has(known.id)) return error(goneWords[seed % goneWords.length]!);
       const copy = known ?? { id: `copy-${++count}`, request: content };
       copies.set(request.key, copy);
       made.add(copy.id);
@@ -213,14 +232,24 @@ async function run(t: TestContext, seed: number, clock: Clock) {
     if (request.type !== "send" || request.target.type !== "new") return { type: "ok" };
     const { place } = request.target;
     if (place?.type !== "copy") {
+      const thread = `thread-${++number}`;
       starts();
-      return { type: "sent", thread: `thread-${++number}` };
+      return { type: "sent", thread };
     }
-    const content = JSON.stringify([place.id, request.text, request.target.effort]);
-    if (removed.has(place.id)) return error("This copy was removed. Start a new thread.");
+    const { model, effort } = request.target;
+    const content = JSON.stringify([place.id, request.text, model, effort]);
+    if (removed.has(place.id) || used.has(place.id)) refused.add(place.id);
+    if (removed.has(place.id)) return error(goneWords[seed % goneWords.length]!);
     const known = started.get(place.key);
+    if (known && archived.has(known.thread)) {
+      // From here on, sending it again is the person's own wish, but only after a warning.
+      unchanged = 0;
+      return error("That launch is no longer available here. No new thread was started.");
+    }
     if (known) return { type: "sent", thread: known.thread };
-    const again = [...started.values()].some((item) => item.request === content);
+    const again = [...started.values()].some(
+      (item) => item.request === content && !archived.has(item.thread),
+    );
     assert.ok(!again, `The same message by another key, so its thread is not found. ${at()}`);
     if (used.has(place.id))
       return error("Another thread already uses this copy. Return to that thread.");
@@ -246,9 +275,25 @@ async function run(t: TestContext, seed: number, clock: Clock) {
   const one = () => host.pending()[pick(host.pending().length || 1)];
   const actions: Record<string, () => unknown> = {
     type() {
+      if (typed) before = typed;
       typed = `Message ${++count}`;
       change();
       host.machine().draft("new", typed);
+    },
+    "take the edit back": () => {
+      if (!before || !typed || before === typed) return;
+      typed = before;
+      change();
+      host.machine().draft("new", typed);
+    },
+    "pick a model": () => {
+      if (sending) return;
+      model = model === "m" ? "n" : "m";
+      change();
+      host.machine().chooseNewThread({ model });
+    },
+    "move the default branch": () => {
+      if (!sending) remote = remote === "origin/main" ? "origin/next" : "origin/main";
     },
     choose() {
       if (host.machine().getState().newThread === "sending") return;
@@ -262,6 +307,7 @@ async function run(t: TestContext, seed: number, clock: Clock) {
     },
     clear() {
       typed = "";
+      before = "";
       change();
       host.machine().draft("new", "");
     },
@@ -278,13 +324,23 @@ async function run(t: TestContext, seed: number, clock: Clock) {
       if (old && !inDoubt()) retire();
       tapped = clock.now;
       firstOut = undefined;
-      const goal = { ...target, effort: offered ? "high" : null };
+      const goal = { ...target, model, effort: offered ? "high" : null };
       promised = machine.outbox.startsOnce(goal, choice);
+      warned = machine.outbox.unconfirmed("new");
+      const row = readPlace(machine.getState().drafts);
+      const keeps = machine.outbox.keepsCopy(goal, "app", remote);
+      if (!keeps && !inDoubt()) retire();
+      if (keeps && inDoubt()) copying = row?.copying?.key;
+      const moving = choice.type === "new_copy" && choice.start.type === "remote_default";
+      shownRemote = !moving ? undefined : keeps ? row?.copying?.from : remote;
       const newKey = () => (++count).toString(16).padStart(32, "0");
-      const thread = await machine.sendNewThread(goal, { choice, newKey });
+      const thread = await machine.sendNewThread(goal, { choice, newKey, from: remote });
       if (machine !== host.machine()) return;
       sending = false;
       if (!thread) return;
+      // The person has sent something, which ends every earlier doubt.
+      startedTexts.clear();
+      before = "";
       assert.ok(
         choice.type === "folder" || [...started.values()].some((item) => item.thread === thread),
         at(),
@@ -293,6 +349,7 @@ async function run(t: TestContext, seed: number, clock: Clock) {
       if (choice.type !== "folder")
         assert.equal(drafts.get("new:place"), undefined, `Its copy is still offered. ${at()}`);
       typed = drafts.get("new") ?? "";
+      model = readSelection(drafts).model === "n" ? "n" : "m";
       retire();
       change();
     },
@@ -332,6 +389,10 @@ async function run(t: TestContext, seed: number, clock: Clock) {
       const [id] = [...made].filter((copy) => copy !== "saved" && !removed.has(copy));
       if (id && !pick(3)) removed.add(id);
     },
+    "archive a thread": () => {
+      for (const { thread } of started.values()) if (!pick(2)) archived.add(thread);
+    },
+    "put a copy back": () => removed.clear(),
     "another device": () => {
       const [id] = [...made].filter((copy) => !used.has(copy));
       if (id && !pick(4)) used.add(id);
@@ -362,6 +423,7 @@ async function run(t: TestContext, seed: number, clock: Clock) {
       const kept = choices.find((item) => row && sameChoice(item, row.choice)) ?? choice;
       if (typed !== (drafts.get("new") ?? "") || kept !== choice) change();
       typed = drafts.get("new") ?? "";
+      model = readSelection(drafts).model === "n" ? "n" : "m";
       choice = kept;
       copying = row?.copying?.key;
       if (!copying) return;
@@ -395,9 +457,10 @@ async function run(t: TestContext, seed: number, clock: Clock) {
       if (request.type === "prepare_copy") {
         assert.ok(!old.has(request.key), `Work from an earlier message. ${at()}`);
         const { id = "" } = copies.get(copying ?? "") ?? {};
-        const gone = removed.has(id) || used.has(id);
+        const gone = removed.has(id) || used.has(id) || refused.has(id);
         if (!gone) assert.equal(copying ?? request.key, request.key, `Unasked copy. ${at()}`);
         copying = request.key;
+        if (!remotes.has(copying)) remotes.set(copying, remote);
         if (!born.has(copying)) born.set(copying, clock.now);
         assert.ok(clock.now - tapped < 240_000, `Asked too long after the tap. ${at()}`);
       }
@@ -406,6 +469,9 @@ async function run(t: TestContext, seed: number, clock: Clock) {
       messages.push(request);
       if (place?.type !== "copy") continue;
       assert.ok(!host.isFull() || !unsaved(), `Went out without its keys on the disk. ${at()}`);
+      const [keyOf] = [...copies].find(([, item]) => item.id === place.id) ?? [];
+      if (shownRemote)
+        assert.equal(remotes.get(keyOf ?? ""), shownRemote, `Not the branch it said. ${at()}`);
       const limit = firstOut === undefined ? tapped + 240_000 : firstOut + 90_000;
       assert.ok(clock.now < limit, `Sent too long after the tap. ${at()}`);
       firstOut ??= clock.now;
@@ -445,6 +511,7 @@ async function run(t: TestContext, seed: number, clock: Clock) {
     }
   }
   await settle();
+  removed.clear();
   // Whatever was left behind, sending again gets there, unless the person has to choose first.
   const free = choice.type === "new_copy" && !host.machine().outbox.unconfirmed("new");
   for (const _ of Array(2)) {
@@ -619,4 +686,199 @@ test("a copy of the default branch isn't used for another default branch", async
   await answer(copy);
   await answer("This model is unavailable.");
   assert.equal((await send({}, "origin/main"))?.type, "prepare_copy", "nor what it was made from");
+});
+
+const overWords = "That launch is no longer available here. No new thread was started.";
+const usedWords =
+  "Another thread already uses this copy. Return to that thread or choose another copy.";
+
+test("a message whose thread is gone gets a new copy, and the warning outlasts a restart", async (t) => {
+  const { host, machine, send, answer, copy, lost } = await inDoubt(t);
+  await send();
+  await answer(copy);
+  await answer(lost);
+  await send();
+  await answer(overWords);
+  assert.match(JSON.stringify(machine.outbox.get("new")), /may have started.*Send again/);
+  assert.equal(machine.outbox.startsOnce(target, choices[1]!), false);
+  // The thread keeps its copy, also from the archive.
+  assert.equal((await send())?.type, "prepare_copy");
+  await host.restart();
+  assert.ok(host.machine().outbox.unconfirmed("new"));
+});
+
+test("a saved copy whose thread is gone isn't offered for another try", async (t) => {
+  const { machine, send, answer, lost } = await inDoubt(t, choices[3]);
+  await send();
+  await answer(lost);
+  await send();
+  await answer(overWords);
+  assert.match(
+    JSON.stringify(machine.outbox.get("new")),
+    /Restore that thread to go on there, or choose another place/,
+  );
+});
+
+test("settings that are changed and changed back find the first message", async (t) => {
+  const { machine, send, answer, copy, lost } = await inDoubt(t);
+  await send();
+  const first = await answer(copy);
+  await answer(lost);
+  machine.chooseNewThread({ model: "n" });
+  await send({ model: "n" });
+  await answer(usedWords);
+  // Named now, where nothing was chosen before.
+  machine.chooseNewThread({ model: "m" });
+  assert.ok(machine.outbox.startsOnce(target, choices[1]!));
+  assert.deepEqual(await send(), first);
+});
+
+test("the first message is found again when its folder comes back", async (t) => {
+  const { machine, send, answer, copy, lost } = await inDoubt(t);
+  await send();
+  const first = await answer(copy);
+  await answer(lost);
+  machine.draft("new", "Hello again");
+  await send();
+  await answer("The files of this copy are gone. Put them back in ~/c1.");
+  machine.draft("new", "Hello");
+  assert.deepEqual(await send(), first);
+});
+
+test("the branch that is shown is the one that a taken copy gives way to", async (t) => {
+  const { machine, send, answer, copy, lost } = await inDoubt(t, choices[4]);
+  await send({}, "origin/main");
+  await answer(copy);
+  await answer(lost);
+  const keeps = () => machine.outbox.keepsCopy(target, "app", "origin/next");
+  assert.ok(keeps());
+  machine.draft("new", "Hello again");
+  assert.ok(keeps(), "nobody has said that it is taken");
+  await send({}, "origin/next");
+  await answer(usedWords);
+  assert.equal(keeps(), false);
+  assert.equal((await send({}, "origin/next"))?.type, "prepare_copy");
+});
+
+test("an edited message gets another copy once Lever says that a thread has the first one", async (t) => {
+  const { machine, send, answer, copy, lost } = await inDoubt(t);
+  await send();
+  const first = await answer(copy);
+  await answer(lost);
+  machine.draft("new", "Hello again");
+  await send();
+  await answer(
+    "Another thread already uses this copy. Return to that thread or choose another copy.",
+  );
+  assert.ok(machine.outbox.unconfirmed("new"));
+  machine.draft("new", "Hello");
+  assert.deepEqual(await send(), first, "the edit was taken back");
+  await answer(lost);
+  machine.draft("new", "Hello again");
+  assert.equal((await send())?.type, "prepare_copy");
+});
+
+test("a prepared copy that Lever can't use any more is replaced", async (t) => {
+  const { send, answer, copy } = await inDoubt(t);
+  for (const refusal of [
+    "The files of this copy are gone. Put them back in ~/copies/c1, or use a new key to make another copy.",
+    "The folder is missing or was replaced. Check ~/copies/c1.",
+  ]) {
+    assert.equal((await send())?.type, "prepare_copy", refusal);
+    await answer(copy);
+    await answer(refusal);
+  }
+  assert.equal((await send())?.type, "prepare_copy");
+});
+
+test("nothing is promised while a message without this copy is in doubt", async (t) => {
+  const { machine, send, answer, copy, lost } = await inDoubt(t);
+  void machine.sendNewThread(target);
+  await flush();
+  await answer(lost);
+  await send();
+  await answer(copy);
+  await answer(lost);
+  assert.equal(machine.outbox.startsOnce(target, choices[1]!), false, "one went out on its own");
+});
+
+test("nothing is promised for a copy once another one was given up in doubt", async (t) => {
+  const { machine, send, answer, copy, lost } = await inDoubt(t);
+  await send();
+  await answer(copy);
+  await answer(lost);
+  assert.ok(machine.outbox.startsOnce(target, choices[1]!));
+  machine.chooseNewPlace("app", choices[2]!);
+  machine.chooseNewPlace("app", choices[1]!);
+  await send();
+  await answer(copy);
+  await answer(lost);
+  assert.equal(machine.outbox.startsOnce(target, choices[1]!), false);
+});
+
+test("a copy that the app never heard of is asked for again by its key, until Lever ends that", async (t) => {
+  const { host, send, answer } = await inDoubt(t);
+  const first = await send();
+  host.drop();
+  await flush();
+  await host.connect();
+  assert.deepEqual(await send(), first);
+  await answer("This copy was removed. Start a new thread in the project to continue.");
+  const next = await send();
+  assert.equal(next?.type, "prepare_copy");
+  assert.notDeepEqual(next, first);
+});
+
+test("a copy is saved under its key before it is asked for", async (t) => {
+  const { host, send } = await inDoubt(t);
+  const first = await send();
+  await host.restart();
+  const { copying } = readPlace(host.machine().getState().drafts) ?? {};
+  assert.equal(first?.type === "prepare_copy" && first.key, copying?.key);
+});
+
+test("what the host stops offering is no edit, so a taken copy stays with its message", async (t) => {
+  const { send, answer, copy, lost } = await inDoubt(t);
+  await send({ effort: "high" });
+  await answer(copy);
+  await answer(lost);
+  for (const _ of Array(2)) {
+    assert.equal((await send({ effort: null }))?.type, "send");
+    await answer(usedWords);
+  }
+});
+
+test("a retry that came by changed settings is still no edit when the host's offers change", async (t) => {
+  for (const again of [new AuthError(503), new AuthError(403)]) {
+    const { machine, send, answer, copy, lost } = await inDoubt(t);
+    await send({ effort: "high" });
+    const first = await answer(copy);
+    await answer(lost);
+    // Chosen by name now, where the default had been.
+    machine.chooseNewThread({ effort: "high" });
+    assert.deepEqual(await send({ effort: "high" }), first);
+    await answer(again);
+    for (const _ of Array(2)) {
+      assert.equal((await send({ effort: null }))?.type, "send");
+      await answer(usedWords);
+    }
+    assert.deepEqual(await send({ effort: "high" }), first);
+    machine.stop();
+    t.mock.timers.reset();
+  }
+});
+
+test("other settings end what was said of the last ones, but not the doubt", async (t) => {
+  const { machine, send, answer, copy, lost } = await inDoubt(t);
+  await send();
+  await answer(copy);
+  await answer(lost);
+  machine.chooseNewThread({ model: "n" });
+  await send({ model: "n" });
+  await answer(usedWords);
+  assert.equal(machine.outbox.get("new")?.status, "problem");
+  machine.chooseNewThread({ model: "m" });
+  assert.equal(machine.outbox.get("new"), undefined);
+  assert.ok(machine.outbox.unconfirmed("new"));
+  assert.ok(machine.outbox.startsOnce(target, choices[1]!));
 });
