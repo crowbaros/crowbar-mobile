@@ -176,7 +176,8 @@ export function New({ navigation }: Screen<"New">) {
     // An edit reaches the store at once, but this screen only with its next render.
     if (!hasContent(machine.getState().drafts, "new")) return;
     const chosen = target();
-    if (!chosen) return;
+    // A prepared copy gets too old without any event. Asking again also draws what is true now.
+    if (!chosen) return start.look();
     const from = remoteDefault(start.now());
     const work = place?.choice ? { choice: place.choice, newKey, from } : undefined;
     void machine.sendNewThread(chosen, work).then((thread) => {

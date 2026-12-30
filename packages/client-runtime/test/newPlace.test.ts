@@ -713,7 +713,10 @@ test("a saved copy whose thread is gone isn't offered for another try", async (t
   await answer(lost);
   await send();
   await answer(overWords);
-  assert.match(JSON.stringify(machine.outbox.get("new")), /restore that thread or choose another/);
+  assert.match(
+    JSON.stringify(machine.outbox.get("new")),
+    /Restore that thread to go on there, or choose another place/,
+  );
 });
 
 test("settings that are changed and changed back find the first message", async (t) => {

@@ -118,7 +118,7 @@ const noStorage =
 const startedBefore =
   "This message may have started a thread that is no longer there, because it was archived or deleted. Look in Threads and Archived.";
 const startNew = "Send again to start a new one.";
-const freeCopy = "To send it again, restore that thread or choose another place.";
+const freeCopy = "Restore that thread to go on there, or choose another place to send this again.";
 const anotherCopy = "Send again to try with a new copy.";
 const checkFirst = "Check Threads for your first message.";
 const elsewhere = "Check Threads for this message. To send it again, choose another place first.";
