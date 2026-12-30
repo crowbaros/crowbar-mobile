@@ -598,7 +598,8 @@ export class Outbox {
   }
 
   private fail(key: string, message: string) {
-    this.show(key, { status: "problem", message });
+    // Such as a picker that could not open, while the draft has been sent on meanwhile.
+    if (!this.busy(key)) this.show(key, { status: "problem", message });
   }
 
   private show(key: string, state: Outgoing) {
