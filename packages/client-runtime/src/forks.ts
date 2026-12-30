@@ -67,8 +67,10 @@ export class Forks {
     this.publish();
   }
 
+  /** Whoever dismisses one that is not confirmed is done with it, so the next is a new fork. */
   forget() {
     if (this.underWay()) return;
+    this.entry = undefined;
     this.show(undefined);
   }
 

@@ -86,19 +86,24 @@ export function useThreadActions() {
   const { mode } = useTheme();
   const { deletions, forks, tasks } = storesFor(machine);
 
+  function clear(thread: string) {
+    deletions.forget(thread);
+    tasks.say(thread, null);
+  }
+
   /** Only the last thing asked of a thread has a say. */
   function begin(thread: string) {
     if (forks.get()?.thread === thread) forks.forget();
-    deletions.forget(thread);
-    tasks.say(thread, null);
+    clear(thread);
   }
 
   function opened(fork: string | null, open: OpenFork) {
     if (fork && !open(fork)) announcePoliteHint("The fork is in Threads.");
   }
 
+  /** Asking for a fork that is not confirmed once more finds the same one, so that is not forgotten. */
   async function forkAt(point: ForkPoint, text: string, open: OpenFork) {
-    begin(point.thread);
+    clear(point.thread);
     opened(await forks.ask(point, text), open);
   }
 
@@ -136,9 +141,12 @@ export function useThreadActions() {
 
     /** Through `reply` if the person was shown one, and else through the newest. */
     async fork(thread: string, reply: string | undefined, open: OpenFork) {
-      begin(thread);
+      clear(thread);
       const found = reply ? { turn: reply } : await latestReply(machine, thread);
-      if ("problem" in found) return tasks.say(thread, found.problem);
+      if ("problem" in found) {
+        begin(thread);
+        return tasks.say(thread, found.problem);
+      }
       const { turn } = found;
       await forkAt({ thread, turn, part: { type: "reply" }, before: false }, "", open);
     },

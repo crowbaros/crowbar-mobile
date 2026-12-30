@@ -58,6 +58,10 @@ async function run(t: TestContext, seed: number) {
       void tap(forks.ask(point, point.before ? "Edited" : ""));
     },
     "try again": () => void tap(forks.again()),
+    dismiss: () => {
+      if (forks.get()?.status === "unconfirmed") spent.add(`key-${keys}`);
+      forks.forget();
+    },
     answer: () => {
       const item = next();
       const fork = make(item);
