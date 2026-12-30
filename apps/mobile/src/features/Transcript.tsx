@@ -259,9 +259,7 @@ function Turns({
   const { rows, gaps, older } = transcriptRows(turnIds, page.reads);
   const loading = live && page.status === "loading";
   const failed = live && page.status === "failed";
-  /** The newest page closes most gaps, and says which there are. */
-  const starting = loading && page.before === undefined;
-  const data = [TOP, ...(starting ? turnIds : rows)];
+  const data = [TOP, ...rows];
   const [start] = useState(() => {
     const index = match ? data.indexOf(match.turn) : -1;
     return index < 0 ? undefined : index;

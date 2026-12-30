@@ -49,6 +49,8 @@ export function GapRow({
                 variant="ghost"
                 size="compact"
                 loading={asked && status === "loading"}
+                // The newest page closes most gaps, and another read now would take its place.
+                disabled={status === "loading" && before === undefined}
                 onPress={() => onLoad(end)}
               />
             );
