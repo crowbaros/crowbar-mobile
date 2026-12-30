@@ -218,7 +218,7 @@ export function ListRow({
       style={[
         listStyles.rowTitle,
         emphasis === "strong" && listStyles.rowTitleStrong,
-        answer && listStyles.rowTitleAnswer,
+        answer && listStyles.rowTitleBody,
         { color: titleColor },
       ]}
       numberOfLines={answer ? undefined : stackDetail ? 4 : 2}
@@ -410,7 +410,11 @@ export function ListSwitchRow({
     >
       <View style={[listStyles.rowContent, disabled && listStyles.disabled]}>
         <View style={listStyles.textColumn}>
-          <Text style={[listStyles.rowTitle, { color: theme.text.primary }]}>{title}</Text>
+          <Text
+            style={[listStyles.rowTitle, listStyles.rowTitleBody, { color: theme.text.primary }]}
+          >
+            {title}
+          </Text>
           {subtitle ? (
             <Text style={[listStyles.rowSubtitle, { color: theme.text.muted }]}>{subtitle}</Text>
           ) : null}
@@ -522,7 +526,7 @@ const listStyles = StyleSheet.create({
   checkmarkSpace: {
     width: 18,
   },
-  rowTitleAnswer: {
+  rowTitleBody: {
     ...typography.body,
   },
   rowTitleStrong: {
