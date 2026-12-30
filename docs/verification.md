@@ -118,7 +118,8 @@ an item that you could not try as not tried.
 - [ ] With VoiceOver, open a thread, write and send a message, change the
       model, answer a request, and stop a turn. Every control has a name
       (the composer’s button is **Send**, **Steer** or **Stop**), typing `/`
-      says how many commands match, the two-finger scrub closes them, a request
+      says how many commands match, the two-finger scrub closes the list and
+      not the thread, from the text as well as from a row, a request
       that comes alone is announced once, and focus is never lost.
 - [ ] Use the largest accessibility text size with the keyboard up. Send
       and the buttons of a request stay whole and in reach. A request may

@@ -77,7 +77,6 @@ export function ComposerMenu({
   gap,
   tight,
   onPick,
-  onClose,
 }: {
   readonly menu: ComposerMenuState;
   readonly height: number;
@@ -86,7 +85,6 @@ export function ComposerMenu({
   /** One line for each row. */
   readonly tight: boolean;
   readonly onPick: (id: string) => void;
-  readonly onClose: () => void;
 }) {
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
@@ -108,7 +106,6 @@ export function ComposerMenu({
     <View
       pointerEvents="box-none"
       accessibilityLabel="Commands"
-      onAccessibilityEscape={onClose}
       style={[menuStyles.place, { paddingBottom: gap }]}
     >
       <GlassSurface style={{ ...menuStyles.glass, maxHeight: height }}>

@@ -825,7 +825,6 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                       gap={0}
                       tight={menu.tight ?? false}
                       onPick={() => {}}
-                      onClose={() => {}}
                     />
                   </View>
                 </View>

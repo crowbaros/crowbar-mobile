@@ -213,6 +213,9 @@ export function ComposerBar({
       <View
         collapsable={false}
         pointerEvents="box-none"
+        // Around the text as well, where VoiceOver usually is while the menu is open. Without a menu
+        // the gesture has to go on to the screen, which it leaves.
+        onAccessibilityEscape={menu ? completion?.onClose : undefined}
         onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
       >
         <Capsule
@@ -303,12 +306,7 @@ export function ComposerBar({
           </View>
         </Capsule>
         {menu && place && completion ? (
-          <ComposerMenu
-            menu={menu}
-            {...place}
-            onPick={(id) => apply(completion.onPick(id))}
-            onClose={completion.onClose}
-          />
+          <ComposerMenu menu={menu} {...place} onPick={(id) => apply(completion.onPick(id))} />
         ) : null}
       </View>
     </View>
