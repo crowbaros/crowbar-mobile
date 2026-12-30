@@ -9,7 +9,7 @@ import {
 import { monogram } from "../src/components/ui/monogram";
 import { composerAction, tapped } from "../src/features/composerAction";
 
-const capsule = { row: 350, chip: 130, padding: 16, fontScale: 1 };
+const capsule = { row: 350, chip: 130, empty: false, padding: 16, fontScale: 1 };
 
 test("the composer changes form once as a draft grows and once as it shrinks", () => {
   function changes(widths: number[], from: ComposerForm) {
@@ -32,12 +32,16 @@ test("the composer changes form once as a draft grows and once as it shrinks", (
 });
 
 test("large text or a long model name gives the text the full width", () => {
-  const at = (change: Partial<typeof capsule>) =>
+  const at = (change: Partial<typeof capsule & { text: number }>) =>
     composerForm("row", { ...capsule, text: 50, ...change });
   assert.equal(at({}), "row");
   assert.equal(at({ fontScale: 2 }), "stacked");
   assert.equal(at({ chip: 230 }), "stacked");
   assert.equal(at({ row: 220 }), "stacked");
+  // The + took room from the text, and a placeholder that just fits must not cost a second line.
+  const narrow = { chip: 205, text: 80 };
+  assert.equal(at(narrow), "stacked");
+  assert.equal(at({ ...narrow, empty: true }), "row");
   // Letters grow with the text size, and so does the room the next one needs.
   const large = { row: 600, text: 600 - 130 - 44 - 16 - 20 };
   assert.equal(at(large), "row");

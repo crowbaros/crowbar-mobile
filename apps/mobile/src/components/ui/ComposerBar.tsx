@@ -207,6 +207,7 @@ export function ComposerBar({
           row,
           chip: chipSize.width,
           text,
+          empty: value === "",
           padding: 2 * spacing.sm,
           fontScale,
         })
@@ -296,6 +297,7 @@ export function ComposerBar({
             <View style={composerStyles.model}>
               <ComposerChip
                 {...chip}
+                afterAdd={attach !== undefined}
                 onPress={() => {
                   // It would stay up over the sheet, which has nothing to type in at first.
                   Keyboard.dismiss();

@@ -3,7 +3,7 @@ export type ComposerForm = "row" | "stacked";
 
 export const ACTION_SIZE = 44;
 /** Less room than this for the text is no better than cutting it off. */
-const NARROWEST_SLOT = 88;
+const NARROWEST_SLOT = 84;
 /** Room for one more wide letter, so the form changes before the text wraps and not after. */
 const BEFORE_WRAP = 16;
 /** Going back takes this much more room, so typing at the edge does not swing between the forms. */
@@ -28,12 +28,15 @@ export function composerForm(
     row,
     chip,
     text,
+    empty,
     padding,
     fontScale,
   }: {
     readonly row: number;
     readonly chip: number;
     readonly text: number;
+    /** `text` is the placeholder, which never grows, so it only has to fit. */
+    readonly empty: boolean;
     readonly padding: number;
     readonly fontScale: number;
   },
@@ -41,6 +44,7 @@ export function composerForm(
   const slot = row - chip - ACTION_SIZE - padding;
   const scale = Math.max(1, fontScale);
   if (slot < NARROWEST_SLOT * scale) return "stacked";
+  if (empty) return text > slot ? "stacked" : "row";
   return text + (current === "row" ? BEFORE_WRAP : TO_RETURN) * scale > slot ? "stacked" : "row";
 }
 
