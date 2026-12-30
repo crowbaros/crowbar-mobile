@@ -508,6 +508,11 @@ test("a quoted passage reads back line for line, and a message without one is un
       }
     }
   }
+  // Markdown ends the quote at a lone carriage return, so what follows is the person's own.
+  assert.deepEqual(messageParts("> A passage\r\r# Heading"), [
+    { quoted: true, text: "A passage" },
+    { quoted: false, text: "# Heading" },
+  ]);
   for (const text of [...own, "  \n a > b\n>no space\n\n", "~~~\n> inside\n~~~\n"])
     assert.deepEqual(messageParts(text), [{ quoted: false, text }]);
 });
