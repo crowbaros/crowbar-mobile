@@ -1850,14 +1850,17 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "threads-swipe-archive",
-    summary: "Swipe to Archive, Undo it, archive again, then restore with a full swipe",
+    summary: "Mark unread, swipe to Archive, Undo, archive again, then restore with a full swipe",
     run(driver) {
       const name = /Compare two walking routes/;
       openAndVerifyPreview(driver, "threads", "light", "Sample desktop");
       const initial = showThreads(driver, "threads", "light");
       assertCleanLayout(initial, "swipe-initial");
-      const row = findNode(initial, name);
 
+      // Takes a swipe action away. The very next swipe still has to open the row.
+      chooseFrom(driver, name, /^Mark unread$/, "longPress");
+      driver.waitForText("Working · Unread", 10_000);
+      const row = findNode(snapshotInPreview(driver, "threads", "light"), name);
       swipeRowLeft(driver, row, "reveal");
       driver.waitForSelector('label="Archive"', 10_000);
       driver.press(findRef(snapshotInPreview(driver, "threads", "light"), /^Archive$/));
