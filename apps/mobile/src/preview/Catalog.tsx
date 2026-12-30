@@ -752,8 +752,9 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   onPress={() => {}}
                 />
               </DisclosureStack>
-              <SearchSpecimens />
             </View>
+
+            <SearchSpecimens />
 
             <View style={styles.group}>
               <Copy kind="label" accessibilityRole="header">

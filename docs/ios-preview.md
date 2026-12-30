@@ -22,6 +22,7 @@ Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-d
 | `thread`, `composer`                            | Earlier turns, work details, changed files and a multiline draft                                                             |
 | `work`                                          | A long run of steps folded into one row, a failure in it, and long output that loads in pages                                |
 | `commands`                                      | Commands and skills above the composer once you tap Reply, and picking one into the draft                                    |
+| `search`, `search-match`                        | Messages the desktop found below the threads, and a thread opened at one, with turns missing after it |
 | `model`                                         | The sheet for harness, model, effort and mode, over its thread                                                               |
 | `stream`                                        | Streaming text, steering, stopping and completion                                                                            |
 | `markdown`, `markdown-stream`                   | Every Markdown element, code in several languages, refused links, and the same text while streaming                          |
@@ -61,6 +62,7 @@ Some findings stay in the report and need no fix, because iOS draws or measures 
 
 - iPhone Duo, folded: `Back` and `Search` in the system's bar at the right edge count as 38×38. They are drawn larger, and taps outside that frame work. The scenarios allow for exactly this, the audit lists it.
 - iPhone Duo unfolded, and iPhone and iPad in landscape: `Threads`, `New thread` and `Settings` above the sidebar count as covered. Taps on them work.
+- `Clear text` and `close` in the system's search field count as 20×20 and 38×38. Taps beside them work.
 - Sheets: `elementDetection` without a name or a place is the text of the app behind the sheet.
 - "Not human-readable" is said of names that are what they should be: model names such as `GPT-6.3`, and images named after their file, such as `Station.png`. The second can come without the name.
 - The contrast of the system's search field, whose glass the audit can't see through.
