@@ -1,10 +1,7 @@
-export type MessagePart = { readonly quoted: boolean; readonly text: string };
+import { LINE_END, type BubblePart as MessagePart } from "../components/ui/bubbleStart";
 
 /** Backticks after backticks on one line are inline code. */
 const FENCE = /^ {0,3}(?:(`{3,})([^`]*)|(~{3,})(.*))$/;
-
-/** Everything Markdown ends a line at, so a quote never seems to go on where it does not. */
-const LINE_END = /\r\n?|\n/;
 
 /** Each is a text view of its own, and any text can come in here. A person quotes far less often. */
 const MOST_PARTS = 50;

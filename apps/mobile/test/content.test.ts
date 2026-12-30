@@ -540,20 +540,41 @@ test("a message is named by the person's words, however many quotes come before 
   // Blank lines between quotes are no parts, so an ordinary number of quotes stays whole.
   const few = messageParts(quotes.split("\n\n").slice(0, 40).join("\n\n"));
   assert.equal(few.filter(({ quoted }) => quoted).length, 40);
+  // Nothing but quotes is named by them, without their marks.
+  assert.ok(ownWords(quotes).startsWith("quote 0\n\nquote 1"));
 });
 
-test("a collapsed message mounts little, whatever it holds, and still fills its bubble", () => {
-  const long = ["a\nb\n", "> a\nb\n", "> a\n", "word ", "x"].map((text) =>
-    text.repeat((64 * 1024) / text.length),
-  );
-  for (const text of long) {
+test("a collapsed bubble mounts all of an ordinary message, and little of one that would stop the app", () => {
+  const start = (text: string) => bubbleStart(messageParts(text), 10);
+  const log = "2026-12-30 05:12:44 wayfinder import: row checked, 0 errors\n".repeat(1070);
+  const ordinary = [log, "> quote\n\nWhy?\n\n".repeat(24), "One line", "word ".repeat(12_000)];
+  for (const text of ordinary) assert.deepEqual(start(text), messageParts(text));
+
+  // Each has 64 KB or more, in short lines, in many parts, or without a place to break.
+  const large = ["a\nb\n", "a\rb\r", "a\r\nb\r\n", "> a\nb\n", "> a\n", "word ", "x", "\u{1f63a}"];
+  for (const unit of large) {
+    const text = unit.repeat(70_000 / unit.length);
     const parts = messageParts(text);
-    const start = bubbleStart(parts, 10);
-    const lines = start.flatMap((part) => part.text.split("\n"));
+    const mounted = start(text);
+    const lines = mounted.flatMap((part) => part.text.split(/\r\n?|\n/));
     const chars = lines.join("").length;
-    assert.ok(lines.length <= 11 * 11 && chars <= 2000, JSON.stringify([lines.length, chars]));
-    assert.ok(lines.length > 10 || chars >= 1200);
-    start.forEach((part, i) => assert.ok(parts[i]!.text.startsWith(part.text)));
+    assert.ok(lines.length <= 11 && chars <= 2000, JSON.stringify([unit, lines.length, chars]));
+    assert.ok(lines.length === 11 || chars >= 1200, JSON.stringify([unit, lines.length, chars]));
+    mounted.forEach((part, at) => {
+      assert.equal(part.quoted, parts[at]!.quoted);
+      assert.ok(parts[at]!.text.replace(/\r\n?/g, "\n").startsWith(part.text));
+    });
+  }
+});
+
+test("a cut never goes through a letter or an emoji", () => {
+  for (const letter of ["\u{1f63a}", "e\u0301", "\u{1f44d}\u{1f3fd}", "\u{1f469}\u200d\u{1f680}"]) {
+    for (let before = 1990; before <= 2000; before++) {
+      const text = "a".repeat(before) + letter.repeat(20_000);
+      const [cut] = bubbleStart([{ quoted: false, text }], 10);
+      const letters = cut!.text.slice(before);
+      assert.equal(letters, letter.repeat(letters.length / letter.length), `${letter} ${before}`);
+    }
   }
 });
 
