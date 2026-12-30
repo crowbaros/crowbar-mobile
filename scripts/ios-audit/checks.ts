@@ -189,11 +189,18 @@ function isKeyboardKey(node: SnapshotNode, snapshot: Snapshot): boolean {
 const isTextView = ({ kind, type }: SnapshotNode) => kind === "text-view" || type === "TextView";
 
 /**
- * XCTest reads the unfolded iPhone Duo, and lists the text in a text view as another text view,
- * without the padding around it. The one around it is what takes the press, and it is measured.
+ * XCTest reads the unfolded iPhone Duo, and lists the text in a text view, or each line of it, as
+ * another text view without the padding around it. Only if the one around it takes the press, can be
+ * measured and says the same is that all there is to measure.
  */
 function repeatsTextView(node: SnapshotNode, snapshot: Snapshot): boolean {
-  return isTextView(node) && ancestors(node, snapshot).some(isTextView);
+  if (!isTextView(node) || !node.rect) return false;
+  const around = ancestors(node, snapshot).find(isTextView);
+  const whole = around?.value ?? around?.label;
+  if (!whole || !around?.rect || around.hittable !== true) return false;
+  if (intersection(node.rect, around.rect) < area(node.rect)) return false;
+  const text = node.value ?? node.label;
+  return !text || text === whole || whole.split("\n").includes(text);
 }
 
 function isInteractiveCandidate(node: SnapshotNode, snapshot: Snapshot): boolean {

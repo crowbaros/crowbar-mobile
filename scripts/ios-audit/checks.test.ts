@@ -20,6 +20,7 @@ import {
 } from "./checks.ts";
 
 const BUNDLE = "org.crowbaros.crowbar.dev";
+type Node = Snapshot["nodes"][number];
 
 function baseSnapshot(nodes: Snapshot["nodes"], keyboard?: Snapshot["keyboard"]): Snapshot {
   return {
@@ -366,33 +367,42 @@ test("in a native table, only a line of a diff may be smaller than what can be p
     );
 });
 
-test("the text that XCTest repeats inside a text view is measured with it, but a small one or a link still counts", () => {
-  const view = (index: number, parentIndex: number, y: number, height: number, kind: string) => ({
-    index,
-    parentIndex,
-    kind,
+test("text that XCTest repeats inside a text view is left out only while that view stands for it", () => {
+  const inner = {
+    kind: "text-view",
     hittable: true,
-    label: `${kind} ${index}`,
-    rect: { x: 16, y, width: 200, height },
-  });
-  const checks = evaluateLayout(
-    baseSnapshot([
-      {
-        index: 0,
-        kind: "application",
-        label: "Crowbar Dev",
-        rect: { x: 0, y: 0, width: 393, height: 852 },
-      },
-      view(1, 0, 100, 44, "text-view"),
-      view(2, 1, 110, 24, "text-view"),
-      view(3, 1, 110, 24, "link"),
-      view(4, 0, 200, 24, "text-view"),
-      view(5, 4, 200, 24, "text-view"),
-    ]),
-    BUNDLE,
-  );
-  const small = checks.find((c) => c.name === "interactive targets meet 44pt minimum");
-  assert.deepEqual(small?.keys, ["small-target:link 3", "small-target:text-view 4"]);
+    rect: { x: 26, y: 110, width: 180, height: 24 },
+  };
+  const outer = {
+    kind: "text-view",
+    hittable: true,
+    value: "First line\nSecond line",
+    rect: { x: 16, y: 100, width: 200, height: 44 },
+  };
+  const small = (around: Partial<Node>, within: Partial<Node>) =>
+    evaluateLayout(
+      baseSnapshot([
+        {
+          index: 0,
+          kind: "application",
+          label: "Crowbar Dev",
+          rect: { x: 0, y: 0, width: 393, height: 852 },
+        },
+        { ...outer, ...around, index: 1, parentIndex: 0 },
+        { ...inner, ...within, index: 2, parentIndex: 1 },
+      ]),
+      BUNDLE,
+    ).flatMap((c) => (c.pass ? [] : c.keys)).length;
+  const height = (value: number) => ({ rect: { ...outer.rect, height: value } });
+  assert.equal(small({}, {}), 0, "without a text of its own");
+  assert.equal(small({}, { label: outer.value }), 0, "with all of the text");
+  assert.equal(small({}, { label: "Second line" }), 0, "with one line of it");
+  assert.equal(small({}, { label: "Reply" }), 1, "with another text");
+  assert.equal(small({}, { kind: "link", label: "Second line" }), 1, "a link");
+  assert.equal(small({ rect: undefined }, {}), 1, "around it nothing to measure");
+  assert.equal(small({ hittable: false }, {}), 1, "around it nothing to press");
+  assert.equal(small({}, { rect: { ...inner.rect, x: 120 } }), 1, "sticking out");
+  assert.equal(small(height(34), {}), 1, "in a text view that is small itself");
 });
 
 test("diffCaptures compares stable keys with occurrence counts without coordinate churn", () => {
