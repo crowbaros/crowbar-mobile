@@ -34,8 +34,9 @@ type Entry<Document> = {
 const WAITING = { status: "waiting" } as const;
 const FAILED = { status: "failed" } as const;
 const NONE: readonly never[] = [];
-/** The host keeps 64 KB of a file's diff. This only ends a read that would go on for ever. */
-const MAX_TEXT = 256 * 1024;
+const encoder = new TextEncoder();
+/** In UTF-8, as the host counts. It keeps 64 KB of a file's diff, so this leaves it room to keep more. */
+const MAX_BYTES = 256 * 1024;
 
 /**
  * One machine's file diffs, in memory only. Watching a turn reads all of its files, because the host sends no counts
@@ -224,6 +225,7 @@ export class DiffCache<Document> {
   private async read(turn: DiffTurn, file: number, path: string, signal: AbortSignal) {
     const { thread, turn: id } = turn;
     let text = "";
+    let truncated: boolean | undefined;
     for (let offset = 0; ;) {
       const reply = await this.request(
         { type: "read_diff", thread, turn: id, file, path, offset },
@@ -231,12 +233,23 @@ export class DiffCache<Document> {
       );
       if (reply.type !== "diff") throw new Error("Unexpected reply.");
       const { diff } = reply;
-      if (diff.type !== "text") return diff;
-      text += diff.text;
+      if (diff.type !== "text") {
+        if (offset > 0) throw new Error("Invalid diff page.");
+        return diff;
+      }
+      // A page that doesn't start where the last one ended would leave a hole that nobody could see.
+      const end = offset + encoder.encode(diff.text).length;
       const next = diff.next_offset;
-      if (next === null) return { ...diff, text };
-      if (signal.aborted || next <= offset || text.length > MAX_TEXT)
+      truncated ??= diff.truncated;
+      if (
+        end > MAX_BYTES ||
+        diff.truncated !== truncated ||
+        (next !== null && (next !== end || end === offset))
+      )
         throw new Error("Invalid diff page.");
+      text += diff.text;
+      if (next === null) return { ...diff, text };
+      if (signal.aborted) throw new Error("No longer needed.");
       offset = next;
     }
   }

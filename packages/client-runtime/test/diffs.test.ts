@@ -14,11 +14,11 @@ type Pending = Read & {
 const cursor = { epoch: "a".repeat(32), sequence: "1" };
 const files = (...paths: string[]): ChangedFile[] =>
   paths.map((path) => ({ path, kind: "modified" }));
-const text = (page: string, next_offset: number | null = null): FileDiff => ({
+const text = (page: string, next_offset: number | null = null, truncated = false): FileDiff => ({
   type: "text",
   text: page,
   next_offset,
-  truncated: false,
+  truncated,
 });
 
 function setup(limits = { bytes: 100, requests: 2 }) {
@@ -105,13 +105,25 @@ test("one refusal ends the turn's reads, a lost file fails alone, and both are a
   assert.deepEqual(statuses("1"), ["waiting", "ready", "waiting", "waiting"]);
 });
 
-test("a page that leads nowhere fails its file instead of being asked for without end", async () => {
-  const { cache, asked, answer, statuses, watch } = setup();
-  cache.connect();
-  await watch("1", files("a"));
-  await answer(0, text("+page\n", 6));
-  await answer(1, text("+page\n", 6));
-  assert.deepEqual([statuses("1"), asked.length], [["failed"], 2]);
+test("pages that don't add up to one diff fail their file at once and are never shown", async () => {
+  const first = text("+海\n", 5);
+  const large = "+".repeat(256 * 1024 + 1);
+  for (const [name, pages] of Object.entries<FileDiff[]>({
+    "an empty page that claims progress": [text("", 1)],
+    "no progress": [first, text("+x\n", 5)],
+    "a skipped byte": [text("+海\n", 6)],
+    "a byte sent twice": [text("+海\n", 4)],
+    "too much in the last page": [text(large)],
+    "too much in all": [first, text(large.slice(1))],
+    "a cut that only one page knows of": [first, text("+x\n", null, true)],
+    "another kind of answer halfway": [first, { type: "binary" }],
+  })) {
+    const { cache, asked, held, answer, statuses, watch } = setup();
+    cache.connect();
+    await watch("1", files("a"));
+    for (const [index, page] of pages.entries()) await answer(index, page);
+    assert.deepEqual([statuses("1"), asked.length, held.size], [["failed"], pages.length, 0], name);
+  }
 });
 
 test("a closed pane stops its reads, and the oldest turn nobody watches is dropped first", async () => {
