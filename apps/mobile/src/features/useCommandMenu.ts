@@ -50,8 +50,8 @@ export function useCommandMenu({
   const supported = useMachineValue((state) => state.registration.features.includes("commands"));
   const [caret, setCaret] = useState<Caret | null>(null);
   const [closed, setClosed] = useState<Caret | null>(null);
-  /** The row the arrow keys went to. It counts only for the word it was chosen for. */
-  const [chosen, setChosen] = useState<{ word: string; id: string } | null>(null);
+  /** The row the arrow keys went to, until the caret moves or the menu closes. */
+  const [chosen, setChosen] = useState<string | null>(null);
   const { commands } = machine;
   const list = useSyncExternalStore(commands.subscribe, () => commands.get({ thread, instance }));
 
@@ -67,9 +67,8 @@ export function useCommandMenu({
   const found = word ? matching(list?.commands ?? none, word, staged) : [];
   const rows = found.slice(0, MOST_ROWS);
   const note = word ? menuNote(list, word, found.length) : undefined;
-  const wordKey = word ? `${word.from}:${word.query}` : "";
-  const moved = chosen?.word === wordKey && rows.some((row) => typedName(row) === chosen.id);
-  const highlighted = moved ? chosen.id : rows[0] && typedName(rows[0]);
+  const moved = rows.some((row) => typedName(row) === chosen);
+  const highlighted = moved && chosen ? chosen : rows[0] && typedName(rows[0]);
   const count = found.length === 1 ? "1 match" : `${found.length} matches`;
   useAnnounced(rows.length > 0 ? count : note);
 
@@ -94,8 +93,18 @@ export function useCommandMenu({
     const at = rows.findIndex((row) => typedName(row) === highlighted);
     const next = rows[Math.min(Math.max(at + step, 0), rows.length - 1)];
     if (!next) return;
-    setChosen({ word: wordKey, id: typedName(next) });
+    setChosen(typedName(next));
     announcePoliteHint([typedName(next), next.description].filter(Boolean).join(", "));
+  }
+
+  function moveCaret(to: Caret | null) {
+    setCaret(to);
+    setChosen(null);
+  }
+
+  function close() {
+    setClosed(caret);
+    setChosen(null);
   }
 
   return {
@@ -104,7 +113,7 @@ export function useCommandMenu({
       menu:
         word && (rows.length > 0 || note)
           ? {
-              word: wordKey,
+              word: `${word.from}:${word.query}`,
               items: rows.map((row) => ({
                 id: typedName(row),
                 title: typedName(row),
@@ -117,15 +126,15 @@ export function useCommandMenu({
               keys,
             }
           : null,
-      onCaret: setCaret,
+      onCaret: moveCaret,
       onKey(key) {
-        if (key === "escape") setClosed(caret);
+        if (key === "escape") close();
         else if (key === "up" || key === "down") move(key === "up" ? -1 : 1);
         else return pick(highlighted);
         return null;
       },
       onPick: pick,
-      onClose: () => setClosed(caret),
+      onClose: close,
     },
   };
 }
