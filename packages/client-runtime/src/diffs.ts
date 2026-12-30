@@ -37,6 +37,8 @@ const NONE: readonly never[] = [];
 const encoder = new TextEncoder();
 /** In UTF-8, as the host counts. It keeps 64 KB of a file's diff, so this leaves it room to keep more. */
 const MAX_BYTES = 256 * 1024;
+/** The host fills a page with up to 32 KB, though a very long line can leave the one before it nearly empty. */
+const MAX_PAGES = 32;
 
 /**
  * One machine's file diffs, in memory only. Watching a turn reads all of its files, because the host sends no counts
@@ -226,7 +228,7 @@ export class DiffCache<Document> {
     const { thread, turn: id } = turn;
     let text = "";
     let truncated: boolean | undefined;
-    for (let offset = 0; ;) {
+    for (let offset = 0, page = 1; ; page++) {
       const reply = await this.request(
         { type: "read_diff", thread, turn: id, file, path, offset },
         signal,
@@ -243,6 +245,7 @@ export class DiffCache<Document> {
       truncated ??= diff.truncated;
       if (
         end > MAX_BYTES ||
+        page > MAX_PAGES ||
         diff.truncated !== truncated ||
         (next !== null && (next !== end || end === offset))
       )

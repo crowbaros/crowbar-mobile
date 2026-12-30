@@ -115,6 +115,7 @@ test("pages that don't add up to one diff fail their file at once and are never 
     "a byte sent twice": [text("+海\n", 4)],
     "too much in the last page": [text(large)],
     "too much in all": [first, text(large.slice(1))],
+    "pages without end": Array.from({ length: 33 }, (_, i) => text("+", i + 1)),
     "a cut that only one page knows of": [first, text("+x\n", null, true)],
     "another kind of answer halfway": [first, { type: "binary" }],
   })) {
