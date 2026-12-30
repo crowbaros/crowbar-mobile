@@ -1,14 +1,27 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
-import type { Request, Turn, Work } from "@crowbar/contracts";
-import { RefusedError, Stops, type MachineClient, type StopTarget } from "../src/index.ts";
+import { Thread, type Reply, type Request, type Turn, type Work } from "@crowbar/contracts";
+import lever from "../../contracts/fixtures/v1/lever.json" with { type: "json" };
+import {
+  AuthError,
+  Cache,
+  Client,
+  Stops,
+  type Registration,
+  type StopSurprise,
+  type StopTarget,
+} from "../src/index.ts";
 
 const gaveUp = "The harness hasn’t stopped this command. Stop the thread to end all its work.";
+const noLonger = "That message no longer waits.";
 const message: StopTarget = { kind: "message", thread: "t", turn: "3", id: "q1" };
+const second: StopTarget = { ...message, id: "q2" };
 const command: StopTarget = { kind: "command", thread: "t", turn: "3", id: "w1" };
 const inSubagent: StopTarget = { ...command, id: "w2" };
 
+const listed = Thread.parse(lever.replies.find((r) => r.type === "threads")!.threads![0]);
 const background = (id: string): Work => ({
   id,
   title: id,
@@ -16,122 +29,176 @@ const background = (id: string): Work => ({
   preview: "",
   background: true,
 });
+const sampleTurn: Turn = {
+  thread: "t",
+  turn: "3",
+  state: "running",
+  message: "",
+  answer: "",
+  error: null,
+  cut: [],
+  images: [],
+  changes: null,
+  queued: [
+    { id: "q1", text: "First", state: "queued" },
+    { id: "q2", text: "Second", state: "queued" },
+  ],
+  rows: [
+    { type: "work", at: 0, work: background("w1") },
+    {
+      type: "subagent",
+      at: 0,
+      id: "s",
+      title: "Subagent",
+      state: "running",
+      items: [{ type: "work", work: background("w2") }],
+    },
+  ],
+};
+const drop =
+  (id: string) =>
+  (turn: Turn): Turn => ({
+    ...turn,
+    queued: turn.queued.filter((item) => item.id !== id),
+    rows: turn.rows.filter((row) => row.type !== "work" || row.work.id !== id),
+  });
+const giveUp = (turn: Turn): Turn => ({
+  ...turn,
+  rows: turn.rows.map((row) =>
+    row.type === "work" ? { ...row, work: { ...row.work, preview: gaveUp } } : row,
+  ),
+});
 
-function sampleTurn(): Turn {
-  return {
-    thread: "t",
-    turn: "3",
-    state: "running",
-    message: "",
-    answer: "",
-    error: null,
-    cut: [],
-    images: [],
-    changes: null,
-    queued: [
-      { id: "q1", text: "First", state: "queued" },
-      { id: "q2", text: "Second", state: "queued" },
-    ],
-    rows: [
-      { type: "work", at: 0, work: background("w1") },
-      {
-        type: "subagent",
-        at: 0,
-        id: "s",
-        title: "Subagent",
-        state: "running",
-        items: [{ type: "work", work: background("w2") }],
-      },
-    ],
-  };
+interface Asked {
+  readonly request: Request;
+  ok(): Promise<void>;
+  refuse(reason?: string): Promise<void>;
+  /** Nobody knows what became of it. Without a status the connection goes too. */
+  lose(status?: number): Promise<void>;
 }
 
-type State = ReturnType<MachineClient["getState"]>;
-
-/** Holds every request and read until the test answers it. */
-function machine() {
-  const listeners = new Set<() => void>();
-  const asked: { request: Request; ok(): void; refuse(reason?: string): void; lose(): void }[] = [];
-  const reads: { before?: string; ok(): void; fail(): void }[] = [];
-  let state = {
-    sync: "live",
-    transport: "online",
-    snapshotVersion: 1,
-    liveGeneration: 1,
-    registration: { scopes: ["lever:read", "lever:operate"], features: ["commands"] },
-    snapshot: { projects: [], threads: [], turns: [sampleTurn()] },
-  } as unknown as State;
-  function update(change: Partial<State>) {
-    state = { ...state, ...change };
-    for (const listener of listeners) listener();
-  }
-  const setTurn = (change: (turn: Turn) => Turn) =>
-    update({ snapshot: { ...state.snapshot, turns: state.snapshot.turns.map(change) } });
-  const stops = new Stops({
-    getState: () => state,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
+/** The real client on a host that holds every stop and every read until the test answers it. */
+async function desk(t: TestContext, change: Partial<Registration> = {}) {
+  const db = new DatabaseSync(":memory:");
+  const cache = new Cache({
+    run: (sql, ...args) => {
+      db.prepare(sql).run(...args);
     },
-    request: (request) =>
-      new Promise((resolve, reject) =>
+    all: (sql, ...args) => db.prepare(sql).all(...args),
+  });
+  const registration: Registration = {
+    id: "a".repeat(32),
+    name: "Desk",
+    origin: "https://example.org",
+    scopes: ["lever:read", "lever:operate"],
+    features: ["commands"],
+    ...change,
+  };
+  cache.register(registration);
+  let sequence = 1;
+  let turn = sampleTurn;
+  let socket: { onopen?(): void; onclose?(): void; onmessage?(message: { data: string }): void };
+  const cursor = () => ({ epoch: "b".repeat(32), sequence: String(sequence) });
+  const asked: Asked[] = [];
+  const reads: { before: string | null; answer(shown?: Turn): Promise<void> }[] = [];
+  const machine = new Client(cache, {
+    pair: async () => registration,
+    forget: async () => {},
+    renew: async (item) => item,
+    socket: async () => {
+      socket = {};
+      return Object.assign(socket, { send() {}, close() {} }) as unknown as WebSocket;
+    },
+    request: (_registration, request) =>
+      new Promise<Reply>((resolve, reject) => {
+        const settle = (act: () => void) => {
+          act();
+          return flush();
+        };
+        if (request.type === "projects")
+          return resolve({ type: "projects", cursor: cursor(), projects: [] });
+        if (request.type === "turns")
+          return reads.push({
+            before: request.before,
+            answer: (shown = turn) =>
+              settle(() =>
+                resolve({ type: "turns", cursor: cursor(), turns: [shown], more: false }),
+              ),
+          });
         asked.push({
           request,
-          ok: () => resolve({ type: "ok" }),
-          refuse: (reason = "Refused") => reject(new RefusedError(reason)),
-          lose: () => reject(new Error("Lost")),
-        }),
-      ),
-    history: (_thread, before) =>
-      new Promise((resolve, reject) =>
-        reads.push({
-          before,
-          ok: () => resolve(undefined),
-          fail: () => reject(new Error("Lost")),
-        }),
-      ),
+          ok: () => settle(() => resolve({ type: "ok" })),
+          refuse: (reason = noLonger) => settle(() => resolve({ type: "error", message: reason })),
+          lose: (status = 0) => settle(() => reject(new AuthError(status))),
+        });
+      }),
+  }).machine(registration.id);
+  t.after(() => {
+    machine.stop();
+    db.close();
   });
+  const receive = (frame: object) => socket.onmessage?.({ data: JSON.stringify(frame) });
+  const event = (sent: object) => {
+    sequence++;
+    receive({ type: "event", cursor: cursor(), event: sent });
+  };
+  machine.start();
+  await flush();
+  socket!.onopen?.();
+  const threads = ["t", "other"].map((id) => ({ ...listed, id }));
+  receive({ type: "resync", cursor: cursor(), snapshot: { projects: [], threads, turns: [turn] } });
+  assert.equal(machine.getState().sync, "live");
+  const said: StopSurprise[] = [];
+  const stops = new Stops(machine, (surprise) => said.push(surprise));
   return {
     stops,
     asked,
     reads,
-    update,
-    state: () => state,
-    drop: (id: string) =>
-      setTurn((turn) => ({
-        ...turn,
-        queued: turn.queued.filter((item) => item.id !== id),
-        rows: turn.rows.filter((row) => row.type !== "work" || row.work.id !== id),
-      })),
-    giveUp: () =>
-      setTurn((turn) => ({
-        ...turn,
-        rows: turn.rows.map((row) =>
-          row.type === "work" ? { ...row, work: { ...row.work, preview: gaveUp } } : row,
-        ),
-      })),
+    said,
+    turn: () => turn,
+    show(next: (turn: Turn) => Turn) {
+      turn = next(turn);
+      event({ type: "turn", turn });
+    },
+    /** The host has moved on, and its event for it is still on the way. */
+    quietly(next: (turn: Turn) => Turn) {
+      turn = next(turn);
+    },
+    /** Every history read under way fails then, although the connection stays. */
+    deleteOther: () => event({ type: "threads", threads: [], removed: ["other"] }),
+    disconnect: () => socket.onclose?.(),
+    async reconnect() {
+      machine.reconnect();
+      await flush();
+      socket.onopen?.();
+      await flush();
+      assert.equal(machine.getState().sync, "live");
+    },
+    async revoke() {
+      machine.pauseForRemoval()(true);
+      await flush();
+    },
   };
 }
 
-type Machine = ReturnType<typeof machine>;
+type Desk = Awaited<ReturnType<typeof desk>>;
 type Outcome = "under way" | "gone" | "missed" | { readonly failed: string | undefined };
 
-function outcome({ stops }: Machine, target: StopTarget): Outcome {
+function outcome({ stops }: Desk, target: StopTarget): Outcome {
   const state = stops.get(target);
   if (state?.status === "underWay") return "under way";
   if (state) return { failed: state.reason };
   return stops.missed(target.thread) ? "missed" : "gone";
 }
 
-const waysOut: [name: string, StopTarget, Outcome, (host: Machine) => Promise<void>][] = [
+const waysOut: [name: string, StopTarget, Outcome, (host: Desk) => Promise<void>][] = [
   [
     "ok only means asked",
     command,
     "under way",
     async (host) => {
-      host.asked[0]!.ok();
-      await flush();
-      host.update({});
+      await host.asked[0]!.ok();
+      host.show(drop("q1"));
     },
   ],
   [
@@ -139,9 +206,8 @@ const waysOut: [name: string, StopTarget, Outcome, (host: Machine) => Promise<vo
     command,
     "gone",
     async (host) => {
-      host.asked[0]!.ok();
-      await flush();
-      host.drop("w1");
+      await host.asked[0]!.ok();
+      host.show(drop("w1"));
     },
   ],
   [
@@ -149,9 +215,8 @@ const waysOut: [name: string, StopTarget, Outcome, (host: Machine) => Promise<vo
     command,
     "gone",
     async (host) => {
-      host.asked[0]!.ok();
-      await flush();
-      host.giveUp();
+      await host.asked[0]!.ok();
+      host.show(giveUp);
     },
   ],
   [
@@ -159,10 +224,9 @@ const waysOut: [name: string, StopTarget, Outcome, (host: Machine) => Promise<vo
     message,
     "gone",
     async (host) => {
-      host.drop("q1");
+      host.show(drop("q1"));
       assert.equal(outcome(host, message), "under way");
-      host.asked[0]!.ok();
-      await flush();
+      await host.asked[0]!.ok();
     },
   ],
   [
@@ -170,9 +234,8 @@ const waysOut: [name: string, StopTarget, Outcome, (host: Machine) => Promise<vo
     message,
     "missed",
     async (host) => {
-      host.drop("q1");
-      host.asked[0]!.refuse();
-      await flush();
+      host.show(drop("q1"));
+      await host.asked[0]!.refuse();
     },
   ],
   [
@@ -180,12 +243,10 @@ const waysOut: [name: string, StopTarget, Outcome, (host: Machine) => Promise<vo
     message,
     "missed",
     async (host) => {
-      host.asked[0]!.refuse();
-      await flush();
+      host.quietly(drop("q1"));
+      await host.asked[0]!.refuse();
       assert.equal(host.reads[0]!.before, "4");
-      host.drop("q1");
-      host.reads[0]!.ok();
-      await flush();
+      await host.reads[0]!.answer();
     },
   ],
   [
@@ -193,10 +254,44 @@ const waysOut: [name: string, StopTarget, Outcome, (host: Machine) => Promise<vo
     message,
     { failed: "The disk is full." },
     async (host) => {
-      host.asked[0]!.refuse("The disk is full.");
-      await flush();
-      host.reads[0]!.ok();
-      await flush();
+      await host.asked[0]!.refuse("The disk is full.");
+      await host.reads[0]!.answer();
+    },
+  ],
+  [
+    "a refused message that still waited goes out later",
+    message,
+    "missed",
+    async (host) => {
+      await host.asked[0]!.refuse("The disk is full.");
+      await host.reads[0]!.answer();
+      host.show(drop("q1"));
+    },
+  ],
+  [
+    "a change to another thread cuts off the read after a refusal",
+    message,
+    "missed",
+    async (host) => {
+      host.quietly(drop("q1"));
+      await host.asked[0]!.refuse();
+      host.deleteOther();
+      await host.reads[0]!.answer();
+      assert.equal(outcome(host, message), "under way");
+      await host.reads[1]!.answer();
+    },
+  ],
+  [
+    "no read after a refusal gets through",
+    message,
+    { failed: noLonger },
+    async (host) => {
+      await host.asked[0]!.refuse();
+      for (const at of [0, 1, 2]) {
+        host.deleteOther();
+        await host.reads[at]!.answer();
+      }
+      assert.equal(host.reads.length, 3);
     },
   ],
   [
@@ -204,20 +299,16 @@ const waysOut: [name: string, StopTarget, Outcome, (host: Machine) => Promise<vo
     command,
     "under way",
     async (host) => {
-      host.asked[0]!.refuse();
-      await flush();
-      host.reads[0]!.ok();
-      await flush();
+      await host.asked[0]!.refuse();
+      await host.reads[0]!.answer();
     },
   ],
   [
-    "the answer is lost, and nothing is known while offline",
+    "the answer is lost with the connection, and nothing is known until it is back",
     command,
     "under way",
     async (host) => {
-      host.update({ sync: "cached", transport: "offline" });
-      host.asked[0]!.lose();
-      await flush();
+      await host.asked[0]!.lose();
       assert.equal(host.reads.length, 0);
     },
   ],
@@ -226,42 +317,32 @@ const waysOut: [name: string, StopTarget, Outcome, (host: Machine) => Promise<vo
     command,
     { failed: undefined },
     async (host) => {
-      host.update({ sync: "cached" });
-      host.asked[0]!.lose();
-      await flush();
-      host.update({ sync: "live", liveGeneration: 2 });
-      host.reads[0]!.ok();
-      await flush();
+      await host.asked[0]!.lose();
+      await host.reconnect();
+      await host.reads[0]!.answer();
     },
   ],
   [
-    "a read that is cut off is made again",
+    "the answer is lost and the command has ended",
     command,
     "gone",
     async (host) => {
-      host.asked[0]!.lose();
-      await flush();
-      host.update({ sync: "cached" });
-      host.reads[0]!.fail();
-      await flush();
-      assert.equal(host.reads.length, 1);
-      host.update({ sync: "live", liveGeneration: 2 });
-      assert.equal(host.reads.length, 2);
-      host.drop("w1");
-      host.reads[1]!.ok();
-      await flush();
+      host.quietly(drop("w1"));
+      await host.asked[0]!.lose(502);
+      await host.reads[0]!.answer();
     },
   ],
   [
-    "a read that fails is not repeated without end",
+    "a read that a lost connection cuts off is made again",
     command,
     { failed: undefined },
     async (host) => {
-      host.asked[0]!.lose();
-      await flush();
-      host.reads[0]!.fail();
-      await flush();
+      await host.asked[0]!.lose(502);
+      host.disconnect();
+      await host.reads[0]!.answer();
       assert.equal(host.reads.length, 1);
+      await host.reconnect();
+      await host.reads[1]!.answer();
     },
   ],
   [
@@ -269,16 +350,15 @@ const waysOut: [name: string, StopTarget, Outcome, (host: Machine) => Promise<vo
     command,
     "gone",
     async (host) => {
-      host.update({ sync: "cached", transport: "revoked" });
-      host.asked[0]!.lose();
-      await flush();
+      await host.revoke();
+      await host.asked[0]!.refuse();
     },
   ],
 ];
 
-test("a stop stays under way until its turn settles it, whatever becomes of the answer", async () => {
+test("a stop stays under way until its turn settles it, whatever becomes of the answer", async (t) => {
   for (const [name, target, expected, run] of waysOut) {
-    const host = machine();
+    const host = await desk(t);
     void host.stops.ask([target]);
     void host.stops.ask([target]);
     assert.equal(outcome(host, target), "under way", name);
@@ -288,13 +368,30 @@ test("a stop stays under way until its turn settles it, whatever becomes of the 
   }
 });
 
-test("several commands are asked one at a time, and nothing else is touched", async () => {
-  const host = machine();
+test("a refusal is never judged by a read that began before it", async (t) => {
+  const host = await desk(t);
+  const early = host.turn();
+  void host.stops.ask([message]);
+  void host.stops.ask([second]);
+  await host.asked[0]!.refuse("The disk is full.");
+  host.quietly(drop("q2"));
+  await host.asked[1]!.refuse();
+  await host.reads[0]!.answer(early);
+  assert.equal(outcome(host, second), "under way");
+  await host.reads[1]!.answer();
+  assert.equal(outcome(host, second), "missed");
+  assert.deepEqual(
+    host.said.map(({ status }) => status),
+    ["failed", "missed"],
+  );
+});
+
+test("several commands are asked one at a time, and nothing else is touched", async (t) => {
+  const host = await desk(t);
   void host.stops.ask([command, inSubagent]);
   assert.equal(outcome(host, inSubagent), "under way");
   assert.equal(host.asked.length, 1);
-  host.asked[0]!.ok();
-  await flush();
+  await host.asked[0]!.ok();
   assert.deepEqual(
     host.asked.map(({ request }) => request),
     [
@@ -302,21 +399,21 @@ test("several commands are asked one at a time, and nothing else is touched", as
       { type: "stop_command", thread: "t", work: "w2" },
     ],
   );
-  host.drop("w1");
+  host.show(drop("w1"));
   assert.equal(outcome(host, command), "gone");
   assert.equal(outcome(host, inSubagent), "under way");
   assert.equal(host.stops.get(message), undefined);
 });
 
-test("nothing is asked for without a live connection, the right to change threads or a host that can", () => {
-  const refusals: ((state: State) => Partial<State>)[] = [
-    () => ({ sync: "cached" }),
-    ({ registration }) => ({ registration: { ...registration, scopes: ["lever:read"] } }),
-    ({ registration }) => ({ registration: { ...registration, features: [] } }),
+test("nothing is asked for without a live connection, the right to change threads or a host that can", async (t) => {
+  const offline = await desk(t);
+  offline.disconnect();
+  const hosts = [
+    offline,
+    await desk(t, { scopes: ["lever:read"] }),
+    await desk(t, { features: [] }),
   ];
-  for (const change of refusals) {
-    const host = machine();
-    host.update(change(host.state()));
+  for (const host of hosts) {
     void host.stops.ask([message]);
     assert.equal(host.asked.length, 0);
     assert.equal(host.stops.get(message), undefined);

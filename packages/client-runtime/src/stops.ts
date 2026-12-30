@@ -28,7 +28,11 @@ interface Entry {
   /** `unsure` has no answer that settles it, so the turn is read again. */
   step: "asked" | "agreed" | "unsure" | "reading" | "failed";
   refusal?: string;
+  /** How many reads failed while live, which any change to the list of threads can cause. */
+  failedReads: number;
 }
+
+const MOST_READS = 3;
 
 const UNDER_WAY: StopState = { status: "underWay" };
 const keyOf = ({ kind, thread, id }: Omit<StopTarget, "turn">) =>
@@ -108,7 +112,7 @@ export class Stops {
     const asked: Entry[] = [];
     for (const target of targets) {
       if (!isOpen(snapshot.turns, target) || this.get(target)?.status === "underWay") continue;
-      const entry: Entry = { target, state: UNDER_WAY, step: "asked" };
+      const entry: Entry = { target, state: UNDER_WAY, step: "asked", failedReads: 0 };
       this.entries.set(keyOf(target), entry);
       this.missedIn.delete(target.thread);
       asked.push(entry);
@@ -154,7 +158,9 @@ export class Stops {
       if (step === "asked" || step === "reading") continue;
       if (!isOpen(snapshot.turns, target)) {
         this.entries.delete(key);
-        if (step === "unsure" && target.kind === "message") {
+        // A refused message had left before, whatever a read made of it since.
+        const left = step === "unsure" || (step === "failed" && entry.refusal !== undefined);
+        if (left && target.kind === "message") {
           this.missedIn.add(target.thread);
           this.surprised({ status: "missed" });
         }
@@ -167,17 +173,18 @@ export class Stops {
   private async reread(entry: Entry) {
     entry.step = "reading";
     const { kind, thread, turn } = entry.target;
-    const { snapshotVersion, liveGeneration } = this.machine.getState();
-    const read = await this.machine.history(thread, String(BigInt(turn) + 1n)).then(
+    // Anew, because a read from before the answer can still show what was true then.
+    const read = await this.machine.history(thread, String(BigInt(turn) + 1n), true).then(
       () => true,
       () => false,
     );
-    const now = this.machine.getState();
-    const interrupted =
-      now.sync !== "live" ||
-      now.snapshotVersion !== snapshotVersion ||
-      now.liveGeneration !== liveGeneration;
-    if ((!read && interrupted) || !isOpen(now.snapshot.turns, entry.target)) entry.step = "unsure";
+    const { sync, snapshot } = this.machine.getState();
+    if (
+      sync !== "live" ||
+      (!read && ++entry.failedReads < MOST_READS) ||
+      !isOpen(snapshot.turns, entry.target)
+    )
+      entry.step = "unsure";
     // The host refuses a command that somebody has already asked to stop.
     else if (kind === "command" && entry.refusal !== undefined) entry.step = "agreed";
     else {

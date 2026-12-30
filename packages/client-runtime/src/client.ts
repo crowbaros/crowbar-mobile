@@ -760,10 +760,11 @@ export class MachineClient {
     }
   }
 
-  history(thread: string, before?: string): Promise<string | undefined> {
+  /** Joins a read of the same page that is under way, unless `anew` asks for what is true from now. */
+  history(thread: string, before?: string, anew = false): Promise<string | undefined> {
     const key = JSON.stringify([thread, before]);
     const active = this.reads.get(key);
-    if (active) return active;
+    if (active && !anew) return active;
     const read = this.page(thread, before).finally(() => {
       if (this.reads.get(key) === read) this.reads.delete(key);
       if (!this.reads.size) this.summaries.clear();
