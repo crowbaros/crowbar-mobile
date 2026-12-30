@@ -78,12 +78,12 @@ The gaps people reach for most:
 5. **Steer or queue:** `send` has no field for it, so Lever decides whether it steers the running turn or waits behind it. The Send button's long-press menu therefore has no **Queue**. Lever decides for a message that already waits too, so there is no **Steer now**: taking it back and sending it again could put it behind the others, and a lost reply in between could lose it.
 6. **Turns nobody typed:** The desktop leaves out the message of an automatic `/compact` and offers no suggestion after a turn that a wait or the harness started. No field says which turns those are, so mobile shows both.
 7. **Naming a delegate or a file with `@`:** The host lists delegates (`delegate_targets`), but `send` has no field for one, and no request lists files. So `@` stays ordinary text in the composer.
+8. **Retrying later or elsewhere:** The host's `retry` always sends now and in the same harness. The desktop's **Continue at** a reset time and **Continue in** another harness have no field, and neither does signing in, so the card says where to do that.
 
 ### What the pinned host offers and the app doesn't read yet
 
-These need no work in `crowbaros`. The app already negotiates `history` and `details` and has their schemas, so they lack only UI. The others also need both ([security-and-protocol.md](security-and-protocol.md) has the steps). The Wave 2 trackers hold the order.
+These need no work in `crowbaros`. The app already negotiates `history` and has its schemas, so it lacks only UI. The others also need both ([security-and-protocol.md](security-and-protocol.md) has the steps). The Wave 2 trackers hold the order.
 
-- **`history`:** Search in the text of messages and answers on the host (mobile searches titles, projects and models itself), and deleting, finishing, forking, retrying and retitling a thread.
-- **`details`:** Why a turn failed, and whether its message can be sent again. The app reads the rest. **Failed** in the list comes from `last_turn`, because a restarted host sends no turns for idle threads. Never fill it in from saved offline turns, which can predate a later success.
+- **`history`:** Search in the text of messages and answers on the host (mobile searches titles, projects and models itself), and deleting, finishing, forking and retitling a thread.
 - **`delegation`:** Tasks given to other threads, and waits. `withdraw_task` and `stop_group` already have schemas, but the app learns no task or group ID without this.
 - **`projects`:** Creating, pinning and archiving projects, their copies, actions and notes.
