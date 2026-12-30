@@ -118,7 +118,7 @@ final class CrowbarReviewDiffView: ExpoView, UITableViewDataSource, UITableViewD
     table.insetsContentViewsToSafeArea = false
     table.alwaysBounceVertical = true
     footer.numberOfLines = 0
-    let press = UILongPressGestureRecognizer(target: self, action: #selector(select))
+    let press = UILongPressGestureRecognizer(target: self, action: #selector(pressed))
     press.delegate = self
     table.addGestureRecognizer(press)
     addInteraction(editMenu)
@@ -429,7 +429,7 @@ final class CrowbarReviewDiffView: ExpoView, UITableViewDataSource, UITableViewD
     return path
   }
 
-  @objc private func select(_ gesture: UILongPressGestureRecognizer) {
+  @objc private func pressed(_ gesture: UILongPressGestureRecognizer) {
     switch gesture.state {
     case .began:
       guard let path = codeRow(at: gesture.location(in: table)) else { return }
