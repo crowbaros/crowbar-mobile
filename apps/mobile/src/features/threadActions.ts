@@ -127,6 +127,9 @@ export function useThreadActions() {
       );
     },
 
+    /** Calls off a delete that waits for windows. */
+    keepThread: (thread: string) => deletions.keep(thread),
+
     async forkAgain(open: OpenFork) {
       opened(await forks.again(), open);
     },

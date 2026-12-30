@@ -65,7 +65,8 @@ export function ThreadEnding({
   readonly thread: Thread;
   readonly action: ReturnType<typeof useAction>;
 }) {
-  const { machine, live, operate } = useAccess();
+  const { live, operate } = useAccess();
+  const { keepThread } = useThreadActions();
   const status = useDeletions().get(id)?.status;
   const waiting = status === "waiting";
   if (status === "deleting") return <Notice tone="info" text="Deleting…" />;
@@ -77,9 +78,7 @@ export function ThreadEnding({
     !archived && !waiting && operate && "Send it a message to keep it.",
   ];
   function keep() {
-    void action.run(async () => {
-      await machine.request({ type: "archive", thread: id, archived: false });
-    });
+    void action.run(() => keepThread(id));
   }
   return (
     <Notice

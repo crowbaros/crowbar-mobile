@@ -16,10 +16,11 @@ type Machine = Pick<MachineClient, "request" | "refresh" | "getState" | "subscri
 
 interface Entry {
   readonly title: string;
-  state: Deletion;
+  /** None once the windows have closed. Either Lever deletes the thread now, or somebody kept it. */
+  state?: Deletion;
   /** The connection Lever last said something on. */
   connection?: number;
-  /** The thread has shown that it waits for windows, so the end of that is the end of this. */
+  /** The thread has shown that it waits for windows. It takes a moment to, and may never do so. */
   closing?: boolean;
 }
 
@@ -96,6 +97,15 @@ export class Deletions {
     }
   }
 
+  /** Calls off a delete that waits for windows. */
+  async keep(id: string): Promise<void> {
+    const entry = this.entries.get(id);
+    await this.machine.request({ type: "archive", thread: id, archived: false });
+    if (!entry || this.entries.get(id) !== entry) return;
+    this.entries.delete(id);
+    this.publish();
+  }
+
   private refused(entry: Entry, reason: string) {
     const waits = reason === WAITING;
     if (!waits && !STILL_DELETING.has(reason)) return this.fail(entry, reason);
@@ -111,7 +121,9 @@ export class Deletions {
   }
 
   private publish() {
-    this.states = new Map(Array.from(this.entries, ([id, { state }]) => [id, state]));
+    this.states = new Map(
+      Array.from(this.entries).flatMap(([id, { state }]) => (state ? [[id, state]] : [])),
+    );
     for (const listener of this.listeners) listener();
   }
 
@@ -119,28 +131,33 @@ export class Deletions {
   private settle() {
     if (!this.entries.size) return;
     const { sync, transport, snapshot, liveGeneration } = this.machine.getState();
-    const before = this.entries.size;
-    if (transport === "revoked") this.entries.clear();
+    let changed = transport === "revoked";
+    if (changed) this.entries.clear();
     for (const [id, entry] of this.entries) {
       const thread = find(snapshot, id);
       if (!thread) {
         this.entries.delete(id);
-        if (entry.state.status !== "failed") this.done({ title: entry.title, warning: null });
-      } else if (sync === "live" && this.gaveUp(entry, thread, liveGeneration))
-        this.entries.delete(id);
+        changed = true;
+        if (entry.state?.status !== "failed") this.done({ title: entry.title, warning: null });
+      } else if (sync === "live" && this.follow(id, entry, thread, liveGeneration)) changed = true;
     }
-    if (this.entries.size < before) this.publish();
+    if (changed) this.publish();
   }
 
-  /** Lever says nothing when a delete ends without success, so that has to show in the thread. */
-  private gaveUp(entry: Entry, { history }: Thread, connection: number) {
+  /**
+   * Lever says nothing when a delete ends without success, so that has to show in the thread. New work
+   * keeps a thread, and what Lever said on an earlier connection no longer counts.
+   */
+  private follow(id: string, entry: Entry, { working, history }: Thread, connection: number) {
     if (entry.connection === undefined) return false;
-    const closing = Boolean(history?.closing);
-    if (entry.state.status === "waiting") {
-      if (entry.closing && !closing) return true;
-      entry.closing = closing;
-      return !closing && entry.connection !== connection;
+    if (!working && history?.closing && entry.state?.status === "waiting") {
+      entry.closing = true;
+      entry.connection = connection;
+      return false;
     }
-    return entry.state.status === "deleting" && entry.connection !== connection;
+    if (working || entry.connection !== connection) return this.entries.delete(id);
+    if (!entry.closing || !entry.state) return false;
+    entry.state = undefined;
+    return true;
   }
 }

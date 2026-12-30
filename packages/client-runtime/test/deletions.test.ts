@@ -24,14 +24,24 @@ async function run(t: TestContext, seed: number) {
   const at = () => `seed ${seed}: ${steps.join(", ")}`;
   const left = new Set(ids);
   const seen = new Set<object>();
+  /** Deletes that wait for windows, with the connection they were last heard of on. */
+  const waits = new Map<string, number>();
+  const kept = new Set<string>();
   let confirmed = 0;
   let warnings = 0;
 
   const remove = (id: string) => {
     left.delete(id);
+    waits.delete(id);
     host.remove(id);
   };
-  const next = () => host.pending()[pick(host.pending().length || 1)];
+  const deletes = () => host.pending().filter(({ request }) => request.type === "delete");
+  const next = () => deletes()[pick(deletes().length || 1)];
+  const waiting = () => [...waits.keys()][pick(waits.size || 1)];
+  const connection = () => {
+    const { sync, liveGeneration } = machine.getState();
+    return sync === "live" ? liveGeneration : -1;
+  };
   const threadOf = (item: ReturnType<typeof next>) =>
     item?.request.type === "delete" ? item.request.thread : "";
   const actions: Record<string, () => unknown> = {
@@ -68,16 +78,59 @@ async function run(t: TestContext, seed: number) {
       if (state?.status === "failed") assert.doesNotMatch(state.reason, /No answer/, at());
     },
     slow: () => next()?.settle(refused("Lever is still deleting this thread.")),
-    "wait for windows": () => {
+    "wait for windows": async () => {
       const item = next();
-      if (!left.has(threadOf(item))) return;
+      const id = threadOf(item);
+      if (!left.has(id)) return;
       item?.settle(refused("Waiting on desktop"));
-      if (pick(2)) host.list(threadOf(item), true);
+      await flush();
+      if (deletions.all().get(id)?.status !== "waiting") return;
+      kept.delete(id);
+      waits.set(id, connection());
     },
-    "close windows": () => remove(ids[pick(ids.length)]!),
-    keep: () => {
-      const id = ids[pick(ids.length)]!;
-      if (left.has(id)) host.list(id, false);
+    "tell of windows": () => {
+      const id = waiting();
+      if (id) host.list(id, { closing: true });
+    },
+    "close windows, then delete": async () => {
+      const id = waiting();
+      if (!id) return;
+      const known = deletions.all().get(id)?.status === "waiting";
+      const heard = known && waits.get(id) === connection();
+      host.list(id);
+      await flush();
+      check();
+      remove(id);
+      if (heard)
+        assert.ok(
+          said.some(({ title }) => title === id),
+          `Said nothing. ${at()}`,
+        );
+    },
+    "delete elsewhere": () => {
+      remove(ids[pick(ids.length)]!);
+    },
+    keep: async () => {
+      const id = waiting();
+      if (!id) return;
+      const asked = deletions.keep(id).catch(() => {});
+      const item = host.pending().find(({ request }) => request.type === "archive");
+      if (!item) return;
+      const first = pick(2);
+      if (first) host.list(id);
+      item.settle({ type: "ok" });
+      await asked;
+      if (!first) host.list(id);
+      waits.delete(id);
+      kept.add(id);
+    },
+    "send a message": () => {
+      const id = waiting();
+      if (!id) return;
+      waits.delete(id);
+      kept.add(id);
+      host.list(id, { working: true });
+      host.list(id);
     },
     drop: host.drop,
     connect: host.connect,
@@ -90,6 +143,8 @@ async function run(t: TestContext, seed: number) {
     const titles = said.filter(({ warning }) => !warning).map(({ title }) => title);
     assert.equal(new Set(titles).size, titles.length, `Said twice. ${at()}`);
     for (const title of titles) assert.ok(!left.has(title), `Said too early. ${at()}`);
+    for (const id of machine.getState().sync === "live" ? kept : [])
+      assert.notEqual(deletions.all().get(id)?.status, "waiting", `${id} was kept. ${at()}`);
   }
   for (let step = 0; step < 25; step++) {
     const name = names[pick(names.length)]!;

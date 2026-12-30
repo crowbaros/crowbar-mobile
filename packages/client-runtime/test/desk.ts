@@ -49,8 +49,9 @@ export async function desk(t: TestContext, ids: readonly string[]) {
     close: () => void;
   };
 
-  function entry(id: string, closing = false): Thread {
-    return { ...listed, id, title: id, history: { turns: 3, closing, fork_of: null } };
+  type Shown = { readonly closing?: boolean; readonly working?: boolean };
+  function entry(id: string, { closing = false, working = false }: Shown = {}): Thread {
+    return { ...listed, id, title: id, working, history: { turns: 3, closing, fork_of: null } };
   }
   const cursor = () => ({ epoch: "b".repeat(32), sequence: String(sequence) });
   const receive = (frame: object) => socket.onmessage?.({ data: JSON.stringify(frame) });
@@ -114,8 +115,8 @@ export async function desk(t: TestContext, ids: readonly string[]) {
     pending: () => pending,
     lost: () => new AuthError(0),
     drop: () => socket.onclose?.(),
-    list(id: string, closing = false) {
-      threads.set(id, entry(id, closing));
+    list(id: string, shown?: Shown) {
+      threads.set(id, entry(id, shown));
       publish([threads.get(id)!], []);
     },
     remove(id: string) {
