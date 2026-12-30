@@ -21,6 +21,7 @@ import {
 
 const BUNDLE = "org.crowbaros.crowbar.dev";
 type Node = Snapshot["nodes"][number];
+type Rect = NonNullable<Node["rect"]>;
 
 function baseSnapshot(nodes: Snapshot["nodes"], keyboard?: Snapshot["keyboard"]): Snapshot {
   return {
@@ -365,6 +366,22 @@ test("in a native table, only a line of a diff may be smaller than what can be p
       inTable(height, identifier).map((c) => c.name),
       ["interactive targets meet 44pt minimum"],
     );
+});
+
+test("a control past the side or the top of the screen is not excused by a list that is too large", () => {
+  const list = { x: -30, y: -30, width: 480, height: 700 };
+  const excused = (whole: Rect, shown: Rect) =>
+    withoutScrollClipped(
+      [{ kind: "small-target", role: "button", label: "Stop", rect: shown }],
+      baseSnapshot([
+        { index: 0, kind: "scroll-area", rect: list },
+        { index: 1, parentIndex: 0, kind: "button", label: "Stop", rect: whole },
+      ]),
+    ).clippedByScrolling.length;
+  const rect = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+  assert.equal(excused(rect(371, 300, 44, 44), rect(371, 300, 22, 44)), 0, "right");
+  assert.equal(excused(rect(-22, 300, 44, 44), rect(0, 300, 22, 44)), 0, "left");
+  assert.equal(excused(rect(100, -22, 44, 44), rect(100, 0, 44, 22)), 0, "top");
 });
 
 test("text that XCTest repeats inside a text view is left out only while that view stands for it", () => {
