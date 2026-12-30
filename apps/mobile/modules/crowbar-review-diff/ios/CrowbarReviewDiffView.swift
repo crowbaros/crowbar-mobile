@@ -140,6 +140,8 @@ final class CrowbarReviewDiffView: ExpoView, UITableViewDataSource, UITableViewD
     guard bounds.width > 0, bounds.height > 0 else { return }
     let place = anchor
     let resized = table.frame != bounds
+    // Taller for a moment, as while a window turns, the list can't scroll as far. That must not become the place.
+    if resized { pinned = place }
     move { table.frame = bounds }
     if !sync(keeping: place), resized { restore(place) }
   }
@@ -258,19 +260,23 @@ final class CrowbarReviewDiffView: ExpoView, UITableViewDataSource, UITableViewD
       key: section.file.key, row: path.row, offset: y + section.header - table.rectForRow(at: path).minY)
   }
 
-  private func restore(_ place: DiffPlace?) {
-    var y: CGFloat = 0
-    if let place, let index = sections.firstIndex(where: { $0.file.key == place.key }) {
-      let section = sections[index]
-      if place.row >= 0, place.row < section.rowCount {
-        let row = table.rectForRow(at: IndexPath(row: place.row, section: index))
-        y = row.minY - section.header + min(place.offset, row.height)
-      } else {
-        y = table.rect(forSection: index).minY + (place.row < 0 ? min(place.offset, section.header) : 0)
-      }
+  /// How far to scroll to be at a place, even if the list is too short for it.
+  private func position(of place: DiffPlace?) -> CGFloat {
+    guard let place, let index = sections.firstIndex(where: { $0.file.key == place.key }) else { return 0 }
+    let section = sections[index]
+    guard place.row >= 0, place.row < section.rowCount else {
+      return table.rect(forSection: index).minY + (place.row < 0 ? min(place.offset, section.header) : 0)
     }
-    let last = max(0, table.contentSize.height + table.contentInset.bottom - table.bounds.height)
-    let offset = CGPoint(x: 0, y: min(max(0, y), last))
+    let row = table.rectForRow(at: IndexPath(row: place.row, section: index))
+    return row.minY - section.header + min(place.offset, row.height)
+  }
+
+  private var end: CGFloat {
+    max(0, table.contentSize.height + table.contentInset.bottom - table.bounds.height)
+  }
+
+  private func restore(_ place: DiffPlace?) {
+    let offset = CGPoint(x: 0, y: min(max(0, position(of: place)), end))
     guard abs(table.contentOffset.y - offset.y) > 0.1 else { return }
     move {
       table.setContentOffset(offset, animated: false)
@@ -387,7 +393,9 @@ final class CrowbarReviewDiffView: ExpoView, UITableViewDataSource, UITableViewD
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     guard !moving else { return }
-    pinned = nil
+    // UIKit also pulls the content along when its end comes closer.
+    let pulled = !table.isDragging && !table.isDecelerating && abs(table.contentOffset.y - end) < 1
+    if !pulled || position(of: pinned) < end { pinned = nil }
     if behind, changesVisible { sync() }
   }
 
