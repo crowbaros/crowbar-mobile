@@ -132,13 +132,12 @@ export function ReviewActions({
     present.length < 2
       ? []
       : [
-          { id: "all", title: "All files", selected: filter === "all", section: "_filters" },
+          { id: "all", title: "All files", selected: filter === "all" },
           ...present.map(({ kind, count }) => ({
             id: kind,
             title: `${changeKinds[kind].label} (${count})`,
             icon: changeKinds[kind].icon,
             selected: filter === kind,
-            section: "_filters",
           })),
         ];
 
@@ -186,7 +185,7 @@ export function ReviewActions({
               title: "Copy file paths",
               subtitle: outdated,
               icon: "doc.on.doc",
-              section: "_copy",
+              section: "_divider",
             },
           ]}
           onSelect={choose}
