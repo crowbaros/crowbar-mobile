@@ -217,6 +217,28 @@ function isControl(node: SnapshotNode, snapshot: Snapshot): boolean {
   return node.hittable === true && isInteractiveCandidate(node, snapshot);
 }
 
+const isBar = ({ kind, type }: SnapshotNode) =>
+  kind === "navigation-bar" || type === "NavigationBar";
+
+/**
+ * Where the sidebar begins in the list when it floats over the conversation, or else undefined. iOS
+ * lists what it covers as if it could be pressed. The sidebar's bar then lies within the wider one of
+ * the conversation, which comes first, up to its last control that sticks out from under the sidebar.
+ */
+function floatingSidebarStart(snapshot: Snapshot): number | undefined {
+  const bars = snapshot.nodes.flatMap((node) => (isBar(node) && node.rect ? [node.rect] : []));
+  const sidebar = bars.find(
+    (bar) =>
+      bar.x <= 1 &&
+      bars.some((o) => o.x <= 1 && Math.abs(o.y - bar.y) <= 1 && o.width > bar.width + 1),
+  );
+  if (!sidebar) return undefined;
+  const edge = sidebar.x + sidebar.width;
+  const sticksOut = (node: SnapshotNode) =>
+    isInteractiveCandidate(node, snapshot) && node.rect!.x + node.rect!.width > edge + 1;
+  return snapshot.nodes.map(sticksOut).lastIndexOf(true) + 1;
+}
+
 function scrolls(node: SnapshotNode): boolean {
   return ["scroll-area", "table"].includes(node.kind ?? "") || node.type === "ScrollView";
 }
@@ -367,12 +389,15 @@ export function evaluateLayout(snapshot: Snapshot, bundleId: string): LayoutChec
   const siblings = controls.filter(
     (node) => !ancestors(node, snapshot).some((parent) => parent.kind === "tab-bar"),
   );
+  const sidebarStart = floatingSidebarStart(snapshot);
+  const inSidebar = (node: SnapshotNode) =>
+    sidebarStart !== undefined && snapshot.nodes.indexOf(node) >= sidebarStart;
   const stackedDetails: string[] = [];
   const stackedKeys: string[] = [];
   const stackedBoxes: OverlayBox[] = [];
   for (const [index, a] of siblings.entries()) {
     for (const b of siblings.slice(index + 1)) {
-      if (a.parentIndex !== b.parentIndex) continue;
+      if (a.parentIndex !== b.parentIndex || inSidebar(a) !== inSidebar(b)) continue;
       const shared = intersection(a.rect!, b.rect!);
       if (shared < Math.min(area(a.rect!), area(b.rect!)) * 0.25) continue;
       const same =

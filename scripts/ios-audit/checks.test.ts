@@ -132,6 +132,47 @@ test("evaluateLayout flags clipped chrome, overlap, covered Send button, and sma
   ]);
 });
 
+test("what a floating sidebar covers doesn't overlap it, unlike two controls of the sidebar", () => {
+  const control = (index: number, label: string, x: number, y: number, width: number): Node => ({
+    index,
+    parentIndex: 0,
+    kind: "button",
+    label,
+    hittable: true,
+    rect: { x, y, width, height: 44 },
+  });
+  const bar = (index: number, y: number, width: number): Node => ({
+    index,
+    parentIndex: 0,
+    kind: "navigation-bar",
+    rect: { x: 0, y, width, height: 54 },
+  });
+  const overlaps = (sidebarBar: Node, ...more: Node[]) =>
+    evaluateLayout(
+      {
+        ...baseSnapshot([
+          { index: 0, kind: "application", label: "Crowbar Dev" },
+          bar(1, 32, 834),
+          control(2, "Model", 121, 1134, 120),
+          control(3, "Reply", 241, 1134, 472),
+          control(4, "Undo", 219, 1134, 60),
+          sidebarBar,
+          ...more,
+        ]),
+        viewport: { width: 834, height: 1210 },
+      },
+      BUNDLE,
+    ).find(({ name }) => name === "no overlapping sibling controls")?.detail;
+
+  assert.equal(overlaps(bar(5, 32, 300)), "none");
+  assert.equal(
+    overlaps(bar(5, 32, 300), control(6, "Archived", 230, 1134, 60)),
+    '"Undo" and "Archived"',
+  );
+  // Without a sidebar over it, a control on top of the composer is a mistake.
+  assert.equal(overlaps(bar(5, 90, 300)), '"Model" and "Undo"; "Reply" and "Undo"');
+});
+
 test("evaluateLayout flags undersized full-width scroll rows while ignoring genuinely scroll-edge-clipped inputs and keyboard keys", () => {
   const clean = evaluateLayout(
     baseSnapshot(
