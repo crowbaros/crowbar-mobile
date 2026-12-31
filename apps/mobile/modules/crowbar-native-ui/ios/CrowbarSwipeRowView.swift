@@ -98,6 +98,7 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
   private var revealed: CGFloat = 0
   private var panStart: CGFloat = 0
   private var touchDownX: CGFloat = 0
+  private var startsAtLeftEdge = false
   private var armed = false
   /// The row width and actions width the open position was measured against.
   private var laidOut: (width: CGFloat, actions: CGFloat) = (0, 0)
@@ -157,6 +158,8 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
   private static let fullSwipeGap: CGFloat = 24
   /// How far a finger normally moves before a pan is recognized. The row doesn't follow that part.
   private static let ordinarySlop: CGFloat = 10
+  /// How close to the left edge of the window a swipe starts that is meant for the system.
+  private static let edgeWidth: CGFloat = 20
   private var longestFullSwipe: CGFloat { bounds.width * 0.8 }
   private var buttonWidth: CGFloat {
     let preferred = min(116, UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 84))
@@ -325,7 +328,6 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
     case .began:
       if Self.openRow !== self { Self.openRow?.close(animated: true) }
       Self.openRow = self
-      cancelReactTouches()
       if animator != nil {
         // Pick the row up from where it is on screen instead of where it was heading.
         let onScreen = subviews.first { $0 !== actionsView }?.layer.presentation()?.affineTransform()
@@ -409,34 +411,45 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
     guard recognizer === pan else { return super.gestureRecognizerShouldBegin(recognizer) }
     guard !menuVisible else { return false }
     let velocity = pan.velocity(in: self)
-    guard abs(velocity.x) > abs(velocity.y) * 1.2 else { return false }
-    if canSwipe && (velocity.x < 0 || revealed > 0) { return true }
-    // A sideways drag this row cannot use is still not a tap that should open the thread.
+    guard abs(velocity.x) > abs(velocity.y) * 0.5 else { return false }
+    // A sideways or diagonal drag is no tap that opens the thread, even if this row cannot use it.
     cancelReactTouches()
-    return false
+    guard abs(velocity.x) > abs(velocity.y) * 1.2 else { return false }
+    return canSwipe && (velocity.x < 0 || revealed > 0)
   }
 
   func gestureRecognizer(
     _ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch
   ) -> Bool {
-    if recognizer === pan { touchDownX = touch.location(in: self).x }
+    if recognizer === pan {
+      touchDownX = touch.location(in: self).x
+      startsAtLeftEdge = touch.location(in: nil).x < Self.edgeWidth
+    }
     guard recognizer === dismissTap else { return true }
     guard let open = Self.openRow, open.revealed > 0 else { return false }
     return touch.view.map { !$0.isDescendant(of: actionsView) } ?? true
+  }
+
+  /// UIKit's gestures that show and hide a floating sidebar, or go back, are edge pans by their class
+  /// but start anywhere. They come after the row, unless the swipe really starts at the edge.
+  private func givesWay(to other: UIGestureRecognizer) -> Bool {
+    startsAtLeftEdge && (other as? UIScreenEdgePanGestureRecognizer)?.edges == .left
   }
 
   func gestureRecognizer(
     _ recognizer: UIGestureRecognizer,
     shouldRequireFailureOf other: UIGestureRecognizer
   ) -> Bool {
-    recognizer === pan && other is UIScreenEdgePanGestureRecognizer
+    recognizer === pan && givesWay(to: other)
   }
 
   func gestureRecognizer(
     _ recognizer: UIGestureRecognizer,
     shouldBeRequiredToFailBy other: UIGestureRecognizer
   ) -> Bool {
-    recognizer === pan && other === observedScrollView?.panGestureRecognizer
+    guard recognizer === pan else { return false }
+    return other === observedScrollView?.panGestureRecognizer
+      || (other is UIScreenEdgePanGestureRecognizer && !givesWay(to: other))
   }
 
   // MARK: Context menu

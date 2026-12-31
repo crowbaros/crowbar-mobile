@@ -57,7 +57,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
   - `offline-and-reconnecting`: browsing offline state, choosing `Reconnect` from the navigation bar status, and waiting for `reconnecting` to return to `Live`.
   - `catalog-themes`: toggling `Light` and `Dark` in the Component Catalog.
 - **An iPhone, upright, runs them all.** Elsewhere some fail for reasons already known:
-  - Upright iPad: `stream-read-back`, `stream-earlier-turns` and `thread-paging-and-disclosure` need a thread longer than the screen, and theirs fits. `threads-swipe-archive` finds a gap of the app: a swipe on a row of the sidebar that lies over the thread opens that thread.
+  - Upright iPad: `stream-read-back`, `stream-earlier-turns` and `thread-paging-and-disclosure` need a thread longer than the screen, and theirs fits.
   - Folded iPhone Duo: `thread-rotate` finds a gap of the app: turned back, the thread can stand two lines lower when the end of a long answer was at the top. `quote-into-message` can't type into the system's prompt there.
   - Unfolded iPhone Duo: most fail, because only XCTest can read that screen, and it leaves out menus and scroll areas. Use `ios:audit` and your eyes there.
   - iPhone Duo loses its simulated keyboard or touch now and then. `agent-device` then says "no usable keyboard HID service" or "the display size could not be read", and works again once the simulator has been restarted.
