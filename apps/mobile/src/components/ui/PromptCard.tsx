@@ -81,7 +81,7 @@ function createFieldKeeper() {
   let aim: number | null = null;
   /** Something else has scrolled since: a finger, its momentum or VoiceOver. */
   let moved = false;
-  /** The viewport when the drag under way began. */
+  /** The viewport when the drag under way began. It lasts until the card is at rest. */
   let dragged: number | null = null;
 
   /** Asked each time: a field that goes while it has the keyboard never reports that it lost it. */
@@ -98,7 +98,7 @@ function createFieldKeeper() {
   function go(to: number, animated: boolean) {
     const y = Math.max(0, Math.min(to, content - viewport));
     // Nothing would report that it arrived.
-    if (Math.abs(y - offset) <= 1) return;
+    if (Math.abs(y - (aim ?? offset)) <= 1) return;
     aim = y;
     scroller?.scrollTo({ y, animated });
   }
@@ -107,16 +107,18 @@ function createFieldKeeper() {
   function reveal(before = viewport, animated = editing()) {
     if (dragged !== null) return;
     measure((top, bottom) => {
+      // What it scrolls to by itself is reported late.
+      const at = aim ?? offset;
       if (moved && !editing()) {
         const height = bottom - top;
-        const seen = Math.min(bottom, offset + before) - Math.max(top, offset);
+        const seen = Math.min(bottom, at + before) - Math.max(top, at);
         if (viewport >= before || height > viewport || seen < height / 2) return;
       }
       const end = Math.max(bottom, Math.min(content, bottom + spacing.md));
-      if (top >= offset - 1 && end <= offset + viewport + 1) return;
+      if (top >= at - 1 && end <= at + viewport + 1) return;
       moved = false;
       // While writing, what is asked above the field matters too. Later, the least movement does.
-      go(top < offset && !editing() ? top : Math.min(top, end - viewport), animated);
+      go(top < at && !editing() ? top : Math.min(top, end - viewport), animated);
     });
   }
 
@@ -124,7 +126,11 @@ function createFieldKeeper() {
     attach(view: ComponentRef<typeof ScrollView> | null) {
       scroller = view;
     },
-    settled: () => reveal(),
+    settled() {
+      // What was cut short stays where it is, so this looks again.
+      aim = null;
+      reveal();
+    },
     attachError(view: ComponentRef<typeof View> | null) {
       error = view;
       failed = view !== null;
@@ -157,8 +163,9 @@ function createFieldKeeper() {
       aim = null;
       moved = true;
     },
-    dragEnded(to: number) {
-      const before = dragged ?? viewport;
+    rested(to: number) {
+      if (dragged === null) return;
+      const before = dragged;
       dragged = null;
       offset = to;
       if (!editing()) reveal(before, true);
@@ -168,7 +175,7 @@ function createFieldKeeper() {
       viewport = height;
       // UIKit leaves the text where it was, which can be past its end once the keyboard goes.
       const end = Math.max(0, content - viewport);
-      if (offset > end) go(end, false);
+      if ((aim ?? offset) > end) go(end, false);
       reveal(before);
     },
   };
@@ -318,9 +325,10 @@ export function PromptCard({
         onFocus={fields.focus}
         onScroll={({ nativeEvent }) => fields.scrolled(nativeEvent.contentOffset.y)}
         onScrollBeginDrag={fields.dragStarted}
-        onScrollEndDrag={({ nativeEvent: { targetContentOffset, contentOffset } }) =>
-          fields.dragEnded((targetContentOffset ?? contentOffset).y)
-        }
+        onScrollEndDrag={({ nativeEvent: { targetContentOffset: target, contentOffset } }) => {
+          if (!target || Math.abs(target.y - contentOffset.y) <= 1) fields.rested(contentOffset.y);
+        }}
+        onMomentumScrollEnd={({ nativeEvent }) => fields.rested(nativeEvent.contentOffset.y)}
         onLayout={({ nativeEvent }) => {
           setViewport(nativeEvent.layout.height);
           fields.resized(nativeEvent.layout.height);
