@@ -71,11 +71,12 @@ const WHOLE = [0, Infinity] as const;
  */
 function createFieldKeeper() {
   let scroller: ComponentRef<typeof ScrollView> | null = null;
+  /** The last to have the keyboard. */
+  let field: ComponentRef<typeof View> | null = null;
   let kept: ComponentRef<typeof View> | null = null;
   let error: ComponentRef<typeof View> | null = null;
   /** Which part of `kept`, from its top. */
   let part: readonly [number, number] = WHOLE;
-  let editing = false;
   let failed = false;
   let offset = 0;
   let viewport = 0;
@@ -83,9 +84,14 @@ function createFieldKeeper() {
   /** The viewport when the drag under way began. */
   let dragged: number | null = null;
 
+  /** Asked each time: a field that goes while it has the keyboard never reports that it lost it. */
+  function editing() {
+    return field !== null && TextInput.State.currentlyFocusedInput() === field;
+  }
+
   function measure(then: (top: number, bottom: number) => void) {
     const inner = scroller?.getInnerViewRef();
-    const view = (editing && TextInput.State.currentlyFocusedInput()) || kept;
+    const view = editing() ? field : kept;
     if (view && inner) {
       view.measureLayout(inner, (_x, y, _width, height) =>
         then(y, Math.min(content, y + height + spacing.md)),
@@ -93,14 +99,14 @@ function createFieldKeeper() {
     }
   }
 
-  function reveal(animated = editing) {
+  function reveal(animated = editing()) {
     if (dragged !== null) return;
     measure((start, end) => {
       const top = start + part[0];
       const bottom = Math.min(end, start + part[1]);
       if (top >= offset - 1 && bottom <= offset + viewport + 1) return;
       // While writing, what is asked above the field matters too. Later, the least movement does.
-      const to = top < offset && !editing ? top : Math.min(top, bottom - viewport);
+      const to = top < offset && !editing() ? top : Math.min(top, bottom - viewport);
       scroller?.scrollTo({ y: Math.max(0, to), animated });
     });
   }
@@ -126,14 +132,11 @@ function createFieldKeeper() {
     focus() {
       const input = TextInput.State.currentlyFocusedInput();
       if (!input) return;
+      field = input;
       kept = input;
       part = WHOLE;
-      editing = true;
       dragged = null;
       reveal();
-    },
-    blur() {
-      editing = false;
     },
     scrolled(to: number) {
       offset = to;
@@ -147,7 +150,7 @@ function createFieldKeeper() {
       const room = dragged ?? viewport;
       dragged = null;
       offset = to;
-      if (editing) return;
+      if (editing()) return;
       measure((top, bottom) => {
         const from = Math.max(top, to);
         const until = Math.min(bottom, to + room);
@@ -311,7 +314,6 @@ export function PromptCard({
         style={[promptStyles.scroller, { minHeight: pinned ? leastText(fontScale) : 0 }]}
         contentContainerStyle={[promptStyles.body, !footer && promptStyles.bodyAlone]}
         onFocus={fields.focus}
-        onBlur={fields.blur}
         onScroll={({ nativeEvent }) => fields.scrolled(nativeEvent.contentOffset.y)}
         onScrollBeginDrag={fields.dragStarted}
         onScrollEndDrag={({ nativeEvent: { targetContentOffset, contentOffset } }) =>
