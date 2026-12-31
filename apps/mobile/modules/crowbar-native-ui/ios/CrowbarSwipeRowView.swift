@@ -228,6 +228,11 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
       return button
     }
     close(animated: false)
+    // Nothing here asks for a layout, so the next one can come in the middle of a swipe. It would
+    // close the row under the finger if it were the first to measure the new buttons. Their icons
+    // draw only once, so they need their size now too.
+    laidOut.actions = actionsWidth
+    applyRevealed()
   }
 
   private func applyRevealed() {
