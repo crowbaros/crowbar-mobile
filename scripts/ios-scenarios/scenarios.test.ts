@@ -237,6 +237,7 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         parentIndex: 0,
         kind: "scroll-area",
         rect: { x: 0, y: 680, width: 390, height: 60 },
+        hiddenContentAbove: true,
       },
       {
         index: 21,
@@ -410,13 +411,24 @@ test("scenarios refuse follow-up presses when preview marker disappears mid-flow
 
 test("thread-rotate stands the device upright again and keeps its first error", () => {
   let side = "portrait";
+  let scrolled = 0;
   const driver = {
     openScene() {},
-    scroll() {},
+    scroll() {
+      scrolled += 20;
+    },
     rotate(to: string) {
       side = to;
     },
-    snapshot: () => inertSnapshot("thread", "light", side === "portrait"),
+    snapshot() {
+      const shown = inertSnapshot("thread", "light", side === "portrait");
+      const nodes = shown.nodes.map((node) =>
+        node.rect && node.kind === "text"
+          ? { ...node, rect: { ...node.rect, y: node.rect.y + scrolled } }
+          : node,
+      );
+      return { ...shown, nodes };
+    },
   } as unknown as ScenarioDriver;
   const rotate = scenarios.find((s) => s.id === "thread-rotate")!;
   assert.throws(() => rotate.run(driver), /crowbar-preview:thread:light/);

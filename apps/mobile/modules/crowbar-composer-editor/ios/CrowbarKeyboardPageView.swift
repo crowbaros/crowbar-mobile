@@ -360,9 +360,8 @@ final class CrowbarUnderDockView: ExpoView {
     let now = geometry(of: scrollView)
     if let fitted, fitted.size != now.size, let place {
       // At the same width nothing wraps anew, but the end can hold the line back, or let it go. Once
-      // more has come in below, it no longer holds it.
-      let wasAtEnd =
-        scrollView.contentOffset.y >= fitted.content + fitted.covered - fitted.size.height - 1
+      // more has come in below, it no longer holds it. UIKit may already have moved the offset.
+      let wasAtEnd = offset >= fitted.content + fitted.covered - fitted.size.height - 1
       let isHeld = place.shown != place.top && wasAtEnd || scrollView.contentOffset.y > end
       if fitted.size.width != now.size.width || isHeld { beginTurn() }
     }

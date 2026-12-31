@@ -1148,6 +1148,8 @@ export const scenarios: readonly Scenario[] = [
       const reading = /^Put the next departure above the route map/;
       const opened = openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
       const { hiddenContentAbove } = areaAround(opened, reading, "rotate-open");
+      if (!hiddenContentAbove && opened.viewport.width < 600)
+        throw new Error("Expected a thread longer than the screen");
       const rest = topOf(opened, reading, "rotate-open");
       const places = [
         () => {
