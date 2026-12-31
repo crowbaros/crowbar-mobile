@@ -63,14 +63,18 @@ function useArrival(hidden: boolean) {
   return { opacity, armed };
 }
 
+const WHOLE = [0, Infinity] as const;
+
 /**
- * Keeps in view the field that has the keyboard or had it last, or an error that came after it. A
- * drag that takes that out of view ends it.
+ * Keeps in view the field that has the keyboard or had it last, or an error that came after it.
+ * After a drag, that is only the part still in view, and nothing if that is less than half.
  */
 function createFieldKeeper() {
   let scroller: ComponentRef<typeof ScrollView> | null = null;
   let kept: ComponentRef<typeof View> | null = null;
   let error: ComponentRef<typeof View> | null = null;
+  /** Which part of `kept`, from its top. */
+  let part: readonly [number, number] = WHOLE;
   let editing = false;
   let failed = false;
   let offset = 0;
@@ -83,15 +87,18 @@ function createFieldKeeper() {
     const inner = scroller?.getInnerViewRef();
     const view = (editing && TextInput.State.currentlyFocusedInput()) || kept;
     if (view && inner) {
-      view.measureLayout(inner, (_x, y, _width, height) => then(y, y + height));
+      view.measureLayout(inner, (_x, y, _width, height) =>
+        then(y, Math.min(content, y + height + spacing.md)),
+      );
     }
   }
 
   function reveal(animated = editing) {
     if (dragged !== null) return;
-    measure((top, end) => {
-      const bottom = Math.min(content, end + spacing.md);
-      if (top >= offset && bottom <= offset + viewport + 1) return;
+    measure((start, end) => {
+      const top = start + part[0];
+      const bottom = Math.min(end, start + part[1]);
+      if (top >= offset - 1 && bottom <= offset + viewport + 1) return;
       // While writing, what is asked above the field matters too. Later, the least movement does.
       const to = top < offset && !editing ? top : Math.min(top, bottom - viewport);
       scroller?.scrollTo({ y: Math.max(0, to), animated });
@@ -111,6 +118,7 @@ function createFieldKeeper() {
       content = height;
       if (failed) {
         kept = error;
+        part = WHOLE;
         scroller?.scrollToEnd({ animated: false });
       } else reveal();
       failed = false;
@@ -119,6 +127,7 @@ function createFieldKeeper() {
       const input = TextInput.State.currentlyFocusedInput();
       if (!input) return;
       kept = input;
+      part = WHOLE;
       editing = true;
       dragged = null;
       reveal();
@@ -133,16 +142,21 @@ function createFieldKeeper() {
       dragged = viewport;
     },
     dragEnded(to: number) {
-      // The drag also puts the keyboard away, which can shrink the card. What only that took out of
-      // view, the person did not leave.
+      // The drag that puts the keyboard away can shrink the card. That alone should not cost the
+      // person the field. Any other drag leaves the card where the finger did.
       const room = dragged ?? viewport;
       dragged = null;
       offset = to;
       if (editing) return;
       measure((top, bottom) => {
-        const seen = Math.min(bottom, to + room) - Math.max(top, to);
-        if (seen < Math.min(bottom - top, room) / 2) kept = null;
-        else reveal(true);
+        const from = Math.max(top, to);
+        const until = Math.min(bottom, to + room);
+        if (until - from < Math.min(bottom - top, room) / 2) kept = null;
+        else {
+          const whole = viewport < room && bottom - top <= viewport;
+          part = whole ? WHOLE : [from - top, until - top];
+          reveal(true);
+        }
       });
     },
     resized(height: number) {
