@@ -284,10 +284,29 @@ function areaAround(snapshot: Snapshot, pattern: RegExp, context: string) {
     node = snapshot.nodes.find(({ index }) => index === parent);
   }
   if (!node?.rect) throw new Error(`Expected a scroll area around ${pattern} (${context})`);
-  return node.rect;
+  return { ...node.rect, hiddenContentAbove: node.hiddenContentAbove === true };
 }
 
 const widthAround = (...where: Parameters<typeof areaAround>) => areaAround(...where).width;
+
+/** Scrolls until this stands so far below the top edge, because where one scroll stops varies. */
+function bringTo(
+  driver: ScenarioDriver,
+  scene: string,
+  reading: RegExp,
+  below: number,
+  within: number,
+): void {
+  for (let scrolls = 0; scrolls < 8; scrolls++) {
+    const shown = snapshotInPreview(driver, scene, "light");
+    const area = areaAround(shown, reading, scene);
+    const missing = below - (topOf(shown, reading, scene) - area.y);
+    if (Math.abs(missing) <= within) return;
+    // The first points only make it a scroll.
+    driver.scroll(missing > 0 ? "up" : "down", (Math.abs(missing) + 10) / shown.viewport.height);
+  }
+  throw new Error(`Could not bring ${reading} to ${below} below the top (${scene})`);
+}
 
 /** Scrolls until this button is whole, and clear of the capsule above the composer. */
 function reachAbove(
@@ -1119,7 +1138,6 @@ export const scenarios: readonly Scenario[] = [
     summary:
       "Turn the device on each side and back, and keep the text's width and the reader's place",
     run(driver) {
-      const reading = /^Check the route card at larger text sizes/;
       function turn(to: "portrait" | "landscape-left" | "landscape-right") {
         driver.rotate(to);
         const snapshot = snapshotInPreview(driver, "thread", "light");
@@ -1127,21 +1145,43 @@ export const scenarios: readonly Scenario[] = [
         if (width > height !== (to !== "portrait")) throw new Error(`Expected ${to}`);
         return snapshot;
       }
-      openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
-      driver.scroll("up", 0.35);
-      const before = snapshotInPreview(driver, "thread", "light");
-      const top = topOf(before, reading, "rotate-before");
-      const width = widthAround(before, reading, "rotate-before");
+      const reading = /^Put the next departure above the route map/;
+      const opened = openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
+      const { hiddenContentAbove } = areaAround(opened, reading, "rotate-open");
+      if (!hiddenContentAbove && opened.viewport.width < 600)
+        throw new Error("Expected a thread longer than the screen");
+      const rest = topOf(opened, reading, "rotate-open");
+      const places = [
+        () => {
+          driver.scroll("up", 0.1);
+          const near = topOf(
+            snapshotInPreview(driver, "thread", "light"),
+            reading,
+            "rotate-near-end",
+          );
+          if (near <= rest) throw new Error("Expected the scroll to move the thread");
+        },
+        // The message above is cut off at the top edge there. On a folded iPhone Duo the list then holds
+        // another turn on the way back than on the way there.
+        () => bringTo(driver, "thread", reading, 263, 12),
+      ];
       try {
-        for (const side of ["landscape-left", "landscape-right"] as const) {
-          turn(side);
-          const back = turn("portrait");
-          const context = `rotate-back-from-${side}`;
-          assertCleanLayout(back, context);
-          const now = widthAround(back, reading, context);
-          if (now !== width)
-            throw new Error(`Expected a width of ${width}, not ${now} (${context})`);
-          assertHeld(top, back, reading, context);
+        // An upright iPad shows the whole thread.
+        for (const goTo of hiddenContentAbove ? places : [() => {}]) {
+          goTo();
+          const before = snapshotInPreview(driver, "thread", "light");
+          const top = topOf(before, reading, "rotate-before");
+          const width = widthAround(before, reading, "rotate-before");
+          for (const side of ["landscape-left", "landscape-right"] as const) {
+            turn(side);
+            const back = turn("portrait");
+            const context = `rotate-back-from-${side}`;
+            assertCleanLayout(back, context);
+            const now = widthAround(back, reading, context);
+            if (now !== width)
+              throw new Error(`Expected a width of ${width}, not ${now} (${context})`);
+            assertHeld(top, back, reading, context);
+          }
         }
       } catch (error) {
         try {

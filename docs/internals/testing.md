@@ -46,7 +46,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
   - `thread-paging-and-disclosure`, `work-burst-and-paged-output` & `thread-composer-menu`: opening a work row's loaded text in the Inspector without a second request, folding a long burst with its failure visible, retrying a page of long output, paging `Earlier turns` twice with the visible turn held within 1pt, returning via `Latest turn`, and changing Effort, a switch, Mode and Model from the composer's sheet.
   - `suggestion-take`: putting a suggested message into the composer without sending it, and not being offered it again.
   - `failure-retry`, `failure-choose-model` & `interrupted-confirm`: reading a failure's details, cancelling, continuing instead and sending the message again once, choosing another model without sending anything, and agreeing to a question only the host knows.
-  - `thread-rotate`: turning the device to each side and back, with the text's width and the reader's place kept.
+  - `thread-rotate`: turning the device to each side and back, near the end of the thread and with a message cut off at the top (an upright iPad shows the whole thread), with the text's width and the reader's place kept.
   - `turn-images`: loading an image that failed, and opening, paging and closing the full-screen viewer.
   - `changes-review`: going to a changed file's diff, loading one that failed, showing one kind of change, and copying a whole diff.
   - `thread-access-change`: sending nothing while a change of access is under way, and hearing of a refused one after the sheet has closed.
@@ -58,7 +58,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
   - `catalog-themes`: toggling `Light` and `Dark` in the Component Catalog.
 - **An iPhone, upright, runs them all.** Elsewhere some fail for reasons already known:
   - Upright iPad: `stream-read-back`, `stream-earlier-turns` and `thread-paging-and-disclosure` need a thread longer than the screen, and theirs fits.
-  - Folded iPhone Duo: `thread-rotate` finds a gap of the app: turned back, the thread can stand two lines lower when the end of a long answer was at the top. `quote-into-message` can't type into the system's prompt there.
+  - Folded iPhone Duo: `quote-into-message` can't type into the system's prompt there.
   - Unfolded iPhone Duo: most fail, because only XCTest can read that screen, and it leaves out menus and scroll areas. Use `ios:audit` and your eyes there.
   - iPhone Duo loses its simulated keyboard or touch now and then. `agent-device` then says "no usable keyboard HID service" or "the display size could not be read", and works again once the simulator has been restarted.
 - Leave the app's source alone while scenarios or an audit run, because Metro reloads the app in the middle of one. Don't launch the app on another simulator from the same Metro either: React Native's "Downloadingâ€¦" window then covers the whole screen for half a second on all of them, and takes a tap meant for the app. Only development builds have it.
