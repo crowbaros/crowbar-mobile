@@ -164,11 +164,11 @@ function createFieldKeeper() {
       moved = true;
     },
     rested(to: number) {
-      if (dragged === null) return;
       const before = dragged;
       dragged = null;
+      aim = null;
       offset = to;
-      if (!editing()) reveal(before, true);
+      if (before !== null && !editing()) reveal(before, true);
     },
     resized(height: number) {
       const before = viewport;
