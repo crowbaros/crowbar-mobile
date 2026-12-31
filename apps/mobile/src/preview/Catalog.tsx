@@ -70,6 +70,7 @@ import { DelegateSpecimens } from "./DelegateSpecimens";
 import { DetailSpecimens } from "./DetailSpecimens";
 import { sampleDiffs } from "./diffs";
 import { FailureSpecimens } from "./FailureSpecimens";
+import { turn as sampleTurn } from "./fixtures";
 import { catalogMarkdown } from "./markdown";
 import { SearchSpecimens } from "./SearchSpecimens";
 
@@ -149,8 +150,6 @@ const trayItems: readonly TrayItem[] = [
   },
 ];
 const plain = (text: string) => [{ quoted: false, text }];
-
-const sampleTurn = { thread: "catalog", turn: "1" };
 
 const queuedSamples: readonly {
   readonly state: QueuedState;
@@ -1098,6 +1097,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               <MessageBubble
                 parts={plain("Show the next train first.")}
                 onExpandedChange={() => {}}
+                onInspect={() => {}}
               />
               <MessageBubble
                 parts={[
@@ -1106,6 +1106,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                   { quoted: true, text: "Its platform is on the right." },
                 ]}
                 onExpandedChange={() => {}}
+                onInspect={() => {}}
               />
               <FileChip name="timetable.pdf" detail="184 KB" />
               <MessageBubble
@@ -1114,6 +1115,7 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
                 )}
                 expanded={messageOpen}
                 onExpandedChange={setMessageOpen}
+                onInspect={() => {}}
               />
               <Markdown text={catalogMarkdown} />
               <Copy kind="note">Copy control: ready, loading and copied</Copy>
@@ -1149,9 +1151,10 @@ export function Catalog({ initialAppearance }: { initialAppearance: Appearance }
               {queuedSamples.map(({ state, turn = "running", hold }) => (
                 <QueuedMessage
                   key={`${state}:${turn}:${hold}`}
-                  turn={{ ...sampleTurn, state: turn }}
+                  turn={sampleTurn("catalog", 1, "", "", { state: turn })}
                   item={{ id: state, text: "Then check the spelling.", state }}
                   hold={hold}
+                  onInspect={() => {}}
                 />
               ))}
               <DisclosureStack>

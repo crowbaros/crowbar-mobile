@@ -3,8 +3,9 @@ import { View } from "react-native";
 import type { Attachment, MessagePart, Turn } from "@crowbar/contracts";
 import { spacing } from "../design/tokens";
 import { MessageBubble, SelectionMenu } from "../components/ui";
-import { useExpanded, type TurnRef } from "./disclosures";
+import { useExpanded } from "./disclosures";
 import { FailedMessageMenu, MessageMenu } from "./forking";
+import type { InspectorPayload } from "./Inspector";
 import { MatchNote, useMatchIn } from "./MatchNote";
 import { messageParts } from "./messageParts";
 import { useQuote } from "./quoting";
@@ -23,11 +24,12 @@ export function UserMessage({
   row = "message",
   part,
   failed,
+  onInspect,
   onExpand,
   onShorten,
   children,
 }: {
-  readonly turn: TurnRef;
+  readonly turn: Turn;
   readonly source: CopySource;
   readonly attachments?: readonly Attachment[];
   /** Names this message within the turn. */
@@ -36,11 +38,13 @@ export function UserMessage({
   readonly part?: MessagePart;
   /** The turn it began, if that failed. */
   readonly failed?: Turn;
+  readonly onInspect: (payload: InspectorPayload) => void;
   readonly onExpand?: () => void;
   readonly onShorten?: () => void;
   readonly children?: ReactNode;
 }) {
   const { text } = source;
+  const title = "Full message";
   const [open, setOpen] = useExpanded(turn, row);
   const copy = useTextCopy(turn, source, "message");
   const quote = useQuote();
@@ -62,6 +66,14 @@ export function UserMessage({
           else onShorten?.();
           setOpen(next);
         }}
+        onInspect={() =>
+          onInspect(
+            source.source
+              ? { kind: "text", turn, title, source: source.source }
+              : { kind: "message", turn, title, row: part ? JSON.stringify(part) : row, text },
+          )
+        }
+        words={copy.words}
         action={text ? action : null}
       >
         {children}

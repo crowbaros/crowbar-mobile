@@ -30,6 +30,7 @@ Each `show` opens a fresh sample. In a link, `/held` after the theme (`crowbar-d
 | `images`                                        | Turn images of many shapes, slow, failing and damaged ones, the full-screen viewer                                           |
 | `attachments`                                   | Images, files and quotes in sent messages, and a draft with one of each whose first upload is refused                        |
 | `quotes`                                        | A sent message whose long quote is shortened, with one line after it                                                         |
+| `long-message`                                  | Messages of up to 21,800 lines in the Inspector. Use screenshots there, because `snapshot` takes minutes                     |
 | `outcomes`, `queued`                            | Turns that stopped, failed or were interrupted, queued messages, and copying text the host cut                               |
 | `timeline`, `compacting`                        | Compactions, declined work, a turn from another day and a suggested message, and a clock that began before the app connected |
 | `thread-marks`                                  | A list with a title being written, finished threads and two harnesses of one kind                                            |

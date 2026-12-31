@@ -3,7 +3,10 @@ import { LINE_BREAK } from "./composerForm";
 /** What was written, or a passage it quotes. */
 export type BubblePart = { readonly quoted: boolean; readonly text: string };
 
-/** Measured on an iPhone simulator: reading twice as many for accessibility takes eleven seconds. */
+/**
+ * UIKit lays out every line as a bubble opens, more than once. On an iPhone simulator that stops the app
+ * for 0.4 seconds at 2,000 short lines, 1.8 at 5,000 and 33 at 21,800, but for 0.2 at 64 KB of long ones.
+ */
 const MOST_LINES = 2000;
 const MOST_CHARS = 64 * 1024;
 /** Fills ten lines in the widest bubble. */
@@ -34,15 +37,20 @@ function untilLetter(text: string, most: number) {
   return text.slice(0, end > 0 && splitsPair(text, end) ? end - 1 : end);
 }
 
-/**
- * What a bubble that shows only `lines` lines mounts: all of it, so that Select All, Copy and Quote
- * take all, up to a size that is safe. Beyond that they take only this start until the bubble is
- * expanded. The Copy button always has the whole message.
- */
-export function bubbleStart(parts: readonly BubblePart[], lines: number): readonly BubblePart[] {
+/** Whether a bubble can hold all of a message. A larger one is read in the Inspector. */
+export function fitsBubble(parts: readonly BubblePart[]) {
   const chars = parts.reduce((sum, { text }) => sum + text.length, 0);
   const count = parts.reduce((sum, { text }) => sum + text.split(LINE_BREAK).length, 0);
-  if (count <= MOST_LINES && chars <= MOST_CHARS) return parts;
+  return count <= MOST_LINES && chars <= MOST_CHARS;
+}
+
+/**
+ * What a bubble that shows only `lines` lines mounts: all of a message that fits, so that Select All,
+ * Copy and Quote take all. Of a larger one they take only this start. The Copy button always has the
+ * whole message.
+ */
+export function bubbleStart(parts: readonly BubblePart[], lines: number): readonly BubblePart[] {
+  if (fitsBubble(parts)) return parts;
   const start: BubblePart[] = [];
   // One line on top reaches under the fade at the end.
   let left = lines + 1;

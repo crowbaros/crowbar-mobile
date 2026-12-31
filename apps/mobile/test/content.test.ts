@@ -57,7 +57,7 @@ import {
   groupStopLabel,
   type GroupStop,
 } from "../src/features/groupStop";
-import { bubbleStart } from "../src/components/ui/bubbleStart";
+import { bubbleStart, fitsBubble } from "../src/components/ui/bubbleStart";
 import { LINE_BREAK } from "../src/components/ui/composerForm";
 import { knownReply, latestReply } from "../src/features/latestReply";
 import { groupMatches } from "../src/features/messageGroups";
@@ -860,7 +860,21 @@ test("a collapsed bubble mounts all of an ordinary message, and little of one th
   const start = (text: string) => bubbleStart(messageParts(text), 10);
   const log = "2026-12-30 05:12:44 wayfinder import: row checked, 0 errors\n".repeat(1070);
   const ordinary = [log, "> quote\n\nWhy?\n\n".repeat(24), "One line", "word ".repeat(12_000)];
-  for (const text of ordinary) assert.deepEqual(start(text), messageParts(text));
+  for (const text of ordinary) {
+    assert.deepEqual(start(text), messageParts(text));
+    assert.ok(fitsBubble(messageParts(text)), "an ordinary message opens in place");
+  }
+  // Lines count far below 64 KB, across quotes too.
+  for (const mark of ["", "> "]) {
+    const lines = (count: number) =>
+      messageParts(
+        Array(count)
+          .fill(mark + "10")
+          .join("\n"),
+      );
+    assert.ok(fitsBubble(lines(2000)));
+    assert.ok(!fitsBubble(lines(2001)));
+  }
 
   // Each has 64 KB or more, in short lines, in many parts, or without a place to break.
   const other = "a\u2028b\u2029a\u0085b\f";
@@ -878,6 +892,7 @@ test("a collapsed bubble mounts all of an ordinary message, and little of one th
   for (const unit of large) {
     const text = unit.repeat(70_000 / unit.length);
     const parts = messageParts(text);
+    assert.ok(!fitsBubble(parts), JSON.stringify(unit));
     const mounted = start(text);
     const lines = mounted.flatMap((part) => part.text.split(LINE_BREAK));
     const chars = lines.join("").length;

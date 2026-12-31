@@ -87,6 +87,7 @@ export function TurnView({
           attachments={turn.attachments}
           part={MESSAGE}
           failed={failed ? turn : undefined}
+          onInspect={onInspect}
           onExpand={onExpandDisclosure}
           onShorten={onShortenMessage}
         >
@@ -147,6 +148,7 @@ export function TurnView({
                     attachments={part.attachments}
                     row={key}
                     part={steerPart(turn, part)}
+                    onInspect={onInspect}
                     onExpand={onExpandDisclosure}
                   />
                   <MessageNote icon="arrow.turn.down.right">Steered</MessageNote>
@@ -180,7 +182,9 @@ export function TurnView({
           ) : (
             <TurnStatus turn={turn}>{copyControl}</TurnStatus>
           )}
-          {turn.queued.length > 0 && <QueuedMessages turn={turn} onExpand={onExpandDisclosure} />}
+          {turn.queued.length > 0 && (
+            <QueuedMessages turn={turn} onInspect={onInspect} onExpand={onExpandDisclosure} />
+          )}
         </View>
       )}
     </View>

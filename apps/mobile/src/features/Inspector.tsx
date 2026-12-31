@@ -48,7 +48,17 @@ type ChangesPayload = {
   readonly turn: Turn;
 };
 
-export type InspectorPayload = TextPayload | ChangesPayload;
+/** A message the host names no source for, because it always sends it whole. */
+type MessagePayload = {
+  readonly kind: "message";
+  readonly turn: Turn;
+  readonly title: string;
+  /** Names it within the turn. */
+  readonly row: string;
+  readonly text: string;
+};
+
+export type InspectorPayload = TextPayload | ChangesPayload | MessagePayload;
 
 /**
  * What the Inspector shows, with its turn as it is now, or as it was last seen once it has left the
@@ -58,22 +68,24 @@ export function useInspected() {
   const { machine } = useHost();
   const [inspected, setInspected] = useState<InspectorPayload | null>(null);
   const turn = useSyncExternalStore(machine.subscribe, () => {
-    const shown = inspected?.turn;
-    if (!shown) return undefined;
+    // A message carries its own text, so it needs nothing newer.
+    if (!inspected || inspected.kind === "message") return undefined;
+    const shown = inspected.turn;
     const { turns } = machine.getState().snapshot;
     return turns.find((row) => row.thread === shown.thread && row.turn === shown.turn);
   });
-  if (inspected && turn && turn !== inspected.turn && contentIn(inspected, turn))
-    setInspected({ ...inspected, turn });
+  if (inspected && inspected.kind !== "message" && turn && turn !== inspected.turn) {
+    if (contentIn(inspected, turn)) setInspected({ ...inspected, turn });
+  }
   return [inspected, setInspected] as const;
 }
 
-function contentIn(payload: InspectorPayload, turn: Turn) {
+function contentIn(payload: TextPayload | ChangesPayload, turn: Turn) {
   return payload.kind === "text" ? turnText(turn, payload.source) : turn.changes;
 }
 
 export function inspectorTitle(payload: InspectorPayload) {
-  return payload.kind === "text" ? payload.title : changesLabel(payload.turn.changes!).title;
+  return payload.kind === "changes" ? changesLabel(payload.turn.changes!).title : payload.title;
 }
 
 /** Kept in place of an offset, so running output that was followed opens at its end again. */
@@ -144,6 +156,8 @@ function ChangesActions({ payload }: { readonly payload: ChangesPayload }) {
 
 /** Sits in the pane's navigation bar. */
 export function InspectorActions({ payload }: { readonly payload: InspectorPayload }) {
+  if (payload.kind === "message")
+    return <CopyButton key={payloadKey(payload)} text={payload.text} />;
   return payload.kind === "text" ? (
     <CopyTextAction key={payloadKey(payload)} payload={payload} />
   ) : (
@@ -153,6 +167,7 @@ export function InspectorActions({ payload }: { readonly payload: InspectorPaylo
 
 function payloadKey(payload: InspectorPayload) {
   const { thread, turn } = payload.turn;
+  if (payload.kind === "message") return JSON.stringify([thread, turn, payload.row]);
   return outputKey({ thread, turn, source: payload.kind === "text" ? payload.source : "changes" });
 }
 
@@ -208,6 +223,25 @@ function TextInspector({
         }}
       />
     </View>
+  );
+}
+
+function MessageInspector({
+  text,
+  offsetKey,
+}: {
+  readonly text: string;
+  readonly offsetKey: string;
+}) {
+  const { getInspectorScrollOffset, setInspectorScrollOffset } = useWorkspaceLayout();
+  const [start] = useState(() => getInspectorScrollOffset(offsetKey));
+  return (
+    <TextPane
+      text={text}
+      mono={false}
+      initialOffset={start}
+      onPosition={(offset) => setInspectorScrollOffset(offsetKey, offset)}
+    />
   );
 }
 
@@ -276,6 +310,8 @@ function ChangesInspector({
 
 export function InspectorView({ payload }: { readonly payload: InspectorPayload }) {
   const key = payloadKey(payload);
+  if (payload.kind === "message")
+    return <MessageInspector key={key} text={payload.text} offsetKey={key} />;
   return payload.kind === "text" ? (
     <TextInspector key={key} payload={payload} offsetKey={key} />
   ) : (

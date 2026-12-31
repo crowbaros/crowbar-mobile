@@ -52,6 +52,8 @@ export function useTextCopy(turn: TurnRef, source: CopySource, noun: "message" |
   const words = openingWords(noun === "message" ? ownWords(source.text) : source.text);
   return {
     title,
+    /** Tells it from others for VoiceOver. */
+    words,
     label: words ? `${title}, ${words}` : title,
     copied,
     loading,
