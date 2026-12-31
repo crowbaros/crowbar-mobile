@@ -192,6 +192,12 @@ final class CrowbarUnderDockView: ExpoView {
   /// The finger has the scroll offset, and the keyboard with it.
   var isDragged: Bool { scrollView?.isDragging == true }
 
+  /// The reader has it moving, by hand or with a button that scrolls.
+  private var isScrolling: Bool {
+    guard let scrollView else { return false }
+    return scrollView.isDragging || scrollView.isDecelerating || scrollView.isScrollAnimating
+  }
+
   override func didMoveToWindow() {
     super.didMoveToWindow()
     guard window != nil else { return }
@@ -284,7 +290,7 @@ final class CrowbarUnderDockView: ExpoView {
     guard let scrollView, fitted == geometry(of: scrollView) else { return }
     let before = offset
     offset = scrollView.contentOffset.y
-    if scrollView.isDragging || scrollView.isDecelerating {
+    if isScrolling {
       endTurn()
       place = nil
     }
@@ -318,7 +324,10 @@ final class CrowbarUnderDockView: ExpoView {
     setNeedsLayout()
     layoutIfNeeded()
     // From then on the finger decides, or the button under it.
-    if scrollView?.isTracking == true || CACurrentMediaTime() > turnEnds { endTurn() }
+    guard scrollView?.isTracking == true || CACurrentMediaTime() > turnEnds else { return }
+    endTurn()
+    // What stood at the top can have been replaced meanwhile.
+    notePlace()
   }
 
   private func geometry(of scrollView: UIScrollView) -> Fit {
@@ -350,11 +359,14 @@ final class CrowbarUnderDockView: ExpoView {
     guard let scrollView, scrollView.bounds.height > 0 else { return }
     let now = geometry(of: scrollView)
     if let fitted, fitted.size != now.size, let place {
-      // At the same width nothing wraps anew, but the end can hold the line back, or let it go.
-      let isHeld = place.shown != place.top || scrollView.contentOffset.y > end
+      // At the same width nothing wraps anew, but the end can hold the line back, or let it go. Once
+      // more has come in below, it no longer holds it.
+      let wasAtEnd =
+        scrollView.contentOffset.y >= fitted.content + fitted.covered - fitted.size.height - 1
+      let isHeld = place.shown != place.top && wasAtEnd || scrollView.contentOffset.y > end
       if fitted.size.width != now.size.width || isHeld { beginTurn() }
     }
-    let isTurning = turn != nil && !isDragged && !(followsEnd && atEnd)
+    let isTurning = turn != nil && !isScrolling && !(followsEnd && atEnd)
     guard now != fitted || isTurning else { return }
     let before = scrollView.contentOffset.y
     let spare = max(0, -end)

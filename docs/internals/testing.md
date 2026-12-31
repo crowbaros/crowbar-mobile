@@ -46,7 +46,7 @@ Verify behavior at the lowest deterministic layer that catches real regressionsâ
   - `thread-paging-and-disclosure`, `work-burst-and-paged-output` & `thread-composer-menu`: opening a work row's loaded text in the Inspector without a second request, folding a long burst with its failure visible, retrying a page of long output, paging `Earlier turns` twice with the visible turn held within 1pt, returning via `Latest turn`, and changing Effort, a switch, Mode and Model from the composer's sheet.
   - `suggestion-take`: putting a suggested message into the composer without sending it, and not being offered it again.
   - `failure-retry`, `failure-choose-model` & `interrupted-confirm`: reading a failure's details, cancelling, continuing instead and sending the message again once, choosing another model without sending anything, and agreeing to a question only the host knows.
-  - `thread-rotate`: turning the device to each side and back, near the end of the thread and with the end of an answer at the top, with the text's width and the reader's place kept.
+  - `thread-rotate`: turning the device to each side and back, near the end of the thread and with a message cut off at the top (an upright iPad shows the whole thread), with the text's width and the reader's place kept.
   - `turn-images`: loading an image that failed, and opening, paging and closing the full-screen viewer.
   - `changes-review`: going to a changed file's diff, loading one that failed, showing one kind of change, and copying a whole diff.
   - `thread-access-change`: sending nothing while a change of access is under way, and hearing of a refused one after the sheet has closed.

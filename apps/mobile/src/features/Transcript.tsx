@@ -282,7 +282,7 @@ function Turns({
   const [followsEnd, setFollowsEnd] = useState(start === undefined);
   const held = useRef<Hold | null>(null);
   const size = useRef({ width: 0, height: 0 });
-  /** The device was turned while they read back. The end can then come to them, but they stay there. */
+  /** The list changed size while they read back. The end can then come to them, but they stay there. */
   const turned = useRef(false);
   const drawn = useRef(turnIds);
   const [room, setRoom] = useState(0);
@@ -367,12 +367,12 @@ function Turns({
   function showPosition() {
     // The list calls this in the middle of its own update.
     queueMicrotask(() => {
-      fitRoom();
       if (turned.current && list.current?.getState().isFollowingEnd) {
         list.current.cancelScroll();
         // Without this the list would follow its end again in half a second.
-        list.current.anchorVisibleContent({ key: turnsOnScreen()[0] });
+        list.current.anchorVisibleContent({ key: held.current?.turn ?? turnsOnScreen()[0] });
       }
+      fitRoom();
       const state = list.current?.getState();
       if (!state) return;
       // The list counts what is covered as part of its content.
