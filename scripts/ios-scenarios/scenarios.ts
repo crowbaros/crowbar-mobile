@@ -240,15 +240,16 @@ function returnToThreads(driver: ScenarioDriver, scene: string, theme: "light" |
   return snapshotInPreview(driver, scene, theme);
 }
 
-/** A short leftward swipe that reveals a row's actions, or a long one that performs the last. */
-function swipeRowLeft(
+/** Swipes a row left to reveal its actions, or all the way to perform the last, or back to close it. */
+function swipeRow(
   driver: ScenarioDriver,
   row: SnapshotNode,
-  distance: "reveal" | "full",
+  distance: "reveal" | "full" | "back",
 ): void {
   if (!row.rect) throw new Error(`Expected a rect for row "${row.label ?? ""}"`);
   const midY = row.rect.y + row.rect.height / 2;
   const startX = row.rect.x + row.rect.width - 28;
+  if (distance === "back") return driver.swipe(startX - 240, midY, startX, midY);
   driver.swipe(startX, midY, distance === "reveal" ? startX - 120 : row.rect.x + 16, midY);
 }
 
@@ -956,7 +957,7 @@ export const scenarios: readonly Scenario[] = [
         assertTextPresent(listed, other, "take-back-listed");
 
         const row = findNode(listed, taken);
-        swipeRowLeft(driver, row, "reveal");
+        swipeRow(driver, row, "reveal");
         driver.waitForSelector('label="Take back"', 10_000);
         driver.press(findRef(driver.snapshot(), /^Take back$/));
         driver.waitForAbsent(rowSelector(row), 10_000);
@@ -1850,18 +1851,26 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     id: "threads-swipe-archive",
-    summary: "Mark unread, swipe to Archive, Undo, archive again, then restore with a full swipe",
+    summary:
+      "Open a row with two actions, mark it unread, Archive, Undo, archive and restore in full",
     run(driver) {
       const name = /Compare two walking routes/;
       openAndVerifyPreview(driver, "threads", "light", "Sample desktop");
       const initial = showThreads(driver, "threads", "light");
       assertCleanLayout(initial, "swipe-initial");
 
+      const before = findNode(initial, name);
+      swipeRow(driver, before, "reveal");
+      driver.waitForSelector('label="Unread"', 10_000);
+      driver.waitForSelector('label="Archive"', 10_000);
+      swipeRow(driver, before, "back");
+      driver.waitForAbsent('label="Archive"', 10_000);
+
       // Takes a swipe action away. The very next swipe still has to open the row.
       chooseFrom(driver, name, /^Mark unread$/, "longPress");
       driver.waitForText("Working · Unread", 10_000);
       const row = findNode(snapshotInPreview(driver, "threads", "light"), name);
-      swipeRowLeft(driver, row, "reveal");
+      swipeRow(driver, row, "reveal");
       driver.waitForSelector('label="Archive"', 10_000);
       driver.press(findRef(snapshotInPreview(driver, "threads", "light"), /^Archive$/));
       driver.waitForAbsent(rowSelector(row), 10_000);
@@ -1873,7 +1882,7 @@ export const scenarios: readonly Scenario[] = [
       const undone = snapshotInPreview(driver, "threads", "light");
       assertTextAbsent(undone, /^Undo$/, "swipe-undone");
 
-      swipeRowLeft(driver, findNode(undone, name), "full");
+      swipeRow(driver, findNode(undone, name), "full");
       driver.waitForAbsent(rowSelector(row), 10_000);
       const archivedAgain = snapshotInPreview(driver, "threads", "light");
       driver.press(findRef(archivedAgain, /^(?:✓\s*)?Archived$/));
@@ -1882,7 +1891,7 @@ export const scenarios: readonly Scenario[] = [
       const inArchived = snapshotInPreview(driver, "threads", "light");
       assertCleanLayout(inArchived, "swipe-in-archived");
       const archivedRow = findNode(inArchived, name, (n) => n.label === row.label);
-      swipeRowLeft(driver, archivedRow, "full");
+      swipeRow(driver, archivedRow, "full");
       driver.waitForAbsent(rowSelector(archivedRow), 10_000);
 
       const afterRestore = snapshotInPreview(driver, "threads", "light");
