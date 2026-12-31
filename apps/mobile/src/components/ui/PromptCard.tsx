@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentRef, type ReactElement, type ReactNode } from "react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import {
   Animated,
   Keyboard,
@@ -22,6 +22,7 @@ import {
   stacksButtons,
   statusHeight,
 } from "./dockArrangement";
+import { createFieldKeeper } from "./fieldKeeper";
 import { usePromptPlace } from "./PromptDock";
 
 export type PromptKind = "permission" | "question" | "secret" | "desktop-wait";
@@ -63,128 +64,8 @@ function useArrival(hidden: boolean) {
   return { opacity, armed };
 }
 
-/**
- * Keeps in view the field that has the keyboard or had it last, or an error that came after it. Once
- * the reader has scrolled, only a card that gets smaller brings it back, if half of it was in view.
- */
-function createFieldKeeper() {
-  let scroller: ComponentRef<typeof ScrollView> | null = null;
-  /** The last to have the keyboard. */
-  let field: ComponentRef<typeof View> | null = null;
-  let kept: ComponentRef<typeof View> | null = null;
-  let error: ComponentRef<typeof View> | null = null;
-  let failed = false;
-  let offset = 0;
-  let viewport = 0;
-  let content = 0;
-  /** Where the card is scrolling by itself, which a moving keyboard can cut short. */
-  let aim: number | null = null;
-  /** Something else has scrolled since: a finger, its momentum or VoiceOver. */
-  let moved = false;
-  /** The viewport when the drag under way began. It lasts until the card is at rest. */
-  let dragged: number | null = null;
-
-  /** Asked each time: a field that goes while it has the keyboard never reports that it lost it. */
-  function editing() {
-    return field !== null && TextInput.State.currentlyFocusedInput() === field;
-  }
-
-  function measure(then: (top: number, bottom: number) => void) {
-    const inner = scroller?.getInnerViewRef();
-    const view = editing() ? field : kept;
-    if (view && inner) view.measureLayout(inner, (_x, y, _width, height) => then(y, y + height));
-  }
-
-  function go(to: number, animated: boolean) {
-    const y = Math.max(0, Math.min(to, content - viewport));
-    // Nothing would report that it arrived.
-    if (Math.abs(y - (aim ?? offset)) <= 1) return;
-    aim = y;
-    scroller?.scrollTo({ y, animated });
-  }
-
-  /** `before` is the viewport in which the reader last saw the card. */
-  function reveal(before = viewport, animated = editing()) {
-    if (dragged !== null) return;
-    measure((top, bottom) => {
-      // What it scrolls to by itself is reported late.
-      const at = aim ?? offset;
-      if (moved && !editing()) {
-        const height = bottom - top;
-        const seen = Math.min(bottom, at + before) - Math.max(top, at);
-        if (viewport >= before || height > viewport || seen < height / 2) return;
-      }
-      const end = Math.max(bottom, Math.min(content, bottom + spacing.md));
-      if (top >= at - 1 && end <= at + viewport + 1) return;
-      moved = false;
-      // While writing, what is asked above the field matters too. Later, the least movement does.
-      go(top < at && !editing() ? top : Math.min(top, end - viewport), animated);
-    });
-  }
-
-  return {
-    attach(view: ComponentRef<typeof ScrollView> | null) {
-      scroller = view;
-    },
-    settled() {
-      // What was cut short stays where it is, so this looks again.
-      aim = null;
-      reveal();
-    },
-    attachError(view: ComponentRef<typeof View> | null) {
-      error = view;
-      failed = view !== null;
-    },
-    grew(height: number) {
-      content = height;
-      if (failed) {
-        kept = error;
-        moved = false;
-        go(content, false);
-      } else reveal();
-      failed = false;
-    },
-    focus() {
-      const input = TextInput.State.currentlyFocusedInput();
-      if (!input) return;
-      field = input;
-      kept = input;
-      moved = false;
-      dragged = null;
-      reveal();
-    },
-    scrolled(to: number) {
-      // UIKit scrolls to the caret by itself.
-      if (aim === null) moved ||= !editing() && Math.abs(to - offset) > 1;
-      else if (Math.abs(to - aim) <= 1) aim = null;
-      offset = to;
-    },
-    dragStarted() {
-      dragged = viewport;
-      aim = null;
-      moved = true;
-    },
-    rested(to: number) {
-      const before = dragged;
-      dragged = null;
-      aim = null;
-      offset = to;
-      if (before !== null && !editing()) reveal(before, true);
-    },
-    resized(height: number) {
-      const before = viewport;
-      viewport = height;
-      // UIKit leaves the text where it was, which can be past its end once the keyboard goes. After a
-      // drag it goes back by itself.
-      const end = Math.max(0, content - viewport);
-      if (dragged === null && (aim ?? offset) > end) go(end, false);
-      reveal(before);
-    },
-  };
-}
-
 function useFieldKeeper() {
-  const [keeper] = useState(createFieldKeeper);
+  const [keeper] = useState(() => createFieldKeeper(TextInput.State.currentlyFocusedInput));
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- a scroll that starts while the keyboard still moves the card is cut short, so scroll once it has settled
   useEffect(() => {
@@ -324,10 +205,11 @@ export function PromptCard({
         scrollEventThrottle={16}
         style={[promptStyles.scroller, { minHeight: pinned ? leastText(fontScale) : 0 }]}
         contentContainerStyle={[promptStyles.body, !footer && promptStyles.bodyAlone]}
-        onFocus={fields.focus}
+        onFocus={() => fields.focus(TextInput.State.currentlyFocusedInput())}
         onScroll={({ nativeEvent }) => fields.scrolled(nativeEvent.contentOffset.y)}
         onScrollBeginDrag={fields.dragStarted}
         onScrollEndDrag={({ nativeEvent: { targetContentOffset: target, contentOffset } }) => {
+          fields.lifted();
           if (!target || Math.abs(target.y - contentOffset.y) <= 1) fields.rested(contentOffset.y);
         }}
         onMomentumScrollEnd={({ nativeEvent }) => fields.rested(nativeEvent.contentOffset.y)}

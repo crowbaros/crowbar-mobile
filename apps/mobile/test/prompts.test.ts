@@ -8,6 +8,7 @@ import {
   leastCard,
   type DockFocus,
 } from "../src/components/ui/dockArrangement";
+import { createFieldKeeper } from "../src/components/ui/fieldKeeper";
 import { permissionAnswers } from "../src/features/promptAnswers";
 import {
   createPromptDrafts,
@@ -274,4 +275,150 @@ test("a run capsule that comes, goes or gives way never leaves a chip less room 
       if (!hasStatusRoom(room, composer)) assert.equal(chip(composer), "beside");
       else assert.ok(composer + 52 <= room);
     }
+});
+
+/** A card on iOS: it scrolls at once and says so later, and the keyboard can cut its scroll short. */
+function sampleCard(pick: (count: number) => number, viewport: number, content: number) {
+  type Field = { y: number; height: number };
+  let focused: unknown = null;
+  let offset = 0;
+  let cuts = 0;
+  let events: (() => void)[] = [];
+  const own: number[] = [];
+  const keeper = createFieldKeeper(() => focused);
+  const clamp = (y: number) => Math.max(0, Math.min(y, content - viewport));
+  const flush = (all = true) => {
+    const due = all ? events : events.slice(0, pick(events.length + 1));
+    events = events.slice(due.length);
+    for (const event of due) event();
+  };
+  const move = (y: number) => {
+    offset = clamp(y);
+    const to = offset;
+    events.push(() => keeper.scrolled(to));
+  };
+  keeper.attach({
+    getInnerViewRef: () => ({}) as never,
+    scrollTo(to) {
+      const { y = 0, animated } = to as { y?: number; animated?: boolean };
+      own.push(y);
+      const share = cuts-- > 0 ? pick(100) / 100 : 1;
+      move(offset + (clamp(y) - offset) * share);
+      const end = offset;
+      if (animated) events.push(() => keeper.rested(end));
+    },
+  });
+  keeper.resized(viewport);
+  keeper.grew(content);
+  return {
+    keeper,
+    own,
+    flush,
+    move,
+    clamp,
+    at: () => offset,
+    cutShort: (count: number) => (cuts = count),
+    /** Layout and content size come in either order, among the scrolls that are still to be told. */
+    change(height: number, size = content) {
+      const steps = [
+        () => keeper.resized((viewport = height)),
+        () => size !== content && keeper.grew((content = size)),
+      ];
+      if (pick(2)) steps.reverse();
+      for (const step of steps) {
+        step();
+        flush(false);
+      }
+    },
+    settle() {
+      for (let i = 0; i < 2; i++) {
+        flush();
+        keeper.settled();
+      }
+      flush();
+      cuts = 0;
+    },
+    focus(field: Field) {
+      const view = {
+        measureLayout: (_: unknown, then: (x: number, y: number, w: number, h: number) => void) =>
+          then(0, field.y, 300, field.height),
+      };
+      focused = view;
+      keeper.focus(view);
+    },
+    blur: () => (focused = null),
+    seen: ({ y, height }: Field, room = viewport) =>
+      Math.min(y + height, offset + room) - Math.max(y, offset),
+  };
+}
+
+test("a card keeps the answer in view as it changes, and never moves against the reader", () => {
+  for (let seed = 1; seed <= 4000; seed++) {
+    let state = seed;
+    const pick = (count: number) => (state = (state * 48271) % 2147483647) % count;
+    pick(1);
+    const content = 500 + pick(1000);
+    const [first, up, down] = [80 + pick(320), 80 + pick(320), 80 + pick(320)];
+    const field = { y: pick(content - 160), height: 44 + pick(100) };
+    const card = sampleCard(pick, first, content);
+    const whole = () => card.seen(field) >= field.height - 2;
+    const fits = (viewport: number) => field.height + 12 <= viewport;
+    const say = (what: string) => `seed ${seed}: ${what}`;
+    card.move(pick(content));
+    card.flush();
+    card.focus(field);
+    card.settle();
+
+    // The answer wraps anew while it is written. The keyboard needn't move then.
+    field.y = Math.max(0, field.y + pick(200) - 60);
+    const cuts = pick(3);
+    card.cutShort(cuts);
+    card.change(up, content + 160);
+    if (cuts > 0) card.settle();
+    else card.flush();
+    if (fits(up)) assert.ok(whole(), say("in view while it is written"));
+
+    const way = pick(3);
+    card.own.length = 0;
+    if (way === 0) {
+      card.blur();
+      card.cutShort(pick(3));
+      card.change(down);
+      card.settle();
+      if (fits(up) && fits(down)) assert.ok(whole(), say("in view once the keyboard has gone"));
+    } else if (way === 1) {
+      // VoiceOver scrolls without a drag, also while the field has the keyboard.
+      card.move(pick(content));
+      card.flush();
+      const left = card.at();
+      const gone = card.seen(field) <= 0;
+      card.blur();
+      card.change(down);
+      card.settle();
+      if (gone)
+        assert.ok(Math.abs(card.at() - card.clamp(left)) <= 1, say("left where it was read"));
+    } else {
+      // The keyboard goes as the drag begins, and the card gets smaller or larger on the way.
+      card.keeper.dragStarted();
+      card.blur();
+      card.move(card.at() + pick(40) - 20);
+      card.flush();
+      card.keeper.resized(up);
+      card.change(down);
+      card.flush();
+      const hidden = field.height - card.seen(field);
+      if (hidden > 0 && hidden < 3) continue;
+      card.keeper.lifted();
+      const to = card.clamp(pick(2) ? pick(content) : card.at() + pick(40) - 20);
+      card.move(to);
+      card.flush();
+      assert.deepEqual(card.own, [], say("nothing moves it before it is at rest"));
+      const half = card.seen(field, Math.max(up, down)) >= field.height / 2;
+      card.keeper.rested(to);
+      card.settle();
+      if (hidden <= 0 || !half)
+        assert.ok(Math.abs(card.at() - to) <= 1, say("stays where it was left"));
+      else if (down < up && fits(down)) assert.ok(whole(), say("back in view, as the card hid it"));
+    }
+  }
 });
