@@ -281,7 +281,9 @@ function Turns({
   const covered = useRef(0);
   const [followsEnd, setFollowsEnd] = useState(start === undefined);
   const held = useRef<Hold | null>(null);
-  const width = useRef(0);
+  const size = useRef({ width: 0, height: 0 });
+  /** The device was turned while they read back. The end can then come to them, but they stay there. */
+  const turned = useRef(false);
   const drawn = useRef(turnIds);
   const [room, setRoom] = useState(0);
 
@@ -366,6 +368,11 @@ function Turns({
     // The list calls this in the middle of its own update.
     queueMicrotask(() => {
       fitRoom();
+      if (turned.current && list.current?.getState().isFollowingEnd) {
+        list.current.cancelScroll();
+        // Without this the list would follow its end again in half a second.
+        list.current.anchorVisibleContent({ key: turnsOnScreen()[0] });
+      }
       const state = list.current?.getState();
       if (!state) return;
       // The list counts what is covered as part of its content.
@@ -433,6 +440,7 @@ function Turns({
 
   function goToEnd() {
     cutShort.current = false;
+    turned.current = false;
     dropRoom();
     void list.current?.scrollToEnd({ animated: true });
   }
@@ -628,10 +636,14 @@ function Turns({
               contentContainerStyle={{ paddingVertical: PADDING }}
               onMetricsChange={showPosition}
               onLayout={({ nativeEvent: { layout } }) => {
-                // Every turn wraps anew at another width, so there is no place left to hold. The first
-                // layout has none yet, and the list is about to scroll to the end.
-                if (width.current && layout.width !== width.current) dropRoom();
-                width.current = layout.width;
+                // Every turn wraps anew at another width, so there is no turn left to hold, and UIKit
+                // keeps the line at the top there. The first layout has none yet, and the list is about
+                // to scroll to the end.
+                const { width, height } = size.current;
+                if (width && layout.width !== width) dropRoom();
+                if (width && !followsEnd && (layout.width !== width || layout.height > height))
+                  turned.current = true;
+                size.current = layout;
                 showPosition();
               }}
               onScroll={showPosition}
@@ -646,6 +658,7 @@ function Turns({
               }}
               onUserScroll={() => {
                 cutShort.current = false;
+                turned.current = false;
                 scrolls.current += 1;
                 onScrolled();
               }}

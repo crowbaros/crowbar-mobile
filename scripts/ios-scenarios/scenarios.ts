@@ -1119,7 +1119,6 @@ export const scenarios: readonly Scenario[] = [
     summary:
       "Turn the device on each side and back, and keep the text's width and the reader's place",
     run(driver) {
-      const reading = /^Check the route card at larger text sizes/;
       function turn(to: "portrait" | "landscape-left" | "landscape-right") {
         driver.rotate(to);
         const snapshot = snapshotInPreview(driver, "thread", "light");
@@ -1128,20 +1127,27 @@ export const scenarios: readonly Scenario[] = [
         return snapshot;
       }
       openAndVerifyPreview(driver, "thread", "light", "Checked the route card");
-      driver.scroll("up", 0.35);
-      const before = snapshotInPreview(driver, "thread", "light");
-      const top = topOf(before, reading, "rotate-before");
-      const width = widthAround(before, reading, "rotate-before");
+      // Close to the end, and then with the end of an answer at the top.
+      const places = [
+        { up: 0.1, reading: /^Put the next departure above the route map/ },
+        { up: 0.28, reading: /^Check the route card at larger text sizes/ },
+      ];
       try {
-        for (const side of ["landscape-left", "landscape-right"] as const) {
-          turn(side);
-          const back = turn("portrait");
-          const context = `rotate-back-from-${side}`;
-          assertCleanLayout(back, context);
-          const now = widthAround(back, reading, context);
-          if (now !== width)
-            throw new Error(`Expected a width of ${width}, not ${now} (${context})`);
-          assertHeld(top, back, reading, context);
+        for (const { up, reading } of places) {
+          driver.scroll("up", up);
+          const before = snapshotInPreview(driver, "thread", "light");
+          const top = topOf(before, reading, "rotate-before");
+          const width = widthAround(before, reading, "rotate-before");
+          for (const side of ["landscape-left", "landscape-right"] as const) {
+            turn(side);
+            const back = turn("portrait");
+            const context = `rotate-back-from-${side}`;
+            assertCleanLayout(back, context);
+            const now = widthAround(back, reading, context);
+            if (now !== width)
+              throw new Error(`Expected a width of ${width}, not ${now} (${context})`);
+            assertHeld(top, back, reading, context);
+          }
         }
       } catch (error) {
         try {

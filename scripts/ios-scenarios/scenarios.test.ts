@@ -245,6 +245,13 @@ function inertSnapshot(scene: string, theme: string, withMarker = true): Snapsho
         label: "Check the route card at larger text sizes.",
         rect: { x: 16, y: 690, width: 300, height: 20 },
       },
+      {
+        index: 22,
+        parentIndex: 20,
+        kind: "text",
+        label: "Put the next departure above the route map.",
+        rect: { x: 16, y: 710, width: 300, height: 20 },
+      },
     ],
   };
 }

@@ -152,6 +152,10 @@ enum UnderDockRest: String, Enumerable {
 ///
 /// A list that follows its end stays there: whatever changes size, `fit` moves the offset to the new
 /// end in the same layout pass. Only a scroll away from the end stops that, or the list itself.
+///
+/// Anywhere else a turn of the device keeps the line at the top there. Its place is taken at rest and
+/// only ever worked out from that line, so it doesn't matter in which steps the turns wrap anew, or
+/// that their end comes too early, meanwhile or on a taller screen.
 final class CrowbarUnderDockView: ExpoView {
   let onCoveredChange = EventDispatcher()
 
@@ -164,9 +168,16 @@ final class CrowbarUnderDockView: ExpoView {
   private var fitted: Fit?
   private var atEnd = true
   private var offset: CGFloat = 0
+  private var place: Place?
+  private var willNotePlace = false
+  /// Long enough for every turn to be wrapped and measured at the new width, and placed by the list.
+  private static let turnTime: TimeInterval = 1
+  private var turnEnds: TimeInterval = 0
+  /// Runs while the device turns, because text can change its height without the content doing so.
+  private var turn: CADisplayLink?
 
   private struct Fit: Equatable {
-    let height: CGFloat
+    let size: CGSize
     let content: CGFloat
     let covered: CGFloat
     let rest: UnderDockRest
@@ -213,6 +224,7 @@ final class CrowbarUnderDockView: ExpoView {
     scrollView.automaticallyAdjustsScrollIndicatorInsets = false
     fitted = nil
     atEnd = true
+    place = nil
     watches = [
       scrollView.observe(\.contentSize) { [weak self] _, _ in self?.setNeedsLayout() },
       scrollView.observe(\.contentOffset) { [weak self] _, _ in self?.scrolled() },
@@ -223,6 +235,7 @@ final class CrowbarUnderDockView: ExpoView {
   /// React Native hands the scroll view to another screen later, and resets everything but these.
   private func detach() {
     watches = []
+    endTurn()
     guard let scrollView else { return }
     scrollView.panGestureRecognizer.removeTarget(self, action: #selector(dragged))
     scrollView.automaticallyAdjustsScrollIndicatorInsets = true
@@ -271,6 +284,12 @@ final class CrowbarUnderDockView: ExpoView {
     guard let scrollView, fitted == geometry(of: scrollView) else { return }
     let before = offset
     offset = scrollView.contentOffset.y
+    if scrollView.isDragging || scrollView.isDecelerating {
+      endTurn()
+      place = nil
+    }
+    // The list makes up for turns that wrap anew too, a frame later and by the top of a turn.
+    if turn != nil { setNeedsLayout() } else { notePlace() }
     if offset >= end - 1 {
       atEnd = true
     } else if atEnd, followsEnd, !scrollView.isDragging, !scrollView.isDecelerating,
@@ -282,16 +301,61 @@ final class CrowbarUnderDockView: ExpoView {
     }
   }
 
+  private func beginTurn() {
+    turnEnds = CACurrentMediaTime() + Self.turnTime
+    guard turn == nil else { return }
+    let link = CADisplayLink(target: self, selector: #selector(turning))
+    link.add(to: .main, forMode: .common)
+    turn = link
+  }
+
+  private func endTurn() {
+    turn?.invalidate()
+    turn = nil
+  }
+
+  @objc private func turning() {
+    setNeedsLayout()
+    layoutIfNeeded()
+    // From then on the finger decides, or the button under it.
+    if scrollView?.isTracking == true || CACurrentMediaTime() > turnEnds { endTurn() }
+  }
+
   private func geometry(of scrollView: UIScrollView) -> Fit {
     Fit(
-      height: scrollView.bounds.height, content: scrollView.contentSize.height, covered: covered,
+      size: scrollView.bounds.size, content: scrollView.contentSize.height, covered: covered,
       rest: rest)
+  }
+
+  /// Once the run loop is back in its default mode, which it isn't during a scroll. A place from
+  /// before a turn is kept while it holds, so turning back leads to exactly where the reader was.
+  private func notePlace() {
+    guard rest == .end, !willNotePlace else { return }
+    willNotePlace = true
+    RunLoop.main.perform(inModes: [.default]) { [weak self] in
+      guard let self else { return }
+      willNotePlace = false
+      guard let scrollView, turn == nil, fitted == geometry(of: scrollView) else { return }
+      let offset = scrollView.contentOffset.y
+      if let place, place.size != scrollView.bounds.size, let y = place.y(in: scrollView),
+        abs(y - offset - place.shown) <= 1
+      {
+        return
+      }
+      place = Place(at: offset, in: scrollView)
+    }
   }
 
   private func fit(dockGrowth: CGFloat) {
     guard let scrollView, scrollView.bounds.height > 0 else { return }
     let now = geometry(of: scrollView)
-    guard now != fitted else { return }
+    if let fitted, fitted.size != now.size, let place {
+      // At the same width nothing wraps anew, but the end can hold the line back, or let it go.
+      let isHeld = place.shown != place.top || scrollView.contentOffset.y > end
+      if fitted.size.width != now.size.width || isHeld { beginTurn() }
+    }
+    let isTurning = turn != nil && !isDragged && !(followsEnd && atEnd)
+    guard now != fitted || isTurning else { return }
     let before = scrollView.contentOffset.y
     let spare = max(0, -end)
     let moved = now.covered != fitted?.covered
@@ -307,7 +371,7 @@ final class CrowbarUnderDockView: ExpoView {
     inset.bottom = covered
     // The list doesn't follow while it holds a turn, but the keyboard must not cover its last lines.
     let wasLast = fitted.map {
-      $0.content == now.content && before >= $0.content + $0.covered - $0.height - 1
+      $0.content == now.content && before >= $0.content + $0.covered - $0.size.height - 1
     }
     // UIKit may move the offset to fit the insets, which is not a scroll.
     fitted = nil
@@ -318,8 +382,16 @@ final class CrowbarUnderDockView: ExpoView {
     // The finger, or the bounce after it, already moves toward these insets.
     if !isDragged, moved || !scrollView.isDecelerating {
       let last = max(-top, end)
-      let stays = rest == .end && (followsEnd ? atEnd : moved && wasLast == true)
-      let target = stays ? last : min(max(before, -top), last)
+      var wanted = before
+      var line: CGFloat?
+      if isTurning, let place {
+        scrollView.layoutIfNeeded()
+        line = place.y(in: scrollView)
+        if let line { wanted = line - place.top }
+      }
+      let stays = rest == .end && line == nil && (followsEnd ? atEnd : moved && wasLast == true)
+      let target = stays ? last : min(max(wanted, -top), last)
+      if let line { place?.shown = line - target }
       if scrollView.contentOffset.y != target { scrollView.contentOffset.y = target }
       // At the end the turns rest on the dock, even if one arrives as the dock changes. As a turn ends
       // the last one can grow by just what the dock lost, and then nothing has to move. That can
@@ -333,6 +405,76 @@ final class CrowbarUnderDockView: ExpoView {
     fitted = now
     offset = scrollView.contentOffset.y
     if isDragged || offset >= end - 1 { atEnd = offset >= end - 1 }
+    if turn == nil { notePlace() }
+  }
+}
+
+/// The line, or what else there is, at the top of a scroll view, told so that it can be found again
+/// after everything has wrapped anew.
+private struct Place {
+  private weak var view: UIView?
+  private let character: Int?
+  /// How far down the view, for one without text.
+  private let fraction: CGFloat
+  /// That of the scroll view when this place was taken.
+  let size: CGSize
+  /// Where the reader had it, below the top of the scroll view.
+  private(set) var top: CGFloat = 0
+  /// Where it is now, which is lower if the content ends too early.
+  var shown: CGFloat = 0
+
+  init?(at offset: CGFloat, in scrollView: UIScrollView) {
+    // UIKit puts its scroll indicators and edge effects beside the content.
+    guard let content = scrollView.subviews.first(where: { $0.frame.size == scrollView.contentSize }),
+      let found = Self.find(in: content, at: offset, of: scrollView)
+    else { return nil }
+    view = found.view
+    size = scrollView.bounds.size
+    let frame = scrollView.convert(found.view.bounds, from: found.view)
+    let depth = max(0, offset - frame.minY)
+    fraction = depth / frame.height
+    character = (found.view as? UITextView).flatMap { text in
+      let point = text.convert(CGPoint(x: frame.minX, y: frame.minY + depth), from: scrollView)
+      return text.closestPosition(to: point).map {
+        text.offset(from: text.beginningOfDocument, to: $0)
+      }
+    }
+    guard let y = y(in: scrollView) else { return nil }
+    top = y - offset
+    shown = top
+  }
+
+  func y(in scrollView: UIScrollView) -> CGFloat? {
+    guard let view, view.isDescendant(of: scrollView) else { return nil }
+    if let text = view as? UITextView, let character,
+      let start = text.position(from: text.beginningOfDocument, offset: character)
+    {
+      // The caret between two lines can be drawn at the end of the upper one.
+      let line = text.position(from: start, offset: 1).flatMap { text.textRange(from: start, to: $0) }
+        .map(text.firstRect) ?? text.caretRect(for: start)
+      if line.minY.isFinite { return scrollView.convert(line, from: text).minY }
+    }
+    let frame = scrollView.convert(view.bounds, from: view)
+    return frame.minY + fraction * frame.height
+  }
+
+  /// What reaches across the top, text before anything beside it, or else what comes next.
+  private static func find(
+    in view: UIView, at offset: CGFloat, of scrollView: UIScrollView
+  ) -> (view: UIView, rank: CGFloat)? {
+    var best: (view: UIView, rank: CGFloat)?
+    // The list draws its first turns with no opacity until all of them are placed.
+    for child in view.subviews where !child.isHidden {
+      let frame = scrollView.convert(child.bounds, from: child)
+      guard frame.height > 0, frame.width > 0, frame.maxY > offset else { continue }
+      let below = max(0, frame.minY - offset)
+      if let best, best.rank <= below { continue }
+      let text = child is UITextView ? (view: child, rank: below) : nil
+      let next =
+        text ?? find(in: child, at: offset, of: scrollView) ?? (view: child, rank: below + 0.5)
+      if next.rank < best?.rank ?? .infinity { best = next }
+    }
+    return best
   }
 }
 
