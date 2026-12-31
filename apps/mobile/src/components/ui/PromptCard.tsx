@@ -154,7 +154,8 @@ function createFieldKeeper() {
       reveal();
     },
     scrolled(to: number) {
-      if (aim === null) moved ||= Math.abs(to - offset) > 1;
+      // UIKit scrolls to the caret by itself.
+      if (aim === null) moved ||= !editing() && Math.abs(to - offset) > 1;
       else if (Math.abs(to - aim) <= 1) aim = null;
       offset = to;
     },
@@ -173,9 +174,10 @@ function createFieldKeeper() {
     resized(height: number) {
       const before = viewport;
       viewport = height;
-      // UIKit leaves the text where it was, which can be past its end once the keyboard goes.
+      // UIKit leaves the text where it was, which can be past its end once the keyboard goes. After a
+      // drag it goes back by itself.
       const end = Math.max(0, content - viewport);
-      if ((aim ?? offset) > end) go(end, false);
+      if (dragged === null && (aim ?? offset) > end) go(end, false);
       reveal(before);
     },
   };
