@@ -132,6 +132,53 @@ test("evaluateLayout flags clipped chrome, overlap, covered Send button, and sma
   ]);
 });
 
+test("what a floating sidebar covers doesn't overlap it, but every other overlap counts", () => {
+  type Placed = Omit<Node, "index" | "parentIndex">;
+  const control = (label: string, x: number, width: number): Placed => ({
+    kind: "button",
+    label,
+    hittable: true,
+    rect: { x, y: 1134, width, height: 44 },
+  });
+  const bar = (width: number): Placed => ({
+    kind: "navigation-bar",
+    rect: { x: 0, y: 32, width, height: 54 },
+  });
+  const toolbar: Placed = {
+    kind: "toolbar",
+    label: "Toolbar",
+    rect: { x: 0, y: 0, width: 834, height: 1210 },
+  };
+  const overlaps = (...nodes: Placed[]) =>
+    evaluateLayout(
+      {
+        ...baseSnapshot([
+          { index: 0, kind: "application", label: "Crowbar Dev" },
+          ...nodes.map((node, at) => ({ ...node, index: at + 1, parentIndex: 0 })),
+        ]),
+        viewport: { width: 834, height: 1210 },
+      },
+      BUNDLE,
+    ).find(({ name }) => name === "no overlapping sibling controls")?.detail;
+
+  const composer = [control("Model", 121, 120), control("Reply", 241, 472)];
+  const undo = control("Undo", 219, 60);
+  assert.equal(overlaps(bar(834), ...composer, toolbar, undo, bar(300)), "none");
+  // Two of one column, also where one sticks out from the sidebar or lies wholly under it.
+  assert.equal(
+    overlaps(bar(834), ...composer, toolbar, control("Wide", 230, 100), undo, bar(300)),
+    '"Wide" and "Undo"',
+  );
+  assert.equal(
+    overlaps(bar(834), ...composer, control("Attach", 200, 80), toolbar, bar(300)),
+    '"Model" and "Attach"; "Reply" and "Attach"',
+  );
+  // Without a sidebar, or with one beside the conversation, which iOS lists first.
+  const both = '"Model" and "Undo"; "Reply" and "Undo"';
+  assert.equal(overlaps(bar(834), ...composer, toolbar, undo), both);
+  assert.equal(overlaps(bar(300), ...composer, toolbar, undo, bar(834)), both);
+});
+
 test("evaluateLayout flags undersized full-width scroll rows while ignoring genuinely scroll-edge-clipped inputs and keyboard keys", () => {
   const clean = evaluateLayout(
     baseSnapshot(

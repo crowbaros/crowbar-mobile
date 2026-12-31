@@ -249,7 +249,8 @@ function swipeRow(
   if (!row.rect) throw new Error(`Expected a rect for row "${row.label ?? ""}"`);
   const midY = row.rect.y + row.rect.height / 2;
   const startX = row.rect.x + row.rect.width - 28;
-  if (distance === "back") return driver.swipe(startX - 240, midY, startX, midY);
+  // Not from the edge, where a narrow sidebar's rows begin and the system's own swipe comes first.
+  if (distance === "back") return driver.swipe(startX - 160, midY, startX, midY);
   driver.swipe(startX, midY, distance === "reveal" ? startX - 120 : row.rect.x + 16, midY);
 }
 
