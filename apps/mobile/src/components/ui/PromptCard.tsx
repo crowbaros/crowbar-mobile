@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentRef, type ReactElement, type ReactNode } from "react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import {
   Animated,
   Keyboard,
@@ -22,6 +22,7 @@ import {
   stacksButtons,
   statusHeight,
 } from "./dockArrangement";
+import { createFieldKeeper } from "./fieldKeeper";
 import { usePromptPlace } from "./PromptDock";
 
 export type PromptKind = "permission" | "question" | "secret" | "desktop-wait";
@@ -63,66 +64,12 @@ function useArrival(hidden: boolean) {
   return { opacity, armed };
 }
 
-/** Keeps the field that is being edited in view, and brings a new error there. */
-function createFieldKeeper() {
-  let scroller: ComponentRef<typeof ScrollView> | null = null;
-  let editing = false;
-  let offset = 0;
-  let viewport = 0;
-  let content = 0;
-  let failed = false;
-
-  function reveal() {
-    const input = TextInput.State.currentlyFocusedInput();
-    const inner = scroller?.getInnerViewRef();
-    if (!editing || !input || !inner) return;
-    input.measureLayout(inner, (_x, y, _width, height) => {
-      const bottom = y + height + spacing.md;
-      if (y >= offset && bottom <= offset + viewport) return;
-      scroller?.scrollTo({ y: Math.max(0, Math.min(y, bottom - viewport)) });
-    });
-  }
-
-  return {
-    attach(view: ComponentRef<typeof ScrollView> | null) {
-      scroller = view;
-    },
-    reveal,
-    attachError(view: unknown) {
-      failed = view !== null;
-    },
-    grew(height: number) {
-      content = height;
-      if (failed) scroller?.scrollToEnd({ animated: false });
-      else reveal();
-      failed = false;
-    },
-    focus() {
-      editing = true;
-      reveal();
-    },
-    blur() {
-      editing = false;
-    },
-    scrolled(to: number) {
-      offset = to;
-    },
-    resized(height: number) {
-      viewport = height;
-      // UIKit leaves the text where it was, which can be past its end once the keyboard goes.
-      const end = Math.max(0, content - viewport);
-      if (offset > end) scroller?.scrollTo({ y: end, animated: false });
-      reveal();
-    },
-  };
-}
-
 function useFieldKeeper() {
-  const [keeper] = useState(createFieldKeeper);
+  const [keeper] = useState(() => createFieldKeeper(TextInput.State.currentlyFocusedInput));
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- a scroll that starts while the keyboard still moves the card is cut short, so scroll once it has settled
   useEffect(() => {
-    const listener = Keyboard.addListener("keyboardDidChangeFrame", keeper.reveal);
+    const listener = Keyboard.addListener("keyboardDidChangeFrame", keeper.settled);
     return () => listener.remove();
   }, [keeper]);
 
@@ -258,9 +205,14 @@ export function PromptCard({
         scrollEventThrottle={16}
         style={[promptStyles.scroller, { minHeight: pinned ? leastText(fontScale) : 0 }]}
         contentContainerStyle={[promptStyles.body, !footer && promptStyles.bodyAlone]}
-        onFocus={fields.focus}
-        onBlur={fields.blur}
+        onFocus={() => fields.focus(TextInput.State.currentlyFocusedInput())}
         onScroll={({ nativeEvent }) => fields.scrolled(nativeEvent.contentOffset.y)}
+        onScrollBeginDrag={fields.dragStarted}
+        onScrollEndDrag={({ nativeEvent: { targetContentOffset: target, contentOffset } }) => {
+          fields.lifted();
+          if (!target || Math.abs(target.y - contentOffset.y) <= 1) fields.rested(contentOffset.y);
+        }}
+        onMomentumScrollEnd={({ nativeEvent }) => fields.rested(nativeEvent.contentOffset.y)}
         onLayout={({ nativeEvent }) => {
           setViewport(nativeEvent.layout.height);
           fields.resized(nativeEvent.layout.height);
