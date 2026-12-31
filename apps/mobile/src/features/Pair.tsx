@@ -9,6 +9,7 @@ import {
 import { Alert, Linking, View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
+import { usePreventRemove } from "@react-navigation/native";
 import { OriginChangedError, parsePairing } from "@crowbar/client-runtime";
 import { appearanceOptions } from "../design/tokens";
 import {
@@ -105,13 +106,15 @@ export function Pair({ navigation }: Screen<"Pair">) {
   const activeLink = incoming || link;
   const activeManual = !incoming && manual;
   const activeScan = !incoming && scan;
-  // A swipe takes the sheet away before React can empty the code, and iOS would ask to save it.
-  const swipeable = !busy && !(activeManual && code);
+  const grant = activeManual ? code : activeLink;
 
-  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync Cancel header action and lock swipe-dismiss while pairing is in flight or a code is typed
+  // A swipe would take the sheet away before React can empty the field, so it closes as Cancel does.
+  usePreventRemove(!busy && grant !== "", ({ data }) => navigation.dispatch(data.action));
+
+  // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- sync Cancel header action and lock swipe-dismiss while pairing is in flight
   useLayoutEffect(() => {
     navigation.setOptions({
-      gestureEnabled: swipeable,
+      gestureEnabled: !busy,
       headerLeft: machine
         ? () => (
             <Button
@@ -127,7 +130,7 @@ export function Pair({ navigation }: Screen<"Pair">) {
           )
         : undefined,
     });
-  }, [navigation, busy, swipeable, machine, clearLink]);
+  }, [navigation, busy, machine, clearLink]);
 
   // oxlint-disable-next-line crowbar/no-unreasoned-state-sync -- clear incoming pairing grant whenever Pair dismisses (including native swipe-dismiss)
   useEffect(() => {
