@@ -68,19 +68,19 @@ export function useInspected() {
   const { machine } = useHost();
   const [inspected, setInspected] = useState<InspectorPayload | null>(null);
   const turn = useSyncExternalStore(machine.subscribe, () => {
-    const shown = inspected?.turn;
-    if (!shown) return undefined;
+    // A message carries its own text, so it needs nothing newer.
+    if (!inspected || inspected.kind === "message") return undefined;
+    const shown = inspected.turn;
     const { turns } = machine.getState().snapshot;
     return turns.find((row) => row.thread === shown.thread && row.turn === shown.turn);
   });
-  if (inspected && turn && turn !== inspected.turn && contentIn(inspected, turn))
-    setInspected({ ...inspected, turn });
+  if (inspected && inspected.kind !== "message" && turn && turn !== inspected.turn) {
+    if (contentIn(inspected, turn)) setInspected({ ...inspected, turn });
+  }
   return [inspected, setInspected] as const;
 }
 
-function contentIn(payload: InspectorPayload, turn: Turn) {
-  // It carries its own text, so it needs nothing newer.
-  if (payload.kind === "message") return undefined;
+function contentIn(payload: TextPayload | ChangesPayload, turn: Turn) {
   return payload.kind === "text" ? turnText(turn, payload.source) : turn.changes;
 }
 

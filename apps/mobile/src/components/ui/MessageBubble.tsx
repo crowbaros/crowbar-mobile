@@ -17,6 +17,7 @@ export function MessageBubble({
   expanded: wanted,
   onExpandedChange,
   onInspect,
+  words,
   action,
   children,
 }: {
@@ -27,6 +28,8 @@ export function MessageBubble({
   readonly onExpandedChange: (expanded: boolean) => void;
   /** Opens a message in the Inspector that is too large for a bubble, which then never expands. */
   readonly onInspect: () => void;
+  /** Its opening words, which tell that button from another message's for VoiceOver. */
+  readonly words?: string;
   /** One icon, in the empty space beside the bubble so that it takes no room of its own. */
   readonly action?: ReactNode;
   /** More about this message. It waits until a long one is expanded, so there is one way to see more at a time. */
@@ -35,6 +38,7 @@ export function MessageBubble({
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
   const fits = fitsBubble(parts);
+  const inspect = "Keep reading in inspector";
   const expanded = fits && wanted;
   const mounted = expanded === false ? bubbleStart(parts, collapsedLines) : parts;
   const maxHeight =
@@ -81,7 +85,8 @@ export function MessageBubble({
         {expanded !== undefined ? (
           <View style={bubbleStyles.more}>
             <Button
-              title={expanded ? "Show less" : fits ? "Show more" : "Keep reading in inspector"}
+              title={expanded ? "Show less" : fits ? "Show more" : inspect}
+              accessibilityLabel={!fits && words ? `${inspect}, ${words}` : undefined}
               variant="ghost"
               size="compact"
               onPress={() => (fits ? onExpandedChange(!expanded) : onInspect())}

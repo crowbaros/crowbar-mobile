@@ -864,6 +864,17 @@ test("a collapsed bubble mounts all of an ordinary message, and little of one th
     assert.deepEqual(start(text), messageParts(text));
     assert.ok(fitsBubble(messageParts(text)), "an ordinary message opens in place");
   }
+  // Lines count far below 64 KB, across quotes too.
+  for (const mark of ["", "> "]) {
+    const lines = (count: number) =>
+      messageParts(
+        Array(count)
+          .fill(mark + "10")
+          .join("\n"),
+      );
+    assert.ok(fitsBubble(lines(2000)));
+    assert.ok(!fitsBubble(lines(2001)));
+  }
 
   // Each has 64 KB or more, in short lines, in many parts, or without a place to break.
   const other = "a\u2028b\u2029a\u0085b\f";

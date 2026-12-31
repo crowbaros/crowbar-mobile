@@ -70,9 +70,10 @@ export function UserMessage({
           onInspect(
             source.source
               ? { kind: "text", turn, title, source: source.source }
-              : { kind: "message", turn, title, row, text },
+              : { kind: "message", turn, title, row: part ? JSON.stringify(part) : row, text },
           )
         }
+        words={copy.words}
         action={text ? action : null}
       >
         {children}
