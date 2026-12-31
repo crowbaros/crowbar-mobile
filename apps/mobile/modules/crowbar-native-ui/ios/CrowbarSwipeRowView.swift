@@ -422,6 +422,8 @@ final class CrowbarSwipeRowView: ExpoView, UIGestureRecognizerDelegate,
     _ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch
   ) -> Bool {
     if recognizer === pan {
+      // A second finger must not change where the first one is said to have started.
+      guard pan.numberOfTouches == 0 else { return false }
       touchDownX = touch.location(in: self).x
       startsAtLeftEdge = touch.location(in: nil).x < Self.edgeWidth
     }

@@ -222,21 +222,23 @@ const isBar = ({ kind, type }: SnapshotNode) =>
 
 /**
  * Where the sidebar begins in the list when it floats over the conversation, or else undefined. iOS
- * lists what it covers as if it could be pressed. The sidebar's bar then lies within the wider one of
- * the conversation, which comes first, up to its last control that sticks out from under the sidebar.
+ * lists what it covers as if it could be pressed. The conversation comes first then, with the wider
+ * bar, and ends with toolbars of UIKit's own. Beside the conversation, the sidebar comes first.
  */
-function floatingSidebarStart(snapshot: Snapshot): number | undefined {
-  const bars = snapshot.nodes.flatMap((node) => (isBar(node) && node.rect ? [node.rect] : []));
-  const sidebar = bars.find(
-    (bar) =>
-      bar.x <= 1 &&
-      bars.some((o) => o.x <= 1 && Math.abs(o.y - bar.y) <= 1 && o.width > bar.width + 1),
+function floatingSidebarStart({ nodes }: Snapshot): number | undefined {
+  const bars = nodes.filter((node) => isBar(node) && Math.abs(node.rect?.x ?? NaN) <= 1);
+  const sidebar = bars.find((bar, at) =>
+    bars
+      .slice(0, at)
+      .some(
+        ({ rect }) => Math.abs(rect!.y - bar.rect!.y) <= 1 && rect!.width > bar.rect!.width + 1,
+      ),
   );
   if (!sidebar) return undefined;
-  const edge = sidebar.x + sidebar.width;
-  const sticksOut = (node: SnapshotNode) =>
-    isInteractiveCandidate(node, snapshot) && node.rect!.x + node.rect!.width > edge + 1;
-  return snapshot.nodes.map(sticksOut).lastIndexOf(true) + 1;
+  const ends = nodes
+    .slice(0, nodes.indexOf(sidebar))
+    .map(({ kind, rect }) => kind === "toolbar" && (rect?.width ?? 0) > sidebar.rect!.width + 1);
+  return ends.includes(true) ? ends.lastIndexOf(true) + 1 : undefined;
 }
 
 function scrolls(node: SnapshotNode): boolean {

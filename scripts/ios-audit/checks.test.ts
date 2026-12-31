@@ -132,45 +132,51 @@ test("evaluateLayout flags clipped chrome, overlap, covered Send button, and sma
   ]);
 });
 
-test("what a floating sidebar covers doesn't overlap it, unlike two controls of the sidebar", () => {
-  const control = (index: number, label: string, x: number, y: number, width: number): Node => ({
-    index,
-    parentIndex: 0,
+test("what a floating sidebar covers doesn't overlap it, but every other overlap counts", () => {
+  type Placed = Omit<Node, "index" | "parentIndex">;
+  const control = (label: string, x: number, width: number): Placed => ({
     kind: "button",
     label,
     hittable: true,
-    rect: { x, y, width, height: 44 },
+    rect: { x, y: 1134, width, height: 44 },
   });
-  const bar = (index: number, y: number, width: number): Node => ({
-    index,
-    parentIndex: 0,
+  const bar = (width: number): Placed => ({
     kind: "navigation-bar",
-    rect: { x: 0, y, width, height: 54 },
+    rect: { x: 0, y: 32, width, height: 54 },
   });
-  const overlaps = (sidebarBar: Node, ...more: Node[]) =>
+  const toolbar: Placed = {
+    kind: "toolbar",
+    label: "Toolbar",
+    rect: { x: 0, y: 0, width: 834, height: 1210 },
+  };
+  const overlaps = (...nodes: Placed[]) =>
     evaluateLayout(
       {
         ...baseSnapshot([
           { index: 0, kind: "application", label: "Crowbar Dev" },
-          bar(1, 32, 834),
-          control(2, "Model", 121, 1134, 120),
-          control(3, "Reply", 241, 1134, 472),
-          control(4, "Undo", 219, 1134, 60),
-          sidebarBar,
-          ...more,
+          ...nodes.map((node, at) => ({ ...node, index: at + 1, parentIndex: 0 })),
         ]),
         viewport: { width: 834, height: 1210 },
       },
       BUNDLE,
     ).find(({ name }) => name === "no overlapping sibling controls")?.detail;
 
-  assert.equal(overlaps(bar(5, 32, 300)), "none");
+  const composer = [control("Model", 121, 120), control("Reply", 241, 472)];
+  const undo = control("Undo", 219, 60);
+  assert.equal(overlaps(bar(834), ...composer, toolbar, undo, bar(300)), "none");
+  // Two of one column, also where one sticks out from the sidebar or lies wholly under it.
   assert.equal(
-    overlaps(bar(5, 32, 300), control(6, "Archived", 230, 1134, 60)),
-    '"Undo" and "Archived"',
+    overlaps(bar(834), ...composer, toolbar, control("Wide", 230, 100), undo, bar(300)),
+    '"Wide" and "Undo"',
   );
-  // Without a sidebar over it, a control on top of the composer is a mistake.
-  assert.equal(overlaps(bar(5, 90, 300)), '"Model" and "Undo"; "Reply" and "Undo"');
+  assert.equal(
+    overlaps(bar(834), ...composer, control("Attach", 200, 80), toolbar, bar(300)),
+    '"Model" and "Attach"; "Reply" and "Attach"',
+  );
+  // Without a sidebar, or with one beside the conversation, which iOS lists first.
+  const both = '"Model" and "Undo"; "Reply" and "Undo"';
+  assert.equal(overlaps(bar(834), ...composer, toolbar, undo), both);
+  assert.equal(overlaps(bar(300), ...composer, toolbar, undo, bar(834)), both);
 });
 
 test("evaluateLayout flags undersized full-width scroll rows while ignoring genuinely scroll-edge-clipped inputs and keyboard keys", () => {
